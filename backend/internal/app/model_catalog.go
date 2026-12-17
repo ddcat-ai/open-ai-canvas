@@ -93,23 +93,24 @@ type PublicChannelModel struct {
 
 // PublicChannelModelPriceTier 公开的渠道模型价格档（脱敏）
 type PublicChannelModelPriceTier struct {
-	ImagePricing                     *model.ImagePricing `json:"imagePricing,omitempty"`
-	ID                               string              `json:"id"`
-	Selector                         map[string]string   `json:"selector,omitempty"`
-	Resolution                       string              `json:"resolution"`
-	VideoSeconds                     int                 `json:"videoSeconds"`
-	BillingMode                      string              `json:"billingMode"`
-	PriceCurrency                    string              `json:"priceCurrency"`
-	UnitPriceMicrocredits            int64               `json:"unitPriceMicrocredits"`
-	UnitPriceCredits                 string              `json:"priceCredits,omitempty"`
-	InputTokenPriceMicrocredits      int64               `json:"inputTokenPriceMicrocredits"`
-	InputTokenPriceCredits           string              `json:"inputPriceCredits,omitempty"`
-	OutputTokenPriceMicrocredits     int64               `json:"outputTokenPriceMicrocredits"`
-	OutputTokenPriceCredits          string              `json:"outputPriceCredits,omitempty"`
-	CachedTokenPriceMicrocredits     int64               `json:"cachedTokenPriceMicrocredits"`
-	CachedTokenPriceCredits          string              `json:"cachedPriceCredits,omitempty"`
-	CacheWriteTokenPriceMicrocredits int64               `json:"cacheWriteTokenPriceMicrocredits"`
-	CacheWriteTokenPriceCredits      string              `json:"cacheWritePriceCredits,omitempty"`
+	ImagePricing                     *model.ImagePricing      `json:"imagePricing,omitempty"`
+	ImageTokenPricing                *model.ImageTokenPricing `json:"imageTokenPricing,omitempty"`
+	ID                               string                   `json:"id"`
+	Selector                         map[string]string        `json:"selector,omitempty"`
+	Resolution                       string                   `json:"resolution"`
+	VideoSeconds                     int                      `json:"videoSeconds"`
+	BillingMode                      string                   `json:"billingMode"`
+	PriceCurrency                    string                   `json:"priceCurrency"`
+	UnitPriceMicrocredits            int64                    `json:"unitPriceMicrocredits"`
+	UnitPriceCredits                 string                   `json:"priceCredits,omitempty"`
+	InputTokenPriceMicrocredits      int64                    `json:"inputTokenPriceMicrocredits"`
+	InputTokenPriceCredits           string                   `json:"inputPriceCredits,omitempty"`
+	OutputTokenPriceMicrocredits     int64                    `json:"outputTokenPriceMicrocredits"`
+	OutputTokenPriceCredits          string                   `json:"outputPriceCredits,omitempty"`
+	CachedTokenPriceMicrocredits     int64                    `json:"cachedTokenPriceMicrocredits"`
+	CachedTokenPriceCredits          string                   `json:"cachedPriceCredits,omitempty"`
+	CacheWriteTokenPriceMicrocredits int64                    `json:"cacheWriteTokenPriceMicrocredits"`
+	CacheWriteTokenPriceCredits      string                   `json:"cacheWritePriceCredits,omitempty"`
 	// TokenPriceRules 是启用中的分时与上下文规则（东八区），单价与基础价同样已换算为当前分组实扣微积分。
 	TokenPriceRules []model.TokenPriceRule `json:"tokenPriceRules,omitempty"`
 	// 带参考视频的价格只在模型开启参考视频计费时发布，否则为 0。
@@ -244,6 +245,7 @@ func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelMod
 		}
 		publicTiers = append(publicTiers, PublicChannelModelPriceTier{
 			ImagePricing:                     tier.ImagePricing,
+			ImageTokenPricing:                tier.ImageTokenPricing,
 			ID:                               tier.ID,
 			Selector:                         model.DecodeSKUSelector(tier.SelectorJSON),
 			Resolution:                       tier.Resolution,
@@ -335,6 +337,19 @@ func (s *Service) applyGroupCatalogPricing(policy CreditPolicy, access *userGrou
 			}
 			tier.ImagePricing = converted
 		}
+		if tier.ImageTokenPricing != nil {
+			converted, convertErr := imagebilling.MapTokenPrices(tier.ImageTokenPricing, func(price int64) (int64, error) {
+				value, err := pricing.convertPrice(price)
+				if err != nil {
+					return 0, err
+				}
+				return effectiveCatalogPrice(value, pricing.MultiplierBPS), nil
+			})
+			if convertErr != nil {
+				return convertErr
+			}
+			tier.ImageTokenPricing = converted
+		}
 		// 带参考视频价格复用同一换算：按秒价换算 Unit，Token 价换算 Output。
 		_, referencePrices, err := groupTierPricesWithPolicy(policy, access, cm, &model.ChannelModelPriceTier{
 			UnitPriceMicrocredits: tier.ReferenceVideoUnitPriceMicrocredits, OutputTokenPriceMicrocredits: tier.ReferenceVideoOutputTokenPriceMicrocredits,
@@ -408,6 +423,9 @@ func computeChannelModelPriceDisplay(cm *model.ChannelModel, priceTiers []Public
 		if tier.BillingMode == imagebilling.Mode {
 			return "provider", nil, "按图片用量计费"
 		}
+		if tier.BillingMode == "token" && tier.ImageTokenPricing != nil {
+			return "provider", nil, "按图片 Token 计费"
+		}
 	}
 
 	if len(priceTiers) == 1 {
@@ -426,6 +444,9 @@ func computeChannelModelPriceDisplay(cm *model.ChannelModel, priceTiers []Public
 func getChannelTierDisplayPrice(tier PublicChannelModelPriceTier) int64 {
 	if tier.BillingMode == "fixed_request" || tier.BillingMode == "per_second" {
 		return tier.UnitPriceMicrocredits
+	}
+	if tier.ImageTokenPricing != nil {
+		return tier.ImageTokenPricing.ImageOutputPriceMicrocredits
 	}
 	if tier.OutputTokenPriceMicrocredits > 0 {
 		return tier.OutputTokenPriceMicrocredits

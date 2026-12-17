@@ -9,6 +9,7 @@ import { imageParameterAppliesTo, initializeImageRatioDefaults, resolveImagePara
 import { findProtocolWorkflow, resolveWorkflowVideoScreenSpec } from "@/lib/video-screen-specs";
 import { defaultPriceTier, legacyPriceTierToForm, normalizeUpstreamModelKey, priceTierToForm, skuSelectorFromForm, tokenRuleClockMinutes, type PriceTierFormValues, type TokenPriceRuleFormValues } from "./channel-model-price-tier-form";
 import { validImagePricingForm } from "@/lib/image-usage-pricing";
+import { validImageTokenPricingForm } from "@/lib/image-token-pricing";
 import type { PriceCurrency } from "@/services/api/user-groups";
 import { priceSelectorProblems } from "./channel-model-templates";
 
@@ -247,7 +248,9 @@ export function validateChannelModelPrices(values: Pick<ChannelModelFormValues, 
         if (tier.billingMode === "image_usage" && (capability !== "image" || !validImagePricingForm(tier.imagePricing))) fail("请配置完整有效的图片用量价格");
         if (tier.billingMode === "image_usage" && tier.costConfigured && !validImagePricingForm(tier.costImagePricing)) fail("请配置完整有效的图片用量成本价");
         if (tier.billingMode === "per_second" && capability !== "video" && capability !== "audio") fail("按秒计费仅支持视频或音频，请重新选择计费方式并核对价格");
-        if (tier.billingMode === "token" && !modelProtocolSupportsTokenBilling(capability, protocol)) fail("当前模型能力不支持 Token 计费，请重新选择计费方式并核对价格");
+        if (tier.billingMode === "token" && !modelProtocolSupportsTokenBilling(capability, protocol)) fail("当前模型能力或协议不支持 Token 计费，请重新选择计费方式并核对价格");
+        if (tier.billingMode === "token" && capability === "image" && !validImageTokenPricingForm(tier.imageTokenPricing)) fail("请配置完整有效的图片 Token 价格");
+        if (tier.billingMode === "token" && capability === "image" && tier.costConfigured && !validImageTokenPricingForm(tier.costImageTokenPricing)) fail("请配置完整有效的图片 Token 成本价");
         if (tier.matchMode === "advanced") {
             if (tier.operation && tier.operation !== "*" && !operations[capability]?.includes(tier.operation)) fail("生成方式与模型能力不匹配");
             const specific = (value: string | undefined) => Boolean(value && value !== "*");
@@ -268,7 +271,7 @@ export function validateChannelModelPrices(values: Pick<ChannelModelFormValues, 
                 fail("规格价格至少需要一个匹配条件；统一价格请选择默认价格");
         }
         const prices =
-            tier.billingMode === "image_usage"
+            tier.billingMode === "image_usage" || (tier.billingMode === "token" && capability === "image")
                 ? []
                 : tier.billingMode !== "token"
                   ? [tier.unitPrice]
@@ -286,7 +289,7 @@ export function validateChannelModelPrices(values: Pick<ChannelModelFormValues, 
         }
         if (tier.costConfigured) {
             const costs =
-                tier.billingMode === "image_usage"
+                tier.billingMode === "image_usage" || (tier.billingMode === "token" && capability === "image")
                     ? []
                     : tier.billingMode !== "token"
                       ? [tier.costUnitPrice]

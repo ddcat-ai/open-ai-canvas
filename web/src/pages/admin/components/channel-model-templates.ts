@@ -5,6 +5,7 @@ import { normalizeTierResolution } from "@/lib/model-pricing";
 import { modelProtocolSupportsTokenBilling, type ModelProtocolDefinition } from "@/lib/model-protocols";
 import type { ChannelModelFormValues } from "./channel-model-editor-form";
 import { defaultPriceTier, skuSelectorFromForm, type PriceTierFormValues } from "./channel-model-price-tier-form";
+import { emptyImageTokenPricingForm } from "@/lib/image-token-pricing";
 
 // 固定版本的能力预设。来源仅用于构造默认参数，不要求安装来源协议，也不限定目标型号。
 const gptImageParameters: ImageParameter[] = [
@@ -139,7 +140,7 @@ export function pricingDimensions(values: PricingContext): PricingDimension[] {
 export function pricingTemplateReason(id: string, values: PricingContext) {
     if (!pricingTemplates.some((item) => item.id === id)) return "请选择定价模板";
     if (id === "seconds" && values.capability !== "video" && values.capability !== "audio") return "按秒模板只适用于视频或音频能力";
-    if (id === "tokens" && !modelProtocolSupportsTokenBilling(values.capability, values.protocol)) return "当前能力不支持 Token 计费";
+    if (id === "tokens" && !modelProtocolSupportsTokenBilling(values.capability, values.protocol)) return "当前能力或协议不支持 Token 计费";
     if (id === "specification" && !pricingDimensions(values).length) return "当前能力没有已开启的可枚举计价维度";
     return "";
 }
@@ -164,6 +165,7 @@ export function buildPricingTemplate(id: string, selectedDimensions: string[], v
         {
             ...defaultPriceTier(selected.length ? "advanced" : "default"),
             billingMode: template.billingMode,
+            ...(template.billingMode === "token" && values.capability === "image" ? { imageTokenPricing: emptyImageTokenPricingForm() } : {}),
             unitPrice: null,
             inputTokenPrice: null,
             outputTokenPrice: null,

@@ -46,7 +46,9 @@ type CreditLedgerEntry struct {
 
 type BillingOrder struct {
 	ImagePricing         *ImagePricing      `json:"imagePricing,omitempty" gorm:"serializer:json;type:text"`
+	ImageTokenPricing    *ImageTokenPricing `json:"imageTokenPricing,omitempty" gorm:"serializer:json;type:text"`
 	ImageUsage           *ImageBillingUsage `json:"imageUsage,omitempty" gorm:"serializer:json;type:text"`
+	ImageTokenUsage      *ImageTokenUsage   `json:"imageTokenUsage,omitempty" gorm:"serializer:json;type:text"`
 	ImageInputImages     int64              `json:"imageInputImages" gorm:"not null;default:0"`
 	ImageMaxOutputImages int64              `json:"imageMaxOutputImages" gorm:"not null;default:0"`
 	BillingCostSnapshot  `json:"-" gorm:"embedded"`

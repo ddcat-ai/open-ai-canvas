@@ -362,4 +362,11 @@ describe("model request pricing", () => {
         expect(modelQuoteRequest(config, config.model, "video", requirements)?.logicalModelID).toBeUndefined();
         expect(modelQuoteRequest(config, config.model, "image", requirements)).toBeUndefined();
     });
+
+    test("builds a direct system-image quote when billed by image tokens", () => {
+        const tokenConfig = systemConfig({ capability: "image", tiers: [{ selector: {}, billingMode: "token", unitPriceMicrocredits: 0 }] });
+        expect(modelQuoteRequest(tokenConfig, tokenConfig.model, "image")).toMatchObject({ channelId: "system-channel", modelKey: "image-model" });
+        const fixedConfig = systemConfig({ capability: "image", tiers: [{ selector: {}, billingMode: "fixed_request", unitPriceMicrocredits: 100_000 }] });
+        expect(modelQuoteRequest(fixedConfig, fixedConfig.model, "image")).toBeUndefined();
+    });
 });

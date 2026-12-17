@@ -405,7 +405,13 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                                 ? `公式结算 · ${order.outputTokens.toLocaleString()} 视频 Token`
                                 : order.capability === "video"
                                   ? `上游用量 · ${order.outputTokens.toLocaleString()} 视频 Token`
-                                  : `输入 ${order.inputTokens} · 输出 ${order.outputTokens} · 缓存命中 ${order.cachedTokens}${order.cacheWriteTokens ? ` · 缓存写入 ${order.cacheWriteTokens}` : ""}`}
+                                  : order.imageTokenUsage
+                                    ? `文入 ${order.imageTokenUsage.textInputTokens.toLocaleString()} · 图入 ${order.imageTokenUsage.imageInputTokens.toLocaleString()} · 文出 ${order.imageTokenUsage.textOutputTokens.toLocaleString()} · 图出 ${order.imageTokenUsage.imageOutputTokens.toLocaleString()}${
+                                          order.imageTokenUsage.cachedTextInputTokens || order.imageTokenUsage.cachedImageInputTokens || order.imageTokenUsage.cachedTokensUnassigned
+                                              ? ` · 缓存 ${(order.imageTokenUsage.cachedTextInputTokens + order.imageTokenUsage.cachedImageInputTokens + (order.imageTokenUsage.cachedTokensUnassigned || 0)).toLocaleString()}`
+                                              : ""
+                                      }`
+                                    : `输入 ${order.inputTokens} · 输出 ${order.outputTokens} · 缓存命中 ${order.cachedTokens}${order.cacheWriteTokens ? ` · 缓存写入 ${order.cacheWriteTokens}` : ""}`}
                         </div>
                     </div>
                 ) : (

@@ -84,8 +84,10 @@ export function ModelDefaultGrid({ config, onChange }: { config: AiConfig; onCha
                                                         <span className="model-default-option-scope">{channel.scope === "system" ? t("account.settings.models.scopeSystem") : t("account.settings.models.scopeCustom")}</span>
                                                         {creditsEnabled && cost ? (
                                                             <span className="model-default-price">
-                                                                {formatPrice(cost.billingMode === "token" ? cost.outputTokenPriceMicrocredits || 0 : cost.unitPriceMicrocredits)} /
-                                                                {cost.billingMode === "token" ? t("account.settings.models.unitToken") : cost.billingMode === "per_second" ? t("account.settings.models.unitSecond") : t("account.settings.models.unitCall")}
+                                                                {formatPrice(
+                                                                    cost.billingMode === "token" ? (cost.logicalPriceTiers?.[0]?.imageTokenPricing?.imageOutputPriceMicrocredits ?? cost.outputTokenPriceMicrocredits) || 0 : cost.unitPriceMicrocredits,
+                                                                )}{" "}
+                                                                /{cost.billingMode === "token" ? t("account.settings.models.unitToken") : cost.billingMode === "per_second" ? t("account.settings.models.unitSecond") : t("account.settings.models.unitCall")}
                                                             </span>
                                                         ) : null}
                                                     </span>

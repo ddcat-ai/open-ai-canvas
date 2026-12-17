@@ -16,6 +16,7 @@ type LogicalModelQuote struct {
 	Quantity           int64               `json:"quantity"`
 	AmountMicrocredits int64               `json:"amountMicrocredits"`
 	Estimated          bool                `json:"estimated"`
+	ImageTokenEstimate *ImageTokenEstimate `json:"imageTokenEstimate,omitempty"`
 	VideoTokenEstimate *VideoTokenEstimate `json:"videoTokenEstimate,omitempty"`
 	// ReferenceVideo 仅在视频请求挂了参考视频时返回。
 	ReferenceVideo *QuoteReferenceVideo `json:"referenceVideo,omitempty"`
@@ -132,6 +133,9 @@ func quoteFromOrder(logicalModelID string, order *model.BillingOrder, estimate t
 		quote.Estimated = true
 		quote.ImageUsage = &ImageQuote{InputImages: order.ImageInputImages, MaxOutputImages: order.ImageMaxOutputImages}
 	}
+	if order.BillingMode == "token" && order.Capability == "image" {
+		quote.ImageTokenEstimate = estimate.Image
+	}
 	if order.BillingMode == "token" && order.Capability == "video" {
 		quote.VideoTokenEstimate = estimate.Video
 		if !order.ReferenceVideoBilled {
@@ -221,6 +225,18 @@ func (s *Service) QuoteLogicalModel(userID string, logicalModelID string, intent
 		if capability == "video" && (routed.LogicalModel.InputPriceMicrocredits != 0 || routed.LogicalModel.CachedPriceMicrocredits != 0 || routed.LogicalModel.CacheWritePriceMicrocredits != 0) {
 			return nil, BadAuthRequest("视频 Token 仅按视频用量定价，请将输入与缓存价格设为 0")
 		}
+		if capability == "image" {
+			if tokenEstimate.Err != nil {
+				return nil, tokenEstimate.Err
+			}
+			if tokenEstimate.Image == nil {
+				return nil, BadAuthRequest("无法估算图片 Token 用量")
+			}
+			est := tokenEstimate.Image
+			amount, err = imagebilling.ReserveTokenAmount(routed.LogicalModel.ImageTokenPricing, est.TextInputTokens, est.ImageInputTokens, est.TextOutputTokens, est.ImageOutputTokens, groupBPS)
+			quantity = est.TotalTokens
+			break
+		}
 		tokenPricing := &model.ChannelModel{
 			InputTokenPriceMicrocredits:      routed.LogicalModel.InputPriceMicrocredits,
 			OutputTokenPriceMicrocredits:     routed.LogicalModel.OutputPriceMicrocredits,
@@ -252,6 +268,9 @@ func (s *Service) QuoteLogicalModel(userID string, logicalModelID string, intent
 		}
 		quote.Estimated = true
 		quote.ImageUsage = &ImageQuote{InputImages: imageInputs, MaxOutputImages: imageOutputs}
+	}
+	if quote.Estimated && capability == "image" && routed.LogicalModel.BillingMode == "token" {
+		quote.ImageTokenEstimate = tokenEstimate.Image
 	}
 	if quote.Estimated && capability == "video" {
 		quote.VideoTokenEstimate = tokenEstimate.Video

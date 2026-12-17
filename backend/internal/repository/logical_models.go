@@ -308,6 +308,15 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 			return err
 		}
 		updates["cost_image_pricing"] = string(costImagePricing)
+		if cost.CostPricing.ImageTokenPricing != nil {
+			costImageTokenPricing, err := json.Marshal(cost.CostPricing.ImageTokenPricing)
+			if err != nil {
+				return err
+			}
+			updates["cost_image_token_pricing"] = string(costImageTokenPricing)
+		} else {
+			updates["cost_image_token_pricing"] = nil
+		}
 		updates["cost_unit_price_microcredits"] = cost.CostPricing.UnitPriceMicrocredits
 		updates["cost_input_token_price_microcredits"] = cost.CostPricing.InputTokenPriceMicrocredits
 		updates["cost_output_token_price_microcredits"] = cost.CostPricing.OutputTokenPriceMicrocredits
@@ -360,6 +369,15 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 				return err
 			}
 			updates["image_pricing"] = string(imagePricing)
+			if replacement.ImageTokenPricing != nil {
+				imageTokenPricing, err := json.Marshal(replacement.ImageTokenPricing)
+				if err != nil {
+					return err
+				}
+				updates["image_token_pricing"] = string(imageTokenPricing)
+			} else {
+				updates["image_token_pricing"] = nil
+			}
 			updates["image_input_images"] = replacement.ImageInputImages
 			updates["image_max_output_images"] = replacement.ImageMaxOutputImages
 			updates["price_version"] = replacement.PriceVersion
@@ -400,6 +418,14 @@ func (r *Repository) SaveLogicalModelBundle(item *model.LogicalModel, revision *
 	if err != nil {
 		return err
 	}
+	var imageTokenPricing any
+	if item.ImageTokenPricing != nil {
+		raw, err := json.Marshal(item.ImageTokenPricing)
+		if err != nil {
+			return err
+		}
+		imageTokenPricing = string(raw)
+	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if creating {
 			if err := tx.Create(item).Error; err != nil {
@@ -423,6 +449,7 @@ func (r *Repository) SaveLogicalModelBundle(item *model.LogicalModel, revision *
 				"cached_price_microcredits":      item.CachedPriceMicrocredits,
 				"cache_write_price_microcredits": item.CacheWritePriceMicrocredits,
 				"image_pricing":                  string(imagePricing),
+				"image_token_pricing":            imageTokenPricing,
 				"legacy_model_ids_json":          item.LegacyModelIDsJSON,
 				"updated_at":                     item.UpdatedAt,
 			})

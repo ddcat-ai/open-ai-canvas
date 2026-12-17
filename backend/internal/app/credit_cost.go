@@ -15,6 +15,11 @@ func validateCreditCostPricing(capability, billingMode string, cost model.Credit
 			return BadAuthRequest(err.Error())
 		}
 	}
+	if cost.Configured && billingMode == "token" && capability == "image" {
+		if err := imagebilling.ValidateTokenPricing(cost.ImageTokenPricing); err != nil {
+			return BadAuthRequest(err.Error())
+		}
+	}
 	for _, price := range []int64{cost.UnitPriceMicrocredits, cost.InputTokenPriceMicrocredits, cost.OutputTokenPriceMicrocredits, cost.CachedTokenPriceMicrocredits, cost.CacheWriteTokenPriceMicrocredits, cost.ReferenceVideoUnitPriceMicrocredits, cost.ReferenceVideoOutputTokenPriceMicrocredits} {
 		if price < 0 || price > 1_000_000_000_000 {
 			return BadAuthRequest("积分成本价必须在 0 到 1000000 积分之间")
@@ -70,6 +75,13 @@ func billingCreditCost(order model.BillingOrder) (*int64, error) {
 	case "fixed_request", "per_second":
 		amount, err = creditAmount(cost.UnitPriceMicrocredits, order.CostQuantity, 10_000)
 	case "token":
+		if order.Capability == "image" {
+			if !order.UsageAvailable || order.ImageTokenUsage == nil || cost.ImageTokenPricing == nil {
+				return nil, nil
+			}
+			amount, err = imagebilling.TokenAmount(cost.ImageTokenPricing, order.ImageTokenUsage, order.ImageInputImages, 10_000)
+			break
+		}
 		input, output, cached, cacheWrite := order.InputTokens, order.OutputTokens, order.CachedTokens, order.CacheWriteTokens
 		if !order.UsageAvailable {
 			if order.Capability != "video" || order.CostVideoFormulaTokens <= 0 {

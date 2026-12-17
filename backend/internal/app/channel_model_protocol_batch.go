@@ -178,6 +178,11 @@ func (s *Service) applyChannelModelsProtocol(actor *model.User, items []model.Ch
 		if err := validateChannelModelTierCapabilities(item.PriceTiers, item.CapabilityConfigJSON, capability, string(protocol)); err != nil {
 			return 0, BadAuthRequest("模型 " + name + " 的价格档不适用于新协议：" + err.Error() + "；请单独编辑该模型")
 		}
+		for _, tier := range item.PriceTiers {
+			if tier.BillingMode == "token" && !supportsTokenBilling(capability, protocol) {
+				return 0, BadAuthRequest("模型 " + name + " 包含 Token 计费价格档，新协议不支持 Token 计费；请单独编辑该模型")
+			}
+		}
 		changed[item.ID] = item.Protocol != protocol
 		item.Protocol = protocol
 		item.ProtocolRelease = release.SHA256

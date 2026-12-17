@@ -156,6 +156,9 @@ func applyChannelModelTierPrices(tier *model.ChannelModelPriceTier, capability s
 	if tier.BillingMode == "image_usage" {
 		return BadAuthRequest("图片用量价格请在模型编辑中的输入图和输出像素档位中调整")
 	}
+	if tier.BillingMode == "token" && capability == "image" {
+		return BadAuthRequest("图片 Token 价格请在模型编辑中的文本和图片分项单价中调整")
+	}
 	if tier.ID == "" || !tier.PriceConfigured || !tier.CostPricing.Configured {
 		return BadAuthRequest("请先保存完整的规格成本价和销售价配置")
 	}

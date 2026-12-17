@@ -83,7 +83,15 @@ export function hasSystemModelPrice(channel: ModelChannel, model: string) {
             if (item.model !== model) return false;
             const tiers = item.logicalPriceTiers || [];
             if (tiers.length) {
-                return tiers.some((tier) => (tier.billingMode === "token" ? [tier.inputTokenPriceMicrocredits, tier.outputTokenPriceMicrocredits, tier.cachedTokenPriceMicrocredits].every(configured) : configured(tier.unitPriceMicrocredits)));
+                return tiers.some((tier) =>
+                    tier.billingMode === "token"
+                        ? tier.imageTokenPricing
+                            ? [tier.imageTokenPricing.textInputPriceMicrocredits, tier.imageTokenPricing.imageInputPriceMicrocredits, tier.imageTokenPricing.textOutputPriceMicrocredits, tier.imageTokenPricing.imageOutputPriceMicrocredits].every(
+                                  configured,
+                              )
+                            : [tier.inputTokenPriceMicrocredits, tier.outputTokenPriceMicrocredits, tier.cachedTokenPriceMicrocredits].every(configured)
+                        : configured(tier.unitPriceMicrocredits),
+                );
             }
             if (item.billingMode === "token") {
                 return [item.inputTokenPriceMicrocredits, item.outputTokenPriceMicrocredits, item.cachedTokenPriceMicrocredits].every(configured);

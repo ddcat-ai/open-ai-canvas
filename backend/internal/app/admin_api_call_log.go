@@ -125,6 +125,7 @@ func (s *Service) mergeAsyncMediaAPICallLog(log model.ApiCallLog) (bool, error) 
 		root.OutputTokens = log.OutputTokens
 		root.CachedTokens = log.CachedTokens
 		root.CacheWriteTokens = log.CacheWriteTokens
+		root.ImageTokenUsage = log.ImageTokenUsage
 	}
 	return true, s.repo.Save(root)
 }

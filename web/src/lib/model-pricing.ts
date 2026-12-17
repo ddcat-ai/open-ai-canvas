@@ -65,7 +65,12 @@ export function priceTierSummaryLabel(tiers: ModelPriceTier[], capability?: Mode
     const perSecondValues = unitPrices("per_second");
     // 分时与上下文规则也计入输出价区间，用户看到的是可能被收取的全部输出单价。
     const tokenTiers = tiers.filter((tier) => tier.billingMode === "token");
+    const imageTokenValues = tokenTiers
+        .filter((tier) => tier.imageTokenPricing)
+        .map((tier) => tier.imageTokenPricing!.imageOutputPriceMicrocredits / 1_000_000)
+        .filter((value) => Number.isFinite(value) && value >= 0);
     const tokenValues = tokenTiers
+        .filter((tier) => !tier.imageTokenPricing)
         .flatMap((tier) => [tier.outputTokenPriceMicrocredits, ...(tier.tokenPriceRules || []).map((rule) => rule.outputTokenPriceMicrocredits)])
         .map((value) => value / 1_000_000)
         .filter((value) => Number.isFinite(value) && value >= 0);
@@ -74,6 +79,7 @@ export function priceTierSummaryLabel(tiers: ModelPriceTier[], capability?: Mode
         [
             fixedRequestValues.length ? formatPriceRange(fixedRequestValues, "积分") : "",
             perSecondValues.length ? formatPriceRange(perSecondValues, "积分/秒") : "",
+            imageTokenValues.length ? `图输出 ${formatPriceRange(imageTokenValues, compactTokenUnit ? "/M Token" : "积分/百万 Token")}` : "",
             tokenValues.length ? `${capability === "video" ? "" : "输出 "}${formatPriceRange(tokenValues, compactTokenUnit ? "/M Token" : capability === "video" ? "积分/百万视频 Token" : "积分/百万 Token")}${timeBased ? " · 分时" : ""}` : "",
         ]
             .filter(Boolean)
@@ -106,6 +112,15 @@ export function modelQuoteDescription(quote: LogicalModelQuote) {
     const descriptions = [`${quote.estimated ? "预计" : "本次"}消耗 ${amount} 积分`];
     const breakdown = referenceVideoQuoteBreakdown(quote.referenceVideo);
     if (breakdown) descriptions.push(breakdown);
+    const imageEstimate = quote.imageTokenEstimate;
+    if (imageEstimate) {
+        const format = (value: number) => value.toLocaleString("zh-CN");
+        const inputImageNote = imageEstimate.inputImages > 0 ? `（${imageEstimate.inputImages} 张参考图）` : "";
+        const outputImageNote = imageEstimate.outputImages > 1 ? `（按 ${imageEstimate.outputImages} 张）` : "";
+        descriptions.push(
+            `预估文本输入 ${format(imageEstimate.textInputTokens)} · 图片输入 ${format(imageEstimate.imageInputTokens)}${inputImageNote} · 文本输出 ${format(imageEstimate.textOutputTokens)} · 图片输出 ${format(imageEstimate.imageOutputTokens)} Token${outputImageNote}`,
+        );
+    }
     const estimate = quote.videoTokenEstimate;
     if (estimate) {
         descriptions.push(`公式预估 ${estimate.formulaTokens.toLocaleString("zh-CN")} 视频 Token，平台额外预留 ${estimate.reservationMarginPercent}%（共 ${estimate.reservedTokens.toLocaleString("zh-CN")} Token）`);
@@ -118,14 +133,16 @@ export function modelQuoteDescription(quote: LogicalModelQuote) {
 }
 
 /**
- * 通用入口的报价请求：直连系统渠道的文本 / 图片模型在前端按价格档位直接算价，不发服务端报价；
- * 逻辑模型和直连视频模型（Token / 时长计费）才需要服务端报价。
+ * 通用入口的报价请求：直连系统渠道的文本 / 按次图片模型在前端按价格档位直接算价，不发服务端报价；
+ * 逻辑模型、直连视频模型（Token / 时长计费）以及直连图片用量 / 图片 Token 模型才需要服务端报价。
  */
 export function modelQuoteRequest(config: AiConfig, value: string, capability?: ModelCapability, requirements?: ModelRequirements): ModelQuoteRequest | undefined {
     if (!capability || !value) return undefined;
     const channel = resolveModelChannel(config, value);
     const cost = channel.modelCosts?.find((item) => item.model === modelOptionName(value));
-    if (channel.scope === "system" && cost && !cost.logicalModelId && capability !== "video" && cost.billingMode !== "image_usage" && !cost.logicalPriceTiers?.some((tier) => tier.billingMode === "image_usage")) return undefined;
+    const isImageUsage = Boolean(cost) && (cost!.billingMode === "image_usage" || cost!.logicalPriceTiers?.some((tier) => tier.billingMode === "image_usage"));
+    const isImageToken = Boolean(cost) && capability === "image" && cost!.capability === "image" && (cost!.billingMode === "token" || cost!.logicalPriceTiers?.some((tier) => tier.billingMode === "token"));
+    if (channel.scope === "system" && cost && !cost.logicalModelId && capability !== "video" && !isImageUsage && !isImageToken) return undefined;
     return systemModelQuoteRequest(config, value, capability, requirements);
 }
 

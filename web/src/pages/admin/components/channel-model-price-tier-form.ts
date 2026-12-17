@@ -3,6 +3,7 @@ import type { ModelCapabilityConfig } from "@/lib/model-capabilities";
 import type { ImageCapabilityConfig } from "@/lib/model-capabilities";
 import type { ChannelModel, ChannelModelPriceTier, TokenPriceRule } from "@/services/api/wallet";
 import { imagePricingToForm, imagePricingPayload, validImagePricingForm, type ImagePricingForm } from "@/lib/image-usage-pricing";
+import { imageTokenPricingToForm, imageTokenPricingPayload, validImageTokenPricingForm, type ImageTokenPricingForm } from "@/lib/image-token-pricing";
 
 export type PriceTierMatchMode = "default" | "advanced";
 
@@ -102,6 +103,8 @@ export function normalizeUpstreamModelKey(value: unknown): string {
 export type PriceTierFormValues = {
     imagePricing?: ImagePricingForm;
     costImagePricing?: ImagePricingForm;
+    imageTokenPricing?: ImageTokenPricingForm;
+    costImageTokenPricing?: ImageTokenPricingForm;
     imageSelector?: Record<string, string>;
     matchMode: PriceTierMatchMode;
     operation: string;
@@ -194,6 +197,8 @@ export function priceTierToForm(tier: ChannelModelPriceTier, image?: ImageCapabi
     return {
         imagePricing: imagePricingToForm(tier.imagePricing),
         costImagePricing: imagePricingToForm(tier.costPricing?.imagePricing),
+        imageTokenPricing: imageTokenPricingToForm(tier.imageTokenPricing),
+        costImageTokenPricing: imageTokenPricingToForm(tier.costPricing?.imageTokenPricing),
         matchMode: hasSpecificMatch ? "advanced" : "default",
         operation: selector.operation || "*",
         imageSelector: Object.fromEntries(Object.entries(selector).filter(([name]) => name !== "operation")),
@@ -289,10 +294,12 @@ export function priceTierVideoSecondsFromForm(capability: ModelCapabilityChoice,
 export function priceTierPayloadFromForm(capability: ModelCapabilityChoice, tier: PriceTierFormValues, upstreamModel: string, capabilityConfig?: ModelCapabilityConfig) {
     if ((tier.priceConfigured !== false || tier.enabled !== false) && !priceTierAmountsComplete(capability, tier)) throw new Error("请填写价格后再启用价格档；空金额不等于免费");
     const videoTokens = capability === "video" && tier.billingMode === "token";
+    const imageTokens = capability === "image" && tier.billingMode === "token";
     // 规则只属于文本 Token 档；切换能力或计费方式后不提交残留规则，后端也会拒绝。
     const tokenRules = capability === "text" && tier.billingMode === "token" ? (tier.tokenRules || []).map(tokenPriceRulePayload) : [];
     return {
         imagePricing: tier.billingMode === "image_usage" ? imagePricingPayload(tier.imagePricing) : undefined,
+        imageTokenPricing: imageTokens ? imageTokenPricingPayload(tier.imageTokenPricing) : undefined,
         tokenPriceRulesEnabled: tokenRules.length > 0 && tier.tokenRulesEnabled === true,
         tokenPriceRules: tokenRules,
         selector: skuSelectorFromForm(capability, tier, capabilityConfig),
@@ -301,21 +308,22 @@ export function priceTierPayloadFromForm(capability: ModelCapabilityChoice, tier
         providerModelKey: tier.providerModelKey?.trim() || upstreamModel,
         billingMode: tier.billingMode,
         unitPriceMicrocredits: Math.round((tier.unitPrice || 0) * 1_000_000),
-        inputTokenPriceMicrocredits: videoTokens ? 0 : Math.round((tier.inputTokenPrice || 0) * 1_000_000),
-        outputTokenPriceMicrocredits: Math.round((tier.outputTokenPrice || 0) * 1_000_000),
-        cachedTokenPriceMicrocredits: videoTokens ? 0 : Math.round((tier.cachedTokenPrice || 0) * 1_000_000),
-        cacheWriteTokenPriceMicrocredits: videoTokens ? 0 : Math.round((tier.cacheWriteTokenPrice || 0) * 1_000_000),
+        inputTokenPriceMicrocredits: videoTokens || imageTokens ? 0 : Math.round((tier.inputTokenPrice || 0) * 1_000_000),
+        outputTokenPriceMicrocredits: imageTokens ? 0 : Math.round((tier.outputTokenPrice || 0) * 1_000_000),
+        cachedTokenPriceMicrocredits: videoTokens || imageTokens ? 0 : Math.round((tier.cachedTokenPrice || 0) * 1_000_000),
+        cacheWriteTokenPriceMicrocredits: videoTokens || imageTokens ? 0 : Math.round((tier.cacheWriteTokenPrice || 0) * 1_000_000),
         // 后端只接受视频模型的带参考视频价格；保留未开启开关时的已填值，方便重新开启。
         referenceVideoUnitPriceMicrocredits: capability === "video" && tier.billingMode === "per_second" ? Math.round((tier.referenceVideoUnitPrice || 0) * 1_000_000) : 0,
         referenceVideoOutputTokenPriceMicrocredits: videoTokens ? Math.round((tier.referenceVideoOutputTokenPrice || 0) * 1_000_000) : 0,
         costPricing: {
             imagePricing: tier.costConfigured && tier.billingMode === "image_usage" ? imagePricingPayload(tier.costImagePricing) : undefined,
+            imageTokenPricing: tier.costConfigured && imageTokens ? imageTokenPricingPayload(tier.costImageTokenPricing) : undefined,
             configured: tier.costConfigured,
             unitPriceMicrocredits: Math.round(tier.costUnitPrice * 1_000_000),
-            inputTokenPriceMicrocredits: videoTokens ? 0 : Math.round(tier.costInputTokenPrice * 1_000_000),
-            outputTokenPriceMicrocredits: Math.round(tier.costOutputTokenPrice * 1_000_000),
-            cachedTokenPriceMicrocredits: videoTokens ? 0 : Math.round(tier.costCachedTokenPrice * 1_000_000),
-            cacheWriteTokenPriceMicrocredits: videoTokens ? 0 : Math.round((tier.costCacheWriteTokenPrice || 0) * 1_000_000),
+            inputTokenPriceMicrocredits: videoTokens || imageTokens ? 0 : Math.round(tier.costInputTokenPrice * 1_000_000),
+            outputTokenPriceMicrocredits: imageTokens ? 0 : Math.round(tier.costOutputTokenPrice * 1_000_000),
+            cachedTokenPriceMicrocredits: videoTokens || imageTokens ? 0 : Math.round(tier.costCachedTokenPrice * 1_000_000),
+            cacheWriteTokenPriceMicrocredits: videoTokens || imageTokens ? 0 : Math.round((tier.costCacheWriteTokenPrice || 0) * 1_000_000),
             referenceVideoUnitPriceMicrocredits: capability === "video" && tier.billingMode === "per_second" ? Math.round((tier.costReferenceVideoUnitPrice || 0) * 1_000_000) : 0,
             referenceVideoOutputTokenPriceMicrocredits: videoTokens ? Math.round((tier.costReferenceVideoOutputTokenPrice || 0) * 1_000_000) : 0,
         },
@@ -326,6 +334,7 @@ export function priceTierPayloadFromForm(capability: ModelCapabilityChoice, tier
 
 export function priceTierAmountsComplete(capability: ModelCapabilityChoice | undefined, tier: PriceTierFormValues, referenceVideoBilling = false) {
     if (tier.billingMode === "image_usage") return capability === "image" && validImagePricingForm(tier.imagePricing);
+    if (tier.billingMode === "token" && capability === "image") return validImageTokenPricingForm(tier.imageTokenPricing);
     const prices = tier.billingMode !== "token" ? [tier.unitPrice] : capability === "video" ? [tier.outputTokenPrice] : [tier.inputTokenPrice, tier.outputTokenPrice, tier.cachedTokenPrice, tier.cacheWriteTokenPrice];
     if (capability === "video" && referenceVideoBilling && tier.billingMode !== "fixed_request") prices.push(tier.billingMode === "token" ? tier.referenceVideoOutputTokenPrice : tier.referenceVideoUnitPrice);
     return prices.every((price) => typeof price === "number" && Number.isFinite(price) && price >= 0 && price <= 1_000_000);

@@ -117,7 +117,18 @@ test("视频模板使用当前操作与分辨率；秒、Token、参考视频价
     expect(tokens.outputTokenPrice).toBeNull();
     expect(priceTierAmountsComplete("video", { ...tokens, outputTokenPrice: 2 }, true)).toBe(false);
     expect(() => buildPricingTemplate("seconds", [], draft())).toThrow("视频");
-    expect(() => buildPricingTemplate("tokens", [], draft())).toThrow("Token");
+    const [imageTokens] = buildPricingTemplate("tokens", [], draft());
+    expect(imageTokens.billingMode).toBe("token");
+    expect(imageTokens.imageTokenPricing).toEqual({
+        textInputPrice: null,
+        imageInputPrice: null,
+        textOutputPrice: null,
+        imageOutputPrice: null,
+        cachedTextInputPrice: 0,
+        cachedImageInputPrice: 0,
+    });
+    expect(priceTierAmountsComplete("image", imageTokens)).toBe(false);
+    expect(() => buildPricingTemplate("tokens", [], { ...draft(), protocol: "volcengine-ark-image" })).toThrow("Token");
     const [text] = buildPricingTemplate("tokens", [], { ...values, capability: "text" });
     expect(text.cacheWriteTokenPrice).toBeNull();
     expect(priceTierAmountsComplete("text", { ...text, inputTokenPrice: 1, outputTokenPrice: 1, cachedTokenPrice: 0 })).toBe(false);
