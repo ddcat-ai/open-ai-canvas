@@ -247,14 +247,13 @@ export function CanvasViewport({
                 return;
             }
 
-            // Modifier wheel/pinch is canvas zoom only inside this canvas or its prompt panel.
+            // 普通滚轮/触控板双指滑动平移画布；仅 Ctrl/Cmd+滚轮与触控板捏合缩放。
             event.preventDefault();
             interactingRef.current = true;
             const current = viewportRef.current;
             const looksLikeMouseWheel = isDiscreteCanvasWheel(event.deltaY, event.deltaMode);
-            const looksLikeTrackpadPan = !isPinchZoom && (event.shiftKey || absX > 0 || (!looksLikeMouseWheel && absY > 0));
 
-            if (looksLikeTrackpadPan) {
+            if (!isPinchZoom) {
                 const panX = event.shiftKey && absX < 1 ? deltaY : deltaX;
                 scheduleViewportChange(
                     {
