@@ -21,6 +21,7 @@ type ShopClipPlan struct {
 	Credits          int64               `json:"credits"`
 	AutoRender       bool                `json:"autoRender,omitempty"`
 	ReferenceText    string              `json:"referenceText,omitempty"`
+	ASRHotwords      []string            `json:"asrHotwords,omitempty"`
 	Visual           ShopClipVisual      `json:"visual"`
 	Director         *ShopClipDirection  `json:"director,omitempty"`
 	TrimStartMs      int64               `json:"trimStartMs,omitempty"`
@@ -42,6 +43,9 @@ type ShopClipPlan struct {
 	Width            int                 `json:"width"`
 	Height           int                 `json:"height"`
 	DurationMs       int64               `json:"durationMs"`
+
+	// Only stored between ASR and director checkpoints. Excluded from director prompts.
+	ASRWordTimes map[int][]transcriptionWord `json:"asrWordTimes,omitempty"`
 }
 
 type ShopClipCreateRequest struct {
@@ -49,6 +53,7 @@ type ShopClipCreateRequest struct {
 	ExpectedCredits     *int64         `json:"expectedCredits,omitempty"`
 	AutoRender          bool           `json:"autoRender,omitempty"`
 	ReferenceText       string         `json:"referenceText,omitempty"`
+	ASRHotwords         []string       `json:"asrHotwords,omitempty"`
 	Visual              ShopClipVisual `json:"visual"`
 	TrimStartMs         int64          `json:"trimStartMs,omitempty"`
 	TrimEndMs           int64          `json:"trimEndMs,omitempty"`

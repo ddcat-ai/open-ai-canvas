@@ -96,6 +96,7 @@ func (s *Service) directShopClip(ctx context.Context, userID, projectID string, 
 		return err
 	}
 	plan.Transcript = cues
+	plan.ASRWordTimes = nil
 	plan.Director.CategoryID, plan.Director.CategoryPath = knowledge.CategoryID, knowledge.CategoryPath
 	plan.Director.KnowledgeIDs, plan.Director.KnowledgeDigest = knowledge.MatchedIDs, knowledge.Digest
 	plan.Director.Summary, plan.Director.CaptionMaxChars = shopClipDirectionSummary(result, ignoredCorrections), result.CaptionMaxChars
@@ -144,7 +145,7 @@ func applyShopClipDirection(plan ShopClipPlan, result shopClipDirectorResult) ([
 		}
 		seen[fix.Index] = true
 		original, next := []rune(cues[fix.Index].Text), []rune(strings.TrimSpace(fix.Text))
-		if len(next) == 0 || len(next) > 80 || plan.ReferenceText == "" || !strings.Contains(plan.ReferenceText, string(next)) || shopClipSpeechContent(string(original)) != shopClipSpeechContent(string(next)) {
+		if len(next) == 0 || len(next) > shopClipCaptionMaxRunes || strings.ContainsRune(shopClipStops, next[0]) || plan.ReferenceText == "" || !strings.Contains(plan.ReferenceText, string(next)) || shopClipSpeechContent(string(original)) != shopClipSpeechContent(string(next)) {
 			// Model edits are optional suggestions, never authority over source
 			// speech. Keep this original cue and continue safe segmentation.
 			ignoredCorrections++
@@ -153,27 +154,13 @@ func applyShopClipDirection(plan ShopClipPlan, result shopClipDirectorResult) ([
 		cues[fix.Index].Text = string(next)
 	}
 	out := make([]ShopClipCue, 0, len(cues))
-	for _, cue := range cues {
-		parts, err := splitShopClipCaptionColumns(cue.Text, result.CaptionMaxChars*2)
+	for i, cue := range cues {
+		lines, err := layoutShopClipCue(cue, plan.ASRWordTimes[i], nil, plan.ASRHotwords, result.CaptionMaxChars*2)
 		if err != nil {
 			return nil, 0, err
 		}
-		// Preserve the original cue when splitting would create unreadable flashes.
-		if len(parts) < 2 || cue.EndMs-cue.StartMs < int64(len(parts))*400 {
-			out = append(out, cue)
-			continue
-		}
-		total, used := 0, 0
-		for _, part := range parts {
-			total += utf8.RuneCountInString(part)
-		}
-		cursor := cue.StartMs
-		span := cue.EndMs - cue.StartMs - int64(len(parts))*400
-		for i, part := range parts {
-			used += utf8.RuneCountInString(part)
-			end := cue.StartMs + int64(i+1)*400 + span*int64(used)/int64(total)
-			out = append(out, ShopClipCue{StartMs: cursor, EndMs: end, Text: strings.TrimSpace(part)})
-			cursor = end
+		for _, line := range lines {
+			out = append(out, line.ShopClipCue)
 		}
 	}
 	if len(out) > shopClipCaptionMaxCues {

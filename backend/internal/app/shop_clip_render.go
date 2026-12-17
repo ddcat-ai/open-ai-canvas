@@ -417,5 +417,5 @@ func shopClipASS(mode string, plan ShopClipPlan, width, height int) (string, err
 		size := max(20, min(height/8, int(float64(width)*0.9/float64(max(4, len([]rune(text)))))))
 		return fmt.Sprintf("[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, Bold, BorderStyle, Outline, Alignment, MarginL, MarginR, MarginV\nStyle: Behind,%s,%d,&H00FFFFFF,&H00111111,-1,1,2,%d,20,20,%d\n\n[Events]\nFormat: Layer, Start, End, Style, Text\nDialogue: 0,0:00:00.00,%s,Behind,%s\n", width, height, family, size, alignment, max(20, height/8), viralASSTime(plan.DurationMs), escapeViralASS(text)), nil
 	}
-	return shopClipStyledCaptionASS(captions, width, height, visual, template.Preview)
+	return shopClipStyledCaptionASS(captions, width, height, visual, template.Preview, plan.ASRHotwords...)
 }

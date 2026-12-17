@@ -29,9 +29,75 @@ describe("workspace route loading", () => {
         }
         expect(modules).toContain('projectDetail: preloadableLazy(() => import("@/pages/projects/detail"))');
         expect(modules).toContain('slug === "projects" && segments.length > 1');
-        expect(navigation).toContain("onPointerEnter={() => preloadWorkspaceRoute(linkTo)}");
+        // A stationary pointer can land on a different link when the canvas menu disappears.
+        expect(navigation).not.toContain("onPointerEnter={() => preloadWorkspaceRoute(linkTo)}");
+        expect(navigation).toContain("onPointerMove=");
         expect(navigation).toContain("onPointerDown={() => preloadWorkspaceRoute(linkTo)}");
         expect(navigation).toContain("onFocus={() => preloadWorkspaceRoute(linkTo)}");
+    });
+
+    test("warms both creative canvas exits, without preloading personal pages in commerce or teams", () => {
+        const menu = source("../src/pages/canvas/canvas-project-top-bar.tsx");
+        expect(menu).toContain("workspaceRoutePages.create.preload");
+        expect(menu).toContain("workspaceRoutePages.canvas.preload");
+        expect(menu).toMatch(/!isCommerce && !workspaceTeamId|isCommerce \|\| workspaceTeamId/);
+    });
+
+    test("uses the canvas page query for a signed-in user's first page on navigation intent", () => {
+        const menu = source("../src/pages/canvas/canvas-project-top-bar.tsx");
+        const page = source("../src/pages/canvas/index.tsx");
+        expect(menu).toContain("preloadCreationSidebarHistory");
+        expect(menu).toContain("prefetchInfiniteQuery(canvasLibraryQueryOptions(");
+        expect(menu).toContain("await workspaceRoutePages.canvas.preload()");
+        expect(menu).not.toContain('await import("@/pages/canvas")');
+        expect(page).toContain("...canvasLibraryQueryOptions(userId, projectFilter, sort, debouncedKeyword)");
+        expect(page).toContain('["canvas-library", userId, projectFilter, sort, debouncedKeyword]');
+        expect(page).toContain("if (userId) return []");
+    });
+
+    test("shows canvas exit destinations without waiting for staggered entry effects", () => {
+        const menu = source("../src/pages/canvas/canvas-project-top-bar.tsx");
+        const nav = source("../src/components/layout/workspace-sidebar-nav.tsx");
+        const page = source("../src/pages/canvas/index.tsx");
+        expect(menu).toContain("fromCanvasEditor: true");
+        expect(nav).toContain("[&_.app-workspace-nav-link]:!animate-none");
+        expect(page).toContain("[&_.canvas-collection-card]:!animate-none");
+    });
+
+    test("renders cached canvas rows before requesting another server page", () => {
+        const page = source("../src/pages/canvas/index.tsx");
+        const observer = page.slice(page.indexOf("const node = loadMoreRef.current"), page.indexOf("const associateSelected"));
+        expect(observer).toContain("hasMoreCards");
+        expect(observer.indexOf("setLoadedProjectCount")).toBeLessThan(observer.indexOf("libraryQuery.fetchNextPage()"));
+        expect(page).toContain("pageSize: 40");
+        expect(page).toContain("const selectedProjects = projects.filter(");
+    });
+
+    test("avoids mounting home suggestions and offscreen inspiration contents with the returning composer", () => {
+        const page = source("../src/pages/create/index.tsx");
+        expect(page).toMatch(/<CreationHomeSections>\s*\{!workspaceTeamId && \(\s*<CreationEmptySuggest/);
+        const gallery = source("../src/pages/inspirations/index.tsx");
+        expect(gallery).toContain("[&_.inspiration-card]:[content-visibility:auto]");
+        expect(gallery).toContain("aria-busy={count < children.length}");
+        expect(gallery).toContain("pageSizeOptions={[30, 60, 90]}");
+        expect(page.indexOf("<CreationHomeSections>")).toBeGreaterThan(page.indexOf("<CreationModeCard"));
+    });
+
+    test("does not measure shared layout for highlights mounted on a canvas exit", () => {
+        const navigation = source("../src/components/layout/workspace-sidebar-nav.tsx");
+        const home = source("../src/pages/create/creation-workspace.tsx");
+        expect(navigation).not.toContain('layoutId="workspace-nav-active-pill"');
+        expect(home).not.toContain('layoutId="creation-mode-pill-indicator"');
+        expect(navigation).toContain("app-workspace-nav-active-pill");
+        expect(home).toContain("creation-mode-pill-indicator");
+    });
+
+    test("defers history and project dialogs until first use without dropping their close transition", () => {
+        const create = source("../src/pages/create/index.tsx");
+        const canvas = source("../src/pages/canvas/index.tsx");
+        expect(create).toMatch(/historyOpen !== undefined \? \(\s*<CreationHistoryDrawer/);
+        expect(canvas).toContain("historyOpen !== undefined ? <CanvasHistoryDrawer");
+        expect(canvas).toMatch(/associationOpen !== undefined \? \(\s*<Modal/);
     });
 
     test("renders preloaded workspace pages without suspending the layout", async () => {

@@ -1,10 +1,9 @@
 import type { CanvasFaceBox } from "./canvas-emotion";
 
-type DetectFaceResponse = {
+export type CanvasFaceContour = { x: number; y: number }[];
+
+export type DetectFaceResponse = Partial<CanvasFaceDetectionResult> & {
     id: number;
-    faces?: CanvasFaceBox[];
-    imageWidth?: number;
-    imageHeight?: number;
     error?: string;
 };
 
@@ -16,6 +15,7 @@ type PendingRequest = {
 
 export type CanvasFaceDetectionResult = {
     faces: CanvasFaceBox[];
+    contours?: CanvasFaceContour[];
     imageWidth: number;
     imageHeight: number;
 };
@@ -55,7 +55,20 @@ export async function detectCanvasFaces(dataUrl: string, signal?: AbortSignal): 
     // 画布 <img> 可能缓存了不带 CORS 头的响应，跳过 HTTP 缓存重新读取。
     const response = await fetch(dataUrl, { signal, cache: "no-store" });
     if (!response.ok) throw new Error("无法读取源图片，请重新上传后再试");
-    const image = await createImageBitmap(await response.blob());
+    return detectBitmap(await createImageBitmap(await response.blob()), false, signal);
+}
+
+export async function detectCanvasFaceContours(source: ImageBitmap, signal?: AbortSignal): Promise<CanvasFaceContour[]> {
+    if (signal?.aborted) throw abortError();
+    // 转移缩略副本，主线程仍持有原始分辨率的位图用于裁剪。
+    const scale = Math.min(1, 1536 / Math.max(source.width, source.height));
+    const image = await createImageBitmap(source, { resizeWidth: Math.max(1, Math.round(source.width * scale)), resizeHeight: Math.max(1, Math.round(source.height * scale)) });
+    const result = await detectBitmap(image, true, signal);
+    if (!result.contours) throw new Error("未返回人脸轮廓，请重试");
+    return result.contours;
+}
+
+function detectBitmap(image: ImageBitmap, contours: boolean, signal?: AbortSignal): Promise<CanvasFaceDetectionResult> {
     // 解码不支持 AbortSignal；取消发生在解码期间时，位图仍由主线程负责释放。
     if (signal?.aborted) {
         image.close();
@@ -89,7 +102,7 @@ export async function detectCanvasFaces(dataUrl: string, signal?: AbortSignal): 
             return;
         }
         try {
-            worker.postMessage({ id, image }, [image]);
+            worker.postMessage({ id, image, contours }, [image]);
             transferred = true;
         } catch (error) {
             pendingRequests.delete(id);
@@ -113,7 +126,7 @@ function getDetectorWorker() {
         pendingRequests.delete(event.data.id);
         request.cleanup();
         if (event.data.error) request.reject(new Error(event.data.error));
-        else request.resolve({ faces: event.data.faces || [], imageWidth: event.data.imageWidth || 0, imageHeight: event.data.imageHeight || 0 });
+        else request.resolve({ faces: event.data.faces || [], contours: event.data.contours, imageWidth: event.data.imageWidth || 0, imageHeight: event.data.imageHeight || 0 });
         scheduleIdleRelease(worker);
     };
     const fail = (message: string) => {

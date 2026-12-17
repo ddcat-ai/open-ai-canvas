@@ -44,10 +44,20 @@ export function AgentAvatarVideo({
         let disposed = false;
         let canvasBusy = false;
         let lastFrameTime = -1;
+        let maxSide = 320;
+        const sizeObserver =
+            typeof ResizeObserver === "undefined"
+                ? null
+                : new ResizeObserver(([entry]) => {
+                      const { width, height } = entry.contentRect;
+                      const pixels = Math.ceil(Math.max(width, height) * window.devicePixelRatio);
+                      if (pixels > 0) maxSide = Math.min(320, pixels);
+                  });
+        sizeObserver?.observe(canvas);
         const drawFrame = () => {
             if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.videoWidth <= 0 || video.videoHeight <= 0 || video.currentTime === lastFrameTime) return;
             lastFrameTime = video.currentTime;
-            const scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight));
+            const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
             const width = Math.max(1, Math.round(video.videoWidth * scale));
             const height = Math.max(1, Math.round(video.videoHeight * scale));
             if (canvas.width !== width || canvas.height !== height) {
@@ -116,6 +126,7 @@ export function AgentAvatarVideo({
         return () => {
             disposed = true;
             cancelFrame();
+            sizeObserver?.disconnect();
             stopObserving?.();
             document.removeEventListener("visibilitychange", updatePlayback);
         };

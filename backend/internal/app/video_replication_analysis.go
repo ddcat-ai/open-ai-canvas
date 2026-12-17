@@ -137,10 +137,16 @@ func (s *Service) startVideoReplicationAnalysis(userID, projectID string, startV
 	if err != nil {
 		return nil, err
 	}
-	if missing := videoReplicationRequirement(project.VideoType, videoReplicationParameters(project), assets); missing != "" {
+	params := videoReplicationParameters(project)
+	if missing := videoReplicationRequirement(project.VideoType, params, assets); missing != "" {
 		return nil, BadAuthRequest(missing)
 	}
-	params := videoReplicationParameters(project)
+	// 单独调用 /analyze 时没有经过一键启动的素材校验。
+	if startValues == nil {
+		if _, err := s.videoReplicationFaceAssets(project, params, assets); err != nil {
+			return nil, err
+		}
+	}
 	if params.Viral == nil {
 		s.applyVideoReplicationModelLimits(userID, &params)
 		if params.ReplaceMode != "" && !params.Dance && params.ReferenceMode == "first_frame" {
@@ -352,7 +358,11 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 		return nil, nil, err
 	}
 	params := videoReplicationParameters(project)
-	views := videoReplicationAssetViews(assets)
+	modelAssets, err := s.videoReplicationFaceAssets(project, params, assets)
+	if err != nil {
+		return nil, nil, err
+	}
+	views := videoReplicationAssetViews(modelAssets)
 	setting, err := s.videoReplicationSetting()
 	if err != nil {
 		return nil, nil, err
@@ -365,6 +375,7 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 		case model.VideoReplicationAssetProductImage, model.VideoReplicationAssetApparelImage, model.VideoReplicationAssetProductDetailImage, model.VideoReplicationAssetPackagingImage:
 			products = append(products, view)
 		case model.VideoReplicationAssetModelImage, model.VideoReplicationAssetFaceImage:
+			view.whiteFaceReference = project.VideoType == VideoReplicationTypeFace && view.Category == model.VideoReplicationAssetFaceImage
 			models = append(models, view)
 		case model.VideoReplicationAssetBackgroundImage:
 			backgrounds = append(backgrounds, view)
@@ -580,6 +591,11 @@ func (s *Service) analyzeVideoReplicationBase(ctx context.Context, userID, proje
 		analysis.Model = profileAnalysis.Model
 		analysis.Background = profileAnalysis.Background
 		analysis.Materials = profileAnalysis.Materials
+		for _, photo := range models {
+			if photo.whiteFaceReference {
+				analysis.FaceReferenceResourceIDs = append(analysis.FaceReferenceResourceIDs, photo.ResourceID)
+			}
+		}
 		if len(products) > 0 && analysis.Product == nil {
 			return nil, nil, BadAuthRequest("未能从商品主图中确认商品本体，请补充清晰的实物图。包装图和参数表会分别使用。")
 		}
@@ -802,6 +818,24 @@ func videoReplicationRatioName(width, height int) string {
 	return best
 }
 
+func videoReplicationMaterialPrompt(item VideoReplicationAssetView, productName string) string {
+	if item.whiteFaceReference {
+		return `本张是换脸专用的白底人脸参考。只描述可见的五官、脸型和肤色。白色是裁剪底色，忽略发型、服装、环境、光线及图中文字。看不清的细节不推测。
+只输出 JSON {"model":{"appearance":"可见的面部特征","consistency":"不同角度下需保持一致的面部特征"}}`
+	}
+	prompt := fmt.Sprintf(`附带图片依次是：%s。商品图片是同一商品的不同角度/细节/场景；服饰图片是要换穿的服装；模特图片与人脸照片是同一人物形象的参考。
+请输出 JSON：
+{"product":{"category":"品类","appearance":"整体外观","structure":"结构与形态","colors":"主色与配色","material":"材质质感","details":"必须保留的细节（logo 位置、纹理、按钮、包装文字区域等）","sellingPoints":["可视化卖点"],"deliveryTone":"根据这件新商品选择自然的口语情绪、重音与停顿，例如食品的品尝分享或服饰的试穿讲解；这是表演建议，不推断功效或成分"},
+"model":{"appearance":"外观气质","hair":"发型发色","outfit":"服装","framing":"照片中呈现的身体范围（正面/侧面/半身/全身）","consistency":"生成时需保持一致的要点"}}
+没有商品图片时 product 为 null；没有模特图片时 model 为 null。`, item.Label+"（"+item.Category+"）")
+	prompt += "\n本次只读取这一张素材，请同时记录用户所选的素材用途及图中实际可见内容。细节/参数/包装图描述可见资料，不把包装当成商品。商品图中的纸箱、桌面、背景和环境光晕/投影不属于商品本体，请勿写进商品外观或发光属性。背景图请输出 background 对象（environment、perspective、lighting、ground、occlusion、people、consistency），说明环境、透视、光向、地面、遮挡及需要排除的人物；不要将背景中的人物当作人物参考。看不清的细节明确写无法判断，不补造。"
+	prompt += "\n" + replicationMaterialInstructions(item.Category)
+	if productName != "" && item.Category == model.VideoReplicationAssetProductImage {
+		prompt += "\n" + videoReplicationProductNameRule(productName)
+	}
+	return prompt
+}
+
 func (s *Service) profileVideoReplicationMaterial(ctx context.Context, cfg ecommerceProviderConfig, userID, projectID string, analysis *VideoReplicationAnalysis, item VideoReplicationAssetView, productName string) error {
 	if cfg.TextProvider != nil && cfg.TextProvider.CapabilityConfig != nil && cfg.TextProvider.CapabilityConfig.Text != nil && cfg.TextProvider.CapabilityConfig.Text.References.MaxImages < 1 {
 		return BadAuthRequest("当前理解模型不支持图片，请在后台配置支持素材图片的模型")
@@ -811,18 +845,9 @@ func (s *Service) profileVideoReplicationMaterial(ctx context.Context, cfg ecomm
 		return fmt.Errorf("%s：%w", item.Label, err)
 	}
 	system := "你是电商视觉策划。只描述图片中可见的外观信息，输出严格 JSON。不识别、不猜测真实人物身份、姓名、年龄或民族。"
-	prompt := fmt.Sprintf(`附带图片依次是：%s。商品图片是同一商品的不同角度/细节/场景；服饰图片是要换穿的服装；模特图片与人脸照片是同一人物形象的参考。
-请输出 JSON：
-{"product":{"category":"品类","appearance":"整体外观","structure":"结构与形态","colors":"主色与配色","material":"材质质感","details":"必须保留的细节（logo 位置、纹理、按钮、包装文字区域等）","sellingPoints":["可视化卖点"],"deliveryTone":"根据这件新商品选择自然的口语情绪、重音与停顿，例如食品的品尝分享或服饰的试穿讲解；这是表演建议，不推断功效或成分"},
-"model":{"appearance":"外观气质","hair":"发型发色","outfit":"服装","framing":"照片中呈现的身体范围（正面/侧面/半身/全身）","consistency":"生成时需保持一致的要点"}}
-没有商品图片时 product 为 null；没有模特图片时 model 为 null。`, item.Label+"（"+item.Category+"）")
-	prompt += "\n本次只读取这一张素材，请同时记录用户所选的素材用途及图中实际可见内容。细节/参数/包装图描述可见资料，不把包装当成商品。商品图中的纸箱、桌面、背景和环境光晕/投影不属于商品本体，请勿写进商品外观或发光属性。背景图请输出 background 对象（environment、perspective、lighting、ground、occlusion、people、consistency），说明环境、透视、光向、地面、遮挡及需要排除的人物；不要将背景中的人物当作人物参考。看不清的细节明确写无法判断，不补造。"
-	prompt += "\n" + replicationMaterialInstructions(item.Category)
+	prompt := videoReplicationMaterialPrompt(item, productName)
 	cfg.TextThinkingLevel = ThinkingLevelOff
 	cfg.TextOutputTokens = 1400
-	if productName != "" && item.Category == model.VideoReplicationAssetProductImage {
-		prompt += "\n" + videoReplicationProductNameRule(productName)
-	}
 	var result struct {
 		Product    map[string]any `json:"product"`
 		Model      map[string]any `json:"model"`

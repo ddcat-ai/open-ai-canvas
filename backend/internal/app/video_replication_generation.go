@@ -225,6 +225,10 @@ func (s *Service) submitVideoReplication(project *model.VideoReplicationProject,
 	if err != nil {
 		return 0, "", err
 	}
+	assets, err = s.videoReplicationFaceAssets(project, params, assets)
+	if err != nil {
+		return 0, "", err
+	}
 	referenceParams := params
 	if videoReplicationProductLocked(params) {
 		referenceParams = params

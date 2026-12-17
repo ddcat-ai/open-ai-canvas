@@ -37,6 +37,7 @@ export function useVideoEdit(scope: string) {
     const [templateId, setTemplateId] = useState("clean");
     const [visual, setVisual] = useState<ShopClipVisual>();
     const [referenceText, setReferenceText] = useState("");
+    const [asrHotwords, setASRHotwords] = useState<string[]>([]);
     const [reviewBeforeRender, setReviewBeforeRender] = useState(false);
     const [trimStartMs, setTrimStartMs] = useState(0);
     const [trimEndMs, setTrimEndMs] = useState(0);
@@ -108,6 +109,7 @@ export function useVideoEdit(scope: string) {
         setTemplateId(project.plan?.templateId || "clean");
         setVisual(project.plan?.visual);
         setReferenceText(project.plan?.referenceText || "");
+        setASRHotwords(project.plan?.asrHotwords || []);
         setReviewBeforeRender(project.plan?.autoRender === false);
         setTrimStartMs(project.plan?.trimStartMs || 0);
         setTrimEndMs(project.plan?.trimEndMs || 0);
@@ -256,6 +258,7 @@ export function useVideoEdit(scope: string) {
         setMusic(null);
         setTitle("");
         setReferenceText("");
+        setASRHotwords([]);
         setTrimStartMs(0);
         setTrimEndMs(0);
         setBehindText("");
@@ -263,6 +266,13 @@ export function useVideoEdit(scope: string) {
         setDirty(false);
         setError("");
         requestKeys.current.clear();
+    };
+    const replaceSource = (item: ClipMedia | null) => {
+        if (source && source.resourceId !== item?.resourceId) setASRHotwords([]);
+        setSource(item);
+        setSubjectBox(undefined);
+        setTrimStartMs(0);
+        setTrimEndMs(0);
     };
     const uploadFiles = async (files: File[], material = false) => {
         if (blocked || uploadController.current || !files.length) return;
@@ -286,10 +296,7 @@ export function useVideoEdit(scope: string) {
                 const item = { resourceId: resource.id, name: file.name, ...meta };
                 if (material) setMaterials((current) => [...current, item]);
                 else {
-                    setSource(item);
-                    setSubjectBox(undefined);
-                    setTrimStartMs(0);
-                    setTrimEndMs(0);
+                    replaceSource(item);
                 }
                 setSelectedId("");
                 setPlan(null);
@@ -327,10 +334,7 @@ export function useVideoEdit(scope: string) {
             if (!mounted.current || controller.signal.aborted) return;
             if (material) setMaterials(media);
             else {
-                setSource(media[0]);
-                setSubjectBox(undefined);
-                setTrimStartMs(0);
-                setTrimEndMs(0);
+                replaceSource(media[0]);
             }
             setPlan(null);
             setDirty(false);
@@ -395,6 +399,7 @@ export function useVideoEdit(scope: string) {
             templateId,
             visual: mode === "behind" ? undefined : visual,
             referenceText: referenceText.trim(),
+            asrHotwords: mode !== "behind" && asrHotwords.length ? asrHotwords : undefined,
             autoRender: !reviewBeforeRender,
             trimStartMs,
             trimEndMs,
@@ -402,7 +407,7 @@ export function useVideoEdit(scope: string) {
             musicVolume,
             ...(mode === "behind" ? { behindText, behindPosition, subjectBox } : {}),
         }),
-        [mode, source?.resourceId, materials, title, templateId, visual, referenceText, reviewBeforeRender, trimStartMs, trimEndMs, music?.resourceId, musicVolume, behindText, behindPosition, subjectBox],
+        [mode, source?.resourceId, materials, title, templateId, visual, referenceText, asrHotwords, reviewBeforeRender, trimStartMs, trimEndMs, music?.resourceId, musicVolume, behindText, behindPosition, subjectBox],
     );
     const trimError = source?.durationMs ? clipTrimError(trimStartMs, trimEndMs, source.durationMs) : "";
     const quoteInput = useMemo(() => (selected ? { projectId: selected.id } : createInput), [selected?.id, createInput]);
@@ -504,7 +509,7 @@ export function useVideoEdit(scope: string) {
         mode,
         chooseMode,
         source,
-        setSource,
+        setSource: replaceSource,
         materials,
         setMaterials,
         music,
@@ -535,8 +540,10 @@ export function useVideoEdit(scope: string) {
             setDirty(true);
         },
         referenceText,
-        setReferenceText: (value: string) => {
+        asrHotwords,
+        setReferenceText: (value: string, hotwords: string[] = []) => {
             setReferenceText(value);
+            setASRHotwords(hotwords);
             setDirty(true);
         },
         reviewBeforeRender,

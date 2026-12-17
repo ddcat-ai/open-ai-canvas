@@ -163,6 +163,7 @@ func TestShopClipQianwenASRChannel(t *testing.T) {
 		params := map[string]any{"format": "wav", "sample_rate": "16000"}
 		if f.calls.Load() == 1 {
 			params["language_hints"] = []any{"zh"}
+			params["vocabulary"] = map[string]any{"祺元": float64(4), "316L": float64(4)}
 		}
 		audio := map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": "data:audio/wav;base64," + base64.StdEncoding.EncodeToString(wav)}}
 		message := map[string]any{"role": "user", "content": []any{audio}}
@@ -190,7 +191,13 @@ func TestShopClipQianwenASRChannel(t *testing.T) {
 			http.Error(w, "private-upstream-error", http.StatusBadRequest)
 		}
 	})
-	transcribe, reason := s.shopClipTranscriberFor("owner")
+	plan, err := shopClipCreatePlan(ShopClipCreateRequest{
+		Title: "本次商品", Mode: "koubo", ReferenceText: "请勿整段发送给语音渠道", ASRHotwords: []string{" 祺元 ", "祺元", "316L"},
+	})
+	if err != nil || !reflect.DeepEqual(plan.ASRHotwords, []string{"祺元", "316L"}) {
+		t.Fatalf("hotwords %+v %v", plan.ASRHotwords, err)
+	}
+	transcribe, reason := s.shopClipTranscriberFor("owner", plan.ASRHotwords...)
 	if transcribe == nil {
 		t.Fatal(reason)
 	}

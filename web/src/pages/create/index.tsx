@@ -1,11 +1,11 @@
 import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
 import { captureSkillLibraryAccess, hasSkillLibraryAccess, isSkillLibraryAccessCurrent, useSkillLibraryAccess } from "@/lib/skill-access";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { App, Button, Spin } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { History, Maximize2, PenLine } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import type { AssetLibraryPickerItem } from "@/components/assets/asset-library-picker-modal";
@@ -105,6 +105,36 @@ import type { HomeHallMode } from "@/stores/use-user-store";
 const AssetLibraryPickerModal = lazy(() => import("@/components/assets/asset-library-picker-modal").then((module) => ({ default: module.AssetLibraryPickerModal })));
 const InspirationHall = lazy(() => import("@/pages/inspirations"));
 const DiscoverHall = lazy(() => import("@/pages/discover"));
+
+function useAfterFirstPaint(defer: boolean) {
+    const [ready, setReady] = useState(!defer);
+    useEffect(() => {
+        if (ready) return;
+        let frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(() => startTransition(() => setReady(true)));
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [ready]);
+    return ready;
+}
+
+function CreationHomeSections({ children }: { children: ReactNode }) {
+    const { state } = useLocation();
+    const ready = useAfterFirstPaint(Boolean(state?.fromCanvasEditor));
+    return ready ? children : null;
+}
+
+function CreationHomeHall({ children }: { children: ReactNode }) {
+    const { t } = useTranslation();
+    const ready = useAfterFirstPaint(true);
+    const loading = (
+        <div className="creation-hall-loading" role="status">
+            {t("create.page.hallLoading")}
+        </div>
+    );
+    return ready ? <Suspense fallback={loading}>{children}</Suspense> : loading;
+}
+
 const loadCreationRuntime = () => import("./creation-runtime");
 type CreationRuntime = Awaited<ReturnType<typeof loadCreationRuntime>>;
 
@@ -174,12 +204,15 @@ export default function CreatePage() {
     // 一次可选张数按账号同时任务数，硬上限仍为 15；每张图仍拆成独立任务提交。
     const imageBatchLimit = Math.min(15, useGenerationBatchLimit());
     const activeConversationScope = getActiveUserScope();
-    const initialConversationSnapshot = userSessionHydrated ? readCreationConversationSnapshot<CreationConversation>(activeConversationScope) : null;
-    const [conversations, setConversations] = useState<CreationConversation[]>(() => initialConversationSnapshot || []);
-    const conversationsRef = useRef<CreationConversation[]>(initialConversationSnapshot || []);
-    const [activeId, setActiveId] = useState(() => initialConversationSnapshot?.[0]?.id || "");
+    const [conversations, setConversations] = useState<CreationConversation[]>(() => {
+        const snapshot = userSessionHydrated ? readCreationConversationSnapshot<CreationConversation>(activeConversationScope) : null;
+        // 侧栏已读到空列表时可直接展示空会话，null 才表示还没有当前账号的快照。
+        if (!snapshot) return [];
+        return snapshot.length ? snapshot : [newConversation()];
+    });
+    const conversationsRef = useRef(conversations);
+    const [activeId, setActiveId] = useState(() => conversations[0]?.id || "");
     const activeIdRef = useRef(activeId);
-    const [hydrated, setHydrated] = useState(() => Boolean(initialConversationSnapshot?.length));
     const [conversationStorageReady, setConversationStorageReady] = useState(false);
     const [conversationStorageError, setConversationStorageError] = useState("");
     const [conversationLoadAttempt, setConversationLoadAttempt] = useState(0);
@@ -212,7 +245,7 @@ export default function CreatePage() {
 
     const effectiveHomeHallMode: HomeHallMode = userId ? storeHomeHallMode : publicHomeHall?.homeHallMode || storeHomeHallMode;
     const inspirationSourcesVisible = userId ? storeInspirationSourcesVisible : (publicHomeHall?.inspirationSourcesVisible ?? storeInspirationSourcesVisible);
-    const [conversationScope, setConversationScope] = useState<string | null>(() => (initialConversationSnapshot ? activeConversationScope : null));
+    const [conversationScope, setConversationScope] = useState<string | null>(() => (conversations.length ? activeConversationScope : null));
     const [mode, setMode] = useState<CreationComposerMode>(() => (workspaceTeamId ? "text" : initialComposerPreferences.mode || defaultCreationMode));
     const [prompt, setPrompt] = useState("");
     const [attachments, setAttachments] = useState<CreationAttachment[]>([]);
@@ -235,7 +268,7 @@ export default function CreatePage() {
     const [referenceReplacementBusy, setReferenceReplacementBusy] = useState(false);
     const [referenceDropBusy, setReferenceDropBusy] = useState(false);
     const referenceDropLock = useRef(false);
-    const [historyOpen, setHistoryOpen] = useState(false);
+    const [historyOpen, setHistoryOpen] = useState<boolean>();
     const { openAuth } = useAuthEntry();
     const [libraryOpen, setLibraryOpen] = useState(false);
     const requireCreationLogin = useCallback(() => {
@@ -271,10 +304,12 @@ export default function CreatePage() {
     promptRef.current = prompt;
     attachmentsRef.current = attachments;
 
-    const activeConversation = useMemo(() => (conversationScope === activeConversationScope ? conversations.find((item) => item.id === activeId) || conversations[0] : undefined), [activeConversationScope, activeId, conversationScope, conversations]);
+    // 同账号的快照可以直接显示。历史写入和任务恢复仍须等待本地存储读取完成。
+    const hydrated = userSessionHydrated && conversationScope === activeConversationScope;
+    const activeConversation = useMemo(() => (hydrated ? conversations.find((item) => item.id === activeId) || conversations[0] : undefined), [activeId, hydrated, conversations]);
     const historyConversations = useMemo(
-        () => conversations.filter((conversation) => conversation.id === activeId || conversation.messages.length > 0).sort((left, right) => conversationTimestamp(right.updatedAt) - conversationTimestamp(left.updatedAt)),
-        [activeId, conversations],
+        () => historyOpen === undefined ? [] : conversations.filter((conversation) => conversation.id === activeId || conversation.messages.length > 0).sort((left, right) => conversationTimestamp(right.updatedAt) - conversationTimestamp(left.updatedAt)),
+        [activeId, conversations, historyOpen],
     );
     const preferredModel = mode === "text" ? config.textModel : mode === "image" ? config.imageModel : config.videoModel;
     const hasPrompt = Boolean(prompt.trim());
@@ -441,7 +476,6 @@ export default function CreatePage() {
         const storage = localForageStorageForScope(scope);
         setConversationStorageReady(false);
         setConversationStorageError("");
-        setHydrated(false);
         const display = (items: CreationConversation[]) => {
             if (!active()) return;
             const next = items.length ? items.map((item) => ({ ...item, messages: item.messages.map(restoreHistoryMedia) })) : [newConversation()];
@@ -474,7 +508,6 @@ export default function CreatePage() {
                 if (!active()) return;
                 display(items);
                 setConversationStorageReady(true);
-                setHydrated(true);
                 void session.sync();
             })
             .catch((error: unknown) => {
@@ -520,13 +553,13 @@ export default function CreatePage() {
 
     useEffect(() => {
         conversationsRef.current = conversations;
-        if (!userSessionHydrated || !hydrated || !conversationStorageReady || conversationScope !== getActiveUserScope()) return;
+        if (!hydrated || !conversationStorageReady || conversationScope !== getActiveUserScope()) return;
         writeCreationConversationSnapshot(conversationScope, conversations);
         if (remoteHistorySnapshots.current.has(conversations)) return;
         void saveConversationHistory(conversations).catch((error) => {
             setHistorySync({ phase: "error", message: error instanceof Error ? error.message : "本地缓存写入失败" });
         });
-    }, [conversations, conversationScope, hydrated, userSessionHydrated]);
+    }, [conversations, conversationScope, hydrated, conversationStorageReady]);
 
     useEffect(
         () => () => {
@@ -642,7 +675,7 @@ export default function CreatePage() {
     );
 
     useEffect(() => {
-        if (!hydrated || !recoveryTaskKey || !pendingTaskIds.length) return;
+        if (!hydrated || !conversationStorageReady || !recoveryTaskKey || !pendingTaskIds.length) return;
         // 当前页面主动提交的任务由 submit 自己等待并收尾；恢复监听只接管刷新前遗留、或 submit 交接过来的任务，避免同一任务被双重轮询。
         const recoverableTaskIds = pendingTaskIds.filter((id) => !activeGenerationTaskIdsRef.current.has(id));
         if (!recoverableTaskIds.length) return;
@@ -681,7 +714,7 @@ export default function CreatePage() {
             observationController.abort();
             unsubscribe();
         };
-    }, [applyCreationTaskSnapshots, hydrated, recoveryTaskKey, toast]);
+    }, [applyCreationTaskSnapshots, hydrated, conversationStorageReady, recoveryTaskKey, toast]);
 
     useEffect(() => {
         const remountRecovery = () => {
@@ -1403,7 +1436,7 @@ export default function CreatePage() {
         setPrompt("");
         setAttachments([]);
         setDraftReferences([]);
-        setHistoryOpen(false);
+        if (historyOpen) setHistoryOpen(false);
         return next.id;
     };
 
@@ -1459,12 +1492,12 @@ export default function CreatePage() {
         setPrompt("");
         setAttachments([]);
         setDraftReferences([]);
-        setHistoryOpen(false);
+        if (historyOpen) setHistoryOpen(false);
     };
 
     const selectConversationRoute = useCreationConversationRoute({
         scope: activeConversationScope,
-        ready: userSessionHydrated && hydrated && conversationStorageReady && conversationScope === activeConversationScope,
+        ready: hydrated && conversationStorageReady,
         activeId,
         canSelect: !busy && !openingCanvas,
         ids: conversations.map((conversation) => conversation.id),
@@ -1613,7 +1646,7 @@ export default function CreatePage() {
         restoreMessageDraft(previous);
     };
 
-    if ((!hydrated || !activeConversation) && conversationStorageError) {
+    if (!activeConversation && conversationStorageError) {
         return (
             <div className="grid h-full place-items-center">
                 <div className="text-center">
@@ -1632,7 +1665,7 @@ export default function CreatePage() {
             </div>
         );
     }
-    if (!hydrated || !activeConversation)
+    if (!activeConversation)
         return (
             <div className="grid h-full place-items-center">
                 <Spin />
@@ -1723,6 +1756,10 @@ export default function CreatePage() {
         composerFocusRef,
         onPromptFocus: loadAddedSkills,
         onSubmit: () => {
+            if (!conversationStorageReady) {
+                toast.info(conversationStorageError || "创作记录加载中，请稍后再试");
+                return;
+            }
             if (prompt.trim() && !busy && !referenceReplacementBusy) trackSiteTrafficAction(mode === "text" ? "creation_submit_text" : mode === "image" ? "creation_submit_image" : "creation_submit_video");
             void submit();
         },
@@ -1730,7 +1767,7 @@ export default function CreatePage() {
 
     const showHistorySyncBanner = historySync.phase === "error" || historySync.phase === "conflict" || Boolean(historySync.unresolvedCount) || Boolean(historySync.message);
     const historyTrigger = (
-        <button type="button" className="creation-history-entry" aria-label={t("create.page.viewHistory")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}>
+        <button type="button" className="creation-history-entry" aria-label={t("create.page.viewHistory")} aria-expanded={Boolean(historyOpen)} disabled={!conversationStorageReady} onClick={() => setHistoryOpen(true)}>
             <History aria-hidden="true" />
             <span>{t("create.history.title")}</span>
         </button>
@@ -1823,67 +1860,65 @@ export default function CreatePage() {
                                     </CreationModeCard>
                                 </div>
                             </section>
-                            {!workspaceTeamId && (
-                                <CreationEmptySuggest
-                                    onStartPrompt={startPrompt}
-                                    onRequireLogin={() => openAuth()}
-                                    onOpenLibrary={() => {
-                                        if (!requireCreationLogin()) return;
-                                        setAgentMode(false);
-                                        selectMode("image");
-                                        setLibraryOpen(true);
-                                    }}
-                                />
-                            )}
-                            {!workspaceTeamId && effectiveHomeHallMode === "both" ? (
-                                <div className="mx-auto mt-8 flex w-[min(1180px,100%)] items-center justify-between gap-3">
-                                    <SegmentedControl
-                                        ariaLabel="切换发现广场与灵感大厅"
-                                        value={bothActiveHall}
-                                        onChange={(value) => setBothActiveHall(value as "discover" | "inspirations")}
-                                        options={[
-                                            { label: "发现广场 · 画布模板", value: "discover" },
-                                            { label: "灵感大厅 · 提示词库", value: "inspirations" },
-                                        ]}
+                            <CreationHomeSections>
+                                {!workspaceTeamId && (
+                                    <CreationEmptySuggest
+                                        onStartPrompt={startPrompt}
+                                        onRequireLogin={() => openAuth()}
+                                        onOpenLibrary={() => {
+                                            if (!requireCreationLogin()) return;
+                                            setAgentMode(false);
+                                            selectMode("image");
+                                            setLibraryOpen(true);
+                                        }}
                                     />
-                                </div>
-                            ) : null}
-                            <Suspense
-                                fallback={
-                                    <div className="creation-hall-loading" role="status">
-                                        {t("create.page.hallLoading")}
+                                )}
+                                {!workspaceTeamId && effectiveHomeHallMode === "both" ? (
+                                    <div className="mx-auto mt-8 flex w-[min(1180px,100%)] items-center justify-between gap-3">
+                                        <SegmentedControl
+                                            ariaLabel="切换发现广场与灵感大厅"
+                                            value={bothActiveHall}
+                                            onChange={(value) => setBothActiveHall(value as "discover" | "inspirations")}
+                                            options={[
+                                                { label: "发现广场 · 画布模板", value: "discover" },
+                                                { label: "灵感大厅 · 提示词库", value: "inspirations" },
+                                            ]}
+                                        />
                                     </div>
-                                }
-                            >
-                                {!workspaceTeamId && (effectiveHomeHallMode === "discover" || (effectiveHomeHallMode === "both" && bothActiveHall === "discover")) ? <DiscoverHall /> : null}
-                                {!workspaceTeamId && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
-                                    <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />
                                 ) : null}
-                            </Suspense>
-                            {inspirationSourcesVisible && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
-                                <div className="creation-source-notice">
-                                    <details>
-                                        <summary>{t("create.page.sourcesSummary")}</summary>
-                                        {declaredInspirationSources().map((source) => (
-                                            <p key={source.name ?? source.label}>
-                                                {source.notice}
-                                                {source.repository ? (
-                                                    <>
-                                                        {" "}
-                                                        <a href={source.repository} target="_blank" rel="noreferrer">
-                                                            {source.name} · {source.license}
-                                                        </a>
-                                                    </>
-                                                ) : null}
-                                            </p>
-                                        ))}
-                                    </details>
-                                </div>
-                            ) : null}
+                                {!workspaceTeamId && (
+                                    <CreationHomeHall>
+                                        {effectiveHomeHallMode === "discover" || (effectiveHomeHallMode === "both" && bothActiveHall === "discover") ? <DiscoverHall /> : null}
+                                        {effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations") ? (
+                                            <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />
+                                        ) : null}
+                                    </CreationHomeHall>
+                                )}
+                                {inspirationSourcesVisible && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
+                                    <div className="creation-source-notice">
+                                        <details>
+                                            <summary>{t("create.page.sourcesSummary")}</summary>
+                                            {declaredInspirationSources().map((source) => (
+                                                <p key={source.name ?? source.label}>
+                                                    {source.notice}
+                                                    {source.repository ? (
+                                                        <>
+                                                            {" "}
+                                                            <a href={source.repository} target="_blank" rel="noreferrer">
+                                                                {source.name} · {source.license}
+                                                            </a>
+                                                        </>
+                                                    ) : null}
+                                                </p>
+                                            ))}
+                                        </details>
+                                    </div>
+                                ) : null}
+                            </CreationHomeSections>
                         </main>
                     </>
                 ) : (
-                    <div className="creation-thread-workbench">
+                    <div className="creation-thread-workbench" inert={!conversationStorageReady}>
                         <CreationWorkspaceToolbar
                             onNewConversation={startNewConversationFromHistory}
                             onOpenHistory={() => setHistoryOpen(true)}
@@ -1929,16 +1964,18 @@ export default function CreatePage() {
                     </div>
                 )}
             </div>
-            <CreationHistoryDrawer
-                open={historyOpen}
-                conversations={historyConversations}
-                activeId={activeConversation.id}
-                onNew={startNewConversationFromHistory}
-                onClose={() => setHistoryOpen(false)}
-                onSelect={selectConversationFromHistory}
-                onDelete={confirmDeleteConversation}
-                onRename={renameConversationTitle}
-            />
+            {historyOpen !== undefined ? (
+                <CreationHistoryDrawer
+                    open={historyOpen && conversationStorageReady}
+                    conversations={historyConversations}
+                    activeId={activeConversation.id}
+                    onNew={startNewConversationFromHistory}
+                    onClose={() => setHistoryOpen(false)}
+                    onSelect={selectConversationFromHistory}
+                    onDelete={confirmDeleteConversation}
+                    onRename={renameConversationTitle}
+                />
+            ) : null}
             {libraryOpen ? (
                 <Suspense fallback={null}>
                     <AssetLibraryPickerModal

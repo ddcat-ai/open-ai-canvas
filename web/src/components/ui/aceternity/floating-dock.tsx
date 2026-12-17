@@ -338,10 +338,10 @@ function DockSwitch({ entry, compact, showLabel, nativeTitle, motionEnabled, por
                                 {checked ? (
                                     <motion.span
                                         aria-hidden
-                                        layoutId={`dock-switch-thumb-${entry.id}`}
+                                        layoutId={motionEnabled ? `dock-switch-thumb-${entry.id}` : undefined}
                                         layoutDependency={entry.value}
                                         className="aceternity-dock-switch-thumb pointer-events-none absolute inset-0 rounded-[var(--dock-item-radius)]"
-                                        transition={motionEnabled ? aceternityMotion.spring.dock : { duration: 0 }}
+                                        transition={motionEnabled ? aceternityMotion.spring.dock : undefined}
                                     />
                                 ) : null}
                                 <span className={cn("relative z-[1] grid shrink-0 place-items-center", compact ? "size-[15px]" : "size-4")}>{option.icon}</span>

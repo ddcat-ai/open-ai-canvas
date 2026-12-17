@@ -81,6 +81,8 @@ type VideoReplicationParameters struct {
 	Subtitles          bool   `json:"subtitles"`
 	// FaceConsent 是用户对人脸素材肖像授权的确认；人脸类型没有确认时拒绝生成。
 	FaceConsent bool `json:"faceConsent"`
+	// FaceReferenceIDs 仅在启动换脸时绑定，键为项目原照片资源 ID，值为白底副本资源 ID。
+	FaceReferenceIDs map[string]string `json:"faceReferenceIds,omitempty"`
 	// KeepOriginalAudio 为 true 时成片使用参考视频原音轨（音乐与节奏），适合舞蹈、卡点、BGM 视频。
 	KeepOriginalAudio bool `json:"keepOriginalAudio"`
 	// Auto / SegmentSeconds / AutoEstimate 由「一键生成」在服务端写入：分析完成后自动分段生成并合成，前端保存参数时不能改写。
@@ -283,6 +285,8 @@ type VideoReplicationAnalysis struct {
 	// RegionTarget 是识图模型对用户框选目标的描述；RegionFrameResourceID 是画好红框的那一帧。
 	RegionTarget          string `json:"regionTarget,omitempty"`
 	RegionFrameResourceID string `json:"regionFrameResourceId,omitempty"`
+	// 资源清理会扫描分析记录中的 ResourceIds，尚未生成分镜时也要保留分析所用的副本。
+	FaceReferenceResourceIDs []string `json:"faceReferenceResourceIds,omitempty"`
 	// Structure 是新旧商品的结构对齐结果（逐段动作改写），在分段规划时生成。
 	Structure *VideoReplicationStructure `json:"structure,omitempty"`
 }
@@ -374,8 +378,9 @@ type VideoReplicationStoryboard struct {
 
 type VideoReplicationAssetView struct {
 	model.VideoReplicationAsset
-	Label   string         `json:"label"`
-	Profile map[string]any `json:"profile,omitempty"`
+	Label              string         `json:"label"`
+	Profile            map[string]any `json:"profile,omitempty"`
+	whiteFaceReference bool
 }
 
 type VideoReplicationMention struct {
@@ -520,6 +525,10 @@ func applyVideoReplicationInput(project *model.VideoReplicationProject, input Vi
 		params.MaxVideoTasks = current.MaxVideoTasks
 		params.SubmissionID = current.SubmissionID
 		params.AutoScope = current.AutoScope
+		params.FaceReferenceIDs = nil
+		if params.ReplaceMode == VideoReplicationTypeFace {
+			params.FaceReferenceIDs = current.FaceReferenceIDs
+		}
 		// ViralSource 只由爆款策划提交生成时在服务端写入。
 		params.ViralSource = current.ViralSource
 		params.ViralReviewPlan = current.ViralReviewPlan

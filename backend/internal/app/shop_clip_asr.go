@@ -19,28 +19,28 @@ var (
 )
 
 // A dedicated clip recognizer must not change replication's existing ASR mode.
-func (s *Service) shopClipTranscriberFor(userID string) (videoReplicationTranscriber, string) {
+func (s *Service) shopClipTranscriberFor(userID string, hotwords ...string) (videoReplicationTranscriber, string) {
 	cfg, err := s.shopClipASRSetting()
 	if err != nil {
 		return nil, "剪辑语音识别配置读取失败，请联系管理员"
 	}
 	if cfg == nil {
-		return s.inheritedShopClipTranscriber(userID)
+		return s.inheritedShopClipTranscriber(userID, hotwords...)
 	}
 	provider, err := s.shopClipASRProvider(userID, cfg.ChannelModelID)
 	if err != nil {
 		return nil, "已选的剪辑语音识别模型不可用，请联系管理员检查模型和渠道权限"
 	}
-	return s.shopClipModelTranscriber(provider, cfg.Language), ""
+	return s.shopClipModelTranscriber(provider, cfg.Language, hotwords), ""
 }
 
-func (s *Service) shopClipModelTranscriber(provider providerConfig, language string) videoReplicationTranscriber {
+func (s *Service) shopClipModelTranscriber(provider providerConfig, language string, hotwords []string) videoReplicationTranscriber {
 	if language == "auto" {
 		language = ""
 	}
 	return func(ctx context.Context, wavPath string) ([]timelineTranscriptionSegment, string, error) {
 		if provider.InterfaceType == qianwenASRProtocol {
-			segments, err := s.transcribeClipQianwen(ctx, provider, wavPath, language)
+			segments, err := s.transcribeClipQianwen(ctx, provider, wavPath, language, hotwords)
 			return segments, "", err
 		}
 		raw, err := s.transcribeASRModel(ctx, provider, wavPath, language)
@@ -79,7 +79,7 @@ func decodeShopClipASR(raw []byte) ([]timelineTranscriptionSegment, string, erro
 	return segments, result.Language, nil
 }
 
-func (s *Service) inheritedShopClipTranscriber(userID string) (videoReplicationTranscriber, string) {
+func (s *Service) inheritedShopClipTranscriber(userID string, hotwords ...string) (videoReplicationTranscriber, string) {
 	if baseURL := strings.TrimSpace(os.Getenv(shopClipWhisperEnv)); baseURL != "" {
 		parsed, err := url.Parse(baseURL)
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
@@ -108,7 +108,7 @@ func (s *Service) inheritedShopClipTranscriber(userID string) (videoReplicationT
 		if err != nil || !s.shopClipASRSupported(cm) {
 			return nil, "请在智能剪辑设置中选择支持分段时间戳的 ASR 模型"
 		}
-		return s.shopClipModelTranscriber(provider, setting.ASR.Language), ""
+		return s.shopClipModelTranscriber(provider, setting.ASR.Language, hotwords), ""
 	}
 	if strings.TrimSpace(os.Getenv(whisperLangEnv)) == "" {
 		return nil, "请在智能剪辑设置中选择带时间戳的 ASR 模型"

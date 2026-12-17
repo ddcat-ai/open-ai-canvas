@@ -20,6 +20,10 @@ description: 信封、错误码与 OpenAPI
 | `PUT /api/ecommerce/clips/:id/plan` | 保存校对后的剪辑方案 |
 | `POST /api/ecommerce/clips/:id/render`、`retry`、`cancel` | 提交渲染、重试或取消同一项目 |
 
+口播、混剪和字幕项目在报价与创建时可以传入 `asrHotwords` 字符串数组，每个项目最多 20 个。中文或中英混合词不超过 15 个字符，纯 ASCII 词不超过 7 个空格分隔的片段且不超过 80 个字符。服务端去重后随原项目保存，创建后不能修改。字在人后模式无需语音识别，不接受热词。
+
+提交识别时，千问音频协议用本项目确认的词构造 `vocabulary`，不把整段参考文案作为词表转发。其他协议只在本地断句与排版使用热词。报价和编辑文案均不发起语音识别。自动编排期间，`asrWordTimes` 暂存字幕序号对应的词边界，供任务恢复使用。导演编排完成后清除，客户端不可改写。
+
 ### 剪辑语音识别模型
 
 仅管理员可访问以下接口。响应禁止缓存，保存和恢复操作写入管理员审计。源音频只在实际剪辑任务中发送给转写服务。
@@ -66,6 +70,8 @@ description: 信封、错误码与 OpenAPI
 登录用户打开解析弹窗时，`GET /api/shop/douyin/analysis-price` 返回 `data.hotAnalysisCredits`。用户确认后，`POST /api/shop/douyin/:board/:id/analyze?video=1&reportVersion=2&submissionId=...` 在 JSON 请求体中携带 `confirmedCredits`。服务端按当前设置核价，缺少确认价格或价格不一致时返回 409 和 `hot_analysis_price_changed`，不扣积分，客户端重新报价后由用户再次确认。付费解析先预扣，成功结算，失败退回。免费解析不创建计费订单。
 
 **做同款、视频复刻和剧本创作**
+
+电商单独换脸项目使用 `POST /api/video-replication/projects/:id/start`。首次和再次提交都需确认 `faceConsent`，在 `faceReferenceIds` 中传入原照片资源 ID 到白底副本资源 ID 的映射。项目 `face_image` 素材仍登记原图。客户端按原照片生成白底 PNG，通过现有资源接口上传，上传幂等键为 `video-face-white:v1:<原照片资源ID>`。服务端按当前用户及上传键校验副本归属、类型、状态和逐图对应关系。缺失或不匹配时拒绝启动，单独调用 `/analyze` 也需要项目已保存有效绑定。其他替换模式无需此映射。升级时需同步发布前后端和人脸轮廓模型静态文件。
 
 `POST /api/video-replication/projects/:id/start` 与 `POST /api/video-replication/projects/:id/analyze` 在 JSON 体中用 `maxAnalysisMicrocredits` 传递本次用户确认的分析或脚本费用上限。单位为微积分，1 积分等于 1,000,000 微积分。字段省略或为 0 时仅允许免费分析。视频生成预算仍由 `estimatedCredits` 和 `maxVideoTasks` 控制。
 

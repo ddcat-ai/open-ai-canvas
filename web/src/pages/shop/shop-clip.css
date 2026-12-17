@@ -812,6 +812,11 @@
     outline: 2px solid var(--ring);
     outline-offset: 3px;
 }
+.scl-reference-content {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
 .scl-reference-body {
     margin: 0 24px 24px;
     padding: 12px;
@@ -833,6 +838,35 @@
 }
 .scl-reference-body > div span:last-child {
     flex-shrink: 0;
+}
+.scl-hotwords {
+    display: grid;
+    gap: 8px;
+    margin: 0 24px 20px;
+    font-size: 13px;
+}
+.scl-hotwords-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.scl-hotwords-head label {
+    font-weight: 600;
+}
+.scl-hotwords-head button:disabled,
+.scl-hotwords .ant-input-clear-icon {
+    color: var(--ms-muted);
+}
+.scl-hotwords small,
+.scl-hotwords .ant-input-suffix {
+    color: var(--ms-muted);
+    font-size: 12px;
+    line-height: 1.55;
+}
+.scl-hotwords small[role="alert"] {
+    color: var(--destructive);
 }
 .scl-trim-body {
     padding: 0 24px 20px;
@@ -1475,7 +1509,8 @@
     .scl-dialog-footer {
         padding: 14px 16px;
     }
-    .scl-reference-body {
+    .scl-reference-body,
+    .scl-hotwords {
         margin: 0 16px 16px;
     }
     .scl-trim-body {

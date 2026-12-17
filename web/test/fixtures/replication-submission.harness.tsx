@@ -33,6 +33,11 @@ mock.module("@/stores/use-user-store", () => ({ useUserStore: (select: any) => s
 mock.module("@/lib/model-capabilities", () => ({ modelCapabilityConfigFor: () => ({ video: profile }), normalizeVideoValue: (_profile: any, value: any) => value }));
 mock.module("@/services/api/resources", () => ({ getResource: mock(), resourceFileUrl: (id: string) => `https://audit.invalid/${id}`, uploadResourceFile: mock() }));
 mock.module("@/services/api/request", () => ({ ApiError: class extends Error {} }));
+// SSR 没有相机和画布解码环境，在预处理边界提供白底副本，验证真实启动请求传递的映射。
+mock.module("@/pages/ecommerce/video/face-reference", () => ({
+    prepareVideoFaceReferences: async (params: { replaceMode: string }, images: { category: string; resourceId: string }[]) =>
+        params.replaceMode === "face" ? Object.fromEntries(images.filter((image) => image.category === "face_image").map(({ resourceId }) => [resourceId, `white-${resourceId}`])) : undefined,
+}));
 mock.module("@/pages/ecommerce/video/replication-quote", () => ({ quoteReplicationTasks: mock() }));
 mock.module("@/pages/ecommerce/workflow", () => ({ commerceImageParameters: mock() }));
 const receipts = new Map();
@@ -132,6 +137,7 @@ beforeEach(() => {
     created = 0;
     loseResponse = false;
     started.length = 0;
+    starts.length = 0;
     updates.length = 0;
     projects.clear();
     profile.references.maxImages = 10;
@@ -158,6 +164,7 @@ for (const [kind, slot, category, target] of [
         expect(started).toHaveLength(1);
         expect(updates[0].videoType).toBe(target);
         expect(starts[0]).toMatchObject({ generateAfterAnalysis: true, confirmFirst: false, maxVideoTasks: 1 });
+        expect(starts[0].faceReferenceIds).toEqual(kind === "face" ? { face: "white-face" } : undefined);
         expect(updates[0].parameters.replaceMode).toBe(kind);
         expect(updates[0].parameters.rewriteVoice).toBe(target === "product" || target === "apparel");
     });

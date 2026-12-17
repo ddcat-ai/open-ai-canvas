@@ -55,6 +55,7 @@ func videoReplicationTransientSubmitError(message string) bool {
 }
 
 type VideoReplicationStartInput struct {
+	FaceReferenceIDs        map[string]string  `json:"faceReferenceIds,omitempty"`
 	OriginalSpeed           *bool              `json:"originalSpeed,omitempty"`
 	SegmentRetry            *ViralSegmentRetry `json:"segmentRetry,omitempty"`
 	SubmissionID            string             `json:"submissionId,omitempty"`
@@ -167,6 +168,17 @@ func (s *Service) StartVideoReplication(userID, projectID string, input VideoRep
 	if params.LogicalModelID == "" && (params.ChannelID == "" || params.Model == "") {
 		return nil, BadAuthRequest("请选择可用的视频模型")
 	}
+	assets, err := s.repo.VideoReplicationAssets(userID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if project.VideoType == VideoReplicationTypeFace {
+		params.FaceReferenceIDs = input.FaceReferenceIDs
+	}
+	modelAssets, err := s.videoReplicationFaceAssets(project, params, assets)
+	if err != nil {
+		return nil, err
+	}
 	if !s.applyVideoReplicationModelLimits(userID, &params) && fixedReplicationDuration(params) {
 		return nil, BadAuthRequest("无法确认模型参考视频能力，请更换模型后重试")
 	}
@@ -204,14 +216,10 @@ func (s *Service) StartVideoReplication(userID, projectID string, input VideoRep
 	params.KeepOriginalAudio = input.KeepOriginalAudio
 	params.AutoEstimate = input.EstimatedCredits
 	params.MaxVideoTasks = input.MaxVideoTasks
-	assets, err := s.repo.VideoReplicationAssets(userID, projectID)
-	if err != nil {
+	if _, err := videoReplicationPreparedReferences(project.VideoType, params, modelAssets, nil); err != nil {
 		return nil, err
 	}
-	if _, err := videoReplicationPreparedReferences(project.VideoType, params, assets, nil); err != nil {
-		return nil, err
-	}
-	if err := validateVideoReferenceImageDimensions(assets, videoReplicationModelFamily(params), params.Model); err != nil {
+	if err := validateVideoReferenceImageDimensions(modelAssets, videoReplicationModelFamily(params), params.Model); err != nil {
 		return nil, err
 	}
 	if fixedReplicationDuration(params) {
@@ -228,10 +236,6 @@ func (s *Service) StartVideoReplication(userID, projectID string, input VideoRep
 	} else {
 		// 旧页面没有发送确认次数时最多生成一次，请用户刷新后再确认多次生成。
 		params.MaxVideoTasks = max(1, params.MaxVideoTasks)
-		assets, err := s.repo.VideoReplicationAssets(userID, projectID)
-		if err != nil {
-			return nil, err
-		}
 		for _, asset := range assets {
 			if asset.Category != model.VideoReplicationAssetReferenceVideo || !asset.IsPrimary {
 				continue

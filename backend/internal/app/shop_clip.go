@@ -299,7 +299,7 @@ func shopClipImmutablePlan(old, next ShopClipPlan) error {
 	if old.MusicResourceID != next.MusicResourceID {
 		return BadAuthRequest("更换背景音乐请新建剪辑")
 	}
-	if old.AutoRender != next.AutoRender || old.ReferenceText != next.ReferenceText || !reflect.DeepEqual(old.Director, next.Director) {
+	if old.AutoRender != next.AutoRender || old.ReferenceText != next.ReferenceText || !reflect.DeepEqual(old.ASRHotwords, next.ASRHotwords) || !reflect.DeepEqual(old.ASRWordTimes, next.ASRWordTimes) || !reflect.DeepEqual(old.Director, next.Director) {
 		return BadAuthRequest("不能修改任务分析依据，请新建剪辑")
 	}
 	return nil

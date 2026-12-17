@@ -1,11 +1,29 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
 
-import { getActiveUserScope } from "@/lib/user-scope";
+import { captureUserSession, getActiveUserScope } from "@/lib/user-scope";
 import type { CreationConversation, CreationMode } from "@/pages/create/creation-types";
 import { loadCreationConversations } from "@/services/creation-conversation-store";
 import { readCreationConversationNavigation, readCreationConversationSnapshot, subscribeCreationConversationSnapshot, writeCreationConversationSnapshot } from "@/services/creation-conversation-snapshot";
 import { useUserStore } from "@/stores/use-user-store";
+
+let pendingHistory: { signal: AbortSignal; promise: Promise<void> } | undefined;
+
+export async function preloadCreationSidebarHistory(userId: string) {
+    if (getActiveUserScope() !== userId || readCreationConversationSnapshot(userId) !== null) return;
+    const { signal } = captureUserSession();
+    if (pendingHistory?.signal === signal) return pendingHistory.promise;
+    const promise = loadCreationConversations<CreationConversation>(userId)
+        .then((stored) => {
+            // 即使重新登录同一账号，旧会话的读取也不能覆盖首页刚发布的快照。
+            if (!signal.aborted && readCreationConversationSnapshot(userId) === null) writeCreationConversationSnapshot(userId, stored ?? []);
+        })
+        .finally(() => {
+            if (pendingHistory?.signal === signal) pendingHistory = undefined;
+        });
+    pendingHistory = { signal, promise };
+    return promise;
+}
 
 export function useCreationSidebarHistory(userId: string) {
     const { pathname } = useLocation();
@@ -21,15 +39,9 @@ export function useCreationSidebarHistory(userId: string) {
         setFailure(null);
         if (readCreationConversationSnapshot(userId) !== null) return;
         let cancelled = false;
-        void loadCreationConversations<CreationConversation>()
-            .then((stored) => {
-                if (cancelled || getActiveUserScope() !== userId) return;
-                // 首页在等待期间可能已发布更新，不用迟到的磁盘快照覆盖它。
-                if (readCreationConversationSnapshot(userId) === null) writeCreationConversationSnapshot(userId, stored || []);
-            })
-            .catch((error: unknown) => {
-                if (!cancelled && getActiveUserScope() === userId) setFailure({ userId, message: error instanceof Error ? error.message : "读取创作对话失败" });
-            });
+        void preloadCreationSidebarHistory(userId).catch((error: unknown) => {
+            if (!cancelled && getActiveUserScope() === userId) setFailure({ userId, message: error instanceof Error ? error.message : "读取创作对话失败" });
+        });
         return () => {
             cancelled = true;
         };

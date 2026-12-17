@@ -736,39 +736,36 @@ export function CreationModeCard({
     headerAction?: ReactNode;
     children: ReactNode;
 }) {
-    const reducedMotion = useReducedMotion();
     const activeKey: CreationModeKey = agentActive ? "agent" : mode;
     return (
         <div className="creation-mode-card">
             <div className="creation-mode-card-inner">
                 <div className="creation-mode-top">
-                    <LayoutGroup id="creation-mode-pills">
-                        <div className="creation-mode-pills" role="group" aria-label="创作模式" data-active-mode={activeKey}>
-                            {homeModeOptions.map(({ mode: next, icon, label }) => {
-                                const active = activeKey === next;
-                                return (
-                                    <button
-                                        key={next}
-                                        type="button"
-                                        className="creation-mode-pill"
-                                        data-mode={next}
-                                        aria-pressed={active}
-                                        aria-label={next === "agent" ? label : `${label}生成`}
-                                        onClick={() => {
-                                            if (next === activeKey) return;
-                                            if (next === "agent") onAgentSelect();
-                                            else onModeChange(next);
-                                        }}
-                                    >
-                                        {active ? <motion.span layoutId="creation-mode-pill-indicator" className="creation-mode-pill-indicator" aria-hidden transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.dock} /> : null}
-                                        {icon}
-                                        <span>{label}</span>
-                                        {next === "agent" && <i className="creation-mode-spark" aria-hidden />}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </LayoutGroup>
+                    <div className="creation-mode-pills" role="group" aria-label="创作模式" data-active-mode={activeKey}>
+                        {homeModeOptions.map(({ mode: next, icon, label }) => {
+                            const active = activeKey === next;
+                            return (
+                                <button
+                                    key={next}
+                                    type="button"
+                                    className="creation-mode-pill"
+                                    data-mode={next}
+                                    aria-pressed={active}
+                                    aria-label={next === "agent" ? label : `${label}生成`}
+                                    onClick={() => {
+                                        if (next === activeKey) return;
+                                        if (next === "agent") onAgentSelect();
+                                        else onModeChange(next);
+                                    }}
+                                >
+                                    <span className="creation-mode-pill-indicator motion-safe:transition-opacity motion-safe:duration-150" style={{ opacity: active ? 1 : 0 }} aria-hidden />
+                                    {icon}
+                                    <span>{label}</span>
+                                    {next === "agent" && <i className="creation-mode-spark" aria-hidden />}
+                                </button>
+                            );
+                        })}
+                    </div>
                     {headerAction ? <div className="creation-mode-top-action">{headerAction}</div> : null}
                 </div>
                 <div className="creation-mode-panel">{children}</div>

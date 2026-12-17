@@ -8,6 +8,12 @@ import (
 	"unicode/utf8"
 )
 
+func shopClipTranscript(segments []timelineTranscriptionSegment, durationMs int64) ([]ShopClipCue, error) {
+	plan := ShopClipPlan{DurationMs: durationMs}
+	err := plan.setASRTranscript(segments, nil)
+	return plan.Transcript, err
+}
+
 func TestShopClipTranscriptSplitsLongSpeechWithoutLosingText(t *testing.T) {
 	for _, text := range []string{
 		strings.Repeat("这款保温杯容量是五百毫升，出门携带很方便。", 6),

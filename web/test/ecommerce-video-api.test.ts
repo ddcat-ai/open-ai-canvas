@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { apiClient } from "../src/services/api/request";
-import { analyzeVideoReplication, createVideoReplicationProject, importVideoReplicationLinkStream, startVideoReplication } from "../src/services/api/video-replication";
+import { analyzeVideoReplication, createVideoReplicationProject, identifyReplicationProduct, importVideoReplicationLinkStream, startVideoReplication } from "../src/services/api/video-replication";
 
 const adapter = apiClient.defaults.adapter;
 const originalFetch = globalThis.fetch;
@@ -19,6 +19,30 @@ test("商品视频项目 API 使用当前业务信封并传播业务失败", asy
     apiClient.defaults.adapter = async (config) => ({ config, headers: {}, status: 200, statusText: "OK", data: { code: 403, msg: "disabled", reason: "feature_disabled" } });
     await expect(createVideoReplicationProject()).rejects.toMatchObject({ code: 403, reason: "feature_disabled" });
 });
+
+for (const status of [503, 504]) {
+    test(`商品识别 ${status} 保留局部错误和重试信息，不触发全站维护`, async () => {
+        const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+        const browser = new EventTarget();
+        let events = 0;
+        browser.addEventListener("yingce:maintenance", () => events++);
+        Object.defineProperty(globalThis, "window", { configurable: true, value: browser });
+        try {
+            apiClient.defaults.adapter = async (config) => {
+                expect(config.url).toBe("/video-replication/product-identification");
+                const response = { config, status, statusText: "Unavailable", headers: { "retry-after": "3" }, data: { code: status, msg: "识别暂不可用", reason: "identification_unavailable" } };
+                if (status === 503) throw { isAxiosError: true, response };
+                return response;
+            };
+            const call = identifyReplicationProduct({ kind: "product", resourceId: "item" }, new AbortController().signal);
+            await expect(call).rejects.toMatchObject({ status, code: status, message: "识别暂不可用", reason: "identification_unavailable", retryable: true, retryAfterMs: 3000 });
+            expect(events).toBe(0);
+        } finally {
+            if (previous) Object.defineProperty(globalThis, "window", previous);
+            else Reflect.deleteProperty(globalThis, "window");
+        }
+    });
+}
 
 test("复刻与单独分析都传递已确认的分析费上限，涨价时保留重新确认原因", async () => {
     const calls: Array<[string | undefined, unknown]> = [];

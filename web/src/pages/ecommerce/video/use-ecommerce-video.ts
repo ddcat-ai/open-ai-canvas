@@ -36,6 +36,7 @@ import { ApiError } from "@/services/api/request";
 import { logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 
+import { prepareVideoFaceReferences } from "./face-reference";
 import { useProductIdentification } from "./use-product-identification";
 import { rememberGenerationStart } from "./replication-attempt";
 import { quoteReplicationTasks } from "./replication-quote";
@@ -225,7 +226,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; identifyPr
     const [keepMusic, setKeepMusic] = useState(initialDraft?.keepMusic ?? true);
     const [talking, setTalking] = useState(Boolean(initialDraft?.talking));
     const [trim, setTrim] = useState<VideoTrim | null>(initialDraft?.trim || null);
-    const [regions, setRegions] = useState<VideoRegions | null>(initialDraft?.regions || null);
+    const [trackedRegions, setRegions] = useState<VideoRegions | null>(initialDraft?.regions || null);
     const [ratio, setRatio] = useState(initialDraft?.ratio || "");
     const [resolution, setResolution] = useState(initialDraft?.resolution || "");
     const [submitting, setSubmitting] = useState(false);
@@ -244,6 +245,17 @@ export function useEcommerceVideo(options?: { draftNamespace: string; identifyPr
     ownerRef.current = draftOwner;
 
     const kindConfig: ReplaceKindConfig = feature === "dance" ? DANCE_KIND : replaceKindConfig(kind);
+    const regions =
+        feature === "replace" &&
+        kindConfig.lock &&
+        trackedRegions?.trackingId &&
+        trackedRegions.boxes?.length &&
+        trackedRegions.kind === kindConfig.lock &&
+        trackedRegions.resourceId === video?.resourceId &&
+        trackedRegions.startMs === (trim?.startMs || 0) &&
+        trackedRegions.endMs === (trim?.endMs || video?.durationMs)
+            ? trackedRegions
+            : null;
     // 替换音频时多一个参考音色位（放在「声音」里），提交时与素材一起登记到项目。
     const rhythmUi = kindConfig.audio === "rhythm";
     const activeSlots = useMemo<MaterialSlot[]>(
@@ -274,7 +286,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; identifyPr
     const apparel = kind === "clothing" || undefined;
     const precise = kind === "precise-product";
     const sourceRelevant = kind === "product" || kind === "clothing" || precise || (kind === "combination" && hasProductImage);
-    const selected = precise && regions?.boxes.length && regions.resourceId === video?.resourceId && regions.kind === "product" && regions.startMs === (trim?.startMs || 0) && regions.endMs === (trim?.endMs || video?.durationMs) ? regions : null;
+    const selected = precise ? regions : null;
     const sourceIdentification = useProductIdentification(
         draftOwner,
         video?.resourceId && !video.uploading && (!precise || selected)
@@ -958,8 +970,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; identifyPr
             if (slot.requires) continue;
             if (kindConfig.id !== "combination" && slot.note.startsWith("限") && !slotImages(slot.key).some((image) => image.category === slot.category && image.resourceId)) return `请上传${slot.label}`;
         }
-        if (kindConfig.lock && (!regions?.trackingId || regions.resourceId !== video?.resourceId || regions.kind !== kindConfig.lock || regions.startMs !== (trim?.startMs || 0) || regions.endMs !== (trim?.endMs || video?.durationMs)))
-            return "请先完成目标识别与全片跟踪";
+        if (kindConfig.lock && !regions) return "请先完成目标识别与全片跟踪";
         if (kindConfig.lock && !editMode) return "精准替换需要支持参考视频的模型";
         if (referenceMode.mode === "none") return "所选模型不支持参考图，请换一个模型";
         if (feature === "replace" && referenceMode.mode === "first_frame") return "这个模型只能从一张首帧图生成，请换用支持参考图的视频模型";
@@ -1083,9 +1094,9 @@ export function useEcommerceVideo(options?: { draftNamespace: string; identifyPr
             productName: hasProductImage ? productName.trim() : "",
             trimStartMs: trim ? Math.round(trim.startMs) : 0,
             trimEndMs: trim ? Math.round(trim.endMs) : 0,
-            regions: kindConfig.lock && regions?.boxes.length ? regions.boxes : [],
-            regionFrameMs: kindConfig.lock && regions?.boxes.length ? Math.round(regions.frameMs) : 0,
-            targetTrackingId: kindConfig.lock ? regions?.trackingId : undefined,
+            regions: regions?.boxes ?? [],
+            regionFrameMs: regions ? Math.round(regions.frameMs) : 0,
+            targetTrackingId: regions?.trackingId,
             talking: Boolean(kindConfig.talking && talking),
             ...(editMode ? keyframe : {}),
         };
@@ -1150,6 +1161,8 @@ export function useEcommerceVideo(options?: { draftNamespace: string; identifyPr
                 let project = await getVideoReplicationProject(projectId);
                 // 服务端已接单时只恢复结果，绝不再改素材或重新启动。
                 if (project.parameters.submissionId !== submissionId) {
+                    const faceReferenceIds = await prepareVideoFaceReferences(requestParameters, visibleImages);
+                    if (ownerRef.current !== draftOwner) return;
                     const title = `${feature === "dance" ? "跳舞复刻" : kindConfig.label.endsWith("替换") ? kindConfig.label : `${kindConfig.label}替换`} · ${new Date().toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
                     // 草稿与启动可能由不同版本的服务处理，分段速度随启动请求提交。
                     const { originalSpeed: runAtOriginalSpeed, ...parameters } = requestParameters;
@@ -1169,6 +1182,7 @@ export function useEcommerceVideo(options?: { draftNamespace: string; identifyPr
                     const startedAt = Date.now();
                     project = await startVideoReplication(projectId, {
                         submissionId,
+                        faceReferenceIds,
                         originalSpeed: runAtOriginalSpeed,
                         segmentSeconds: segmentSeconds,
                         keepOriginalAudio: audioMode === "keep",
@@ -1311,9 +1325,12 @@ export function useEcommerceVideo(options?: { draftNamespace: string; identifyPr
                     const receiptKey = draftOwner + ":regenerate:" + project.id;
                     const receipt = (await loadReplicationSubmission(receiptKey)) || { projectId: project.id, submissionId: createClientUUID() };
                     await saveReplicationSubmission(receiptKey, receipt);
+                    const faceReferenceIds = receipt.submissionId === saved.submissionId ? saved.faceReferenceIds : await prepareVideoFaceReferences(saved, project.assets);
+                    if (ownerRef.current !== draftOwner) return;
                     const startedAt = Date.now();
                     const next = await startVideoReplication(project.id, {
                         submissionId: receipt.submissionId,
+                        faceReferenceIds,
                         originalSpeed: isReplication ? false : saved.originalSpeed,
                         segmentSeconds: segmentLimit,
                         keepOriginalAudio: Boolean(project.parameters.keepOriginalAudio),

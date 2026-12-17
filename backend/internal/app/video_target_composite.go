@@ -25,7 +25,7 @@ func (s *Service) compositeVideoTarget(ctx context.Context, userID string, outpu
 	if track == nil {
 		return output.ResourceID, nil
 	}
-	identity := "target-composite:" + output.ID + ":" + output.ResourceID + ":" + track.ID
+	identity := "target-composite:v2:" + output.ID + ":" + output.ResourceID + ":" + track.ID
 	var result string
 	err = s.withVideoReplicationResourceFileContext(ctx, userID, output.ResourceID, videoReplicationMaxVideoBytes*4, func(_ *model.Resource, generated string) error {
 		probe, err := probeVideoReplicationFile(ctx, generated)
@@ -33,6 +33,10 @@ func (s *Service) compositeVideoTarget(ctx context.Context, userID string, outpu
 			return err
 		}
 		duration := track.EndMs - track.StartMs
+		// 跟踪绑定原始区间，合成与已确认的整秒分析、生成计划对齐。
+		if matchesFixedReplicationDuration(params, int(duration/1000)) {
+			duration = int64(params.TargetSeconds) * 1000
+		}
 		if delta := probe.DurationMs - duration; delta > 500 || delta < -500 {
 			return BadAuthRequest("生成视频与原片时长不一致，无法准确应用目标蒙版，请重新生成")
 		}
@@ -45,7 +49,11 @@ func (s *Service) compositeVideoTarget(ctx context.Context, userID string, outpu
 				path := filepath.Join(filepath.Dir(generated), "precise-composite.mp4")
 				w, h := probe.Width/2*2, probe.Height/2*2
 				fit := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2", w, h, w, h)
-				filter := fmt.Sprintf("[0:v]setpts=PTS-STARTPTS,%s,fps=%.6f,format=yuv420p[base];[1:v]setpts=PTS-STARTPTS,%s,fps=%.6f,tpad=stop_mode=clone:stop_duration=0.5,format=yuv420p[edit];[2:v]setpts=PTS-STARTPTS,%s,fps=%.6f,format=gray,lut=y='if(gt(val,127),255,0)'[mask];[base][edit][mask]maskedmerge[out]", fit, track.FPS, fit, track.FPS, fit, track.FPS)
+				// 灰度蒙版转成 YUV 后色度平面恒为中值，maskedmerge 会混合整帧色度。改用同一透明度覆盖所有分量。
+				filter := fmt.Sprintf("[0:v]setpts=PTS-STARTPTS,%s,fps=%.6f,format=yuv420p[base];"+
+					"[1:v]setpts=PTS-STARTPTS,%s,fps=%.6f,tpad=stop_mode=clone:stop_duration=0.5,format=yuv420p[edit];"+
+					"[2:v]setpts=PTS-STARTPTS,%s,fps=%.6f,format=gray,lut=y='if(gt(val,127),255,0)'[mask];"+
+					"[edit][mask]alphamerge[cut];[base][cut]overlay=format=yuv420:alpha=straight[out]", fit, track.FPS, fit, track.FPS, fit, track.FPS)
 				args := []string{"-y", "-v", "error", "-ss", fmt.Sprintf("%.3f", float64(track.StartMs)/1000), "-i", source, "-i", generated, "-i", mask, "-filter_complex_threads", "1", "-filter_complex", filter, "-map", "[out]"}
 				switch params.AudioMode {
 				case "keep":

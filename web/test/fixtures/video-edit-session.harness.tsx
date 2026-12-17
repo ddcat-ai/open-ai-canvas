@@ -174,12 +174,35 @@ for (const [mode, kind, category] of [
             expect(state.regions).toMatchObject({ trackingId: "track-1", resourceId: "source-video", kind, startMs: trimmed ? 1000 : 0, endMs: trimmed ? 11000 : 12000 });
             expect(state.missing).toBe("");
             expect(state.buildParameters().targetTrackingId).toBe("track-1");
+            await act(async () => state.setKind(kind === "person" ? "precise-product" : "precise-person"));
+            expect(state.regions).toBeNull();
+            expect(state.buildParameters().targetTrackingId).toBeUndefined();
+            expect(state.buildParameters().regions).toEqual([]);
+            expect(state.buildParameters().regionFrameMs).toBe(0);
+            await act(async () => state.setKind(mode as typeof state.kind));
+            expect(state.regions?.trackingId).toBe("track-1");
+            await act(async () => state.setTrim({ startMs: 2000, endMs: 12000 }));
+            expect(state.regions).toBeNull();
+            expect(state.buildParameters().targetTrackingId).toBeUndefined();
+            expect(state.buildParameters().regions).toEqual([]);
+            expect(state.missing).toContain("目标识别与全片跟踪");
+            await act(async () => state.setTrim(trimmed ? { startMs: 1000, endMs: 11000 } : null));
+            expect(state.regions?.trackingId).toBe("track-1");
             await act(async () => state.pickVideo({ resourceId: "new-source", name: "new.mp4", durationMs: 12000 }));
             expect(state.video).toMatchObject({ resourceId: "new-source", width: 1280, height: 720 });
             expect(state.missing).toContain("目标识别与全片跟踪");
         });
     }
 }
+test("an old draft with only a tracking ID requires a fresh selection in precise mode", async () => {
+    dom.localStorage.setItem("ecv-draft:v1:owner-a", JSON.stringify(draft));
+    await render();
+    await act(async () => state.setKind("precise-product"));
+    expect(state.regions).toBeNull();
+    expect(state.buildParameters().regions).toEqual([]);
+    expect(state.buildParameters().targetTrackingId).toBeUndefined();
+    expect(state.missing).toContain("目标识别与全片跟踪");
+});
 test("switching to an account with no draft clears private material and gallery before persisting", async () => {
     dom.localStorage.setItem("ecv-draft:v1:owner-a", JSON.stringify(draft));
     gallery = async () => [project()];

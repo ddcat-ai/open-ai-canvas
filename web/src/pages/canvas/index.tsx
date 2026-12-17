@@ -1,9 +1,9 @@
 import { workspaceTeamId } from "@/lib/workspace-routes";
 import { useCloudCanvasRoute } from "@/components/canvas/cloud-canvas-workspace";
 import { migrateCanvasNodeModel } from "@/lib/canvas/migrate-canvas-node-model";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { infiniteQueryOptions, keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { App, Button, Dropdown, Modal } from "antd";
 import { Select } from "@/components/ui/base/select";
 import { ArrowDownAZ, Clock3, Download, FileUp, History, ListFilter, LoaderCircle, Plus, SlidersHorizontal } from "lucide-react";
@@ -39,6 +39,20 @@ import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { trackSiteTrafficAction } from "@/services/site-traffic";
 
 const CanvasDeleteProjectsDialog = lazy(() => import("@/components/canvas/canvas-delete-projects-dialog").then((module) => ({ default: module.CanvasDeleteProjectsDialog })));
+// 画布网格最多五列。先挂载一行，再通过原来的滚动哨兵补齐可视区域。
+const CANVAS_ROW_SIZE = 5;
+
+export function canvasLibraryQueryOptions(userId: string | undefined, projectFilter = "all", sort = "updated", debouncedKeyword = "") {
+    return infiniteQueryOptions({
+        queryKey: ["canvas-library", userId, projectFilter, sort, debouncedKeyword],
+        queryFn: ({ pageParam, signal }) => listRemoteCanvasProjectsPage({ page: pageParam, pageSize: 40, projectId: projectFilter, sort, query: debouncedKeyword, signal }),
+        initialPageParam: 1,
+        getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+        staleTime: 60_000,
+        gcTime: 10 * 60 * 1000,
+        refetchOnWindowFocus: false,
+    });
+}
 
 export default function CanvasPage() {
     const { message } = App.useApp();
@@ -46,6 +60,7 @@ export default function CanvasPage() {
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const navigate = useNavigate();
     const { isCommerce, libraryPath } = useCloudCanvasRoute();
+    const { state } = useLocation();
     const [searchParams] = useSearchParams();
     const inputRef = useRef<HTMLInputElement>(null);
     const autoOpenRef = useRef(false);
@@ -53,12 +68,13 @@ export default function CanvasPage() {
     const [sort, setSort] = useState<"updated" | "name" | "nodes">("updated");
     const [projectFilter, setProjectFilter] = useState("all");
     const loadMoreRef = useRef<HTMLDivElement>(null);
-    const [loadedProjectCount, setLoadedProjectCount] = useState(50);
     const [openingProjectId, setOpeningProjectId] = useState("");
     const openingProjectIdRef = useRef("");
     const hydrated = useCanvasStore((state) => state.hydrated);
     const localProjects = useCanvasStore((state) => state.projects);
     const userId = useUserStore((state) => state.user?.id);
+    const returning = Boolean(state?.fromCanvasEditor) && !isCommerce && !workspaceTeamId;
+    const [loadedProjectCount, setLoadedProjectCount] = useState(returning && userId ? CANVAS_ROW_SIZE : 50);
     const sessionHydrated = useUserStore((state) => state.hydrated);
     const [debouncedKeyword, setDebouncedKeyword] = useState("");
     useEffect(() => {
@@ -66,17 +82,12 @@ export default function CanvasPage() {
         return () => window.clearTimeout(timer);
     }, [keyword]);
     const libraryQuery = useInfiniteQuery({
-        queryKey: ["canvas-library", userId, projectFilter, sort, debouncedKeyword],
-        queryFn: ({ pageParam, signal }) => listRemoteCanvasProjectsPage({ page: pageParam, pageSize: 40, projectId: projectFilter, sort, query: debouncedKeyword, signal }),
-        initialPageParam: 1,
-        getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+        ...canvasLibraryQueryOptions(userId, projectFilter, sort, debouncedKeyword),
         placeholderData: (previousData, previousQuery) => (sessionHydrated && previousQuery?.queryKey[1] === userId ? keepPreviousData(previousData) : undefined),
-        staleTime: 60_000,
-        gcTime: 10 * 60 * 1000,
-        refetchOnWindowFocus: false,
         enabled: Boolean(userId) && sessionHydrated,
     });
     const localSummaries = useMemo<CanvasLibrarySummary[]>(() => {
+        if (userId) return [];
         const list = localProjects.map((project) => ({
             ...project,
             nodeCount: project.nodes.length,
@@ -84,7 +95,7 @@ export default function CanvasPage() {
         }));
         list.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
         return list;
-    }, [localProjects]);
+    }, [localProjects, userId]);
     const projects = useMemo<CanvasLibrarySummary[]>(() => {
         // 登录后的列表由服务端筛选和分页，本机缓存不能冒充查询结果。
         if (userId) return sessionHydrated ? (libraryQuery.data?.pages.flatMap((page) => page.projects) ?? []) : [];
@@ -96,8 +107,9 @@ export default function CanvasPage() {
     const deleteDialogOpen = useCanvasUiStore((state) => state.deleteProjectIds.length > 0);
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
     const updateProject = useCanvasStore((state) => state.updateProject);
-    const [historyOpen, setHistoryOpen] = useState(false);
-    const [associationOpen, setAssociationOpen] = useState(false);
+    // undefined 表示从未打开，首屏不构建历史时间线。打开过后保留筛选和关闭动画。
+    const [historyOpen, setHistoryOpen] = useState<boolean>();
+    const [associationOpen, setAssociationOpen] = useState<boolean>();
     const [associationProjectId, setAssociationProjectId] = useState("");
     const projectQuery = useQuery({ queryKey: ["projects"], queryFn: () => listProjects(), enabled: !workspaceTeamId });
 
@@ -132,9 +144,25 @@ export default function CanvasPage() {
         return values;
     }, [keyword, projectFilter, projects, sort, userId]);
     const projectNames = useMemo(() => new Map((projectQuery.data?.projects || []).map(({ project }) => [project.id, project.name])), [projectQuery.data]);
-    const visibleProjects = userId ? filteredProjects : filteredProjects.slice(0, loadedProjectCount);
-    const hasRenderableProjects = visibleProjects.length > 0;
-    const hasMore = userId ? libraryQuery.hasNextPage : visibleProjects.length < filteredProjects.length;
+    // 滚动只增加需要挂载的卡片数，已展示的行复用原组件和事件处理函数。
+    const cards = useMemo(
+        () =>
+            filteredProjects.map((project) => (
+                <CanvasFolderCard
+                    key={project.id}
+                    project={project}
+                    projectName={project.projectId ? projectNames.get(project.projectId) || "未同步项目" : undefined}
+                    onClick={() => enterProject(project.id)}
+                    onPrefetch={preloadProject}
+                    opening={openingProjectId === project.id}
+                />
+            )),
+        [filteredProjects, projectNames, enterProject, preloadProject, openingProjectId],
+    );
+    const visibleCards = userId && !returning ? cards : cards.slice(0, loadedProjectCount);
+    const hasRenderableProjects = visibleCards.length > 0;
+    const hasMoreCards = visibleCards.length < cards.length;
+    const hasMore = hasMoreCards || Boolean(userId && libraryQuery.hasNextPage);
     const selectedProjects = projects.filter((project) => selectedIds.includes(project.id));
     const projectFilterLabel = projectFilter === "all" ? "全部画布" : projectFilter === "independent" ? "自由画布" : projectNames.get(projectFilter) || "项目画布";
     const sortLabel = sort === "name" ? "按名称" : sort === "nodes" ? "按节点" : "最近更新";
@@ -145,23 +173,25 @@ export default function CanvasPage() {
         { key: "nodes", label: "按节点数量", icon: <ListFilter className="size-3.5" /> },
     ];
     useEffect(() => {
-        setLoadedProjectCount(50);
-    }, [keyword, projectFilter, sort]);
+        if (!userId) setLoadedProjectCount(50);
+    }, [userId, keyword, projectFilter, sort]);
     useEffect(() => {
         const node = loadMoreRef.current;
         if (!node || !hasMore) return;
         const observer = new IntersectionObserver(
             ([entry]) => {
                 if (!entry?.isIntersecting) return;
-                if (userId) {
+                if (hasMoreCards) {
+                    startTransition(() => setLoadedProjectCount((count) => count + (userId ? CANVAS_ROW_SIZE : 50)));
+                } else if (userId) {
                     if (!libraryQuery.isFetchingNextPage && !libraryQuery.isFetchNextPageError) void libraryQuery.fetchNextPage();
-                } else setLoadedProjectCount((count) => Math.min(count + 50, filteredProjects.length));
+                }
             },
-            { rootMargin: "600px" },
+            { root: returning ? node.closest(".app-workspace-scroll") : null, rootMargin: "600px" },
         );
         observer.observe(node);
         return () => observer.disconnect();
-    }, [filteredProjects.length, visibleProjects.length, hasMore, userId, libraryQuery.fetchNextPage, libraryQuery.isFetchingNextPage, libraryQuery.isFetchNextPageError]);
+    }, [returning, visibleCards.length, hasMoreCards, hasMore, userId, libraryQuery.fetchNextPage, libraryQuery.isFetchingNextPage, libraryQuery.isFetchNextPageError]);
     const associateSelected = async (nextProjectId = associationProjectId) => {
         const projectId = nextProjectId || undefined;
         try {
@@ -204,7 +234,7 @@ export default function CanvasPage() {
     if (hydrated && !libraryQuery.isError && (mode === "new" || mode === "recent" || mode === "handoff")) return <main className="flex h-full items-center justify-center bg-background text-sm text-stone-500">正在打开画布...</main>;
 
     return (
-        <WorkspacePage className="studio-collection-page">
+        <WorkspacePage className={returning ? "studio-collection-page [&_.canvas-collection-card]:!animate-none [&_.canvas-collection-card_img]:!animate-none" : "studio-collection-page"}>
             <div className="studio-band">
                 <PageHeader
                     title={isCommerce ? "电商云画布" : "自由画布"}
@@ -298,19 +328,10 @@ export default function CanvasPage() {
                     <WorkspaceErrorState compact title="画布列表读取失败" description={libraryQuery.error instanceof Error ? libraryQuery.error.message : "请检查网络后重试。"} actionLabel="重试" onRetry={() => void libraryQuery.refetch()} />
                 ) : !hydrated || (userId && libraryQuery.isPending && !hasRenderableProjects) ? (
                     <WorkspaceLoadingState label="正在恢复画布" detail="读取本地缓存与账号同步状态" />
-                ) : visibleProjects.length ? (
+                ) : hasRenderableProjects ? (
                     <>
                         <CollectionGrid className={`canvas-collection-grid${libraryQuery.isFetching && !libraryQuery.isPlaceholderData ? " is-stale" : ""}`}>
-                            {visibleProjects.map((project) => (
-                                <CanvasFolderCard
-                                    key={project.id}
-                                    project={project}
-                                    projectName={project.projectId ? projectNames.get(project.projectId) || "未同步项目" : undefined}
-                                    onClick={() => enterProject(project.id)}
-                                    onPrefetch={preloadProject}
-                                    opening={openingProjectId === project.id}
-                                />
-                            ))}
+                            {visibleCards}
                         </CollectionGrid>
                         {libraryQuery.isError ? (
                             <p role="status" className="mt-3 text-center text-xs text-foreground/55">
@@ -340,7 +361,7 @@ export default function CanvasPage() {
                     />
                 )}
                 {/* 无限滚动哨兵：只在加载中显示安静的 spinner、失败时给重试；全部加载后不再输出总数文案。 */}
-                {hydrated && visibleProjects.length && (hasMore || libraryQuery.isFetchNextPageError) ? (
+                {hydrated && hasRenderableProjects && (hasMore || libraryQuery.isFetchNextPageError) ? (
                     <div ref={loadMoreRef} className="library-load-more" aria-live="polite" aria-busy={libraryQuery.isFetchingNextPage}>
                         {libraryQuery.isFetchNextPageError ? (
                             <Button onClick={() => void libraryQuery.fetchNextPage()}>加载失败，重试</Button>
@@ -352,25 +373,27 @@ export default function CanvasPage() {
             </div>
 
             <input ref={inputRef} type="file" accept="application/zip,.zip" className="hidden" onChange={(event) => void importCanvas(event.target.files?.[0])} />
-            <Modal
-                title="加入项目"
-                open={associationOpen}
-                okText="保存关联"
-                cancelText="取消"
-                okButtonProps={{ disabled: !associationProjectId, loading: projectQuery.isFetching }}
-                onCancel={() => setAssociationOpen(false)}
-                onOk={() => void associateSelected()}
-            >
-                <p className="mb-3 text-sm text-foreground/60">选中的画布会保留原有节点和本地媒体，只增加项目关联。</p>
-                <Select
-                    className="w-full"
-                    value={associationProjectId || undefined}
-                    placeholder="选择项目"
-                    options={(projectQuery.data?.projects || []).map((item) => ({ label: item.project.name, value: item.project.id }))}
-                    onChange={setAssociationProjectId}
-                />
-            </Modal>
-            <CanvasHistoryDrawer open={historyOpen} onClose={() => setHistoryOpen(false)} onOpenProject={enterProject} />
+            {associationOpen !== undefined ? (
+                <Modal
+                    title="加入项目"
+                    open={associationOpen}
+                    okText="保存关联"
+                    cancelText="取消"
+                    okButtonProps={{ disabled: !associationProjectId, loading: projectQuery.isFetching }}
+                    onCancel={() => setAssociationOpen(false)}
+                    onOk={() => void associateSelected()}
+                >
+                    <p className="mb-3 text-sm text-foreground/60">选中的画布会保留原有节点和本地媒体，只增加项目关联。</p>
+                    <Select
+                        className="w-full"
+                        value={associationProjectId || undefined}
+                        placeholder="选择项目"
+                        options={(projectQuery.data?.projects || []).map((item) => ({ label: item.project.name, value: item.project.id }))}
+                        onChange={setAssociationProjectId}
+                    />
+                </Modal>
+            ) : null}
+            {historyOpen !== undefined ? <CanvasHistoryDrawer open={historyOpen} onClose={() => setHistoryOpen(false)} onOpenProject={enterProject} /> : null}
             {deleteDialogOpen ? (
                 <Suspense fallback={null}>
                     <CanvasDeleteProjectsDialog />

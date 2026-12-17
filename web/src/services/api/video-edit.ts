@@ -34,6 +34,8 @@ export type ClipPlan = {
     title: string;
     autoRender?: boolean;
     referenceText?: string;
+    asrHotwords?: string[];
+    readonly asrWordTimes?: Readonly<Record<number, readonly { through: number; startMs: number; endMs: number }[]>>;
     visual?: ShopClipVisual;
     trimStartMs?: number;
     trimEndMs?: number;
@@ -89,6 +91,7 @@ export type CreateClipInput = {
     title: string;
     autoRender?: boolean;
     referenceText?: string;
+    asrHotwords?: string[];
     visual?: ShopClipVisual;
     trimStartMs?: number;
     trimEndMs?: number;

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Hand, MousePointer2 } from "lucide-react";
 
@@ -29,6 +30,12 @@ function createMainContext(canvasTool: "move" | "box-select" = "box-select"): To
 }
 
 describe("canvas toolbar mode switch", () => {
+    test("skips shared layout measurement for non-animated toolbar switches", () => {
+        const source = readFileSync(new URL("../src/components/ui/aceternity/floating-dock.tsx", import.meta.url), "utf8");
+        expect(source).toContain("motionEnabled: !reducedMotion && !toolbar");
+        expect(source).toContain("layoutId={motionEnabled ?");
+    });
+
     test("keeps every command reachable when the phone dock has one quick action", () => {
         const desktop = resolveMainToolbarLayout(createMainContext(), null);
         const mobile = resolveMainToolbarLayout(createMainContext(), null, 1);

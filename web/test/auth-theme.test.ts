@@ -1,11 +1,37 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { compile } from "tailwindcss";
 
 import { DEFAULT_CLASSIC_SKIN, duplicateSkinDefinition, skinCSSVariables } from "../src/lib/skin-themes";
 
 const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
 
 describe("authentication follows the application theme", () => {
+    test("login fields, consent and disabled buttons keep readable backgrounds without color-mix", async () => {
+        // 直接检查 Tailwind 编译结果，源码中的半透明混色可能被编译为不透明的前景色。
+        const globals = source("styles/globals.css").replace(/^@import .*;/gm, "");
+        const compiler = await compile("@tailwind utilities;\n" + source("styles/unified-inputs.css") + "\n" + globals);
+        const css = compiler.build([]);
+        const surfaces = css.match(/--unified-input-surface(?:-hover|-focus)?: [^;]+;/g) ?? [];
+        for (const name of ["surface", "surface-hover", "surface-focus"]) {
+            const fallback = surfaces.find((line) => line.startsWith("--unified-input-" + name + ":"));
+            expect(fallback).toBeDefined();
+            expect(fallback).not.toMatch(/var\(--foreground\)|color-mix\(/);
+        }
+        for (const selector of ['.auth-agreement-row[data-accepted="true"]', ".auth-agreement-row:hover", ".auth-scene .ant-btn:disabled"]) {
+            const rule = css.split(selector + " {")[1]?.split("}")[0];
+            const background = rule?.match(/background: ([^;]+);/)?.[1];
+            expect(background).toBeDefined();
+            expect(background).not.toMatch(/var\(--(?:auth-)?foreground\)|color-mix\(/);
+        }
+    });
+
+    test("the standalone form keeps the page's muted text when the brand panel is dark", () => {
+        const scene = source("styles/globals.css").match(/\.auth-scene\s*\{([^}]+)\}/)?.[1];
+        expect(scene).toBeDefined();
+        expect(scene).not.toContain("--muted-foreground: var(--auth-muted)");
+    });
+
     test("classic login surfaces have distinct light and dark palettes", () => {
         // globals.css 在不同平台上可能是 LF 或 CRLF；先归一化再分段，
         // 否则按字面换行查找 .dark 段会返回 -1，把断言变成永远失败。

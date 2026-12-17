@@ -1,7 +1,7 @@
 import { App, Button, Dropdown } from "antd";
 import { ChevronDown, Download, Heart, Import, MoreHorizontal, Pencil, Plus, RotateCcw, SlidersHorizontal, Trash2 } from "lucide-react";
 import { ListSearchInput } from "@/components/ui/base/list-search-input";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
 import { PaginationBar } from "@/components/layout/workspace-page";
 import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceState } from "@/components/layout/workspace-state";
@@ -64,6 +64,23 @@ function downloadText(text: string, fileName: string) {
     anchor.download = fileName;
     anchor.click();
     URL.revokeObjectURL(url);
+}
+
+const GALLERY_BATCH_SIZE = 5;
+
+function InspirationGallery({ children }: { children: ReactElement[] }) {
+    const [count, setCount] = useState(GALLERY_BATCH_SIZE);
+    useEffect(() => {
+        if (count >= children.length) return;
+        const frame = requestAnimationFrame(() => startTransition(() => setCount((current) => current + GALLERY_BATCH_SIZE)));
+        return () => cancelAnimationFrame(frame);
+    }, [count, children.length]);
+    // 同尺寸占位保留网格和分页栏的位置，分帧挂载封面、收藏按钮和菜单。
+    return (
+        <div className="inspiration-gallery [&_.inspiration-card]:[content-visibility:auto]" aria-busy={count < children.length}>
+            {children.map((card, index) => (index < count ? card : <div key={card.key} className="inspiration-card" aria-hidden />))}
+        </div>
+    );
 }
 
 export function InspirationHall({ onUse }: { onUse: (item: CreationInspiration) => void }) {
@@ -473,7 +490,7 @@ export function InspirationHall({ onUse }: { onUse: (item: CreationInspiration) 
                     <WorkspaceLoadingState label="正在准备灵感" rows={3} />
                 ) : paged.length ? (
                     <>
-                        <div className="inspiration-gallery">
+                        <InspirationGallery key={`${currentPage}:${pageSize}:${catalogIdOf(paged[0])}`}>
                             {paged.map((item) => {
                                 const id = catalogIdOf(item);
                                 return (
@@ -498,7 +515,7 @@ export function InspirationHall({ onUse }: { onUse: (item: CreationInspiration) 
                                     />
                                 );
                             })}
-                        </div>
+                        </InspirationGallery>
                         <PaginationBar current={currentPage} pageSize={pageSize} total={visible.length} pageSizeOptions={[30, 60, 90]} alwaysShow onChange={handlePageChange} />
                     </>
                 ) : (

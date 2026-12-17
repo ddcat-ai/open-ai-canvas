@@ -1,4 +1,8 @@
-import { workspacePath } from "@/lib/workspace-routes";
+import { preloadWhenIdle } from "@/lib/preloadable-lazy";
+import { appQueryClient } from "@/lib/query-client";
+import { getActiveUserScope } from "@/lib/user-scope";
+import { workspaceRoutePages } from "@/lib/workspace-route-modules";
+import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
 import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CloudCanvasWorkspaceContext } from "@/components/canvas/cloud-canvas-workspace";
 import { Link } from "react-router";
@@ -8,6 +12,7 @@ import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip"
 
 import { WorkspaceCreditGiftMark } from "@/components/layout/workspace-credit-gift-mark";
 import { WorkspaceAccountMenu } from "@/components/layout/workspace-account-menu";
+import { preloadCreationSidebarHistory } from "@/hooks/use-creation-sidebar-history";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useWalletBalance } from "@/hooks/use-wallet-balance";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
@@ -80,8 +85,27 @@ export function CanvasProjectHeading({
     projectContext,
 }: CanvasProjectHeadingProps) {
     const { isCommerce, libraryPath } = useContext(CloudCanvasWorkspaceContext);
+    const userId = useUserStore((state) => (state.hydrated ? state.user?.id : undefined));
+    const exitState = !isCommerce && !workspaceTeamId ? { fromCanvasEditor: true } : undefined;
     const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
     const titleRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (isCommerce || workspaceTeamId) return;
+        preloadWhenIdle([workspaceRoutePages.create.preload, workspaceRoutePages.canvas.preload]);
+    }, [isCommerce]);
+
+    const warmExitData = (open: boolean) => {
+        if (!open || isCommerce || workspaceTeamId || !userId) return;
+        // 只在打开菜单时读取数据，与目标页共用同一份缓存及失效规则。
+        preloadWhenIdle([
+            () => preloadCreationSidebarHistory(userId),
+            async () => {
+                const { canvasLibraryQueryOptions } = (await workspaceRoutePages.canvas.preload()) as typeof import("@/pages/canvas");
+                if (getActiveUserScope() === userId) await appQueryClient.prefetchInfiniteQuery(canvasLibraryQueryOptions(userId));
+            },
+        ]);
+    };
 
     useEffect(() => {
         if (!isTitleEditing) return;
@@ -98,6 +122,7 @@ export function CanvasProjectHeading({
                 <Dropdown
                     trigger={["click"]}
                     rootClassName="canvas-project-menu"
+                    onOpenChange={warmExitData}
                     menu={{
                         style: { maxHeight: "calc(100dvh - var(--canvas-topbar-h) - var(--space-4))", overflowY: "auto", overscrollBehavior: "contain" },
                         items: [
@@ -108,8 +133,8 @@ export function CanvasProjectHeading({
                                 onClick: () => onViewChange(view === "canvas" ? "assets" : "canvas"),
                             },
                             { type: "divider" },
-                            { key: "home", icon: <Home className="size-4" />, label: <Link to={isCommerce ? "/shop" : workspacePath("/")}>{isCommerce ? "返回电商首页" : "主页"}</Link> },
-                            { key: "projects", icon: <LayoutGrid className="size-4" />, label: <Link to={libraryPath}>{isCommerce ? "电商云画布" : "画布"}</Link> },
+                            { key: "home", icon: <Home className="size-4" />, label: <Link className="active:opacity-60" to={isCommerce ? "/shop" : workspacePath("/")} state={exitState}>{isCommerce ? "返回电商首页" : "主页"}</Link> },
+                            { key: "projects", icon: <LayoutGrid className="size-4" />, label: <Link className="active:opacity-60" to={libraryPath} state={exitState}>{isCommerce ? "电商云画布" : "画布"}</Link> },
                             { type: "divider" },
                             { key: "new", icon: <Plus className="size-4" />, label: "新建画布", onClick: onCreateProject },
                             { key: "delete", danger: true, icon: <Trash2 className="size-4" />, label: "删除当前画布", onClick: onDeleteProject },

@@ -4,6 +4,7 @@ import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { apiClient } from "../src/services/api/request";
 import { cancelClip, createClip, getClip, getClipCapabilities, listClips, quoteClip, renderClip, retryClip, saveClipPlan, type ClipCapabilities, type ClipPlan, type ClipProject } from "../src/services/api/video-edit";
 import { clipPlanError, clipTitleError, clipTrimError, validSubjectBox } from "../src/pages/shop/clip/clip-model";
+import { clipHotwordError, clipHotwords, suggestClipHotwords } from "../src/pages/shop/clip/clip-hotwords";
 
 const plan = (): ClipPlan => ({
     version: 2,
@@ -48,6 +49,16 @@ const capabilities = (enabled = true): ClipCapabilities => ({
 const fixedQuote = { credits: 10, chargeMode: "fixed", label: "10 积分 / 条", chargeAt: "submit" };
 
 describe("剪辑计划验证", () => {
+    test("热词提取只返回当前文案明确的商品名和规格，保留空格并去重", () => {
+        expect(suggestClipHotwords("欢迎使用【春日保温杯】，内胆是316L，容量500毫升。【春日保温杯】")).toEqual(["春日保温杯", "316L", "500毫升"]);
+        expect(suggestClipHotwords("品牌：祺元，型号：Pro Max。今天介绍新品。")).toEqual(["祺元", "Pro Max"]);
+        expect(suggestClipHotwords("没有品牌信息的普通开场白。")).toEqual([]);
+        expect(clipHotwords("  Pro   Max、春日，Pro Max, 316L; 500毫升")).toEqual(["Pro Max", "春日", "316L", "500毫升"]);
+        expect(clipHotwordError(["春日保温杯", "Pro Max"])).toBe("");
+        for (const terms of [["冰".repeat(16)], ["a b c d e f g h"], ["-"], Array.from({ length: 21 }, (_, i) => String(i))]) {
+            expect(clipHotwordError(terms)).not.toBe("");
+        }
+    });
     test("接受连续字幕与有效素材引用", () => expect(clipPlanError(plan(), "mix")).toBe(""));
     test("字幕重叠、反向、越界、空文本均阻止渲染", () => {
         for (const patch of [{ startMs: -1 }, { endMs: 4000 }, { endMs: 0 }, { text: " " }, { startMs: NaN }]) {
@@ -340,7 +351,19 @@ describe("剪辑提交状态", () => {
         expect(state.selected?.id).toBe("clip-1");
         expect(state.selected?.status).toBe("analyzing");
     });
-    test("空标题不报价不创建；一键生成携带校对文案、选段和视觉选择", async () => {
+    test("更换主视频或新建项目时清除前一条口播的热词，更新空镜不影响", async () => {
+        await mount(async (config) => response(config, config.url?.endsWith("capabilities") ? capabilities() : { items: [] }));
+        await act(async () => state.setSource({ resourceId: "a", name: "a.mp4" }));
+        await act(async () => state.setReferenceText("旧商品", ["旧商品"]));
+        await act(async () => state.setMaterials([{ resourceId: "b", name: "b.mp4" }]));
+        expect(state.asrHotwords).toEqual(["旧商品"]);
+        await act(async () => state.setSource({ resourceId: "c", name: "c.mp4" }));
+        expect(state.asrHotwords).toEqual([]);
+        await act(async () => state.setReferenceText("新品", ["新品"]));
+        await act(async () => state.startNew());
+        expect(state.asrHotwords).toEqual([]);
+    });
+    test("空标题不报价不创建；一键生成携带校对文案、热词、选段和视觉选择", async () => {
         const calls: Array<{ url?: string; input: Record<string, unknown> }> = [];
         await mount(async (config) => {
             if (config.method === "post") {
@@ -358,7 +381,7 @@ describe("剪辑提交状态", () => {
         expect(state.error).toContain("标题");
         await act(async () => {
             state.setTitle("  通勤穿出风格  ");
-            state.setReferenceText("品牌原话");
+            state.setReferenceText("品牌原话", ["祺元", "316L"]);
             state.setTrim(1000, 4000);
             state.setVisual({ subtitleStyle: "bubble", animation: "rise", filter: "soft", transition: "cut", widget: "none", layout: "full" });
         });
@@ -370,6 +393,7 @@ describe("剪辑提交状态", () => {
             await state.analyze();
         });
         expect(calls.map((call) => call.url)).toEqual(["/ecommerce/clips/quote", "/ecommerce/clips"]);
+        for (const call of calls) expect(call.input.asrHotwords).toEqual(["祺元", "316L"]);
         expect(calls[1].input).toMatchObject({ expectedCredits: 10, title: "通勤穿出风格", autoRender: true, referenceText: "品牌原话", trimStartMs: 1000, trimEndMs: 4000, visual: { subtitleStyle: "bubble", animation: "rise" } });
     });
     test("自动链路不可用时允许主动选择先分析校对", async () => {

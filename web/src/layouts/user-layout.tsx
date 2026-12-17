@@ -1,12 +1,15 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { ConfigProvider } from "antd";
+import { merge } from "@rc-component/util";
 
 import { AppWorkspaceShell } from "@/components/layout/app-top-nav";
 import { useAgentPanelDock } from "@/components/canvas/use-agent-panel-dock";
 import { cn } from "@/lib/utils";
 import { isCloudCanvasEditor, isLocalShopCanvasEditor, isSpatialWorkbenchPath } from "@/lib/workspace-routes";
-import { getWorkspaceAntThemeConfig } from "@/lib/app-theme";
+import { getAntThemeConfig, getWorkspaceAntThemeConfig } from "@/lib/app-theme";
+import { useEffectiveSkin } from "@/stores/use-appearance-preferences-store";
+import { useThemeStore } from "@/stores/use-theme-store";
 import { workspaceAgentPage } from "@/lib/agent-page-context";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { useUserStore } from "@/stores/use-user-store";
@@ -21,6 +24,8 @@ import "@/styles/ecommerce-control-shapes.css";
 
 const ShopAgentHost = lazy(() => import("@/pages/shop/shop-agent-host").then((module) => ({ default: module.ShopAgentHost })));
 const workspaceTheme = getWorkspaceAntThemeConfig();
+// AntD 在 theme 从 undefined 切换为对象时会插入一层 Provider，导致工作台和全局助手一起重挂载。
+const inheritedTheme = {};
 // 平台唯一的 Agent 面板按需加载，不拖慢首屏；画布编辑器只发布画布上下文，不再自己渲染面板。
 const GlobalAgentPanel = lazy(() => import("@/components/canvas/canvas-cloud-agent-panel").then((module) => ({ default: module.CanvasCloudAgentPanel })));
 
@@ -32,6 +37,15 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     const canvasEditor = isCloudCanvasEditor(pathname) || isLocalShopCanvasEditor(pathname);
     const shopWorkspace = pathname === "/shop" || pathname.startsWith("/shop/");
     const productWorkspace = !adminWorkspace && !canvasEditor;
+    const fromCanvasEditor = productWorkspace && Boolean(routeState?.fromCanvasEditor);
+    const workspaceDark = useThemeStore((state) => state.theme === "dark");
+    const skin = useEffectiveSkin();
+    const productTheme = useMemo(() => {
+        if (!fromCanvasEditor) return workspaceTheme;
+        // 画布在卸载时才释放全局主题。首轮直接使用工作台配色，避免整页控件先按画布配色初始化。
+        const base = getAntThemeConfig(workspaceDark, skin);
+        return { ...merge(base, workspaceTheme), inherit: false, cssVar: {} };
+    }, [fromCanvasEditor, workspaceDark, skin]);
     const userId = useUserStore((state) => state.user?.id);
     const admin = useUserStore((state) => state.user?.role === "admin");
     const features = useUserStore((state) => state.features);
@@ -90,13 +104,13 @@ export default function UserLayout({ children }: { children: ReactNode }) {
         document.body.classList.toggle("app-spatial-overlays", spatialWorkbench);
         document.body.classList.toggle("app-product-overlays", productWorkspace);
         document.body.classList.toggle("app-commerce-studio-overlays", productWorkspace);
-        return () => {
-            document.body.classList.remove("app-user-overlays");
-            document.body.classList.remove("app-spatial-overlays");
-            document.body.classList.remove("app-product-overlays");
-            document.body.classList.remove("app-commerce-studio-overlays");
-        };
     }, [adminWorkspace, spatialWorkbench, productWorkspace]);
+
+    useLayoutEffect(() => {
+        return () => {
+            document.body.classList.remove("app-user-overlays", "app-spatial-overlays", "app-product-overlays", "app-commerce-studio-overlays");
+        };
+    }, []);
 
     // 所有登录页面共用同一个面板实例：跨路由不卸载，对话、运行和事件流都不中断。
     const globalAgent =
@@ -110,7 +124,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
 
     return (
         <ConfigProvider
-            theme={productWorkspace ? workspaceTheme : undefined}
+            theme={adminWorkspace ? undefined : productWorkspace ? productTheme : inheritedTheme}
             select={productWorkspace ? { classNames: { popup: { root: "workspace-quiet-popup" } } } : undefined}
             dropdown={productWorkspace ? { classNames: { root: "workspace-quiet-popup" } } : undefined}
             popover={productWorkspace ? { classNames: { root: "workspace-quiet-popup" } } : undefined}

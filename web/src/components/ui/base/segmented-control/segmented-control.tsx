@@ -61,26 +61,33 @@ export function SegmentedControl<V extends string = string>({ value, onChange, o
     const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
 
     const selectedIndex = options.findIndex((option) => option.value === value);
+    const optionKeys = JSON.stringify(options.map((option) => option.value));
 
     /** 无选中项时兜底首个可用项，保证 roving tabindex 下键盘始终可达 */
     const focusableIndex = selectedIndex >= 0 ? selectedIndex : options.findIndex((option) => !option.disabled);
 
     useLayoutEffect(() => {
         const track = trackRef.current;
-        if (!track) return;
+        const target = itemRefs.current[selectedIndex];
+        if (!track || !target) {
+            setThumb(null);
+            return;
+        }
         const measure = () => {
-            const target = itemRefs.current[selectedIndex];
-            if (!target) {
-                setThumb(null);
-                return;
-            }
-            setThumb({ left: target.offsetLeft, width: target.offsetWidth });
+            const left = target.offsetLeft;
+            const width = target.offsetWidth;
+            setThumb((previous) => (previous?.left === left && previous.width === width ? previous : { left, width }));
         };
-        measure();
-        const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
-        observer?.observe(track);
-        return () => observer?.disconnect();
-    }, [selectedIndex, options, value]);
+        if (typeof ResizeObserver === "undefined") {
+            measure();
+            return;
+        }
+        // 首次回调发生在浏览器布局后。前面选项的宽度改变也会移动当前选项。
+        const observer = new ResizeObserver(measure);
+        observer.observe(track);
+        for (const item of itemRefs.current) if (item) observer.observe(item);
+        return () => observer.disconnect();
+    }, [selectedIndex, optionKeys, size, block, className]);
 
     const select = (next: V, nextIndex: number) => {
         if (disabled || options[nextIndex]?.disabled) return;

@@ -22,8 +22,7 @@ import {
     Video,
     Wallet,
 } from "lucide-react";
-import { LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -35,7 +34,6 @@ import { UserGroupAvatarRing } from "@/components/layout/user-group-badge";
 import { Kbd } from "@/components/ui/base/kbd";
 import { navigationTools, type NavigationToolSlug } from "@/constant/navigation-tools";
 import { useWorkspaceLogout } from "@/hooks/use-workspace-logout";
-import { aceternityMotion } from "@/lib/aceternity-motion";
 import { cn } from "@/lib/utils";
 import { preloadWorkspaceRoute } from "@/lib/workspace-route-modules";
 import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store";
@@ -244,7 +242,7 @@ function NavItem({
     const isActive = activeId === item.id || (item.id === "settings" && activeId.startsWith("settings:"));
     const hasChildren = Boolean(item.children?.length);
     const [isOpen, setIsOpen] = useState(false);
-    const reducedMotion = useReducedMotion();
+    const preloadedOnMove = useRef(false);
 
     // 激活分支自动展开（如设置分区子项），保证当前位置可见。
     useEffect(() => {
@@ -280,7 +278,7 @@ function NavItem({
         collapsed && "is-collapsed",
         isActive ? "is-active font-medium" : "text-foreground/62 hover:bg-surface-hover hover:text-foreground",
     );
-    const activePill = isActive ? <motion.span layoutId="workspace-nav-active-pill" className="app-workspace-nav-active-pill" aria-hidden transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.dock} /> : null;
+    const activePill = isActive ? <span className="app-workspace-nav-active-pill" aria-hidden /> : null;
 
     const handleClick = () => {
         if (item.action === "search") {
@@ -318,7 +316,15 @@ function NavItem({
                     onClick={handleClick}
                     onFocus={() => preloadWorkspaceRoute(linkTo)}
                     onPointerDown={() => preloadWorkspaceRoute(linkTo)}
-                    onPointerEnter={() => preloadWorkspaceRoute(linkTo)}
+                    onPointerMove={() => {
+                        // 菜单消失时，静止指针也会触发下层链接的 pointerenter。
+                        if (preloadedOnMove.current) return;
+                        preloadedOnMove.current = true;
+                        preloadWorkspaceRoute(linkTo);
+                    }}
+                    onPointerLeave={() => {
+                        preloadedOnMove.current = false;
+                    }}
                 >
                     {activePill}
                     {rowContent}
@@ -400,7 +406,18 @@ export function workspaceNavActiveId(pathname: string, section?: string | null) 
 }
 
 export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExpand, onCollapse }: { collapsed: boolean; onNavigate: () => void; onOpenSearch: () => void; onExpand: () => void; onCollapse: () => void }) {
-    const { pathname } = useLocation();
+    const { pathname, state } = useLocation();
+    // 只在本次侧栏挂载时决定入场效果，随后切换栏目也不重播。
+    const [fromCanvasEditor] = useState(() => Boolean(state?.fromCanvasEditor));
+    const [secondaryReady, setSecondaryReady] = useState(!fromCanvasEditor);
+    useEffect(() => {
+        if (!fromCanvasEditor) return;
+        // 首帧保留工作台主导航，账号、历史及其他分组放在内容绘制之后。
+        let frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(() => startTransition(() => setSecondaryReady(true)));
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [fromCanvasEditor]);
     const [searchParams] = useSearchParams();
     const features = useUserStore((state) => state.features);
     const user = useUserStore((state) => state.user);
@@ -462,8 +479,10 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
         setScrollState((previous) => (previous.hasTopFade === next.hasTopFade && previous.hasBottomFade === next.hasBottomFade ? previous : next));
     };
     useEffect(() => {
-        handleScroll();
-        if (typeof ResizeObserver === "undefined") return;
+        if (typeof ResizeObserver === "undefined") {
+            handleScroll();
+            return;
+        }
         const observer = new ResizeObserver(handleScroll);
         if (scrollRef.current) observer.observe(scrollRef.current);
         if (sectionsRef.current) observer.observe(sectionsRef.current);
@@ -471,33 +490,32 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
     }, []);
 
     return (
-        <div className={cn("app-workspace-sidebar-nav flex h-full shrink-0 flex-col", collapsed && "is-collapsed")}>
+        <div className={cn("app-workspace-sidebar-nav flex h-full shrink-0 flex-col", collapsed && "is-collapsed", fromCanvasEditor && "[&_.app-workspace-nav-link]:!animate-none")}>
             <WorkspaceSwitcher collapsed={collapsed} onNavigate={onNavigate} onExpand={onExpand} onCollapse={onCollapse} />
 
-            <LayoutGroup id="workspace-sidebar-nav">
-                <div
-                    ref={scrollRef}
-                    onScroll={handleScroll}
-                    className={cn(
-                        "app-workspace-sidebar-scroll-area flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2.5 pb-3 pt-2",
-                        collapsed && "is-collapsed",
-                        scrollState.hasTopFade && "has-top-fade",
-                        scrollState.hasBottomFade && "has-bottom-fade",
-                    )}
-                >
-                    <div ref={sectionsRef} className="app-workspace-sidebar-sections">
-                        <nav className="app-workspace-sidebar-navigation" aria-label={t("nav.sections.create")}>
-                            {groups.map((group, index) => (
-                                <NavGroup key={index} group={group} activeId={activeId} onNavigate={onNavigate} onOpenSearch={onOpenSearch} onLogout={() => void handleLogout()} collapsed={collapsed} />
-                            ))}
-                        </nav>
-                        {!collapsed && user && !teamId && !shopWorkspace ? <WorkspaceSidebarHistory key={user.id} userId={user.id} onNavigate={onNavigate} /> : null}
-                    </div>
+            <div
+                ref={scrollRef}
+                onScroll={handleScroll}
+                className={cn(
+                    "app-workspace-sidebar-scroll-area flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2.5 pb-3 pt-2",
+                    fromCanvasEditor && "!transition-none",
+                    collapsed && "is-collapsed",
+                    scrollState.hasTopFade && "has-top-fade",
+                    scrollState.hasBottomFade && "has-bottom-fade",
+                )}
+            >
+                <div ref={sectionsRef} className="app-workspace-sidebar-sections">
+                    <nav className="app-workspace-sidebar-navigation" aria-label={t("nav.sections.create")}>
+                        {(secondaryReady ? groups : groups.slice(0, 1)).map((group, index) => (
+                            <NavGroup key={index} group={group} activeId={activeId} onNavigate={onNavigate} onOpenSearch={onOpenSearch} onLogout={() => void handleLogout()} collapsed={collapsed} />
+                        ))}
+                    </nav>
+                    {secondaryReady && !collapsed && user && !teamId && !shopWorkspace ? <WorkspaceSidebarHistory key={user.id} userId={user.id} onNavigate={onNavigate} /> : null}
                 </div>
-            </LayoutGroup>
+            </div>
 
             <div className="app-workspace-sidebar-footer shrink-0 px-3 py-3">
-                <WorkspaceSidebarProfile collapsed={collapsed} user={user} />
+                {secondaryReady ? <WorkspaceSidebarProfile collapsed={collapsed} user={user} /> : null}
                 {footer.length ? (
                     <div className="mt-2 flex flex-col gap-0.5">
                         {footer.map((item) => (

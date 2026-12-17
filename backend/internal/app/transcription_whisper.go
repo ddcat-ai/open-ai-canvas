@@ -23,6 +23,14 @@ type timelineTranscriptionSegment struct {
 	StartMs int64  `json:"startMs"`
 	EndMs   int64  `json:"endMs"`
 	Text    string `json:"text"`
+	words   []transcriptionWord
+}
+
+// Through counts spoken runes, so a punctuation-only correction can reuse the same timing.
+type transcriptionWord struct {
+	Through int   `json:"through"`
+	StartMs int64 `json:"startMs"`
+	EndMs   int64 `json:"endMs"`
 }
 
 type timelineTranscriptionResult struct {

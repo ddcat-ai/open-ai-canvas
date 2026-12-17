@@ -9,7 +9,7 @@ import (
 
 // Clip inputs retain their original aspect ratio, including small landscape
 // videos. All text metrics therefore scale with the shorter image dimension.
-func shopClipStyledCaptionASS(plan *ViralCaptionPlan, width, height int, visual ShopClipVisual, preview ShopClipTemplatePreview) (string, error) {
+func shopClipStyledCaptionASS(plan *ViralCaptionPlan, width, height int, visual ShopClipVisual, preview ShopClipTemplatePreview, hotwords ...string) (string, error) {
 	if width <= 0 || height <= 0 {
 		return "", fmt.Errorf("字幕画面尺寸无效")
 	}
@@ -53,10 +53,10 @@ func shopClipStyledCaptionASS(plan *ViralCaptionPlan, width, height int, visual 
 	fmt.Fprintf(&out, "Style: Shape,%s,1,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,1,0,0,7,0,0,0,1\n", family)
 	out.WriteString("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
 	for _, cue := range plan.Cues {
-		text, fit := shopClipFitCaption(cue.Text, size, width, height)
+		text, fit := shopClipFitCaption(cue.Text, size, width, height, hotwords...)
 		// The maximum 110% pop scale fits inside the same 6% side margins.
 		if visual.Animation == "pop" || panel {
-			text, fit = shopClipFitCaption(cue.Text, size*0.94, int(float64(width)*0.94), height)
+			text, fit = shopClipFitCaption(cue.Text, size*0.94, int(float64(width)*0.94), height, hotwords...)
 		}
 		cx, cy := float64(width)/2, float64(height)-bottom
 		effect := shopClipTextAnimation(visual.Animation, cue.EndMs-cue.StartMs, cx, cy, unit*0.035, true)
@@ -96,7 +96,7 @@ func shopClipStyledCaptionASS(plan *ViralCaptionPlan, width, height int, visual 
 			base, style = unit*0.07, "Point"
 		}
 		// Leave width for the peak of the title's 110% entrance animation.
-		text, fit := shopClipFitText(cue.Text, base, float64(width)*0.76)
+		text, fit := shopClipFitText(cue.Text, base, float64(width)*0.76, hotwords...)
 		fmt.Fprintf(&out, "Dialogue: 1,%s,%s,%s,,0,0,0,,{\\fs%.2f%s}%s\n", viralASSTime(cue.StartMs), viralASSTime(cue.EndMs), style, fit, effect, escapeShopClipASS(text))
 	}
 	end := int64(0)
@@ -160,9 +160,9 @@ func shopClipRoundedPanel(w, h, radius float64, tail bool) string {
 
 // Narrow portrait frames have room for more caption lines. Use that space
 // before reducing long edited captions to unreadably small glyphs.
-func shopClipFitCaption(text string, base float64, width, height int) (string, float64) {
+func shopClipFitCaption(text string, base float64, width, height int, hotwords ...string) (string, float64) {
 	available := float64(width) * 0.84
-	wrapped, fit := shopClipFitText(text, base, available)
+	wrapped, fit := shopClipFitText(text, base, available, hotwords...)
 	if height <= width || fit >= base*0.75 {
 		return wrapped, fit
 	}
@@ -170,7 +170,7 @@ func shopClipFitCaption(text string, base float64, width, height int) (string, f
 	fit = math.Min(base, float64(height)*0.24/6)
 	for i, line := range lines {
 		var lineFit float64
-		lines[i], lineFit = shopClipFitText(line, base, available)
+		lines[i], lineFit = shopClipFitText(line, base, available, hotwords...)
 		fit = math.Min(fit, lineFit)
 	}
 	return strings.Join(lines, "\n"), fit
@@ -178,18 +178,20 @@ func shopClipFitCaption(text string, base float64, width, height int) (string, f
 
 // Keep at most two display lines without removing text or changing cue timing.
 // Conservative glyph widths leave space for CJK fallback fonts and outlines.
-func shopClipFitText(text string, base, available float64) (string, float64) {
+func shopClipFitText(text string, base, available float64, hotwords ...string) (string, float64) {
 	runes := []rune(strings.Join(strings.Fields(text), " "))
 	weight := shopClipTextWeight
 	if len(runes) < 2 || weight(runes)*base <= available {
 		return string(runes), base
 	}
 	best, bestWidth := 1, math.Inf(1)
+	clause, clauseWidth := 0, math.Inf(1)
+	safe := shopClipTextBreaks(string(runes), runes, hotwords)
 	// Prefer word boundaries; CJK can wrap between characters. Fall back to a
 	// character boundary for long unbroken identifiers so no content is clipped.
 	for pass := 0; pass < 2; pass++ {
 		for i := 1; i < len(runes); i++ {
-			if !shopClipCaptionBoundary(runes, i) {
+			if !safe[i] {
 				continue
 			}
 			boundary := unicode.IsSpace(runes[i-1]) || unicode.IsSpace(runes[i]) || runes[i-1] > 127 || runes[i] > 127
@@ -200,6 +202,9 @@ func shopClipFitText(text string, base, available float64) (string, float64) {
 			if lineWidth < bestWidth {
 				best, bestWidth = i, lineWidth
 			}
+			if (unicode.IsSpace(runes[i-1]) || strings.ContainsRune(shopClipStops, runes[i-1])) && lineWidth < clauseWidth {
+				clause, clauseWidth = i, lineWidth
+			}
 		}
 		if !math.IsInf(bestWidth, 1) {
 			break
@@ -207,6 +212,10 @@ func shopClipFitText(text string, base, available float64) (string, float64) {
 	}
 	if math.IsInf(bestWidth, 1) {
 		return string(runes), math.Min(base, available/weight(runes))
+	}
+	// Prefer a natural phrase boundary over cutting a word for a marginally better fit.
+	if clauseWidth <= bestWidth*1.2 {
+		best, bestWidth = clause, clauseWidth
 	}
 	return strings.TrimSpace(string(runes[:best])) + "\n" + strings.TrimSpace(string(runes[best:])), math.Min(base, available/bestWidth)
 }

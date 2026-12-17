@@ -39,6 +39,7 @@ export type VideoReplicationParameters = {
     transition?: "cut" | "fade";
     subtitles: boolean;
     faceConsent: boolean;
+    faceReferenceIds?: Record<string, string>;
     /** 保留参考视频原音轨（音乐与节奏），适合舞蹈、卡点、BGM 视频。 */
     keepOriginalAudio?: boolean;
     /** 由「一键生成」在服务端写入：分析完成后自动分段生成并合成。 */
@@ -307,7 +308,7 @@ export type ReplicationProductInput = {
     regions?: VideoReplicationRegion[];
 };
 export function identifyReplicationProduct(input: ReplicationProductInput, signal: AbortSignal) {
-    return http.post<{ name: string }>("/video-replication/product-identification", input, { signal, timeout: 45000 });
+    return http.post<{ name: string }>("/video-replication/product-identification", input, { signal, timeout: 45000, suppressMaintenanceOverlay: true });
 }
 
 const base = "/video-replication/projects";
@@ -541,7 +542,22 @@ export function deleteVideoReplicationAsset(id: string, assetId: string) {
  * 开始分析。confirmFirst 时只产出复刻方案（不调用付费视频模型），素材与要求未变时服务端直接复用已保存的分析；
  * force 丢弃已保存的分析重新理解参考视频。旧的一键项目（confirmFirst=false）分析完成后自动生成并合成。
  */
-export function startVideoReplication(id: string, input: { originalSpeed?: boolean; submissionId?: string; segmentSeconds: number; keepOriginalAudio: boolean; estimatedCredits: number; maxAnalysisMicrocredits: number; maxVideoTasks?: number; confirmFirst?: boolean; generateAfterAnalysis?: boolean; force?: boolean }) {
+export function startVideoReplication(
+    id: string,
+    input: {
+        faceReferenceIds?: Record<string, string>;
+        originalSpeed?: boolean;
+        submissionId?: string;
+        segmentSeconds: number;
+        keepOriginalAudio: boolean;
+        estimatedCredits: number;
+        maxAnalysisMicrocredits: number;
+        maxVideoTasks?: number;
+        confirmFirst?: boolean;
+        generateAfterAnalysis?: boolean;
+        force?: boolean;
+    },
+) {
     return http.post<VideoReplicationProject>(`${base}/${encodeURIComponent(id)}/start`, input);
 }
 

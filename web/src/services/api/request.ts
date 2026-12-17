@@ -51,13 +51,12 @@ export const apiClient = axios.create({ baseURL: apiBaseURL, withCredentials: tr
  * 取消请求必须继续抛出 AbortError，不能被包装成普通失败，否则页面切换会被误报为错误。
  */
 
-export async function request<T>(promise: Promise<{ data: BackendEnvelope<T>; status?: number; headers?: unknown }>, options: { allowNotModified?: boolean } = {}) {
+export async function request<T>(promise: Promise<{ data: BackendEnvelope<T>; status?: number; headers?: unknown }>, options: Pick<HttpRequestConfig, "allowNotModified" | "suppressMaintenanceOverlay"> = {}) {
     try {
         const response = await promise;
         if (response.status === 304 && options.allowNotModified) return { notModified: true } as T;
         if (response.data.code !== 0) {
-            const maintenance = isMaintenanceStatus(response.status);
-            if (maintenance) window.dispatchEvent(new Event("yingce:maintenance"));
+            const maintenance = notifyMaintenance(response.status, options.suppressMaintenanceOverlay);
             throw new ApiError(maintenance ? maintenanceMessage() : localizedApiErrorMessage(response.data.reason, response.data.msg || translate("errors.requestFailed")), {
                 status: response.status,
                 code: response.data.code,
@@ -69,11 +68,11 @@ export async function request<T>(promise: Promise<{ data: BackendEnvelope<T>; st
         }
         return response.data.data;
     } catch (error) {
-        throw unwrapTransportError(error);
+        throw unwrapTransportError(error, options.suppressMaintenanceOverlay);
     }
 }
 
-function unwrapTransportError(error: unknown): never {
+function unwrapTransportError(error: unknown, suppressMaintenanceOverlay?: boolean): never {
     if (error instanceof ApiError || (error instanceof DOMException && error.name === "AbortError")) {
         throw error;
     }
@@ -84,8 +83,7 @@ function unwrapTransportError(error: unknown): never {
         const status = error.response?.status;
         const code = error.response?.data?.code;
         const reason = error.response?.data?.reason;
-        const maintenance = isMaintenanceStatus(status);
-        if (maintenance) window.dispatchEvent(new Event("yingce:maintenance"));
+        const maintenance = notifyMaintenance(status, suppressMaintenanceOverlay);
         throw new ApiError(maintenance ? maintenanceMessage() : localizedApiErrorMessage(reason, error.response?.data?.msg || transportFailureMessage(status, error.message)), {
             status,
             code,
@@ -101,8 +99,10 @@ function unwrapTransportError(error: unknown): never {
     throw error;
 }
 
-function isMaintenanceStatus(status?: number) {
-    return status === 502 || status === 503 || status === 504;
+function notifyMaintenance(status?: number, suppressed?: boolean) {
+    if (suppressed || typeof window === "undefined" || (status !== 502 && status !== 503 && status !== 504)) return false;
+    window.dispatchEvent(new Event("yingce:maintenance"));
+    return true;
 }
 
 function maintenanceMessage() {
@@ -143,13 +143,15 @@ function retryAfterMilliseconds(headers: unknown) {
 
 export type HttpRequestConfig = Omit<AxiosRequestConfig, "method" | "url" | "data" | "baseURL"> & {
     allowNotModified?: boolean;
+    /** 允许局部失败的辅助请求由调用方提示，保留原始 ApiError。 */
+    suppressMaintenanceOverlay?: boolean;
     /** 仅登录、注册和会话恢复等公开认证接口使用；账户业务接口始终绑定当前身份。 */
     session?: "public";
 };
 
 async function send<T>(method: string, url: string, data?: unknown, config?: HttpRequestConfig) {
-    const { allowNotModified, session, ...axiosConfig } = config || {};
-    return request<T>(sendWithSession<BackendEnvelope<T>>({ method, url, data, ...axiosConfig }, session), { allowNotModified });
+    const { allowNotModified, suppressMaintenanceOverlay, session, ...axiosConfig } = config || {};
+    return request<T>(sendWithSession<BackendEnvelope<T>>({ method, url, data, ...axiosConfig }, session), { allowNotModified, suppressMaintenanceOverlay });
 }
 
 async function sendWithSession<T>(config: AxiosRequestConfig, mode?: "public"): Promise<AxiosResponse<T>> {

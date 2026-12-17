@@ -9,17 +9,15 @@ import (
 )
 
 const (
-	shopClipCaptionColumns    = 40
+	shopClipCaptionColumns    = 32
 	shopClipCaptionMaxRunes   = 80
 	shopClipCaptionMaxCues    = 1000
 	shopClipCaptionMinSplitMs = 100
+	shopClipReadMs            = 400
 	shopClipCaptionOverlapMs  = 250
 )
 
-// shopClipTranscript keeps ASR segment boundaries, except small timestamp
-// overlaps and media-boundary rounding. Sub-cue times are proportional estimates
-// within each segment, not word alignment or newly detected speech boundaries.
-func shopClipTranscript(segments []timelineTranscriptionSegment, durationMs int64) ([]ShopClipCue, error) {
+func orderedShopClipSegments(segments []timelineTranscriptionSegment, durationMs int64) ([]timelineTranscriptionSegment, error) {
 	if durationMs <= 0 || durationMs > 300000 {
 		return nil, fmt.Errorf("字幕原视频时长无效")
 	}
@@ -60,113 +58,140 @@ func shopClipTranscript(segments []timelineTranscriptionSegment, durationMs int6
 		}
 		previous.EndMs, current.StartMs = boundary, boundary
 	}
-	result := make([]ShopClipCue, 0, len(ordered))
+	return ordered, nil
+}
+
+func (plan *ShopClipPlan) setASRTranscript(segments []timelineTranscriptionSegment, pauses []shopClipPause) error {
+	ordered, err := orderedShopClipSegments(segments, plan.DurationMs)
+	if err != nil {
+		return err
+	}
+	cues := make([]ShopClipCue, 0, len(ordered))
+	var timing map[int][]transcriptionWord
 	for _, segment := range ordered {
-		parts, err := splitShopClipCaption(segment.Text)
+		cue := ShopClipCue{StartMs: segment.StartMs, EndMs: segment.EndMs, Text: segment.Text}
+		words := segment.words
+		// Small overlaps or a short source can clip the original sentence.
+		if len(words) > 0 && (words[0].StartMs < cue.StartMs || words[len(words)-1].EndMs > cue.EndMs) {
+			words = nil
+		}
+		lines, err := layoutShopClipCue(cue, words, pauses, plan.ASRHotwords, shopClipCaptionColumns)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		span := segment.EndMs - segment.StartMs
-		// If an unusually short segment cannot fit readable sub-cues, retain
-		// larger clauses up to the API limit. Never discard text to fit time.
-		maxParts := max(1, int(span/shopClipCaptionMinSplitMs))
-		for len(parts) > maxParts {
-			merge, shortest := -1, int(^uint(0)>>1)
-			for i := 0; i+1 < len(parts); i++ {
-				count := utf8.RuneCountInString(strings.TrimSpace(parts[i] + parts[i+1]))
-				if count <= shopClipCaptionMaxRunes && count < shortest {
-					merge, shortest = i, count
+		if len(cues)+len(lines) > shopClipCaptionMaxCues {
+			return fmt.Errorf("识别字幕超过 1000 句，请缩短视频后重试")
+		}
+		for _, line := range lines {
+			if plan.AutoRender && len(line.words) > 0 {
+				if timing == nil {
+					timing = make(map[int][]transcriptionWord)
 				}
+				timing[len(cues)] = line.words
 			}
-			if merge < 0 {
-				return nil, fmt.Errorf("识别字幕过密，无法在原时间内完整分句，请检查音轨后重试")
-			}
-			parts[merge] += parts[merge+1]
-			parts = append(parts[:merge+1], parts[merge+2:]...)
-		}
-		if len(result)+len(parts) > shopClipCaptionMaxCues {
-			return nil, fmt.Errorf("识别字幕超过 1000 句，请缩短视频后重试")
-		}
-		weights, total := make([]int64, len(parts)), int64(0)
-		for i, part := range parts {
-			weights[i] = int64(shopClipCaptionWidth([]rune(strings.TrimSpace(part))))
-			total += weights[i]
-		}
-		minimum := min(int64(shopClipCaptionMinSplitMs), span/int64(len(parts)))
-		remaining := span - minimum*int64(len(parts))
-		cursor, usedWeight := segment.StartMs, int64(0)
-		for i, part := range parts {
-			usedWeight += weights[i]
-			end := segment.StartMs + minimum*int64(i+1) + remaining*usedWeight/total
-			result = append(result, ShopClipCue{StartMs: cursor, EndMs: end, Text: strings.TrimSpace(part)})
-			cursor = end
+			cues = append(cues, line.ShopClipCue)
 		}
 	}
-	return result, nil
+	plan.Transcript, plan.ASRWordTimes = cues, timing
+	return nil
 }
 
-// Prefer punctuation and word boundaries around a short display line. Whitespace
-// at cuts remains in the parts so merging cannot join separate English words.
-func splitShopClipCaption(text string) ([]string, error) {
-	return splitShopClipCaptionColumns(text, shopClipCaptionColumns)
+type shopClipLine struct {
+	ShopClipCue
+	words []transcriptionWord
 }
 
-func splitShopClipCaptionColumns(text string, columns int) ([]string, error) {
-	runes := []rune(text)
-	parts := []string{}
-	for len(runes) > 0 {
-		limit, width, punctuation, space := 0, 0, 0, 0
-		for i, r := range runes {
-			width += shopClipCaptionRuneWidth(r)
-			if !shopClipCaptionBoundary(runes, i+1) {
-				continue
-			}
-			if i+1 > shopClipCaptionMaxRunes {
-				break
-			}
-			limit = i + 1
-			if width >= columns/2 {
-				if strings.ContainsRune("。！？；，、!?;,", r) || r == '.' && (i+1 == len(runes) || unicode.IsSpace(runes[i+1])) {
-					punctuation = limit
-				}
-				if unicode.IsSpace(r) {
-					space = limit
-				}
-			}
-			if width >= columns {
-				break
-			}
-		}
-		if limit == 0 {
-			return nil, fmt.Errorf("识别字幕包含无法分开的超长字符组合，请检查音轨后重试")
-		}
-		if limit < len(runes) {
-			if punctuation > 0 {
-				limit = punctuation
-			} else if space > 0 {
-				limit = space
-			}
-		}
-		part := string(runes[:limit])
-		if strings.TrimSpace(part) == "" {
-			// Preserve internal whitespace rather than creating an empty cue.
-			if len(parts) > 0 {
-				parts[len(parts)-1] += part
-			}
-		} else {
-			parts = append(parts, part)
-		}
-		runes = runes[limit:]
+func layoutShopClipCue(cue ShopClipCue, words []transcriptionWord, pauses []shopClipPause, hotwords []string, columns int) ([]shopClipLine, error) {
+	runes := []rune(cue.Text)
+	cuts := shopClipCuts(cue.Text, runes, words, hotwords)
+	if len(cuts) == 0 || cuts[len(cuts)-1].at != len(runes) {
+		return nil, fmt.Errorf("字幕断句与识别文字不一致")
 	}
-	return parts, nil
+	if len(words) > 0 {
+		cue.StartMs, cue.EndMs = words[0].StartMs, words[len(words)-1].EndMs
+	} else {
+		alignShopClipPauses(&cue, cuts, pauses)
+		estimateShopClipTimes(cuts, cue)
+	}
+	var lines []shopClipLine
+	start := cue.StartMs
+	previous := shopClipCut{}
+	for len(cuts) > 0 {
+		minimum := int64(shopClipReadMs)
+		// Dense speech may need more than two display lines in one reading interval.
+		if len(runes)-previous.at > shopClipCaptionMaxRunes/2 && cue.EndMs-start < 2*shopClipReadMs {
+			minimum = shopClipCaptionMinSplitMs
+		}
+		next := nextShopClipCut(cuts, previous, start, cue.EndMs, columns, minimum)
+		if next < 0 {
+			return nil, fmt.Errorf("识别字幕过密，无法在原时间内完整分句，请检查音轨后重试")
+		}
+		cut := cuts[next]
+		part := strings.TrimSpace(string(runes[previous.at:cut.at]))
+		line := shopClipLine{ShopClipCue: ShopClipCue{StartMs: start, EndMs: cut.endMs, Text: part}}
+		if len(words) > 0 {
+			base := 0
+			if previous.word > 0 {
+				base = words[previous.word-1].Through
+			}
+			for _, w := range words[previous.word:cut.word] {
+				w.Through -= base
+				line.words = append(line.words, w)
+			}
+		}
+		lines = append(lines, line)
+		start, previous, cuts = cut.nextMs, cut, cuts[next+1:]
+	}
+	return lines, nil
 }
 
-func shopClipCaptionWidth(text []rune) int {
-	width := 0
-	for _, r := range text {
-		width += shopClipCaptionRuneWidth(r)
+// Estimate only between known boundaries, never across a detected pause.
+func estimateShopClipTimes(cuts []shopClipCut, cue ShopClipCue) {
+	cuts[len(cuts)-1].endMs = cue.EndMs
+	start, first, width := cue.StartMs, 0, 0
+	for i, anchor := range cuts {
+		if anchor.endMs == 0 {
+			continue
+		}
+		for j := first; j < i; j++ {
+			ms := start + (anchor.endMs-start)*int64(cuts[j].width-width)/int64(anchor.width-width)
+			cuts[j].endMs, cuts[j].nextMs = ms, ms
+		}
+		start, first, width = anchor.nextMs, i+1, anchor.width
 	}
-	return max(1, width)
+}
+
+func nextShopClipCut(cuts []shopClipCut, previous shopClipCut, start, end int64, columns int, minimum int64) int {
+	last, punctuation := -1, -1
+	for i, cut := range cuts {
+		if cut.at-previous.at > shopClipCaptionMaxRunes {
+			break
+		}
+		if i == len(cuts)-1 {
+			return i
+		}
+		if cut.endMs-start < minimum || end-cut.nextMs < minimum {
+			continue
+		}
+		if cut.nextMs-cut.endMs >= shopClipPauseMs {
+			return i
+		}
+		width := cut.width - previous.width
+		if cut.punctuation && width >= columns/2 {
+			punctuation = i
+		}
+		if width >= columns && cuts[len(cuts)-1].width-cut.width >= min(6, columns/2) {
+			if punctuation >= 0 {
+				return punctuation
+			}
+			if width > columns && last >= 0 && cuts[last].width-previous.width >= columns/2 {
+				return last
+			}
+			return i
+		}
+		last = i
+	}
+	return last
 }
 
 func shopClipCaptionRuneWidth(r rune) int {

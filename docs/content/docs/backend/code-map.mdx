@@ -5,12 +5,19 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
+## 框选替换和创作主页
+
+- `web/src/pages/ecommerce/video/use-ecommerce-video.ts` 统一筛选与当前目标、视频和时间范围匹配的跟踪结果。`web/src/services/api/video-replication.ts` 只为商品识别请求关闭全局维护遮罩，错误仍由 `request.ts` 传给表单。
+- `backend/internal/app/video_replication_duration.go` 校验整秒生成计划，`video_target_composite.go` 用原始区间校验跟踪结果，按计划时长输出，并将灰度蒙版作为生成视频的透明度叠加到原片。
+- `web/src/pages/canvas/canvas-project-top-bar.tsx` 在个人创作画布空闲时预载主页模块。`web/src/pages/create/index.tsx` 按账号隔离快照，将显示时机与历史存储就绪状态分开，等输入框首次绘制后再加载发现广场或灵感大厅。
+
 ## 智能剪辑语音识别
 
 - 管理入口位于 `web/src/pages/admin/shop-clip-asr-panel.tsx`，请求由 `web/src/services/api/clip-asr.ts` 发送。
 - `backend/internal/handler/shop_clip_asr.go` 和 `backend/internal/app/shop_clip_asr_setting.go` 负责管理接口、模型筛选、独立配置与权限。
 - `shop_clip_asr.go` 为剪辑任务选择模型并校验分段时间戳，`video_replication_media.go` 负责共用的系统渠道转写请求。中文字体由 `backend/Dockerfile` 安装，运行时从 `shop_clip_render.go` 调用字体检查。
-- 千问 AI 平台短音频识别的 v2.0.0 音频协议在 `plugin-packages/qianwenai-maas-asr/manifest.json`。剪辑通过 `backend/internal/app/shop_clip_qianwen_asr.go` 使用所选渠道的插件版本，解读分句时间并按 Token 记录用量。
+- 千问 AI 平台短音频识别沿用 `plugin-packages/qianwenai-maas-asr/manifest.json` 的 v2.0.0 音频协议。`shop_clip_qianwen_asr.go` 发送本项目确认的热词，按句更新流式结果，校验最终词序和时间，记录供应商返回的用量。
+- `shop_clip_captions.go` 和 `shop_clip_breaks.go` 供识别和导演阶段共同断句，`shop_clip_text_layout.go` 沿用相同的标点及商品词边界。没有可靠词级时间时，`shop_clip_pauses.go` 通过 FFmpeg 分析本地 WAV，只在自然分句和停顿能对应时调整边界。
 
 ## 电商服务密钥
 
@@ -19,6 +26,9 @@ description: 从产品功能快速定位主要代码入口
 - 榜单和趋势读取使用 `douyin_sandbase.go`、`douyin_trend.go`。商品详情与剧本创作使用 `ecommerce_volc_search.go`，近期平台资料检索使用 `viral_trends.go`。
 
 ## 电商商品视频
+
+- 单独换脸在 `web/src/pages/ecommerce/video/face-reference.ts` 提取面部、填充白底并上传副本。轮廓计算复用 `web/src/lib/canvas/canvas-face-detector.worker.ts`，按需加载 [MediaPipe Face Landmarker](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker)（Apache-2.0）。模型位于 `web/public/canvas/models/face_landmarker.task`，SHA-256 为 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`。
+- `backend/internal/app/video_replication_face.go` 按原图与上传键验证白底副本，保留素材 ID 和顺序。分析与计划摘要纳入副本绑定。`video_replication_realism.go` 在换脸的必传提示中约束逐帧背景。
 
 - 前台入口：`web/src/pages/ecommerce/index.tsx` → `video/ecommerce-video-studio.tsx`，流程状态在 `video/use-ecommerce-video.ts`，请求在 `services/api/video-replication.ts`。
 - 后台：`pages/admin/video-replication-page.tsx`，注册 `/admin/video-agent/*`；包含功能开放、模型、知识库与任务查看。

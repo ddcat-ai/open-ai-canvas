@@ -6,6 +6,7 @@ import { CreditStar } from "@/components/ui/credit-star";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { resourceFileUrl } from "@/services/api/resources";
 import { ShopMediaLibrary } from "../shop-media-library";
+import { clipHotwordError, clipHotwords, suggestClipHotwords } from "./clip-hotwords";
 import { clipClock, clipRunning, clipStatusLabel, clipTitleError, clipTrimError, validSubjectBox } from "./clip-model";
 import { ClipTemplatePicker } from "./clip-template-picker";
 import type { VideoEditState } from "./use-video-edit";
@@ -21,6 +22,11 @@ export const ClipComposer = forwardRef<ClipComposerHandle, { state: VideoEditSta
     const [templatesOpen, setTemplatesOpen] = useState(false);
     const [referenceOpen, setReferenceOpen] = useState(false);
     const [referenceDraft, setReferenceDraft] = useState("");
+    const [hotwordDraft, setHotwordDraft] = useState("");
+    const terms = clipHotwords(hotwordDraft);
+    const termsError = clipHotwordError(terms);
+    const suggestions = referenceOpen ? suggestClipHotwords(referenceDraft).filter((term) => !terms.includes(term)) : [];
+    const hasReference = Boolean(state.referenceText || state.asrHotwords.length);
     const [trimOpen, setTrimOpen] = useState(false);
     const [trimDraft, setTrimDraft] = useState<[number, number]>([0, 0]);
     const [titleError, setTitleError] = useState("");
@@ -256,16 +262,17 @@ export const ClipComposer = forwardRef<ClipComposerHandle, { state: VideoEditSta
                                 <button
                                     type="button"
                                     className="scl-option-btn"
-                                    data-filled={Boolean(state.referenceText) || undefined}
+                                    data-filled={hasReference || undefined}
                                     disabled={!editable || Boolean(current)}
                                     onClick={() => {
                                         setReferenceDraft(state.referenceText);
+                                        setHotwordDraft(state.asrHotwords.join("、"));
                                         setReferenceOpen(true);
                                     }}
                                 >
                                     <Captions size={14} />
                                     <span>字幕文案</span>
-                                    {state.referenceText ? <Check size={12} /> : <small>选填</small>}
+                                    {hasReference ? <Check size={12} /> : <small>选填</small>}
                                     <ChevronDown size={12} />
                                 </button>
                             </>
@@ -396,30 +403,60 @@ export const ClipComposer = forwardRef<ClipComposerHandle, { state: VideoEditSta
                         </div>
                         <Button type="text" icon={<X size={18} />} aria-label="关闭字幕文案" onClick={() => setReferenceOpen(false)} />
                     </header>
-                    <div className="scl-reference-body">
-                        <Input.TextArea
-                            autoFocus
-                            variant="borderless"
-                            aria-label="字幕参考文案"
-                            value={referenceDraft}
-                            onChange={(event) => setReferenceDraft(event.target.value)}
-                            maxLength={5000}
-                            autoSize={{ minRows: 7, maxRows: 13 }}
-                            placeholder={"例如：\n这只保温杯用了 316L 不锈钢内胆。早上冲好的咖啡，下午还是刚好的温度。"}
-                        />
-                        <div>
-                            <span>以原视频口播为准，参考文案仅用于校对识别结果。</span>
-                            <span>{[...referenceDraft].length}/5000</span>
+                    <div className="scl-reference-content">
+                        <div className="scl-reference-body">
+                            <Input.TextArea
+                                autoFocus
+                                variant="borderless"
+                                aria-label="字幕参考文案"
+                                value={referenceDraft}
+                                onChange={(event) => setReferenceDraft(event.target.value)}
+                                maxLength={5000}
+                                autoSize={{ minRows: 5, maxRows: 6 }}
+                                placeholder={"例如：\n这只保温杯用了 316L 不锈钢内胆。早上冲好的咖啡，下午还是刚好的温度。"}
+                            />
+                            <div>
+                                <span>将品牌或商品名放在【】里，方便提取热词。字幕以原声为准。</span>
+                                <span>{[...referenceDraft].length}/5000</span>
+                            </div>
+                        </div>
+                        <div className="scl-hotwords">
+                            <div className="scl-hotwords-head">
+                                <label htmlFor="clip-hotwords">识别热词（选填）</label>
+                                <Button type="link" size="small" disabled={!suggestions.length || terms.length >= 20} onClick={() => setHotwordDraft([...terms, ...suggestions].slice(0, 20).join("、"))}>
+                                    {suggestions.length && terms.length < 20 ? `从文案提取 ${Math.min(suggestions.length, 20 - terms.length)} 个` : "从文案提取"}
+                                </Button>
+                            </div>
+                            <Input
+                                id="clip-hotwords"
+                                placeholder="品牌、型号或规格，用逗号分隔，如 316L、500毫升"
+                                value={hotwordDraft}
+                                onChange={(e) => setHotwordDraft(e.target.value)}
+                                status={termsError ? "error" : undefined}
+                                aria-describedby="clip-hotwords-hint"
+                                suffix={<span>{terms.length}/20</span>}
+                                allowClear
+                            />
+                            <small id="clip-hotwords-hint" role={termsError ? "alert" : undefined}>
+                                {termsError || "使用千问 ASR 时，所填热词会随音频发送。其他模型只在本地断句时使用热词。"}
+                            </small>
                         </div>
                     </div>
                     <footer className="scl-dialog-footer">
-                        <Button type="text" onClick={() => setReferenceDraft("")}>
-                            清空文案
+                        <Button
+                            type="text"
+                            onClick={() => {
+                                setReferenceDraft("");
+                                setHotwordDraft("");
+                            }}
+                        >
+                            清空
                         </Button>
                         <Button
                             type="primary"
+                            disabled={Boolean(termsError)}
                             onClick={() => {
-                                state.setReferenceText(referenceDraft.trim());
+                                state.setReferenceText(referenceDraft.trim(), terms);
                                 setReferenceOpen(false);
                             }}
                         >

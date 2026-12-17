@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -97,6 +98,14 @@ func videoReplicationClipKey(params VideoReplicationParameters) string {
 		return fmt.Sprintf("track:%s:%d:%d", params.TargetTrackingID, params.TrimStartMs, params.TrimEndMs)
 	}
 	parts := []string{fmt.Sprintf("trim:%d-%d", params.TrimStartMs, params.TrimEndMs)}
+	if len(params.FaceReferenceIDs) > 0 {
+		faces := make([]string, 0, len(params.FaceReferenceIDs))
+		for original, prepared := range params.FaceReferenceIDs {
+			faces = append(faces, "face:"+original+":"+prepared)
+		}
+		sort.Strings(faces)
+		parts = append(parts, faces...)
+	}
 	if len(params.Regions) > 0 {
 		if videoReplicationProductLocked(params) {
 			parts = append(parts, "product-lock:v2")

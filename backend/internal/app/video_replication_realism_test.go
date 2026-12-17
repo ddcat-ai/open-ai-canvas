@@ -125,8 +125,11 @@ func TestVideoReplicationEveryReplacementSubmitsNaturalSpeechAndFace(t *testing.
 		t.Run(tc.mode, func(t *testing.T) {
 			params := VideoReplicationParameters{ReplaceMode: tc.mode, ChannelID: "system", Model: "video", ReferenceMode: "reference", MaxReferenceImages: 10, ShotSeconds: []int{10}, GenerateAudio: true, AudioMode: "generate", PromptMaxChars: 8000, FaceConsent: true}
 			precise := strings.HasPrefix(tc.mode, "precise-")
-			if precise {
+			editSource := precise || tc.mode == "face"
+			if editSource {
 				params.MaxReferenceVideos = 1
+			}
+			if precise {
 				params.TargetTrackingID = newID()
 				params.Regions = []VideoReplicationRegion{{X: .2, Y: .2, W: .3, H: .3}}
 			}
@@ -135,7 +138,7 @@ func TestVideoReplicationEveryReplacementSubmitsNaturalSpeechAndFace(t *testing.
 			board := videoReplicationStoryboard(project)
 			board.Shots[0].Prompt = strings.Repeat("人物保持原片机位自然展示新品。", 1000)
 			board.Shots[0].Voiceover = "看看这款新品的细节。"
-			if precise {
+			if editSource {
 				board.Shots[0].SourceEndMs = 10000
 			}
 			raw, _ := json.Marshal(board)
@@ -147,8 +150,16 @@ func TestVideoReplicationEveryReplacementSubmitsNaturalSpeechAndFace(t *testing.
 					t.Fatal(err)
 				}
 			}
+			if tc.mode == "face" {
+				seedVideoFaceReference(t, db, project.UserID, "res-face_image", "white-face")
+				project.ParametersJSON = withVideoFaceIDs(t, project.ParametersJSON, map[string]string{"res-face_image": "white-face"})
+				params = videoReplicationParameters(project)
+				if err := svc.repo.UpdateVideoReplicationProject(project.UserID, project.ID, map[string]any{"parameters_json": project.ParametersJSON}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			analysisData := VideoReplicationAnalysis{Product: map[string]any{"deliveryTone": "温和自然地讲解新品的质感"}, Voice: &VideoReplicationVoice{Speakers: []VideoReplicationSpeaker{{Tone: "原片夸张叫卖"}}}}
-			if precise {
+			if editSource {
 				// Real local resource storage and FFmpeg, no SAM model or external paid generation.
 				svc, _, _, _ = creationTestServiceOnDatabase(t, db)
 				if err := db.Create(&model.User{ID: project.UserID, Username: "precise-fixture", Role: model.UserRoleUser, Status: model.UserStatusActive}).Error; err != nil {
@@ -164,17 +175,23 @@ func TestVideoReplicationEveryReplacementSubmitsNaturalSpeechAndFace(t *testing.
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, id := range []string{"res-video", "res-mask"} {
+				ids := []string{"res-video"}
+				if precise {
+					ids = append(ids, "res-mask")
+				}
+				for _, id := range ids {
 					if err := db.Create(&model.Resource{ID: id, UserID: project.UserID, Kind: "video", Status: model.ResourceStatusReady, MimeType: "video/mp4", Provider: "local", ObjectKey: filepath.Base(path), Size: info.Size()}).Error; err != nil {
 						t.Fatal(err)
 					}
 				}
-				saveEcommercePackageFixtureImage(t, svc, db, "anchor", project.UserID)
+				if precise {
+					saveEcommercePackageFixtureImage(t, svc, db, "anchor", project.UserID)
+					analysisData.RegionTarget, analysisData.RegionFrameResourceID = "画面中被框选的目标", "anchor"
+				}
 				assets, err := svc.repo.VideoReplicationAssets(project.UserID, project.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
-				analysisData.RegionTarget, analysisData.RegionFrameResourceID = "画面中被框选的目标", "anchor"
 				for _, asset := range assets {
 					if asset.Category == model.VideoReplicationAssetReferenceVideo {
 						analysisData.Videos = []VideoReplicationVideoAnalysis{{AssetID: asset.ID, DurationMs: asset.DurationMs, Primary: true}}
@@ -223,6 +240,27 @@ func TestVideoReplicationEveryReplacementSubmitsNaturalSpeechAndFace(t *testing.
 			case strings.Contains(tc.targets, "face"):
 				if !strings.HasPrefix(runs[0].Prompt, "换脸（必须执行）") {
 					t.Fatalf("face swap must lead the final request: %.300s", runs[0].Prompt)
+				}
+				var sent videoReplicationRunParameters
+				if err := json.Unmarshal([]byte(runs[0].ParametersJSON), &sent); err != nil {
+					t.Fatal(err)
+				}
+				if len(sent.References) != 1 || sent.References[0]["resourceId"] != "white-face" || sent.References[0]["role"] != "reference" {
+					t.Errorf("换脸最终请求应只引用白底副本 white-face，实际为 %+v", sent.References)
+				}
+				for _, required := range []string{"逐帧保留原片背景", "白底", "遮挡", "切镜", "@视频1", "@图片1"} {
+					if !strings.Contains(runs[0].Prompt, required) {
+						t.Errorf("长分镜丢失换脸背景约束 %q", required)
+					}
+				}
+				assets, err := svc.repo.VideoReplicationAssets(project.UserID, project.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, a := range assets {
+					if a.Category == model.VideoReplicationAssetFaceImage && a.ResourceID != "res-face_image" {
+						t.Fatalf("原始人脸素材被改写 %q", a.ResourceID)
+					}
 				}
 			default:
 				if strings.Contains(runs[0].Prompt, "换人（必须执行）") || strings.Contains(runs[0].Prompt, "换脸（必须执行）") {

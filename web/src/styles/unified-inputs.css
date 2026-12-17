@@ -11,13 +11,27 @@
  * input。这里强制内层透明且无边，保证任何场景都只有一层视觉边界。
  */
 
+/* Tailwind 会把与透明色混合的变量回退成不透明的前景色。先提供可读底色，再按浏览器能力增强。 */
 :root {
-    --unified-input-surface: color-mix(in srgb, var(--foreground) 6%, transparent);
-    --unified-input-surface-hover: color-mix(in srgb, var(--foreground) 10%, transparent);
-    --unified-input-surface-focus: color-mix(in srgb, var(--foreground) 12%, transparent);
-    --unified-input-focus: color-mix(in srgb, var(--ring) 34%, transparent);
-    --unified-input-placeholder: color-mix(in srgb, var(--foreground) 42%, transparent);
-    --unified-input-addon: color-mix(in srgb, var(--foreground) 4%, transparent);
+    --unified-input-surface: rgba(var(--control-ink-rgb), 0.06);
+    --unified-input-surface-hover: rgba(var(--control-ink-rgb), 0.1);
+    --unified-input-surface-focus: rgba(var(--control-ink-rgb), 0.12);
+    --unified-input-focus: var(--ring);
+    --unified-input-placeholder: var(--muted-foreground);
+    --unified-input-subtle: rgba(var(--control-ink-rgb), 0.04);
+    --unified-input-borderless-hover: rgba(var(--control-ink-rgb), 0.05);
+}
+
+@supports (color: color-mix(in lab, red, red)) {
+    :root {
+        --unified-input-surface: color-mix(in srgb, var(--foreground) 6%, transparent);
+        --unified-input-surface-hover: color-mix(in srgb, var(--foreground) 10%, transparent);
+        --unified-input-surface-focus: color-mix(in srgb, var(--foreground) 12%, transparent);
+        --unified-input-focus: color-mix(in srgb, var(--ring) 34%, transparent);
+        --unified-input-placeholder: color-mix(in srgb, var(--foreground) 42%, transparent);
+        --unified-input-subtle: color-mix(in srgb, var(--foreground) 4%, transparent);
+        --unified-input-borderless-hover: color-mix(in srgb, var(--foreground) 5%, transparent);
+    }
 }
 
 :where(.ant-input:not(textarea), .ant-input-affix-wrapper, .ant-input-number, .ant-input-number-affix-wrapper, .ant-input-group-wrapper .ant-input-group-addon, .ant-otp-input) {
@@ -68,7 +82,7 @@
 
 .ant-input-group-wrapper .ant-input-group-addon {
     border: 0 !important;
-    background: var(--unified-input-addon) !important;
+    background: var(--unified-input-subtle) !important;
     color: color-mix(in srgb, var(--foreground) 62%, transparent) !important;
     box-shadow: none !important;
 }
@@ -99,7 +113,7 @@
 
 /* 带前后缀的禁用输入由外壳承担底色；内层 input 同样带 disabled 类，排除后才不会出现第二层底。 */
 :where(.ant-input-disabled:not(.ant-input-affix-wrapper > .ant-input), .ant-input-affix-wrapper-disabled, .ant-input-number-disabled, .ant-input-number-affix-wrapper-disabled) {
-    background: color-mix(in srgb, var(--foreground) 4%, transparent) !important;
+    background: var(--unified-input-subtle) !important;
     color: color-mix(in srgb, var(--foreground) 42%, transparent) !important;
     box-shadow: none !important;
 }
@@ -136,6 +150,6 @@
 :where(.ant-input-borderless, .ant-input-affix-wrapper-borderless, .ant-input-number-borderless):hover,
 :where(.ant-input-borderless, .ant-input-affix-wrapper-borderless, .ant-input-number-borderless):focus,
 :where(.ant-input-borderless, .ant-input-affix-wrapper-borderless, .ant-input-number-borderless):focus-within {
-    background: color-mix(in srgb, var(--foreground) 5%, transparent) !important;
+    background: var(--unified-input-borderless-hover) !important;
     box-shadow: none !important;
 }

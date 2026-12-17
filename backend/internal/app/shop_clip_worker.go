@@ -102,7 +102,7 @@ func (w *taskWorkerCoordinator) processShopClip(task *model.Task, ctx context.Co
 			if err != nil {
 				return fail(err)
 			}
-			transcribe, reason := s.shopClipTranscriberFor(task.UserID)
+			transcribe, reason := s.shopClipTranscriberFor(task.UserID, v.Plan.ASRHotwords...)
 			if transcribe == nil {
 				return fail(fmt.Errorf("%s", reason))
 			}
@@ -113,8 +113,14 @@ func (w *taskWorkerCoordinator) processShopClip(task *model.Task, ctx context.Co
 			if err != nil {
 				return fail(err)
 			}
-			v.Plan.Transcript, err = shopClipTranscript(segments, v.Plan.DurationMs)
-			if err != nil {
+			var pauses []shopClipPause
+			if shopClipNeedsPauses(segments) {
+				pauses, err = shopClipPauses(ctx, wav, v.Plan.DurationMs)
+				if err != nil {
+					return fail(err)
+				}
+			}
+			if err = v.Plan.setASRTranscript(segments, pauses); err != nil {
 				return fail(err)
 			}
 			if err := validateShopClipPlan(p.Mode, v.Plan, assets, false); err != nil {

@@ -43,6 +43,23 @@ describe("backend API request error semantics", () => {
         expect(thrown).toMatchObject({ status: 502, message: "后端服务暂时不可用，请稍后重试", retryable: true });
     });
 
+    test("ordinary browser requests still notify global maintenance for gateway failures", async () => {
+        const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+        const browser = new EventTarget();
+        let events = 0;
+        browser.addEventListener("yingce:maintenance", () => events++);
+        Object.defineProperty(globalThis, "window", { configurable: true, value: browser });
+        try {
+            const response = { status: 503, data: { code: 503, data: null, msg: "unavailable" } };
+            await expect(request(Promise.resolve(response))).rejects.toMatchObject({ status: 503, reason: "maintenance" });
+            await expect(request(Promise.reject({ isAxiosError: true, response: { ...response, status: 502 } }))).rejects.toMatchObject({ status: 502, reason: "maintenance" });
+            expect(events).toBe(2);
+        } finally {
+            if (previous) Object.defineProperty(globalThis, "window", previous);
+            else Reflect.deleteProperty(globalThis, "window");
+        }
+    });
+
     test("marks transport failures without an HTTP response as retryable", async () => {
         const axiosError = {
             isAxiosError: true,

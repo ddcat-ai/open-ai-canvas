@@ -187,7 +187,11 @@ func (s *Service) reviewReplicationTargets(ctx context.Context, project *model.V
 		}
 		anchor = a.RegionFrameResourceID
 	}
-	refs, capacity := replicationReviewReferences(project.VideoType, assets, anchor, limit)
+	modelAssets, err := s.videoReplicationFaceAssets(project, params, assets)
+	if err != nil {
+		return append(skipped, VideoReplicationQualityCheck{Name: "换脸参考图核对", Status: "skipped", Detail: "白底人脸副本不可用，未完成对照，请播放成片核对。"})
+	}
+	refs, capacity := replicationReviewReferences(project.VideoType, modelAssets, anchor, limit)
 	windows := replicationReviewWindows(duration, capacity)
 	if len(windows) == 0 {
 		return skipped

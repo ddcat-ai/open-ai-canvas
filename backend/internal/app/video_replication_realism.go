@@ -69,7 +69,11 @@ func videoReplicationPersonSwapRule(videoType string, params VideoReplicationPar
 		return ""
 	}
 	if faceOnly {
-		return "换脸（必须执行）：成片每一帧里主要人物的五官、脸型和肤色都按 " + tokens + " 还原，不能保留原视频人物的脸；人物穿着或拿着商品、侧身、背对后转回、近景特写时同样要换。下文提到的主播、模特、人物都指换脸后的人物。"
+		rule := "换脸（必须执行）：成片每一帧里主要人物的五官、脸型和肤色都按 " + tokens + " 还原，不能保留原视频人物的脸；人物穿着或拿着商品、侧身、背对后转回、近景特写时同样要换。下文提到的主播、模特、人物都指换脸后的人物。"
+		if videoType == VideoReplicationTypeFace {
+			rule += "只编辑脸部，逐帧保留原片背景、光影、发型和服饰。转头、遮挡后重现、切镜及首尾帧也要跟随原片对应画面。参考图白底仅用于分离人脸，禁止闪现照片、白边、底色或参考图中的场景。"
+		}
+		return rule
 	}
 	if params.ReplaceMode == "precise-person" {
 		return "换人（必须执行）：只把框选并追踪的人物替换成 " + tokens + " 中的人物。每次出场与遮挡后重现都按参考图还原五官、脸型、发型、肤色和身材；不把旁人当作目标，其他人物保持原样。"

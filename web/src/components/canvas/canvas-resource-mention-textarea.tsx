@@ -288,21 +288,31 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         });
     }, [activeDropReferenceId, nativeDropReferenceId, useRichEditor, value]);
 
+    const previousSizeValue = useRef("");
+    useLayoutEffect(() => {
+        const changed = previousSizeValue.current !== value;
+        previousSizeValue.current = value;
+        // 空输入框从默认高度开始，清空已有文字时仍要收回高度。富文本在更新胶囊时已测量。
+        if (useRichEditor) {
+            if (!changed) reportContentSize(editorRef.current);
+        } else if (changed || value) {
+            reportContentSize(textareaRef.current);
+        }
+    }, [reportContentSize, style?.fontSize, style?.lineHeight, useRichEditor, value]);
+
     useLayoutEffect(() => {
         const element = useRichEditor ? editorRef.current : textareaRef.current;
         const container = containerRef.current;
         if (!element || !container || !onContentSizeChange) return;
-        reportContentSize(element);
-        let width = container.clientWidth;
-        const observer = new ResizeObserver(() => {
-            const nextWidth = container.clientWidth;
-            if (nextWidth === width) return;
+        let width: number | undefined;
+        const observer = new ResizeObserver(([entry]) => {
+            const nextWidth = entry.contentRect.width;
+            if (width !== undefined && nextWidth !== width) reportContentSize(element);
             width = nextWidth;
-            reportContentSize(element);
         });
         observer.observe(container);
         return () => observer.disconnect();
-    }, [onContentSizeChange, reportContentSize, style?.fontSize, style?.lineHeight, useRichEditor, value]);
+    }, [onContentSizeChange, reportContentSize, useRichEditor]);
 
     const focusEditor = (selectionStart?: number) => {
         requestAnimationFrame(() => {
@@ -747,7 +757,6 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                         return;
                     }
                     syncMention(next, event.target.selectionStart);
-                    reportContentSize(event.currentTarget);
                 }}
                 onCompositionStart={(event) => {
                     composingRef.current = true;

@@ -2,6 +2,7 @@ package app
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"yingce/backend/internal/model"
@@ -19,6 +20,11 @@ func shopClipCreatePlan(req ShopClipCreateRequest) (ShopClipPlan, error) {
 	if p.Title == "" || utf8.RuneCountInString(p.Title) > 100 {
 		return p, BadAuthRequest("请为这支成片填写标题，最多 100 字")
 	}
+	var err error
+	p.ASRHotwords, err = shopClipHotwords(req.Mode, req.ASRHotwords)
+	if err != nil {
+		return p, err
+	}
 	if p.Materials == nil {
 		p.Materials = []string{}
 	}
@@ -29,6 +35,33 @@ func shopClipCreatePlan(req ShopClipCreateRequest) (ShopClipPlan, error) {
 		p.BehindPosition = "center"
 	}
 	return p, nil
+}
+
+func shopClipHotwords(mode string, terms []string) ([]string, error) {
+	if len(terms) == 0 {
+		return nil, nil
+	}
+	if mode == "behind" || len(terms) > 20 {
+		return nil, BadAuthRequest("字幕识别每次最多可设置 20 个热词，字在人后模式不使用热词")
+	}
+	seen := make(map[string]bool)
+	var words []string
+	for _, term := range terms {
+		term = strings.Join(strings.Fields(term), " ")
+		if !strings.ContainsFunc(term, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) || strings.ContainsAny(term, "，,、；;") {
+			return nil, BadAuthRequest("请分别填写有效的品牌、型号或专有名词")
+		}
+		n := utf8.RuneCountInString(term)
+		ascii := n == len(term)
+		if n > shopClipCaptionMaxRunes || !ascii && n > 15 || ascii && strings.Count(term, " ") >= 7 {
+			return nil, BadAuthRequest("中文或混合热词最多 15 个字符，纯英文热词最多 7 个单词、80 个字符")
+		}
+		if !seen[term] {
+			seen[term] = true
+			words = append(words, term)
+		}
+	}
+	return words, nil
 }
 
 func shopClipTrimEnd(start, end, duration int64) (int64, error) {

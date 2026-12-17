@@ -215,6 +215,7 @@
     --btn-outline-hover-border: color-mix(in srgb, var(--foreground) 28%, transparent);
     --btn-outline-hover-bg: color-mix(in srgb, var(--foreground) 6%, transparent);
     --btn-outline-active-bg: color-mix(in srgb, var(--foreground) 9%, transparent);
+    --control-ink-rgb: 17, 17, 17;
     --control-selected-bg: rgba(17, 17, 17, 0.09);
     --control-selected-hover-bg: rgba(17, 17, 17, 0.13);
     --control-selected-fg: #171717;
@@ -382,7 +383,6 @@
     --foreground: var(--auth-foreground, #16181d);
     --card-foreground: var(--auth-foreground, #16181d);
     --popover-foreground: var(--auth-foreground, #16181d);
-    --muted-foreground: var(--auth-muted);
     background: var(--auth-page-bg);
     color: var(--auth-foreground, #16181d);
 }
@@ -399,8 +399,15 @@
 
 .auth-scene .ant-btn:disabled {
     color: var(--auth-muted) !important;
-    background: color-mix(in srgb, var(--auth-foreground) 8%, transparent) !important;
-    border-color: color-mix(in srgb, var(--auth-foreground) 16%, transparent) !important;
+    background: var(--control-disabled-bg) !important;
+    border-color: var(--border) !important;
+}
+
+@supports (color: color-mix(in lab, red, red)) {
+    .auth-scene .ant-btn:disabled {
+        background: color-mix(in srgb, var(--auth-foreground) 8%, transparent) !important;
+        border-color: color-mix(in srgb, var(--auth-foreground) 16%, transparent) !important;
+    }
 }
 
 .auth-scene .auth-card-tabs .ant-tabs-tab {
@@ -416,6 +423,8 @@
 }
 
 .auth-scene-hero {
+    /* 品牌区可以在浅色模式下使用深底，表单的提示文字仍应跟随页面主题。 */
+    --muted-foreground: var(--auth-muted);
     background: var(--auth-panel-bg);
     color: var(--foreground);
 }
@@ -513,14 +522,26 @@
 }
 
 .auth-agreement-row:hover {
-    background: color-mix(in srgb, var(--foreground) 4%, transparent);
+    background: rgba(var(--control-ink-rgb), 0.04);
 }
 
 /* 已勾选时用极轻的强调底色标记“这一步已完成”，不做成第二主色。 */
 .auth-agreement-row[data-accepted="true"] {
-    border-color: color-mix(in srgb, var(--foreground) 10%, transparent);
-    background: color-mix(in srgb, var(--foreground) 4.5%, transparent);
-    color: color-mix(in srgb, var(--foreground) 78%, transparent);
+    border-color: rgba(var(--control-ink-rgb), 0.1);
+    background: rgba(var(--control-ink-rgb), 0.045);
+    color: var(--foreground);
+}
+
+@supports (color: color-mix(in lab, red, red)) {
+    .auth-agreement-row:hover {
+        background: color-mix(in srgb, var(--foreground) 4%, transparent);
+    }
+
+    .auth-agreement-row[data-accepted="true"] {
+        border-color: color-mix(in srgb, var(--foreground) 10%, transparent);
+        background: color-mix(in srgb, var(--foreground) 4.5%, transparent);
+        color: color-mix(in srgb, var(--foreground) 78%, transparent);
+    }
 }
 
 /* 未勾选时给协议名一个克制的提示底色，指向“这里还没有同意”。 */
@@ -569,6 +590,13 @@
 
 .auth-agreement-link:hover {
     color: var(--foreground);
+}
+
+/* 浅色表单上，皮肤的亮色强调色只用于下划线。 */
+:root:not(.dark) .auth-panel .auth-agreement-link {
+    color: var(--foreground);
+    text-decoration: underline var(--auth-accent);
+    text-underline-offset: 3px;
 }
 
 .auth-agreement-link:focus-visible {
@@ -1223,6 +1251,7 @@
     --btn-solid-hover-bg: #ffffff;
     --btn-solid-active-bg: #e5e5e5;
     --btn-solid-fg: #131313;
+    --control-ink-rgb: 255, 255, 255;
     --control-selected-bg: rgba(255, 255, 255, 0.12);
     --control-selected-hover-bg: rgba(255, 255, 255, 0.16);
     --control-selected-fg: #f5f5f5;

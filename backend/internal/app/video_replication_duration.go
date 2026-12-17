@@ -12,11 +12,15 @@ func fixedReplicationDuration(p VideoReplicationParameters) bool {
 	return p.Auto && p.ReplaceMode != "" && p.ViralSource == "" && p.Viral == nil
 }
 
+func matchesFixedReplicationDuration(p VideoReplicationParameters, sourceSeconds int) bool {
+	return fixedReplicationDuration(p) && p.TargetSeconds > 0 && p.TargetSeconds == sourceSeconds
+}
+
 // The probe can include a fractional last frame. Match the exact whole-second
 // interval actually sent to analysis without mutating the requested trim, the
 // quote's approval scope, or masking a stale target after an edit.
 func replicationAnalyzedInterval(p VideoReplicationParameters, assets []model.VideoReplicationAsset) VideoReplicationParameters {
-	if fixedReplicationDuration(p) && p.TargetSeconds > 0 && p.TargetSeconds == replicationSourceSeconds(p, assets) {
+	if matchesFixedReplicationDuration(p, replicationSourceSeconds(p, assets)) {
 		p.TrimEndMs = p.TrimStartMs + int64(p.TargetSeconds)*1000
 	}
 	return p
