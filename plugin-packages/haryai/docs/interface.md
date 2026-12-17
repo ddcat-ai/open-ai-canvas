@@ -107,7 +107,7 @@
 请求和响应沿用阿里云百炼 HappyWan 官方插件（`dashscope-happywan-video`），区别如下：
 
 - 参考素材不要求公网 URL，影策本地的素材随请求内嵌发送。
-- 模型名只有 `happywan`。
+- 模型名只有 `happywan`、`happywan-unlock`。
 - 提示词必填，带参考素材时也一样。
 - 没有指定 `reference_task_type` 时，按影策的视频编辑模式选择：视频续写是 `extend`；局部修改、元素替换、运镜调整和风格迁移是 `edit`；其他是 `auto`。`edit` 和 `extend` 的画幅固定为 `adaptive`，`edit` 的时长固定为 `-1`（跟随输入视频）。
 
@@ -152,7 +152,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "haryai",
   "name": "HaryAI",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "author": "HaryAI",
   "description": "通过 HaryAI 网关生成 Seedance、HappyWan 和 Kling 视频。参考素材以内嵌数据发送，不需要影策服务器能被公网访问。同一渠道里的对话和图片模型使用影策自带的 OpenAI 协议。",
   "permissions": [
@@ -1418,11 +1418,12 @@
                   }
                 },
                 [
-                  "happywan"
+                  "happywan",
+                  "happywan-unlock"
                 ]
               ]
             },
-            "message": "HappyWan · 模型名应为 happywan"
+            "message": "HappyWan · 模型名应为 happywan、happywan-unlock"
           },
           {
             "assert": {

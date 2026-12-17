@@ -214,6 +214,13 @@ func haryaiHappyWanBody(t *testing.T, request GenerationRequest) (RequestSpec, m
 	return create, manifestTestBody(t, create)
 }
 
+func TestHaryAIHappyWanUnlock(t *testing.T) {
+	_, body := haryaiHappyWanBody(t, GenerationRequest{Model: "happywan-unlock", Prompt: "a cat", Duration: 5, Resolution: "720p"})
+	if body["model"] != "happywan-unlock" {
+		t.Fatalf("body = %#v", body)
+	}
+}
+
 func TestHaryAIHappyWanReferencesInline(t *testing.T) {
 	image := "data:image/png;base64,iVBORw0KGgo="
 	video := "data:video/mp4;base64,AAAAIGZ0eXBpc29t"

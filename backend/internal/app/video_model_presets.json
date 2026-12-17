@@ -132,7 +132,7 @@
     }
   },
   {
-    "provider": "haryai-happywan", "models": ["", "happywan"],
+    "provider": "haryai-happywan", "models": ["", "happywan", "happywan-unlock"],
     "video": {
       "references":{"promptMaxChars":25000,"minImages":0,"maxImages":50,"maxImageBytes":0,"maxVideos":10,"maxVideoBytes":0,"maxTotalVideoDurationSeconds":45,"maxAudios":10,"maxAudioBytes":0,"maxTotalAudioDurationSeconds":45},
       "duration":{"selection":"range","min":2,"max":45,"step":1,"default":5},

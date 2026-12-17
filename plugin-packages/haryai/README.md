@@ -5,7 +5,7 @@
 ## 接入
 
 1. 在 [HaryAI 账户页](https://haryai.com/zh/dashboard) 复制 API Key。
-2. 管理员打开「插件管理」，搜索 HaryAI。新版影策内置了这个插件，列表里有 HaryAI 且版本是 1.2.1 或更高，就不用上传，直接下一步。v1.9.0 及更早的影策没有内置，点「上传插件」，选择 `haryai.yingce-plugin`，安装后默认就是「已开放」。v1.9.1 和 v1.9.2 内置的是 1.0.0，只有 Seedance，影策更新内置插件后就有 HappyWan。
+2. 管理员打开「插件管理」，搜索 HaryAI。新版影策内置了这个插件，列表里有 HaryAI 且版本是 1.2.2 或更高，就不用上传，直接下一步。v1.9.0 及更早的影策没有内置，点「上传插件」，选择 `haryai.yingce-plugin`，安装后默认就是「已开放」。v1.9.1 和 v1.9.2 内置的是 1.0.0，只有 Seedance，影策更新内置插件后就有 HappyWan。
 3. 打开「渠道与模型」，点「从服务商目录接入」，再点「自定义配置」。Key 分组名称填写 HaryAI，Base URL 填写 `https://api.haryai.com`，模型目录格式保持 OpenAI /models，再填写 API Key，点「保存」。
 4. 保存后影策会读取模型目录。在「选择要导入的模型」里点「全选」，再点「确认导入」。
 5. 导入的模型都是「待配置」，要按类型设置请求协议。勾选所有 Seedance 视频模型，点「批量修改」，类型选「视频」，调用协议选「HaryAI 视频（Seedance）」，点「保存」。再只勾选 happywan，同样点「批量修改」，类型选「视频」，调用协议选「HaryAI 视频（HappyWan）」。两款 Kling 的调用协议选「HaryAI 视频（Kling）」。对话模型类型选「文本」、协议选 OpenAI Chat Completions，图片模型类型选「图片」、协议选 OpenAI Images，各做一次。
