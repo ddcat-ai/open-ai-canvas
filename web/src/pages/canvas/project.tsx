@@ -3329,6 +3329,7 @@ function CanvasViewportPage() {
                                                             selectionBoundsElementRef={selectionBoundsElementRef}
                                                             renderCanvasNodeContent={renderCanvasNodeContent}
                                                             onConnectionSelect={handleConnectionSelect}
+                                                            onConnectionDelete={deleteConnection}
                                                             onConnectionContextMenu={handleConnectionContextMenu}
                                                             onNodeMouseDown={handleNodeMouseDown}
                                                             onNodeHoverStart={handleCanvasNodeHoverStart}

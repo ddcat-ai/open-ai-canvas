@@ -30,6 +30,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         label: "Audio settings",
     },
     connections: {
+        cut: "Disconnect",
         clippedHint: "{{label}} (outside the table's scroll area)",
         scrollToView: "{{label}} · Scroll to view",
     },
