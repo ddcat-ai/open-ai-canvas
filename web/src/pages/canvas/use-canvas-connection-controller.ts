@@ -509,6 +509,8 @@ export function useCanvasConnectionController({
     }, [batchScrollById, nodesRef, screenToCanvas, scriptScrollTopById, viewportRef]);
 
     const startBatchConnection = useCallback((event: ReactPointerEvent, sourceNodeIds: string[]) => {
+        // 多选连接手柄同样只允许左键拖动连线。
+        if (event.button !== 0) return;
         const eligible = sourceNodeIds.filter((id) => {
             const node = nodesRef.current.find((item) => item.id === id);
             return Boolean(node && !batchSourceRestriction(node));
@@ -672,6 +674,8 @@ export function useCanvasConnectionController({
     const handleConnectStart = useCallback((event: ReactPointerEvent, nodeId: string, handleType: "source" | "target", handleId?: string, anchorRatio?: number) => {
         event.preventDefault();
         event.stopPropagation();
+        // 连接点（节点左右加号等）只允许左键拖动连线；右键/中键按下不得发起链接。
+        if (event.button !== 0) return;
         // A new pin interaction always starts a fresh session. Without this
         // reset, an old quick-create menu can coexist with the new draft line;
         // pointerup then sees the stale pending menu and silently aborts.
