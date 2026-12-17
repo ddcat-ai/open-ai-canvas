@@ -45,7 +45,7 @@ test("image style and presets remain visible without the prompt template picker"
     expect(source).toContain("canvas-node-tool-controls-inline");
     expect(source).toContain("<CanvasChooseImageStylePicker");
     expect(source).toContain("<CanvasNineGridPicker");
-    expect(source).toContain('dense appearance="quiet"');
+    expect(source).toMatch(/dense\s+appearance="quiet"/);
     expect(source).toContain('const showPromptTemplates = !simpleMode && mode !== "image"');
     expect(source).toMatch(/\{showPromptTemplates\s*\?\s*\(?\s*<CanvasPresetPicker/);
     expect(source).toContain("if (showPromptTemplates &&");

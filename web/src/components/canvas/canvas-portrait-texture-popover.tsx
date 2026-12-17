@@ -5,21 +5,17 @@ import { useTranslation } from "react-i18next";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 
 import { canvasThemes } from "@/lib/canvas-theme";
-import {
-    PORTRAIT_TEXTURE_GROUPS,
-    normalizePortraitTextureSettings,
-    type PortraitTextureSettingKey,
-    type PortraitTextureSettings,
-} from "@/lib/canvas/canvas-portrait-texture";
+import { PORTRAIT_TEXTURE_GROUPS, normalizePortraitTextureSettings, type PortraitTextureSettingKey, type PortraitTextureSettings } from "@/lib/canvas/canvas-portrait-texture";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 
 type CanvasPortraitTexturePopoverProps = {
     value: unknown;
-    placement?: "topLeft" | "topRight";
+    placement?: "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
+    autoAdjustOverflow?: boolean;
     onChange: (settings: PortraitTextureSettings) => void;
 };
 
-export function CanvasPortraitTexturePopover({ value, placement = "topLeft", onChange }: CanvasPortraitTexturePopoverProps) {
+export function CanvasPortraitTexturePopover({ value, placement = "topLeft", autoAdjustOverflow = true, onChange }: CanvasPortraitTexturePopoverProps) {
     const { t } = useTranslation();
     const [open, setOpen] = useState(false);
     const popoverRef = usePopoverAnchorAlign(open);
@@ -39,7 +35,9 @@ export function CanvasPortraitTexturePopover({ value, placement = "topLeft", onC
             <div className="space-y-1">
                 {PORTRAIT_TEXTURE_GROUPS.map((group) => (
                     <div key={group.key} className="grid grid-cols-[60px_minmax(0,1fr)] items-center gap-2 py-1">
-                        <span className="text-[var(--fs-label)]" style={{ color: theme.node.muted }}>{group.label}</span>
+                        <span className="text-[var(--fs-label)]" style={{ color: theme.node.muted }}>
+                            {group.label}
+                        </span>
                         <div className="grid min-w-0 grid-cols-3 gap-1" role="radiogroup" aria-label={group.label}>
                             {group.options.map((option) => {
                                 const selected = settings[group.key] === option.value;
@@ -76,9 +74,15 @@ export function CanvasPortraitTexturePopover({ value, placement = "topLeft", onC
             onOpenChange={setOpen}
             trigger="click"
             placement={placement}
+            autoAdjustOverflow={autoAdjustOverflow}
+            align={autoAdjustOverflow ? undefined : { overflow: { adjustX: false, adjustY: false, shiftX: false, shiftY: false } }}
             arrow={false}
+            getPopupContainer={(trigger) => trigger.closest<HTMLElement>(".ant-modal") ?? document.body}
             content={content}
-            styles={{ content: { padding: 0, overflow: "hidden", background: theme.spatial.elevated, border: `1px solid ${theme.toolbar.border}`, borderRadius: 8, boxShadow: `0 20px 64px ${theme.spatial.shadow}` } }}
+            styles={{
+                root: { zIndex: "var(--z-dialog-menu)" },
+                content: { padding: 0, overflow: "hidden", background: theme.spatial.elevated, border: `1px solid ${theme.toolbar.border}`, borderRadius: 8, boxShadow: `0 20px 64px ${theme.spatial.shadow}` },
+            }}
         >
             <button
                 type="button"

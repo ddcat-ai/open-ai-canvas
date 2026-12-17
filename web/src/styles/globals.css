@@ -248,7 +248,8 @@
     --z-canvas-overlay-active: 150; /* 画布浮层：最后交互的面板 */
     --z-popover: 200; /* L10 弹出层 */
     --z-toast: 500; /* L11 通知 */
-    --z-dialog-popover: 1100; /* AntD Modal（1000）之上的设置浮层 */
+    --z-dialog-popover: 1100; /* 画布内浮层；注意 AntD Modal wrap 实际为 1200，弹窗内浮层须用 --z-dialog-menu 或挂进 Modal */
+    --z-dialog-menu: 1300; /* 放大编辑器内二级菜单：与 AntD Popover 同层，压过 Modal 遮罩 */
     --z-tooltip: 1150; /* L12 提示：必须压过弹窗与弹窗内浮层 */
     --z-loader: 1200; /* 全屏加载遮罩 */
     --z-max: 2000; /* L13 最高（紧急通知）*/
@@ -13939,10 +13940,10 @@
         background: color-mix(in srgb, currentColor 10%, transparent);
     }
 
-    /* 胶囊悬停预览：挂在 body 上，放大编辑弹窗里也要压过 AntD Modal，所以用 tooltip 层级。 */
+    /* 胶囊/首尾帧悬停预览：挂在 body 上，放大编辑弹窗（wrap 1200）里也要可见，用 dialog-menu 层级。 */
     .canvas-mention-hover-preview {
         position: fixed;
-        z-index: var(--z-tooltip);
+        z-index: var(--z-dialog-menu);
         display: flex;
         width: max-content;
         min-width: 132px;

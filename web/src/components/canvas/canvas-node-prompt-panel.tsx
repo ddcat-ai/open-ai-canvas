@@ -519,7 +519,7 @@ export function CanvasNodePromptPanel({
             }}
         >
             {isPortraitTexture ? (
-                <CanvasPortraitTexturePopover value={node.metadata?.portraitTexture} placement={expanded ? "topRight" : "topLeft"} onChange={(portraitTexture) => onConfigChange(node.id, { portraitTexture })} />
+                <CanvasPortraitTexturePopover value={node.metadata?.portraitTexture} placement={expanded ? "topRight" : "topLeft"} autoAdjustOverflow={expanded} onChange={(portraitTexture) => onConfigChange(node.id, { portraitTexture })} />
             ) : (
                 <div className="canvas-node-composer-mode">
                     <span className="canvas-node-composer-mode-icon" style={{ color: monochromeAccent }}>
@@ -586,6 +586,7 @@ export function CanvasNodePromptPanel({
                                     onClear={() => updatePromptFromCurrent((currentPrompt) => removeToolMentions(currentPrompt, "style"))}
                                 />
                                 <CanvasNineGridPicker
+                                    shiftIntoViewport={expanded}
                                     open={expanded ? expandedNineGridOpen : nineGridOpen}
                                     onOpenChange={expanded ? setExpandedNineGridOpen : setNineGridOpen}
                                     icon={activeNineGridIcon}
@@ -616,7 +617,16 @@ export function CanvasNodePromptPanel({
                     </div>
                 ) : null}
                 {showPromptTemplates ? (
-                    <CanvasPresetPicker mode={mode} skillReferences={skillReferences} open={expanded ? expandedPresetOpen : presetOpen} onOpenChange={expanded ? setExpandedPresetOpen : setPresetOpen} onSelect={applyPreset} dense appearance="quiet" />
+                    <CanvasPresetPicker
+                        mode={mode}
+                        skillReferences={skillReferences}
+                        open={expanded ? expandedPresetOpen : presetOpen}
+                        onOpenChange={expanded ? setExpandedPresetOpen : setPresetOpen}
+                        onSelect={applyPreset}
+                        dense
+                        appearance="quiet"
+                        shiftIntoViewport={expanded}
+                    />
                 ) : null}
                 {canOptimizePrompt ? (
                     <Tooltip title="用 AI 润色提示词">
@@ -714,6 +724,7 @@ export function CanvasNodePromptPanel({
                             showOptionPrices={creditsEnabled}
                             variant="creation"
                             showConfiguredModelName
+                            fixedPlacement
                             videoDraftMode={mode === "video" && Boolean(node.metadata?.videoDraftMode)}
                             onVideoDraftModeChange={
                                 mode === "video"
@@ -799,6 +810,7 @@ export function CanvasNodePromptPanel({
                             <CanvasImageSettingsPopover
                                 config={config}
                                 countLimit={batchLimit}
+                                autoAdjustOverflow={expanded}
                                 getPopupContainer={expanded ? expandedPromptPopupContainer : undefined}
                                 buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                                 onConfigChange={(key, value) => onConfigChange(node.id, key === "count" ? { count: Number(value) || 1 } : key === "size" ? { size: value, imageSizeSource: "user" } : { [key]: value })}
@@ -810,6 +822,7 @@ export function CanvasNodePromptPanel({
                         <CanvasVideoSettingsPopover
                             config={config}
                             operation={resolvedRequirements.videoOperation}
+                            autoAdjustOverflow={expanded}
                             getPopupContainer={expanded ? expandedPromptPopupContainer : undefined}
                             buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                             onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))}
@@ -820,6 +833,8 @@ export function CanvasNodePromptPanel({
                             references={activeReferences}
                             referenceAudioLabels={activeReferences.filter((reference) => reference.kind === "audio").map(canvasReferenceDisplayName)}
                             onBindingsChange={(bindings) => onConfigChange(node.id, { audioVoiceBindings: bindings })}
+                            autoAdjustOverflow={expanded}
+                            getPopupContainer={expanded ? expandedPromptPopupContainer : undefined}
                             buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                             onConfigChange={(key, value) => onConfigChange(node.id, audioConfigPatch(key, value))}
                         />
