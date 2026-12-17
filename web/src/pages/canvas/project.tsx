@@ -12,7 +12,7 @@ import { createCanvasStateWriter } from "@/lib/canvas/canvas-editor-state";
 import { canCancelGenerationTask } from "@/lib/generation-task-display";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { MouseEvent as ReactMouseEvent } from "react";
+import type { Dispatch, MouseEvent as ReactMouseEvent, SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -296,7 +296,18 @@ function CanvasViewportPage() {
     const [viewport, setViewport] = useState<ViewportTransform>({ x: 0, y: 0, k: 1 });
     const [size, setSize] = useState({ width: 1200, height: 720 });
     const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
-    const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
+    const [selectedConnectionId, setSelectedConnectionIdState] = useState<string | null>(null);
+    const [selectedConnectionIds, setSelectedConnectionIds] = useState<Set<string>>(new Set());
+    const selectedConnectionIdsRef = useRef(selectedConnectionIds);
+    selectedConnectionIdsRef.current = selectedConnectionIds;
+    // 单选连线（点击/右键/清空）时清掉框选的多选连线，避免两套选择并存。
+    const setSelectedConnectionId = useCallback<Dispatch<SetStateAction<string | null>>>((value) => {
+        setSelectedConnectionIdState(value);
+        if (selectedConnectionIdsRef.current.size) {
+            selectedConnectionIdsRef.current = new Set();
+            setSelectedConnectionIds(new Set());
+        }
+    }, []);
     const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
     const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
     // 每次发送带递增 id：重复发送同一节点时文本相同，仍需触发一次追加。
@@ -1339,6 +1350,9 @@ function CanvasViewportPage() {
         setNodes,
         setSelectedNodeIds,
         setSelectedConnectionId,
+        connectionsRef,
+        selectedConnectionIdsRef,
+        setSelectedConnectionIds,
         cancelPendingConnectionCreate,
         onCanvasSelectionStart: handleCanvasSelectionStart,
         onNodeInteractionStart: handleNodeInteractionStart,
@@ -1910,8 +1924,10 @@ function CanvasViewportPage() {
         nodesRef,
         selectedNodeIdsRef,
         selectedConnectionId,
+        selectedConnectionIdsRef,
         setSelectedNodeIds,
         setSelectedConnectionId,
+        setSelectedConnectionIds,
         setContextMenu,
         setShortcutRequestNonce,
         setInfoNodeId,
@@ -3271,6 +3287,7 @@ function CanvasViewportPage() {
                                                             connectionLayerBounds={connectionLayerBounds}
                                                             displayConnections={visibleDisplayConnections}
                                                             selectedConnectionId={selectedConnectionId}
+                                                            selectedConnectionIds={selectedConnectionIds}
                                                             relatedConnectionIds={relatedHighlight.connectionIds}
                                                             scriptScrollTopById={scriptScrollTopById}
                                                             batchScrollById={batchScrollById}

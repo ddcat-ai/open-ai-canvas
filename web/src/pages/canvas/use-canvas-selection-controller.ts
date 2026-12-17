@@ -13,7 +13,9 @@ import {
     resolveCanvasSelectionStrategy,
 } from "@/lib/canvas/canvas-selection";
 import { canvasNodeBounds } from "@/lib/canvas/canvas-spatial-index";
-import type { CanvasNodeData, Position, SelectionBox, ViewportTransform } from "@/types/canvas";
+import type { CanvasConnection, CanvasNodeData, Position, SelectionBox, ViewportTransform } from "@/types/canvas";
+import { canvasConnectionCurveIntersectsRect } from "@/lib/canvas/canvas-connection-selection";
+import { connectionHandleY } from "@/components/canvas/canvas-connections";
 
 type UseCanvasSelectionControllerOptions = {
     containerRef: RefObject<HTMLDivElement | null>;
@@ -25,6 +27,9 @@ type UseCanvasSelectionControllerOptions = {
     setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
     setSelectedNodeIds: Dispatch<SetStateAction<Set<string>>>;
     setSelectedConnectionId: Dispatch<SetStateAction<string | null>>;
+    connectionsRef: { current: CanvasConnection[] };
+    selectedConnectionIdsRef: { current: Set<string> };
+    setSelectedConnectionIds: Dispatch<SetStateAction<Set<string>>>;
     cancelPendingConnectionCreate: () => void;
     onCanvasSelectionStart: () => void;
     onNodeInteractionStart: (selectionModifier: boolean) => void;
@@ -49,7 +54,7 @@ type DragState = {
     initialSelectedNodes: Array<{ id: string; x: number; y: number }>;
 };
 
-type SelectionGestureState = { phase: "idle" } | { phase: "pending" | "selecting"; initialSelection: Set<string>; selection: SelectionBox };
+type SelectionGestureState = { phase: "idle" } | { phase: "pending" | "selecting"; initialSelection: Set<string>; initialConnectionSelection: Set<string>; selection: SelectionBox };
 
 const EMPTY_DRAG_STATE: DragState = {
     isDraggingNode: false,
@@ -74,6 +79,9 @@ export function useCanvasSelectionController({
     setNodes,
     setSelectedNodeIds,
     setSelectedConnectionId,
+    connectionsRef,
+    selectedConnectionIdsRef,
+    setSelectedConnectionIds,
     cancelPendingConnectionCreate,
     onCanvasSelectionStart,
     onNodeInteractionStart,
@@ -115,13 +123,18 @@ export function useCanvasSelectionController({
     const cancelSelectionBox = useCallback(() => {
         const gesture = selectionGestureRef.current;
         const initialSelection = gesture.phase === "selecting" ? gesture.initialSelection : null;
+        const initialConnectionSelection = gesture.phase === "selecting" ? gesture.initialConnectionSelection : null;
         resetSelectionBox();
+        if (initialConnectionSelection && !sameStringSet(initialConnectionSelection, selectedConnectionIdsRef.current)) {
+            selectedConnectionIdsRef.current = new Set(initialConnectionSelection);
+            setSelectedConnectionIds(new Set(initialConnectionSelection));
+        }
         if (!initialSelection) return;
         const restoredSelection = new Set(initialSelection);
         if (sameStringSet(restoredSelection, selectedNodeIdsRef.current)) return;
         selectedNodeIdsRef.current = restoredSelection;
         setSelectedNodeIds(restoredSelection);
-    }, [resetSelectionBox, selectedNodeIdsRef, setSelectedNodeIds]);
+    }, [resetSelectionBox, selectedConnectionIdsRef, selectedNodeIdsRef, setSelectedConnectionIds, setSelectedNodeIds]);
 
     const deselectCanvas = useCallback(() => {
         cancelPendingConnectionCreate();
@@ -130,8 +143,10 @@ export function useCanvasSelectionController({
         selectedNodeIdsRef.current = emptySelection;
         setSelectedNodeIds(emptySelection);
         setSelectedConnectionId(null);
+        selectedConnectionIdsRef.current = new Set();
+        setSelectedConnectionIds(new Set());
         onDeselect();
-    }, [cancelPendingConnectionCreate, cancelSelectionBox, onDeselect, selectedNodeIdsRef, setSelectedConnectionId, setSelectedNodeIds]);
+    }, [cancelPendingConnectionCreate, cancelSelectionBox, onDeselect, selectedConnectionIdsRef, selectedNodeIdsRef, setSelectedConnectionId, setSelectedConnectionIds, setSelectedNodeIds]);
 
     const handleCanvasMouseDown = useCallback(
         (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -148,14 +163,13 @@ export function useCanvasSelectionController({
                 currentWorldX: world.x,
                 currentWorldY: world.y,
                 strategy,
-                hitMode: "contain",
+                hitMode: "intersect",
                 initialSelectedNodeIds: Array.from(initialSelection),
             };
-            selectionGestureRef.current = { phase: "pending", initialSelection, selection: nextSelectionBox };
+            selectionGestureRef.current = { phase: "pending", initialSelection, initialConnectionSelection: new Set(selectedConnectionIdsRef.current), selection: nextSelectionBox };
             selectionSpatialIndexCacheRef.current.get(nodesRef.current);
-            setSelectedConnectionId(null);
         },
-        [cancelPendingConnectionCreate, nodesRef, onCanvasSelectionStart, screenToCanvas, selectedNodeIdsRef, setSelectedConnectionId],
+        [cancelPendingConnectionCreate, nodesRef, onCanvasSelectionStart, screenToCanvas, selectedConnectionIdsRef, selectedNodeIdsRef, setSelectedConnectionId],
     );
 
     const handleNodeMouseDown = useCallback(
@@ -343,7 +357,7 @@ export function useCanvasSelectionController({
                 const threshold = 4 / viewportRef.current.k;
                 if (Math.hypot(world.x - selection.startWorldX, world.y - selection.startWorldY) < threshold) return false;
                 selection = { ...selection, currentWorldX: world.x, currentWorldY: world.y, hitMode: resolveCanvasSelectionHitMode(selection.startWorldX, world.x) };
-                gesture = { phase: "selecting", initialSelection: gesture.initialSelection, selection };
+                gesture = { phase: "selecting", initialSelection: gesture.initialSelection, initialConnectionSelection: gesture.initialConnectionSelection, selection };
                 selectionGestureRef.current = gesture;
                 // React only learns that a gesture exists. All subsequent geometry
                 // and node feedback stays outside React until pointer-up.
@@ -351,7 +365,7 @@ export function useCanvasSelectionController({
             }
             const bounds = createCanvasSelectionBounds(selection.startWorldX, selection.startWorldY, world.x, world.y);
             selection = { ...selection, currentWorldX: world.x, currentWorldY: world.y, hitMode: resolveCanvasSelectionHitMode(selection.startWorldX, world.x) };
-            selectionGestureRef.current = { phase: "selecting", initialSelection: gesture.initialSelection, selection };
+            selectionGestureRef.current = { phase: "selecting", initialSelection: gesture.initialSelection, initialConnectionSelection: gesture.initialConnectionSelection, selection };
             applyCanvasSelectionPreview(containerRef.current, selection);
             const queryBounds = { ...bounds, right: Math.max(bounds.right, bounds.left + 0.01), bottom: Math.max(bounds.bottom, bounds.top + 0.01) };
             const hitNodeIds = new Set(
@@ -362,6 +376,25 @@ export function useCanvasSelectionController({
                     .map((node) => node.id),
             );
             applyCanvasNodeSelectionPreview(containerRef.current, resolveCanvasSelectionPreviewDelta(gesture.initialSelection, hitNodeIds, selection.strategy));
+            // 框选连线：曲线碰到选框即选，与节点碰到即选一致；修饰键策略与节点相同。
+            const nodeById = new Map(nodesRef.current.map((node) => [node.id, node]));
+            const hitConnectionIds = new Set<string>();
+            for (const connection of connectionsRef.current) {
+                const from = nodeById.get(connection.fromNodeId);
+                const to = nodeById.get(connection.toNodeId);
+                if (!from || !to) continue;
+                const startX = from.position.x + from.width;
+                const startY = connectionHandleY(from, connection.fromHandleId);
+                const endX = to.position.x;
+                const endY = connectionHandleY(to, connection.toHandleId);
+                const offset = (endX < startX ? -1 : 1) * Math.max(Math.abs(endX - startX) * 0.5, 50);
+                if (canvasConnectionCurveIntersectsRect({ x: startX, y: startY }, { x: startX + offset, y: startY }, { x: endX - offset, y: endY }, { x: endX, y: endY }, queryBounds)) hitConnectionIds.add(connection.id);
+            }
+            const nextConnectionSelection = applyCanvasSelectionStrategy(gesture.initialConnectionSelection, hitConnectionIds, selection.strategy);
+            if (!sameStringSet(nextConnectionSelection, selectedConnectionIdsRef.current)) {
+                selectedConnectionIdsRef.current = nextConnectionSelection;
+                setSelectedConnectionIds(nextConnectionSelection);
+            }
             if (!commit) return true;
             const nextSelected = applyCanvasSelectionStrategy(gesture.initialSelection, hitNodeIds, selection.strategy);
             if (!sameStringSet(nextSelected, selectedNodeIdsRef.current)) {
@@ -370,7 +403,7 @@ export function useCanvasSelectionController({
             }
             return true;
         },
-        [containerRef, nodesRef, selectedNodeIdsRef, setSelectedNodeIds, viewportRef],
+        [connectionsRef, containerRef, nodesRef, selectedConnectionIdsRef, selectedNodeIdsRef, setSelectedConnectionIds, setSelectedNodeIds, viewportRef],
     );
 
     const handlePointerMove = useCallback(

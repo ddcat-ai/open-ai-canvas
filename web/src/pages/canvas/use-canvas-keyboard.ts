@@ -7,6 +7,8 @@ type UseCanvasKeyboardOptions = {
     nodesRef: { current: CanvasNodeData[] };
     selectedNodeIdsRef: { current: Set<string> };
     selectedConnectionId: string | null;
+    selectedConnectionIdsRef?: { current: Set<string> };
+    setSelectedConnectionIds?: Dispatch<SetStateAction<Set<string>>>;
     setSelectedNodeIds: Dispatch<SetStateAction<Set<string>>>;
     setSelectedConnectionId: Dispatch<SetStateAction<string | null>>;
     setContextMenu: Dispatch<SetStateAction<ContextMenuState | null>>;
@@ -55,6 +57,8 @@ export function useCanvasKeyboard({
     nodesRef,
     selectedNodeIdsRef,
     selectedConnectionId,
+    selectedConnectionIdsRef,
+    setSelectedConnectionIds,
     setSelectedNodeIds,
     setSelectedConnectionId,
     setContextMenu,
@@ -191,8 +195,13 @@ export function useCanvasKeyboard({
                 return;
             }
             if (event.key === "Delete" || event.key === "Backspace") {
+                const connectionIds = selectedConnectionIdsRef?.current;
                 if (selectedNodeIdsRef.current.size) deleteNodes(new Set(selectedNodeIdsRef.current));
-                else if (selectedConnectionId) deleteConnection(selectedConnectionId);
+                if (connectionIds?.size) {
+                    [...connectionIds].forEach((id) => deleteConnection(id));
+                    if (selectedConnectionIdsRef) selectedConnectionIdsRef.current = new Set();
+                    setSelectedConnectionIds?.(new Set());
+                } else if (!selectedNodeIdsRef.current.size && selectedConnectionId) deleteConnection(selectedConnectionId);
             }
             if (event.key === "Escape") {
                 // 先让可见浮层处理 Esc，避免关闭弹窗时连底层选择和播放一起取消。
@@ -262,6 +271,7 @@ export function useCanvasKeyboard({
         restoreCopiedNodesFromText,
         saveCanvasProject,
         selectedConnectionId,
+        selectedConnectionIdsRef,
         selectedNodeIdsRef,
         setAnnotationNodeId,
         setContextMenu,
@@ -269,6 +279,7 @@ export function useCanvasKeyboard({
         setInfoNodeId,
         setRegionEditNodeId,
         setSelectedConnectionId,
+        setSelectedConnectionIds,
         setSelectedNodeIds,
         setShortcutRequestNonce,
         shouldPreferCopiedNodes,
