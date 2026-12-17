@@ -535,6 +535,7 @@ func migrations() []tableMigration {
 		migrateTable[model.AgentMemoryDocument]("agent_memory_documents"),
 		migrateTable[model.AgentMemoryDocumentRevision]("agent_memory_document_revisions"),
 		migrateTable[model.AgentStorageUsage]("agent_storage_usages"),
+		migrateTable[model.AgentRuntimeConfig]("agent_runtime_configs"),
 		migrateTable[model.TaskTextDelta]("task_text_delta"),
 		migrateTable[model.TaskLog]("task_logs"),
 		migrateTable[model.Result]("results"),

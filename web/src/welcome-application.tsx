@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { getWelcomeAvailability } from "@/services/api/welcome";
 import WelcomePage from "@/pages/welcome";
 import { translate } from "@/i18n";
-import { installSiteTrafficCollector } from "@/services/site-traffic";
+import { installSiteTrafficCollector } from "@/lib/workspace-traffic";
 
 let disposeTraffic: (() => void) | undefined;
 let disposed = false;

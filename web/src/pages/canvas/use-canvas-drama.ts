@@ -5,54 +5,51 @@ import type { SetURLSearchParams } from "react-router";
 
 import { mediaVersionAdoptBlock, recordReplacedMediaVersion } from "@/lib/canvas/canvas-media-versions";
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
+import { loadDramaApi, type DramaCast, type DramaEpisode, type DramaEpisodeDetail, type DramaSegment, type DramaSettings, type DramaTake, type DramaTakeKind } from "@/lib/canvas/canvas-short-drama-api";
+import { dramaIsWorking, useDramaCast } from "@/lib/canvas/canvas-short-drama-cast";
 import {
-    appendSegmentImages,
-    buildDramaCastNode,
-    buildDramaFinalNode,
-    buildDramaSegmentGroup,
-    dramaCastAssetCategory,
-    dramaCastResourceIds,
-    dramaFinalResourceIds,
-    dramaPlacement,
-    dramaReferenceSlot,
-    dramaSegmentReferences,
-    dramaSegmentRequiredResourceIds,
-    dramaSegmentResourceIds,
-    dramaSettingNodes,
-    findDramaFinalNode,
-    findDramaSegmentFrame,
-    isDramaNodeStale,
-    missingSegmentImages,
-    placeDramaCastGroups,
-    placeDramaGroup,
-    type DramaAdoptTarget,
-    type DramaCanvasPresence,
-    type DramaCurrentMedia,
-    type DramaProjectionMedia,
-} from "@/lib/canvas/drama-canvas-projection";
-import { DRAMA_CAST_KIND_LABEL, dramaCastDisplayName } from "@/lib/drama/drama-format";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
-import { dramaIsWorking, useDramaCast } from "@/lib/drama/use-drama-cast";
-import { getDrama, getDramaEpisode, listDramaCast, listDramaTakes, type DramaCast, type DramaEpisode, type DramaEpisodeDetail, type DramaSegment, type DramaSettings, type DramaTake, type DramaTakeKind } from "@/services/api/drama";
-import { ApiError } from "@/services/api/request";
-import { resourceFileUrl } from "@/services/api/resources";
-import { useAssetStore } from "@/stores/use-asset-store";
-import {
+    DRAMA_CAST_KIND_LABEL,
     DRAMA_CANVAS_EDITOR_PARAM,
     DRAMA_CANVAS_FOCUS_PARAM,
     DRAMA_CANVAS_PARAM,
-    ensureDramaCanvasAssets,
+    dramaCastDisplayName,
+    dramaKeys,
     parseDramaCanvasEditor,
     parseDramaCanvasFocus,
     type DramaCanvasAssetItem,
     type DramaCanvasEditor,
     type DramaCanvasFocus,
-} from "@/services/drama-canvas";
-import type { DramaPrevisRequest } from "@/lib/canvas/drama-previs";
+    type DramaPrevisRequest,
+} from "@/lib/canvas/canvas-short-drama-contract";
+import { dramaSettingNodes, isDramaNodeStale, type DramaAdoptTarget, type DramaCanvasPresence, type DramaCurrentMedia, type DramaProjectionMedia } from "@/lib/canvas/canvas-short-drama-nodes";
+import { ApiError } from "@/services/api/request";
+import { resourceFileUrl } from "@/services/api/resources";
+import { useAssetStore } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasConnection, type CanvasDramaRef, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 
 // 精修画布的短剧模式：画布关联短剧作品时，按需把设定、剧情段、成片投送到画布，
 // 标出短剧侧已更新的节点，并维护“采用到短剧”弹窗。短剧是事实源，这里不做双向自动同步。
+
+// 部署档位模块开关，由 vite.config.ts 的 define 注入（生成器见 backend/cmd/deploy-profile）。
+// 必须是构建期常量：档位关闭时下面的 import() 落在死分支里，摇树才能连同 chunk 一起删掉。
+declare const __M_DRAMA__: boolean;
+
+/** 短剧投送的域内排布：档位关闭时整条省略为 null（不置成空函数），调用点据此抛可读错误。 */
+const loadDramaProjectionModule = __M_DRAMA__ ? () => import("@/lib/canvas/drama-canvas-projection") : null;
+/** 短剧素材登记属短剧域的副作用，同样按档位 gate。 */
+const loadDramaCanvasModule = __M_DRAMA__ ? () => import("@/services/drama-canvas") : null;
+
+type DramaProjection = Awaited<ReturnType<NonNullable<typeof loadDramaProjectionModule>>>;
+
+async function loadDramaProjection() {
+    if (!loadDramaProjectionModule) throw new Error("当前部署未启用短剧，短剧投送不可用");
+    return loadDramaProjectionModule();
+}
+
+async function loadDramaCanvas() {
+    if (!loadDramaCanvasModule) throw new Error("当前部署未启用短剧，短剧投送不可用");
+    return loadDramaCanvasModule();
+}
 
 type StateSetter<T> = (update: T | ((current: T) => T)) => void;
 
@@ -95,15 +92,15 @@ function segmentLabel(episode: Pick<DramaEpisode, "number">, segment: Pick<Drama
     return `第 ${episode.number} 集 · 第 ${segment.index + 1} 段`;
 }
 
-function segmentAssetItems(episode: Pick<DramaEpisode, "number">, segment: DramaSegment, takes: DramaTake[], castById: Map<string, DramaCast>): DramaCanvasAssetItem[] {
+function segmentAssetItems(projection: DramaProjection, episode: Pick<DramaEpisode, "number">, segment: DramaSegment, takes: DramaTake[], castById: Map<string, DramaCast>): DramaCanvasAssetItem[] {
     const label = segmentLabel(episode, segment);
-    const items: DramaCanvasAssetItem[] = dramaSegmentReferences(segment, castById).map((reference) => ({
+    const items: DramaCanvasAssetItem[] = projection.dramaSegmentReferences(segment, castById).map((reference) => ({
         resourceId: reference.resourceId,
         title: reference.kind === "image" ? reference.name : castTitle({ kind: reference.kind, name: reference.name }),
-        category: reference.kind === "image" ? "material" : dramaCastAssetCategory(reference.kind),
+        category: reference.kind === "image" ? "material" : projection.dramaCastAssetCategory(reference.kind),
     }));
     if (segment.request.firstFrameResourceId) items.push({ resourceId: segment.request.firstFrameResourceId, title: `${label} · ${segment.request.tailFrameAsReference ? "开场参考" : "首帧"}`, category: "material" });
-    for (const resourceId of dramaSegmentResourceIds(segment, takes)) {
+    for (const resourceId of projection.dramaSegmentResourceIds(segment, takes)) {
         if (!items.some((item) => item.resourceId === resourceId)) items.push({ resourceId, title: `${label} · 视频`, category: "material" });
     }
     return items;
@@ -124,7 +121,7 @@ export function useCanvasDrama(input: UseCanvasDramaInput) {
 
     const summaryQuery = useQuery({
         queryKey: dramaKeys.summary(dramaId),
-        queryFn: ({ signal }) => getDrama(dramaId, signal),
+        queryFn: async ({ signal }) => (await loadDramaApi()).getDrama(dramaId, signal),
         enabled: Boolean(dramaId),
         // 关联的不是自动制作短剧（404）或无权访问时不重试，画布按普通关联画布处理。
         retry: (count, error) => !(error instanceof ApiError && (error.status === 404 || error.status === 403)) && count < 2,
@@ -149,7 +146,7 @@ export function useCanvasDrama(input: UseCanvasDramaInput) {
     const episodeDetails = useQueries({
         queries: (referencedEpisodeKey ? referencedEpisodeKey.split(",") : []).map((episodeId) => ({
             queryKey: dramaKeys.episode(dramaId, episodeId),
-            queryFn: ({ signal }: { signal: AbortSignal }) => getDramaEpisode(dramaId, episodeId, signal),
+            queryFn: async ({ signal }: { signal: AbortSignal }) => (await loadDramaApi()).getDramaEpisode(dramaId, episodeId, signal),
             enabled: active,
             staleTime: 30_000,
             refetchInterval: running ? 20_000 : (false as const),
@@ -239,16 +236,20 @@ export function useCanvasDrama(input: UseCanvasDramaInput) {
     );
 
     const focus = useCallback((nodeIds: string[]) => latest.current.input.focusNodes(nodeIds), []);
-    const fetchEpisode = useCallback((episodeId: string) => queryClient.fetchQuery({ queryKey: dramaKeys.episode(dramaId, episodeId), queryFn: ({ signal }) => getDramaEpisode(dramaId, episodeId, signal), staleTime: 0 }), [dramaId, queryClient]);
-    const fetchCast = useCallback(() => queryClient.fetchQuery({ queryKey: dramaKeys.cast(dramaId), queryFn: ({ signal }) => listDramaCast(dramaId, signal), staleTime: 0 }).then((data) => data.cast), [dramaId, queryClient]);
+    const fetchEpisode = useCallback(
+        (episodeId: string) => queryClient.fetchQuery({ queryKey: dramaKeys.episode(dramaId, episodeId), queryFn: async ({ signal }) => (await loadDramaApi()).getDramaEpisode(dramaId, episodeId, signal), staleTime: 0 }),
+        [dramaId, queryClient],
+    );
+    const fetchCast = useCallback(() => queryClient.fetchQuery({ queryKey: dramaKeys.cast(dramaId), queryFn: async ({ signal }) => (await loadDramaApi()).listDramaCast(dramaId, signal), staleTime: 0 }).then((data) => data.cast), [dramaId, queryClient]);
     const fetchTakes = useCallback(
-        (ownerId: string, kind: DramaTakeKind) => queryClient.fetchQuery({ queryKey: dramaKeys.takes(dramaId, kind, ownerId), queryFn: ({ signal }) => listDramaTakes(dramaId, ownerId, kind, signal), staleTime: 0 }).then((data) => data.takes),
+        (ownerId: string, kind: DramaTakeKind) =>
+            queryClient.fetchQuery({ queryKey: dramaKeys.takes(dramaId, kind, ownerId), queryFn: async ({ signal }) => (await loadDramaApi()).listDramaTakes(dramaId, ownerId, kind, signal), staleTime: 0 }).then((data) => data.takes),
         [dramaId, queryClient],
     );
     /** 登记素材；required 里的资源缺失时中止投送，历史版本缺失只少带一个版本。 */
     const registerMedia = useCallback(
         async (items: DramaCanvasAssetItem[], required: string[]): Promise<DramaProjectionMedia> => {
-            const assetIds = await ensureDramaCanvasAssets(dramaId, items);
+            const assetIds = await (await loadDramaCanvas()).ensureDramaCanvasAssets(dramaId, items);
             if (required.some((resourceId) => !assetIds.has(resourceId))) throw new Error("部分参考图或视频已不可用（可能已删除），请在制作台检查后再投送");
             const sizes = new Map(useAssetStore.getState().assets.flatMap((asset) => (asset.kind === "image" && asset.data.width > 0 && asset.data.height > 0 ? [[asset.id, { width: asset.data.width, height: asset.data.height }] as const] : [])));
             return { assetIdOf: (resourceId) => assetIds.get(resourceId), urlOf: resourceFileUrl, imageSizeOf: (resourceId) => sizes.get(assetIds.get(resourceId) || "") };
@@ -270,6 +271,7 @@ export function useCanvasDrama(input: UseCanvasDramaInput) {
             const placed = castId && dramaSettingNodes(nodesRef.current, dramaId).get(castId);
             if (placed) return focus([placed.id]);
             await run(castId ? `cast:${castId}` : "settings", "设定投送失败", async () => {
+                const projection = await loadDramaProjection();
                 const allCast = await fetchCast();
                 const stillOpen = () => activeCanvas.current === canvasId && latest.current.input.dramaId === dramaId;
                 if (!stillOpen()) return;
@@ -289,16 +291,16 @@ export function useCanvasDrama(input: UseCanvasDramaInput) {
                     await Promise.all(versioned.slice(offset, offset + 8).map(async (cast) => takes.set(cast.id, await fetchTakes(cast.id, "cast"))));
                     if (!stillOpen()) return;
                 }
-                const items = missing.flatMap((cast) => dramaCastResourceIds(cast, takes.get(cast.id)).map((resourceId) => ({ resourceId, title: castTitle(cast), category: dramaCastAssetCategory(cast.kind) })));
+                const items = missing.flatMap((cast) => projection.dramaCastResourceIds(cast, takes.get(cast.id)).map((resourceId) => ({ resourceId, title: castTitle(cast), category: projection.dramaCastAssetCategory(cast.kind) })));
                 const media = await registerMedia(items, castId && missing[0]?.imageResourceId ? [missing[0].imageResourceId] : []);
                 if (!stillOpen()) return;
                 const available = missing.filter((cast) => !cast.imageResourceId || media.assetIdOf(cast.imageResourceId));
                 const drafts = available.map((cast) => ({
                     cast,
-                    node: buildDramaCastNode({ projectId: dramaId, cast, ratio: castRatio(cast.kind, latest.current.summary?.production.settings), takes: takes.get(cast.id), media, topLeft: { x: 0, y: 0 } }),
+                    node: projection.buildDramaCastNode({ projectId: dramaId, cast, ratio: castRatio(cast.kind, latest.current.summary?.production.settings), takes: takes.get(cast.id), media, topLeft: { x: 0, y: 0 } }),
                 }));
                 const before = nodesRef.current;
-                const next = placeDramaCastGroups(before, dramaId, drafts);
+                const next = projection.placeDramaCastGroups(before, dramaId, drafts);
                 if (next !== before) setNodes(next);
                 const onCanvas = dramaSettingNodes(next, dramaId);
                 if (castId) {
@@ -316,52 +318,58 @@ export function useCanvasDrama(input: UseCanvasDramaInput) {
     /** 仅在显式打开时投送。已有段框复用原节点、连线和版本，后台轮询只刷新素材数据。 */
     const projectSegments = useCallback(
         async (detail: DramaEpisodeDetail, segments: DramaSegment[]) => {
+            const projection = await loadDramaProjection();
             const allCast = await fetchCast();
             const castById = new Map(allCast.map((cast) => [cast.id, cast]));
             const missingBySegment = new Map<string, Set<string>>();
             const pending = segments.filter((segment) => {
-                const frame = findDramaSegmentFrame(nodesRef.current, segment.id);
+                const frame = projection.findDramaSegmentFrame(nodesRef.current, segment.id);
                 if (!frame) return true;
-                const slots = missingSegmentImages(nodesRef.current, frame, segment, castById);
+                const slots = projection.missingSegmentImages(nodesRef.current, frame, segment, castById);
                 missingBySegment.set(segment.id, slots);
                 return slots.size > 0;
             });
             if (!pending.length) return;
             const takesList = await Promise.all(pending.map((segment) => (missingBySegment.has(segment.id) ? [] : fetchTakes(segment.id, "video"))));
             const items = pending.flatMap((segment, index) => {
-                const all = segmentAssetItems(detail.episode, segment, takesList[index], castById);
+                const all = segmentAssetItems(projection, detail.episode, segment, takesList[index], castById);
                 const slots = missingBySegment.get(segment.id);
                 if (!slots) return all;
                 const ids = new Set(
-                    dramaSegmentReferences(segment, castById)
-                        .filter((ref) => slots.has(dramaReferenceSlot(ref)))
+                    projection
+                        .dramaSegmentReferences(segment, castById)
+                        .filter((ref) => slots.has(projection.dramaReferenceSlot(ref)))
                         .map((ref) => ref.resourceId),
                 );
                 if (slots.has("first") && segment.request.firstFrameResourceId) ids.add(segment.request.firstFrameResourceId);
                 return all.filter((item) => ids.has(item.resourceId));
             });
-            const required = pending.flatMap((segment) => (missingBySegment.has(segment.id) ? [] : dramaSegmentRequiredResourceIds(segment)));
+            const required = pending.flatMap((segment) => (missingBySegment.has(segment.id) ? [] : projection.dramaSegmentRequiredResourceIds(segment)));
             const media = await registerMedia(items, required);
             if (activeCanvas.current !== canvasId || latest.current.input.dramaId !== dramaId) return;
             const aspectRatio = latest.current.summary?.production.settings.aspectRatio || "9:16";
             let working = nodesRef.current;
             let connections = connectionsRef.current;
             pending.forEach((segment, index) => {
-                const group = buildDramaSegmentGroup({ projectId: dramaId, episode: detail.episode, segment, shots: detail.shots, castById, aspectRatio, takes: takesList[index], media });
-                const frame = findDramaSegmentFrame(working, segment.id);
+                const group = projection.buildDramaSegmentGroup({ projectId: dramaId, episode: detail.episode, segment, shots: detail.shots, castById, aspectRatio, takes: takesList[index], media });
+                const frame = projection.findDramaSegmentFrame(working, segment.id);
                 if (frame) {
-                    const next = appendSegmentImages(working, connections, frame, segment, group, missingSegmentImages(working, frame, segment, castById));
+                    const next = projection.appendSegmentImages(working, connections, frame, segment, group, projection.missingSegmentImages(working, frame, segment, castById));
                     working = next.nodes;
                     connections = next.connections;
                     return;
                 }
-                const placed = placeDramaGroup(group.nodes, dramaPlacement(working, group.size, { kind: "segment", episodeId: detail.episode.id }));
+                const placed = projection.placeDramaGroup(group.nodes, projection.dramaPlacement(working, group.size, { kind: "segment", episodeId: detail.episode.id }));
                 working = [...working, ...placed];
                 connections = [...connections, ...group.connections];
             });
             if (working !== nodesRef.current) setNodes(working);
             if (connections !== connectionsRef.current) setConnections(connections);
-            if (pending.some((segment) => dramaSegmentReferences(segment, castById).some((ref) => (!missingBySegment.has(segment.id) || missingBySegment.get(segment.id)?.has(dramaReferenceSlot(ref))) && !media.assetIdOf(ref.resourceId))))
+            if (
+                pending.some((segment) =>
+                    projection.dramaSegmentReferences(segment, castById).some((ref) => (!missingBySegment.has(segment.id) || missingBySegment.get(segment.id)?.has(projection.dramaReferenceSlot(ref))) && !media.assetIdOf(ref.resourceId)),
+                )
+            )
                 message.warning("部分参考图已不可用，可在制作台检查后重新打开");
         },
         [canvasId, connectionsRef, dramaId, fetchCast, fetchTakes, message, nodesRef, registerMedia, setConnections, setNodes],
@@ -379,7 +387,7 @@ export function useCanvasDrama(input: UseCanvasDramaInput) {
                 if (!segment) throw new Error("这个剧情段不存在，可能已重新改编");
                 await projectSegments(detail, [segment]);
                 ensureCurrentCanvas();
-                const frameId = findDramaSegmentFrame(nodesRef.current, segment.id)?.id;
+                const frameId = (await loadDramaProjection()).findDramaSegmentFrame(nodesRef.current, segment.id)?.id;
                 if (!frameId) return;
                 focus([frameId]);
                 if (editor !== "canvas") {
@@ -401,7 +409,8 @@ export function useCanvasDrama(input: UseCanvasDramaInput) {
                 const ordered = [...detail.segments].sort((left, right) => left.index - right.index);
                 await projectSegments(detail, ordered);
                 if (activeCanvas.current !== canvasId || latest.current.input.dramaId !== dramaId) return;
-                focus(ordered.map((segment) => findDramaSegmentFrame(nodesRef.current, segment.id)?.id).filter((id): id is string => Boolean(id)));
+                const projection = await loadDramaProjection();
+                focus(ordered.map((segment) => projection.findDramaSegmentFrame(nodesRef.current, segment.id)?.id).filter((id): id is string => Boolean(id)));
             }),
         [canvasId, dramaId, fetchEpisode, focus, nodesRef, projectSegments, run],
     );
@@ -409,27 +418,29 @@ export function useCanvasDrama(input: UseCanvasDramaInput) {
     /** 成片投送只接收已生成的视频。 */
     const buildFinal = useCallback(
         async (episodeId: string) => {
+            const projection = await loadDramaProjection();
             const { episode } = await fetchEpisode(episodeId);
             if (!episode.finalResourceId) throw new Error("这一集还没有成片");
             const takes = episode.finalResourceId ? await fetchTakes(episode.id, "final") : [];
             const title = `第 ${episode.number} 集成片 · ${episode.title}`;
             const media = await registerMedia(
-                dramaFinalResourceIds(episode, takes).map((resourceId) => ({ resourceId, title, category: "material" })),
+                projection.dramaFinalResourceIds(episode, takes).map((resourceId) => ({ resourceId, title, category: "material" })),
                 episode.finalResourceId ? [episode.finalResourceId] : [],
             );
-            const draft = buildDramaFinalNode({ projectId: dramaId, episode, aspectRatio: latest.current.summary?.production.settings.aspectRatio || "9:16", takes, media, topLeft: { x: 0, y: 0 } });
-            return { ...draft, position: dramaPlacement(nodesRef.current, draft, { kind: "final", episodeId: episode.id }) };
+            const draft = projection.buildDramaFinalNode({ projectId: dramaId, episode, aspectRatio: latest.current.summary?.production.settings.aspectRatio || "9:16", takes, media, topLeft: { x: 0, y: 0 } });
+            return { ...draft, position: projection.dramaPlacement(nodesRef.current, draft, { kind: "final", episodeId: episode.id }) };
         },
         [dramaId, fetchEpisode, fetchTakes, nodesRef, registerMedia],
     );
 
     const projectFinal = useCallback(
         async (episodeId: string) => {
-            const placed = findDramaFinalNode(nodesRef.current, episodeId);
+            const projection = await loadDramaProjection();
+            const placed = projection.findDramaFinalNode(nodesRef.current, episodeId);
             if (placed) return focus([placed.id]);
             await run(`final:${episodeId}`, "成片投送失败", async () => {
                 const node = await buildFinal(episodeId);
-                const existing = findDramaFinalNode(nodesRef.current, episodeId);
+                const existing = projection.findDramaFinalNode(nodesRef.current, episodeId);
                 if (existing) return focus([existing.id]);
                 setNodes((items) => [...items, node]);
                 focus([node.id]);

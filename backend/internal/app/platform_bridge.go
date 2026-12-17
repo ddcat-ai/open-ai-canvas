@@ -139,11 +139,11 @@ func (s *Service) AcquireChannelSlot(ctx context.Context, channelID string, fall
 }
 
 func (s *Service) AllowRequest(ctx context.Context, key string, limit int, window time.Duration) (bool, error) {
-	return s.platformDomain().AllowRequest(ctx, key, limit, window)
+	return s.rateLimitAspectFor().AllowRequest(ctx, key, limit, window)
 }
 
 func (s *Service) RequestRetryAfter(ctx context.Context, key string, window time.Duration) time.Duration {
-	return s.platformDomain().RequestRetryAfter(ctx, key, window)
+	return s.rateLimitAspectFor().RequestRetryAfter(ctx, key, window)
 }
 
 func (s *Service) AcquireCustomRelaySlot(ctx context.Context, userID string, limit int, ttl time.Duration) (func(), bool, error) {

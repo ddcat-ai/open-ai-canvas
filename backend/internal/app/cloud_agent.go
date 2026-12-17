@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"gorm.io/gorm"
+	"yingce/backend/internal/agent/dramagon/console"
 	"yingce/backend/internal/assets"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
@@ -64,6 +65,13 @@ type CloudAgentRequest struct {
 	SkillsEnabled  bool                     `json:"skillsEnabled,omitempty"`
 	MemoryMode     string                   `json:"memoryMode,omitempty"`
 	ActionContract cloudAgentActionContract `json:"actionContract,omitempty"`
+	// RunConfig 是任务级的执行配置（runtime / agent / 模型 / 工作空间）。
+	// 缺省时行为与今天完全一致——ResolveRunConfig 对零值返回零值配置。
+	RunConfig *CloudAgentRunConfig `json:"runConfig,omitempty"`
+	// teamDelegationParentID 是服务端推导的团队委派标识（父团队 run 的 ID）：成员 run
+	// 受委派使用父 run 的画布时，画布独占判定据此放行。它是未导出字段、不参与 JSON
+	// 与幂等指纹——调用方无法自报委派身份，只能由宿主在派生成员请求时写入。
+	teamDelegationParentID string
 }
 
 // CloudAgentPageContext 是页面提供给 Agent 的最小资源身份，不携带镜头正文。
@@ -78,16 +86,20 @@ type CloudAgentPageContext struct {
 }
 
 const cloudAgentMaxStepsLimit = 9999
+
+// cloudAgentMaxCreditsLimit 是单轮积分上限的合法上界（准入预算策略，见 validateCloudAgentRequest
+// 与操作台装配面的 BudgetPolicy）。
+const cloudAgentMaxCreditsLimit = 1_000_000
+
 const cloudAgentMaxConfirmationRounds = 2
 
 // cloudAgentAskUserMaxFields 让长流程开工前的问卷一次问完，不必拆成多轮确认。
 const cloudAgentAskUserMaxFields = 16
 
+// cloudAgentStepLimit 把请求里的步数上限归一化成生效判定值。算术在 console/budget.go
+// 承载（与准入归一化、运行期判超同一份），本函数只是调用点。
 func cloudAgentStepLimit(req CloudAgentRequest) int {
-	if req.Budget.MaxSteps > 0 {
-		return min(req.Budget.MaxSteps, cloudAgentMaxStepsLimit)
-	}
-	return 0
+	return console.RequestBudget{MaxSteps: req.Budget.MaxSteps}.NormalizedStepLimit(cloudAgentMaxStepsLimit)
 }
 
 type cloudAgentState struct {
@@ -107,6 +119,12 @@ type cloudAgentState struct {
 	Profile                        cloudAgentProfileSnapshot `json:"profile"`
 	Policy                         cloudAgentPolicySnapshot  `json:"policy"`
 	CatalogRevision                int64                     `json:"catalogRevision,omitempty"`
+	// Admission 是准入时经操作台装配面定格的判定（预算归一化 + 执行路由，G-01-13 收口）。
+	// 零值 = 本接线之前的既有 run；读取侧按缺省链路处理，不回填判定。
+	Admission cloudAgentRunAdmissionRecord `json:"admission,omitempty"`
+	// TeamDelegationParentID 是团队成员 run 的委派父 run（服务端推导，不可由调用方自报）。
+	// 画布独占判定据此让被委派的成员与父 run 共用同一块画布。
+	TeamDelegationParentID string `json:"teamDelegationParentId,omitempty"`
 }
 
 type CloudAgentRun struct {
@@ -241,7 +259,9 @@ func validateCloudAgentRequest(req *CloudAgentRequest) error {
 	} else if req.Model != "" && req.Model != req.ChannelModelKey {
 		return BadAuthRequest("渠道模型标识与 model 不一致")
 	}
-	if req.Budget.MaxGenerationTasks < 0 || req.Budget.MaxVideoSeconds < 0 || req.Budget.MaxSteps < 0 {
+	// 负数预算的判定算术由 console/budget.go 承载（与准入归一化同一份），报错文案与
+	// 迁移前逐字一致。
+	if err := (console.RequestBudget{MaxGenerationTasks: req.Budget.MaxGenerationTasks, MaxVideoSeconds: req.Budget.MaxVideoSeconds, MaxSteps: req.Budget.MaxSteps}).ValidateNonNegative(); err != nil {
 		return BadAuthRequest("生成任务、视频秒数和模型调用步数预算不能为负数")
 	}
 	if len(req.PinnedSkillIDs) > cloudAgentSkillPinnedMax {
@@ -270,7 +290,8 @@ func validateCloudAgentRequest(req *CloudAgentRequest) error {
 	if req.CanvasID == "" && (len(req.ContextScope) > 0 || len(req.FocusNodeIDs) > 0 || req.FocusNodeOmittedCount > 0) {
 		return BadAuthRequest("未绑定画布的对话不能读取画布上下文或焦点节点")
 	}
-	if math.IsNaN(req.Budget.MaxCredits) || math.IsInf(req.Budget.MaxCredits, 0) || req.Budget.MaxCredits <= 0 || req.Budget.MaxCredits > 1000000 {
+	// 积分上限的区间算术同样由 console/budget.go 承载；上限值是本服务的计费策略常量。
+	if err := (console.RequestBudget{MaxCredits: req.Budget.MaxCredits}).ValidateCredits(cloudAgentMaxCreditsLimit); err != nil {
 		return BadAuthRequest("本轮积分上限必须大于 0 且不超过 1000000")
 	}
 	return nil
@@ -411,7 +432,23 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	if err := s.RequireSkillAccess(userID); err != nil {
 		return nil, err
 	}
+	// 任务级模型归一 + 执行 Agent 配置绑定（02-15）：命名了已配置执行 Agent 的 run，
+	// 渠道与模型由该执行 Agent 的配置决定；任务级模型覆盖在这里归一成运行时认的
+	// 裸模型键。必须在请求校验之前——校验要求「带受管模型」，而配置里的默认模型
+	// 正是要补上的那一份。
+	if err := s.applyAgentRuntimeBinding(&req); err != nil {
+		return nil, err
+	}
 	if err := validateCloudAgentRequest(&req); err != nil {
+		return nil, err
+	}
+	// run 准入：任务级执行配置在建 run 之前经注册表校验（未知 runtime / workspace 越界
+	// 直接拒绝，不创建 run）、预算归一化与执行路由判定经操作台装配面承载（G-01-13 收口，
+	// 见 cloud_agent_run_admission.go）。判定不写回 req（幂等指纹保持不变），Admission
+	// 记录随 run 状态落库；执行时由组装运行时请求的那一侧按同一注册表再解析一次
+	// （D-16：不按 runtime 名字分支）。
+	admission, err := s.admitCloudAgentRun(req)
+	if err != nil {
 		return nil, err
 	}
 	req.ActionContract = cloudAgentActionContractFor(req.Prompt, req.PageContext)
@@ -444,6 +481,13 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	}
 	if req.PageContext != nil {
 		if err := s.authorizeAgentPage(userID, req.PageContext); err != nil {
+			return nil, err
+		}
+	}
+	// 团队委派：成员 run 受父 run 委派使用同一块画布。委派标识是未导出字段（请求体里
+	// 到不了这里），这里核对父 run 的身份与画布——服务端从父 run 推导的那一份才算数。
+	if req.teamDelegationParentID != "" {
+		if err := s.verifyCloudAgentTeamDelegation(userID, req); err != nil {
 			return nil, err
 		}
 	}
@@ -591,6 +635,11 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 			return nil, err
 		}
 	}
+	// 必需工具契约按本 run 的真实可用性收口（见 cloudAgentActionContractForRun）：推导出的
+	// 工具在本 run 不可用（read_only / 工具集不含 / 页面上下文不支持）时不设契约，不给这一轮
+	// 留一个注定失败或随机失败的契约。放在这里是因为 DramaLinked 等服务端推导值到这一步才齐；
+	// 幂等指纹沿用建 run 早期的推导值（cloudAgentActionContractFor），既有重放语义不变。
+	req.ActionContract = cloudAgentActionContractForRun(req)
 	// The policy prompt is the stable provider-cache prefix. Canvas contents are
 	// dynamic run data and must not be embedded in that prefix.
 	_, appearance, err := s.readAppearance()
@@ -601,7 +650,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	if err != nil {
 		return nil, err
 	}
-	state := cloudAgentState{Version: 1, Request: req, ParentID: parentID, Fingerprint: fingerprint, CreativeAnchor: creativeAnchor, Plan: inheritedPlan, ConfirmationRounds: inheritedConfirmationRounds, ConfirmationFingerprints: inheritedConfirmationFingerprints, Skills: skillPool.Pinned, SkillVersions: skillPool.Versions, SkillHints: skillPool.Hints, Memory: memory, Profile: profile, Policy: policy, CatalogRevision: catalogRevision}
+	state := cloudAgentState{Version: 1, Request: req, ParentID: parentID, Fingerprint: fingerprint, CreativeAnchor: creativeAnchor, Plan: inheritedPlan, ConfirmationRounds: inheritedConfirmationRounds, ConfirmationFingerprints: inheritedConfirmationFingerprints, Skills: skillPool.Pinned, SkillVersions: skillPool.Versions, SkillHints: skillPool.Hints, Memory: memory, Profile: profile, Policy: policy, CatalogRevision: catalogRevision, Admission: admission, TeamDelegationParentID: req.teamDelegationParentID}
 	canonical := cloudAgentCanonicalFor(system, history, req.Prompt, req, len(profile.Layers) > 0)
 	if req.PageContext != nil {
 		catalog := map[string]any{"role": "user", "content": cloudAgentPageScopeNotice(nil, req.PageContext), cloudAgentContextSourceKey: "page_context"}

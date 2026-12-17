@@ -290,6 +290,8 @@ func (s *Service) expireCloudAgentPageObservation(run *model.CloudAgentExecution
 		current.Status = "failed"
 		current.FailureMessage = message
 		state.PendingPageObservation = nil
+		// 收尾路径同样过 policy：结论以事件写回，形态与完成 / 失败两处一致。
+		s.cloudAgentRecordVerdict(run.ID, state, false, message)
 		state.event(run.ID, "page_observation_timeout", map[string]any{"text": message, "reason": "browser_receipt_timeout"})
 		return cloudAgentSave(current, state)
 	})

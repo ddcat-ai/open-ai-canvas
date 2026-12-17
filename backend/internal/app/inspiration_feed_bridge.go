@@ -35,29 +35,43 @@ func (s *Service) inspirationFeedLock(ctx context.Context, key string, ttl time.
 	return s.coordinator.Acquire(ctx, key, 1, ttl)
 }
 
+// inspirationFeedDomain 返回已装配的灵感流域实现；nil 表示该叶子域已关闭
+// （调用方必须先按 nil 短路，见各委托方法），不做惰性兜底装配。
 func (s *Service) inspirationFeedDomain() *inspirations.Service {
-	if s.inspirationFeed != nil {
-		return s.inspirationFeed
-	}
-	return inspirations.New(s.repo, inspirationFeedAdminGate{svc: s}, nil, nil)
+	return s.inspirationFeed
 }
 
 func (s *Service) startInspirationFeedWorker() {
+	if s.inspirationFeed == nil {
+		return
+	}
 	s.inspirationFeedDomain().StartSyncWorker()
 }
 
 func (s *Service) InspirationFeed() (*InspirationFeed, error) {
+	if s.inspirationFeed == nil {
+		return nil, nil
+	}
 	return s.inspirationFeedDomain().Feed()
 }
 
 func (s *Service) AdminInspirationFeed(actor *model.User) (*InspirationFeedAdminStatus, error) {
+	if s.inspirationFeed == nil {
+		return nil, nil
+	}
 	return s.inspirationFeedDomain().AdminStatus(actor)
 }
 
 func (s *Service) UpdateInspirationFeedSettings(actor *model.User, input InspirationFeedSettingsUpdate) (*InspirationFeedAdminStatus, error) {
+	if s.inspirationFeed == nil {
+		return nil, nil
+	}
 	return s.inspirationFeedDomain().UpdateSettings(actor, input)
 }
 
 func (s *Service) SyncInspirationFeed(ctx context.Context, actor *model.User) (*InspirationFeedAdminStatus, error) {
+	if s.inspirationFeed == nil {
+		return nil, nil
+	}
 	return s.inspirationFeedDomain().SyncNow(ctx, actor)
 }

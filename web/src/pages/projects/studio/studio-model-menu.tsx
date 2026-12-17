@@ -4,7 +4,7 @@ import { Popover } from "antd";
 import { ChevronDown } from "lucide-react";
 
 import { ModelIcon } from "@/components/model-picker";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { dramaChoiceKey, dramaChoiceToModel, dramaResolutionAfterModelChange, dramaVideoRatioIssue } from "@/lib/drama/model-choice";
 import { updateDramaSettings, type DramaCapability, type DramaModelCatalog, type DramaModelChoice, type DramaModels, type DramaSettings, type DramaSummary } from "@/services/api/drama";
 import { ApiError } from "@/services/api/request";

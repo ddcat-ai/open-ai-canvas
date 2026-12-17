@@ -1,7 +1,9 @@
 package repository
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 
 	"yingce/backend/internal/model"
 )
@@ -76,7 +78,29 @@ func (r *Repository) requireExclusiveCanvasAgent(task *model.Task) error {
 		return err
 	}
 	if activity != nil && activity.RunID != task.ID {
+		// 团队成员 run 受父 run 委派时与父 run 共用同一块画布：父 run 仍持有画布独占
+		// （非团队的画布 run 照旧被挡住），但被委派的成员不被父 run 挡住。
+		// 委派标识由服务端写入任务输入，调用方无法自报。
+		if parent := cloudAgentDelegationParent(task); parent != "" && parent == activity.RunID {
+			return nil
+		}
 		return &CanvasAgentBusyError{Activity: *activity}
 	}
 	return nil
+}
+
+// cloudAgentDelegationParent 读出服务端写入的团队委派父 run ID（空 = 不是被委派的成员 run）。
+func cloudAgentDelegationParent(task *model.Task) string {
+	if task == nil || task.InputJSON == "" {
+		return ""
+	}
+	var input struct {
+		Agent struct {
+			DelegationParentID string `json:"teamDelegationParentId"`
+		} `json:"cloudAgent"`
+	}
+	if err := json.Unmarshal([]byte(task.InputJSON), &input); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(input.Agent.DelegationParentID)
 }

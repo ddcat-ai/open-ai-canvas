@@ -31,6 +31,28 @@ func cloudAgentActionContractFor(prompt string, page *CloudAgentPageContext) clo
 	return cloudAgentActionContract{}
 }
 
+// cloudAgentActionContractForRun 按本 run 的真实可用性收口必需工具契约。
+//
+// cloudAgentActionContractFor 只看提示词与页面上下文，推导出的必需工具可能在本 run 根本
+// 不可用：read_only 不给写工具、工具集不含、页面上下文不支持。留着这样的契约会让这一轮
+// 注定失败或随机失败（模型碰巧去调那个工具才过），收尾闸（completeCloudAgentPiRun /
+// runtime scheduler）会在模型没调用时把整轮判失败。
+//
+// 判定口径与发给模型的工具集同源（cloudAgentToolAllowed → cloudAgentToolScope →
+// agenttool.Policy.Allowed），因此「不可用」就是「模型这一轮拿不到这个工具」：
+// 不可用时不设契约，该 run 本来就做不了这个操作，契约无意义。工具确实可用时契约原样保留，
+// 必需工具治理不变。
+func cloudAgentActionContractForRun(req CloudAgentRequest) cloudAgentActionContract {
+	contract := cloudAgentActionContractFor(req.Prompt, req.PageContext)
+	if contract.RequiredTool == "" {
+		return contract
+	}
+	if !cloudAgentToolAllowed(req, contract.RequiredTool) {
+		return cloudAgentActionContract{}
+	}
+	return contract
+}
+
 func cloudAgentActionContractQuestion(text string) bool {
 	for _, marker := range []string{"能不能", "可不可以", "可以吗", "能否", "可否", "是否", "怎么", "如何", "为什么", "什么是", "了解", "介绍", "建议", "想法", "方向"} {
 		if strings.Contains(text, marker) {

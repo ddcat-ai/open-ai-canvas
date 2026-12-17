@@ -50,7 +50,7 @@ func (w *taskWorkerCoordinator) start(ctx context.Context) {
 	s := w.service
 	s.startTextReplayCleanup(ctx)
 	s.startCanvasMutationReceiptCleanup(ctx)
-	s.startSiteTrafficCleanup(ctx)
+	s.hooksRegistry().SiteTrafficFor().StartCleanup(ctx)
 	s.startProviderCancellationReconciliation(ctx)
 	s.startBillingReviewAudit(ctx)
 	s.runWorkerLoop(func(ctx context.Context) {
@@ -94,7 +94,7 @@ func (w *taskWorkerCoordinator) start(ctx context.Context) {
 					if err := w.processClaimedTask(task, globalSlot); err != nil {
 						_ = s.log(task.UserID, task.ID, "error", "后台任务处理失败", err.Error())
 					}
-					s.wakeDramaAfterTask(task.ID, task.InputJSON)
+					s.hooksRegistry().AfterTaskFor().AfterTask(task.ID, task.InputJSON)
 				})
 				if !started {
 					<-slots
@@ -208,7 +208,7 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 	}
 	if task.ProviderRequestID == "" && task.PollStage != "accepted" && task.PollStage != "poll" {
 		if teamID, ok := model.TeamIDFromContentKey(task.UserID); ok {
-			if err := s.authorizeQueuedTeamTask(task, teamID); err != nil {
+			if err := s.hooksRegistry().TeamFor().AuthorizeQueuedTask(task, teamID); err != nil {
 				return terminal.markPreparationFailure(task, "团队授权不可用", err, task.Attempts > 1, "团队授权已失效")
 			}
 		}

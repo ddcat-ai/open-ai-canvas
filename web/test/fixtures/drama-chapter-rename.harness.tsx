@@ -35,7 +35,7 @@ const { QueryClient, QueryClientProvider, useQuery } = await import("@tanstack/r
 const { App, ConfigProvider } = await import("antd");
 const { http } = await import("../../src/services/api/request");
 const { getDramaEpisode } = await import("../../src/services/api/drama");
-const { dramaKeys } = await import("../../src/lib/drama/drama-query-keys");
+const { dramaKeys } = await import("../../src/lib/canvas/canvas-short-drama-contract");
 const { ChapterPickerModal } = await import("../../src/pages/projects/studio/chapter-picker");
 
 let host: HTMLDivElement;

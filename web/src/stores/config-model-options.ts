@@ -1,8 +1,12 @@
 // 渠道模型选项的编码、解析与展示：channelId + 模型名组合成选择值，按能力过滤可选模型。
+//
+// 编码规则本身在 lib/channel-model.ts（纯函数、无依赖）：lib 层的执行 Agent 模型范围
+// 判定要用同一份规则，不能各写一个分隔符。
 
+import { CHANNEL_MODEL_SEPARATOR, decodeChannelModel, encodeChannelModel, isChannelModelValue, modelOptionName } from "../lib/channel-model";
 import { type AiConfig, type ModelChannel, resolveModelChannel } from "./use-config-store";
 
-export const CHANNEL_MODEL_SEPARATOR = "::";
+export { CHANNEL_MODEL_SEPARATOR, decodeChannelModel, encodeChannelModel, isChannelModelValue, modelOptionName };
 
 export function uniqueModelOptions(models: string[]) {
     return Array.from(
@@ -19,24 +23,6 @@ export function normalizeRawModelName(value: unknown) {
     if (typeof value !== "string") return "";
     const model = modelOptionName(value).trim();
     return model && model !== "undefined" && model !== "null" ? model : "";
-}
-
-export function encodeChannelModel(channelId: string, model: string) {
-    return `${channelId}${CHANNEL_MODEL_SEPARATOR}${model.trim()}`;
-}
-
-export function isChannelModelValue(value: string) {
-    return value.includes(CHANNEL_MODEL_SEPARATOR);
-}
-
-export function decodeChannelModel(value: string) {
-    const index = value.indexOf(CHANNEL_MODEL_SEPARATOR);
-    if (index < 0) return null;
-    return { channelId: value.slice(0, index), model: value.slice(index + CHANNEL_MODEL_SEPARATOR.length) };
-}
-
-export function modelOptionName(value: string) {
-    return decodeChannelModel(value)?.model || value;
 }
 
 export function modelDisplayName(config: AiConfig, value: string) {

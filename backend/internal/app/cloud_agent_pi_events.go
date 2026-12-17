@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
@@ -43,12 +44,10 @@ func (s *Service) handleMessageDelta(userID, runID string, data map[string]any) 
 	messageID, _ := data["messageId"].(string)
 	slog.Debug("agent message_delta", "run", runID, "message_id", messageID, "len", len(delta))
 
-	// 推送实时增量到前端
-	if err := s.broadcastAgentEvent(userID, runID, "message_delta", map[string]any{
-		"delta":     delta,
-		"messageId": messageID,
-	}); err != nil {
-		slog.Warn("agent message_delta broadcast failed", "run", runID, "error", err)
+	if kind, payload, ok := agentTimelineEvent("message_delta", data); ok {
+		if err := s.broadcastAgentEvent(userID, runID, kind, payload); err != nil {
+			slog.Warn("agent timeline event broadcast failed", "run", runID, "kind", kind, "error", err)
+		}
 	}
 
 	return map[string]any{"ok": true}, nil
@@ -95,7 +94,71 @@ func (s *Service) handleMessageEnd(userID, runID string, data map[string]any) (a
 		return nil, err
 	}
 
+	// 收尾事件把整段回复落成 assistant_message：前端用它把流式气泡定稿（streaming=false），
+	// 续跑上下文与长期记忆回溯也只认这个事件（cloud_agent_continuation / memory_recall）。
+	if kind, payload, ok := agentTimelineEvent("message_end", data); ok {
+		if err := s.broadcastAgentEvent(userID, runID, kind, payload); err != nil {
+			slog.Warn("agent timeline event broadcast failed", "run", runID, "kind", kind, "error", err)
+		}
+	}
+
 	return map[string]any{"ok": true, "assistantResponses": state.PiAssistantResponses}, nil
+}
+
+// agentTimelineEvent 把运行时契约事件（contract.EventKind）翻译成前端时间线事件。
+//
+// 前端只渲染 assistant_delta / assistant_message（web/src/lib/canvas/cloud-agent-events.ts），
+// 运行时词汇（message_delta / message_end）原样广播出去前端不认，回复等于没送达——
+// 翻译只在这里做一处，两个 handler 共用。
+//
+// 返回 (事件类型, 载荷, 是否要发)。空正文、非助手角色、缺 messageId 的收尾事件都不发：
+// 发出去只会开一个空气泡，或按 eventId 新开一条与流式气泡重复的气泡。
+func agentTimelineEvent(kind string, data map[string]any) (string, map[string]any, bool) {
+	switch kind {
+	case "message_delta":
+		delta, _ := data["delta"].(string)
+		if delta == "" {
+			return "", nil, false
+		}
+		messageID, _ := data["messageId"].(string)
+		return "assistant_delta", map[string]any{"text": delta, "messageId": messageID}, true
+	case "message_end":
+		if role, _ := data["role"].(string); role != "assistant" {
+			return "", nil, false
+		}
+		text, messageID := agentMessageEndText(data)
+		if text == "" || messageID == "" {
+			return "", nil, false
+		}
+		return "assistant_message", map[string]any{"text": text, "messageId": messageID}, true
+	}
+	return "", nil, false
+}
+
+// agentMessageEndText 从 message_end 事件里取出助手回复正文与消息 ID。
+// 形状照运行时契约：{messageId, message: {role, content: [{type, text}]}}。
+// 形状不符（缺 message 或 content 不是数组）返回空正文，调用方据此不发事件。
+func agentMessageEndText(data map[string]any) (string, string) {
+	message, ok := data["message"].(map[string]any)
+	if !ok {
+		return "", ""
+	}
+	messageID, _ := data["messageId"].(string)
+	content, ok := message["content"].([]any)
+	if !ok {
+		return "", messageID
+	}
+	var builder strings.Builder
+	for _, item := range content {
+		part, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if text, ok := part["text"].(string); ok {
+			builder.WriteString(text)
+		}
+	}
+	return builder.String(), messageID
 }
 
 // handleError 处理错误事件

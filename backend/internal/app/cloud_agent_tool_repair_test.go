@@ -10,6 +10,8 @@ import (
 )
 
 func TestCloudAgentToolRepairBudgetAndSafety(t *testing.T) {
+	// 纠偏耗尽那条终态路径要写验收结论，收口成方法后这里要拿得到 service 句柄。
+	s, _, _, _ := creationTestService(t)
 	state := &cloudAgentRuntime{}
 	run := &model.CloudAgentExecution{ID: "run", Status: "running"}
 	call := cloudAgentCall{ID: "bad-1"}
@@ -17,7 +19,7 @@ func TestCloudAgentToolRepairBudgetAndSafety(t *testing.T) {
 	err := cloudAgentFieldError("ops[0].type", "required", "缺少操作类型")
 	for attempt := 1; attempt <= cloudAgentToolAttemptLimit; attempt++ {
 		call.ID = fmt.Sprintf("bad-%d", attempt)
-		cloudAgentRecordToolResult(run, state, call, nil, err)
+		s.cloudAgentRecordToolResult(run, state, call, nil, err)
 		last := state.Events[len(state.Events)-1]
 		if attempt < cloudAgentToolAttemptLimit {
 			if run.Status != "running" || last.Type != "tool_failed" || last.Payload["retry"].(map[string]any)["status"] != "retrying" {
@@ -25,7 +27,7 @@ func TestCloudAgentToolRepairBudgetAndSafety(t *testing.T) {
 			}
 			read := cloudAgentCall{ID: "read"}
 			read.Function.Name = "canvas_get_state"
-			cloudAgentRecordToolResult(run, state, read, map[string]any{}, nil)
+			s.cloudAgentRecordToolResult(run, state, read, map[string]any{}, nil)
 		} else if run.Status != "failed" || last.Type != "run_failed" || last.Payload["reason"] != "tool_retry_exhausted" {
 			t.Fatalf("repair did not stop at its bound: %+v", last)
 		}

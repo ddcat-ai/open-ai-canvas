@@ -159,7 +159,6 @@ function MainToolbarHarness({ onCommand = noop, selectedCount = 2, isProjectLink
         onOpenWorkspace: noop,
         onOpenMyAssets: noop,
         onOpenProjectCharacters: noop,
-        onOpenPoseLibrary: noop,
     };
     return <CanvasToolbar {...props} />;
 }
@@ -191,7 +190,7 @@ test("真实主工具条保留所有命令、单一模式选中、键盘焦点�
         const more = dock.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
         const menuItems = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
         await act(async () => more.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
-        expect(menuItems().map((item) => item.textContent)).toEqual(["姿势库", "工作区", "画布外观", "工具栏设置", "删除 2 个节点", "清空画布"]);
+        expect(menuItems().map((item) => item.textContent)).toEqual(["工作区", "画布外观", "工具栏设置", "删除 2 个节点", "清空画布"]);
         expect(document.activeElement).toBe(menuItems()[0]);
         await act(async () => menuItems()[0].dispatchEvent(new dom.KeyboardEvent("keydown", { key: "End", bubbles: true })));
         expect(document.activeElement).toBe(menuItems().at(-1));
@@ -226,17 +225,17 @@ test("真实主工具条保留所有命令、单一模式选中、键盘焦点�
 
 test("真实主工具条按用户顺序分配四个常驻命令，隐藏项不会在更多菜单中复现", async () => {
     const defaults = defaultToolbarPrefs("main");
-    persistToolbarPrefs("main", { order: ["tool-pose-library", ...defaults.order.filter((id) => id !== "tool-pose-library")], hidden: ["tool-workspace", "tool-clear"] });
+    persistToolbarPrefs("main", { order: ["tool-assets", ...defaults.order.filter((id) => id !== "tool-assets")], hidden: ["tool-workspace", "tool-clear"] });
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
     try {
         await act(async () => root.render(<MainToolbarHarness />));
         const labels = [...host.querySelectorAll('[role="toolbar"] button')].map((button) => button.getAttribute("aria-label"));
-        expect(labels[0]).toBe("姿势库");
-        expect(labels).not.toContain("重做");
+        expect(labels[0]).toBe("素材库");
+        expect(labels).not.toContain("画布外观");
         await act(async () => host.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click());
-        expect([...host.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual(["重做", "画布外观", "工具栏设置", "删除 2 个节点"]);
+        expect([...host.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual(["画布外观", "工具栏设置", "删除 2 个节点"]);
     } finally {
         await act(async () => root.unmount());
         host.remove();

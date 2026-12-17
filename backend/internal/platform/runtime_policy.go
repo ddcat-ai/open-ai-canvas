@@ -41,6 +41,14 @@ const (
 	DefaultRuntimeAgentSessions         = 8
 )
 
+// 单轮团队协作的成员数上限（管理员可配）。0 表示沿用默认值——上限是后端配置，
+// 前端不写死；部署默认值与既有行为一致。
+const (
+	MinRuntimeAgentTeamMembers     = 2
+	MaxRuntimeAgentTeamMembers     = 64
+	DefaultRuntimeAgentTeamMembers = 8
+)
+
 // agentStepMaxOutputTokensDefault 读取部署级覆盖并按同一套范围夹取；环境变量无法表达"不限制"（0），
 // 那个档位只在管理端配置里设置。
 func agentStepMaxOutputTokensDefault() int {
@@ -98,6 +106,8 @@ type RuntimeTaskPolicy struct {
 	AgentMaxSessions int `json:"agentMaxSessions"`
 	// AgentMaxRunsPerUser also bounds queued and approval-waiting root runs.
 	AgentMaxRunsPerUser int `json:"agentMaxRunsPerUser"`
+	// AgentTeamMaxMembers 是单轮团队协作的成员数上限（管理员可配）。0 = 用默认值。
+	AgentTeamMaxMembers int `json:"agentTeamMaxMembers"`
 }
 
 type RuntimeRequestPolicy struct {
@@ -185,6 +195,7 @@ func DefaultRuntimePolicy() RuntimePolicySetting {
 			AgentStepTimeoutSeconds:  agentStepTimeoutSecondsDefault(),
 			AgentMaxSessions:         DefaultRuntimeAgentSessions,
 			AgentMaxRunsPerUser:      5,
+			AgentTeamMaxMembers:      DefaultRuntimeAgentTeamMembers,
 		},
 		Request: RuntimeRequestPolicy{
 			TaskCreatePerMinute:        30,
@@ -228,6 +239,7 @@ func selfUseRuntimePolicy() RuntimePolicySetting {
 		AgentStepMaxOutputTokens: MaxRuntimeAgentStepOutputTokens, AgentStepTimeoutSeconds: MaxRuntimeAgentStepTimeoutSeconds,
 		AgentMaxSessions:    MaxRuntimeAgentSessions,
 		AgentMaxRunsPerUser: MaxRuntimeAgentSessions,
+		AgentTeamMaxMembers: MaxRuntimeAgentTeamMembers,
 	}
 	value.Request = RuntimeRequestPolicy{
 		TaskCreatePerMinute:     maxRuntimeRate,

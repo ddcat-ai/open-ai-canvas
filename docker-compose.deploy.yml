@@ -101,6 +101,10 @@ services:
       YINGCE_AGENT_URL: http://yingce-agent:8081
       YINGCE_AGENT_TOKEN: ${YINGCE_AGENT_TOKEN:-${CANVAS_UPDATER_TOKEN:?请先配置 YINGCE_AGENT_TOKEN}}
       YINGCE_AGENT_BRIDGE_HOST: backend
+      # DSH 执行体：CLI 与影策 profile 已随镜像落地（backend/Dockerfile），
+      # DSH_HOME 指向镜像内的 profile 根；显式声明是为了让「换镜像/自建镜像」
+      # 时一眼看出 CLI 装配位置，也留了覆盖口。
+      DSH_HOME: ${DSH_HOME:-/opt/dsh}
       CANVAS_LOG_LEVEL: ${CANVAS_LOG_LEVEL:-info}
       CANVAS_LOG_FORMAT: ${CANVAS_LOG_FORMAT:-text}
       GIN_MODE: release

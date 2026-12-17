@@ -32,10 +32,10 @@ export function WelcomeSetting() {
         if (saving) return;
         setSaving(true);
         try {
-            const { features } = await updateAdminFeatureAvailability({ welcomeEnabled: value });
+            const { features, widgets } = await updateAdminFeatureAvailability({ welcomeEnabled: value });
             if (features.welcomeEnabled !== value) throw new Error("欢迎页状态未保存，请重试");
             setEnabled(features.welcomeEnabled);
-            setFeatures(features);
+            setFeatures(features, widgets);
             message.success(value ? "欢迎页已启用" : "欢迎页已关闭");
         } catch (error) {
             message.error(error instanceof Error ? error.message : "保存欢迎页状态失败");

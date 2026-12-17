@@ -17,14 +17,6 @@ type TaskProgress interface {
 	Log(userID, taskID, level, message, payload string) error
 }
 
-// BillingHooks 生成路径上的计费终态钩子。
-type BillingHooks interface {
-	MarkBillingUncertain(taskID, reason string) error
-	Settle(taskID string) error
-	Refund(taskID, reason string) error
-	RestoreRefunded(taskID, reason string) error
-}
-
 // ChannelLimiter 渠道并发槽与熔断结果。
 type ChannelLimiter interface {
 	AcquireChannelSlot(ctx context.Context, channelID string) (release func(), err error)
@@ -36,11 +28,14 @@ type MediaPersister interface {
 	PersistGeneratedMediaResult(ctx context.Context, userID, taskID string, result map[string]interface{}) (map[string]interface{}, error)
 }
 
+// 计费终态钩子不在本包声明：统一走 internal/billing 的切面（billing.Aspect），
+// 由组合根装配。历史上这里曾有一套按 taskID 的 BillingHooks，已删除——
+// 第二套钩子形态会让「关掉计费」需要改两处（违反 D-15 切面统一）。
+//
 // Deps 是 Engine 的外部端口集合；禁止持有组合根或回环到 service。
 type Deps struct {
 	Media    MediaResolver
 	Progress TaskProgress
-	Billing  BillingHooks
 	Channel  ChannelLimiter
 	Persist  MediaPersister
 	// Registry 可选；为空时 Engine 使用官方插件包回退表。

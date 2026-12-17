@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"yingce/backend/internal/billing"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/protocol"
 )
@@ -79,7 +80,7 @@ type providerAnalyticsKey struct{}
 type providerAnalyticsContext struct {
 	Protocol              model.APICallProtocol
 	Service               *Service
-	Billing               taskBillingLifecycle
+	Billing               billing.Aspect
 	UserID                string
 	TaskID                string
 	TraceID               string

@@ -367,32 +367,36 @@ func (s *Service) AdminBillingOrderPage(actor *model.User, query AdminListQuery)
 	return &BillingOrderPage{Orders: items, Total: total, Page: page, Limit: limit}, nil
 }
 
-func (s *Service) ResolveBillingOrder(actor *model.User, id string, req ResolveBillingRequest) (*model.BillingOrder, error) {
+// validateResolveBillingRequest 校验管理员核对请求的公共前置条件：
+// 必须是管理员、必须填写核对依据、动作必须是 settle 或 refund。
+// 返回 trim 后的 note 与 action，供调用方继续往下传。
+func (s *Service) validateResolveBillingRequest(actor *model.User, note, action string) (string, string, error) {
 	if err := s.RequireAdmin(actor); err != nil {
-		return nil, err
+		return "", "", err
 	}
-	note := strings.TrimSpace(req.Note)
+	note = strings.TrimSpace(note)
 	if note == "" {
-		return nil, BadAuthRequest("请填写核对依据")
+		return "", "", BadAuthRequest("请填写核对依据")
 	}
-	action := strings.TrimSpace(req.Action)
+	action = strings.TrimSpace(action)
 	if action != "settle" && action != "refund" {
-		return nil, BadAuthRequest("请选择结算或退款")
+		return "", "", BadAuthRequest("请选择结算或退款")
+	}
+	return note, action, nil
+}
+
+func (s *Service) ResolveBillingOrder(actor *model.User, id string, req ResolveBillingRequest) (*model.BillingOrder, error) {
+	note, action, err := s.validateResolveBillingRequest(actor, req.Note, req.Action)
+	if err != nil {
+		return nil, err
 	}
 	return s.resolveBillingOrder(actor, strings.TrimSpace(id), action, note)
 }
 
 func (s *Service) ResolveBillingOrders(actor *model.User, req ResolveBillingBatchRequest) (*ResolveBillingBatchResult, error) {
-	if err := s.RequireAdmin(actor); err != nil {
+	note, action, err := s.validateResolveBillingRequest(actor, req.Note, req.Action)
+	if err != nil {
 		return nil, err
-	}
-	note := strings.TrimSpace(req.Note)
-	if note == "" {
-		return nil, BadAuthRequest("请填写核对依据")
-	}
-	action := strings.TrimSpace(req.Action)
-	if action != "settle" && action != "refund" {
-		return nil, BadAuthRequest("请选择结算或退款")
 	}
 	seen := make(map[string]struct{}, len(req.IDs))
 	ids := make([]string, 0, len(req.IDs))
@@ -1087,23 +1091,23 @@ func requestedBillingQuantity(capability string, config map[string]any) int64 {
 }
 
 func (s *Service) MarkBillingRunning(orderID string) error {
-	return s.taskBilling().MarkBillingRunning(orderID)
+	return s.billingAspectFor(orderID).MarkBillingRunning(orderID)
 }
 
 func (s *Service) SettleBilling(orderID string, providerRequestID string) error {
-	return s.taskBilling().SettleBilling(orderID, providerRequestID)
+	return s.billingAspectFor(orderID).SettleBilling(orderID, providerRequestID)
 }
 
 func (s *Service) RefundBilling(orderID string, errorText string) error {
-	return s.taskBilling().RefundBilling(orderID, errorText)
+	return s.billingAspectFor(orderID).RefundBilling(orderID, errorText)
 }
 
 func (s *Service) MarkBillingUncertain(orderID string, errorText string) error {
-	return s.taskBilling().MarkBillingUncertain(orderID, errorText)
+	return s.billingAspectFor(orderID).MarkBillingUncertain(orderID, errorText)
 }
 
 func (s *Service) BillingFailureRequiresReview(orderID string, taskID string, err error) bool {
-	return s.taskBilling().BillingFailureRequiresReview(orderID, taskID, err)
+	return s.billingAspectFor(orderID).BillingFailureRequiresReview(orderID, taskID, err)
 }
 
 func newRedeemCode() (string, error) {

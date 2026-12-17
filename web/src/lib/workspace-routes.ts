@@ -1,4 +1,13 @@
-import { teamIdFromPath } from "./team-query-keys";
+/**
+ * 从路径解析当前团队空间 ID。
+ *
+ * 归属在核心的工作区路由面：它是纯路径解析器，不认识团队域的实现，
+ * 但核心路由（router.tsx）与工作区外壳都要用，因此留在核心侧。
+ */
+export function teamIdFromPath(pathname: string): string | undefined {
+    const match = /^\/teams\/([^/]+)(?:\/|$)/.exec(pathname);
+    return match ? decodeURIComponent(match[1]) : undefined;
+}
 
 export const workspaceTeamId = typeof window === "undefined" ? undefined : teamIdFromPath(window.location?.pathname || "");
 

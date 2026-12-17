@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { listDramaCast, type DramaCast, type DramaSummary } from "@/services/api/drama";
-import { dramaKeys } from "./drama-query-keys";
+
+import { loadDramaApi, type DramaCast, type DramaSummary } from "@/lib/canvas/canvas-short-drama-api";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
+
+// 短剧设定列表的查询：制作台与精修画布共用同一份缓存，数据只从短剧域的客户端取。
 
 const EMPTY_CAST: DramaCast[] = [];
 
@@ -16,7 +19,7 @@ export function useDramaCast(projectId: string, summary?: DramaSummary) {
     const active = dramaIsWorking(summary);
     const query = useQuery({
         queryKey: dramaKeys.cast(projectId),
-        queryFn: ({ signal }) => listDramaCast(projectId, signal),
+        queryFn: async ({ signal }) => (await loadDramaApi()).listDramaCast(projectId, signal),
         enabled: Boolean(projectId),
         refetchInterval: active ? 12_000 : false,
     });

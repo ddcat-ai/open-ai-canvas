@@ -7,6 +7,9 @@ import type { DramaSoundMode } from "@/services/api/drama";
 import { getResourceAccess, resolveResourceAccessURL, resourceFileUrl, type ResourceAccessVariant } from "@/services/api/resources";
 import type { DramaEpisodeRow, DramaEpisodeStage, DramaMediaMode, DramaMediaStatus, DramaNovelDialogueMode, DramaSourceFormat, DramaVideoContinuity } from "@/services/api/drama";
 
+// 龙影水墨主题的短剧皮肤：只服务短剧制作台，随短剧页面装载。
+import "@/themes/longying-ink/drama.css";
+
 export const PIPELINE_STEPS: Array<{ key: Exclude<DramaEpisodeStage, "queued" | "review" | "done">; label: string }> = [
     { key: "script", label: "剧本" },
     { key: "prompts", label: "段提示词" },
@@ -26,7 +29,7 @@ export const STAGE_LABEL: Record<DramaEpisodeStage, string> = {
     done: "已完成",
 };
 
-export { DRAMA_CAST_KIND_LABEL as CAST_KIND_LABEL, DRAMA_STATUS_LABEL as STATUS_LABEL, formatDramaCredits as formatCredits } from "@/lib/drama/drama-format";
+export { DRAMA_CAST_KIND_LABEL as CAST_KIND_LABEL, DRAMA_STATUS_LABEL as STATUS_LABEL, formatDramaCredits as formatCredits } from "@/lib/canvas/canvas-short-drama-contract";
 
 /** 段落衔接方式的文案：新建页与设置页共用。 */
 export const VIDEO_CONTINUITY_LABEL: Record<DramaVideoContinuity, { title: string; detail: string }> = {

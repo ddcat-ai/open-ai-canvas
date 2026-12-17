@@ -6,12 +6,8 @@ import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import { getActiveBanners, type BannerAnnouncement } from "@/services/api/announcements";
-import {
-    BannerAnnouncementLinkHint,
-    BannerAnnouncementTitle,
-    bannerAnnouncementBarStyle,
-} from "@/components/layout/banner-announcement-content";
-import { useUserStore } from "@/stores/use-user-store";
+import { BannerAnnouncementLinkHint, BannerAnnouncementTitle, bannerAnnouncementBarStyle } from "@/components/layout/banner-announcement-content";
+import { useUserStore, useWidgets } from "@/stores/use-user-store";
 
 const BANNER_AUTO_SLIDE_MS = 4000;
 const BANNER_DISMISS_STORAGE_PREFIX = "yingce.banner-announcements.dismissed";
@@ -20,6 +16,7 @@ export function BannerAnnouncementsSlider() {
     const { t } = useTranslation();
     const navigate = useNavigate();
     const reducedMotion = useReducedMotion();
+    const widgets = useWidgets();
     const userId = useUserStore((state) => state.user?.id);
     const [currentIndex, setCurrentIndex] = useState(0);
     const [dismissed, setDismissed] = useState(false);
@@ -70,15 +67,14 @@ export function BannerAnnouncementsSlider() {
         setDismissed(true);
     };
 
-    if (!banners.length || dismissed) return null;
+    // 公告条显隐由挂件开关门控（widgets 投影，见 @/lib/widget-registry），
+    // 数据为空或用户已关闭时同样不渲染；条件返回必须放在全部 hooks 之后。
+    if (!widgets.announcements || !banners.length || dismissed) return null;
     const currentBanner = banners[currentIndex % banners.length];
 
     // 底色随每条通知的类型切换：加过渡让不同风格的条目轮播时平滑换色，与标题动画节奏一致。
     return (
-        <div
-            className="relative flex min-h-10 w-full shrink-0 items-center justify-center px-4 py-2 text-white transition-colors duration-200 ease-out"
-            style={bannerAnnouncementBarStyle(currentBanner.noticeType)}
-        >
+        <div className="relative flex min-h-10 w-full shrink-0 items-center justify-center px-4 py-2 text-white transition-colors duration-200 ease-out" style={bannerAnnouncementBarStyle(currentBanner.noticeType)}>
             <button
                 type="button"
                 onClick={handleClick}

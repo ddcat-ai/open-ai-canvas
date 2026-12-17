@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"gorm.io/gorm"
+	"yingce/backend/internal/agent/dramagon/console"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
@@ -209,7 +210,7 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 			} else {
 				message = "Agent 运行状态保存失败，本轮已停止；已有任务结果保留在任务中心"
 			}
-			err = s.terminateCloudAgent(run, message)
+			err = s.terminateCloudAgent(run, nil, message)
 		}
 	}()
 	if run.CleanupPending {
@@ -222,14 +223,14 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 	if err != nil {
 		var appErr *AppError
 		if errors.As(err, &appErr) && appErr != nil {
-			return s.terminateCloudAgent(run, appErr.Message)
+			return s.terminateCloudAgent(run, nil, appErr.Message)
 		}
-		return s.terminateCloudAgent(run, "Agent 运行状态损坏，本轮已停止")
+		return s.terminateCloudAgent(run, nil, "Agent 运行状态损坏，本轮已停止")
 	}
 	if err := s.RequireSkillAccess(run.UserID); err != nil {
 		var appErr *AppError
 		if errors.As(err, &appErr) && (appErr.Status == 401 || appErr.Status == 403) {
-			return s.terminateCloudAgent(run, appErr.Message)
+			return s.terminateCloudAgent(run, &state, appErr.Message)
 		}
 		return err
 	}
@@ -241,7 +242,7 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 	if state.ActiveTaskID != "" {
 		task, err := s.repo.TaskForUser(run.UserID, state.ActiveTaskID)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return s.terminateCloudAgent(run, "Agent 模型任务已不存在，本轮已停止")
+			return s.terminateCloudAgent(run, &state, "Agent 模型任务已不存在，本轮已停止")
 		}
 		if err != nil {
 			return err // Transient database failures must not terminate a live task.
@@ -285,7 +286,7 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 		}
 		if task.Status == model.TaskStatusSucceeded {
 			if err := json.Unmarshal([]byte(task.ResultJSON), &result); err != nil {
-				return s.terminateCloudAgent(run, "模型任务结果损坏，本轮已停止")
+				return s.terminateCloudAgent(run, &state, "模型任务结果损坏，本轮已停止")
 			}
 			calls := result.ToolCalls
 			if len(calls) == 0 {
@@ -321,6 +322,7 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 				text, reason := cloudAgentModelFailure(task)
 				current.FailureMessage = truncateRunes(text, 1000)
 				cloudAgentDropInterjections(run.ID, "本轮已结束："+truncateRunes(text, 120), &state)
+				s.cloudAgentRecordVerdict(run.ID, &state, false, text)
 				state.event(run.ID, "run_failed", map[string]any{"text": text, "reason": reason, "taskId": task.ID})
 				return cloudAgentSave(current, &state)
 			}
@@ -367,18 +369,34 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 						return cloudAgentSave(current, &state)
 					}
 				}
-				if state.Request.ActionContract.RequiredTool != "" && !cloudAgentActionContractSatisfied(&state) && !state.RequiredActionNudged && !cloudAgentStepBudgetExhausted(&state) {
+				// 必需工具在本 run 不可用时按「无契约」收尾：可用性判定与建 run 侧的
+				// cloudAgentActionContractForRun 同源（cloudAgentToolAllowed），修复前已落库或经
+				// 其它路径进来的 run 仍带着模型这一轮拿不到的工具，照旧判失败就是随机失败。
+				// 工具可用时两个闸原样严格：没调工具先催办，催办后仍无真实回执仍判失败。
+				requiredTool := state.Request.ActionContract.RequiredTool
+				requiredToolUnavailable := requiredTool != "" && !cloudAgentToolAllowed(state.Request, requiredTool)
+				if requiredToolUnavailable {
+					state.event(run.ID, "required_action_skipped", map[string]any{
+						"text":         "必需工具 " + requiredTool + " 在本轮不可用，按无契约收尾",
+						"reason":       "required_tool_unavailable",
+						"requiredTool": requiredTool,
+					})
+				}
+				if requiredTool != "" && !requiredToolUnavailable && !cloudAgentActionContractSatisfied(&state) && !state.RequiredActionNudged && !cloudAgentStepBudgetExhausted(&state) {
 					state.RequiredActionNudged = true
 					state.Canonical.Messages = append(state.Canonical.Messages, cloudAgentRequiredActionNudge(&state))
 					return cloudAgentSave(current, &state)
 				}
-				if state.Request.ActionContract.RequiredTool != "" && !cloudAgentActionContractSatisfied(&state) {
+				if requiredTool != "" && !requiredToolUnavailable && !cloudAgentActionContractSatisfied(&state) {
 					current.Status = "failed"
 					current.FailureMessage = "用户要求的实际操作尚未完成，Agent 未获得真实成功回执"
+					s.cloudAgentRecordVerdict(run.ID, &state, false, current.FailureMessage)
 					state.event(run.ID, "run_failed", map[string]any{"text": current.FailureMessage, "reason": "required_action_not_completed"})
 					return cloudAgentSave(current, &state)
 				}
 				current.Status = "completed"
+				// 收尾路径同样过 policy：结论以事件写回，形态与完成 / 失败两处一致。
+				s.cloudAgentRecordVerdict(run.ID, &state, true, "")
 			}
 			return cloudAgentSave(current, &state)
 		})
@@ -403,7 +421,8 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 		// Evicted read bodies must be obtainable again after compaction.
 		state.ProfileReads = nil
 	}
-	if stepLimit := cloudAgentStepLimit(state.Request); stepLimit > 0 && state.Step >= stepLimit {
+	// 步数上限那道闸：判超算术与准入归一化同源（console.StepsExhausted），口径不漂移。
+	if stepLimit := cloudAgentStepLimit(state.Request); console.StepsExhausted(state.Step, stepLimit) {
 		return s.failCloudAgent(run, &state, fmt.Sprintf("达到 %d 次模型调用上限，本轮已停止", stepLimit))
 	}
 	cloudAgentDrainInterjections(run.ID, &state)
@@ -455,7 +474,15 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 	if requested, err := s.cloudAgentRequestCompaction(run, &state, contextBudget, tokens); err != nil || requested {
 		return err
 	}
-	if tokens > contextBudget.InputBudgetTokens {
+	// 上下文投影 token 数的记账与判超经操作台的预算账本（console.Budget）：上限沿用 app
+	// 既有预算面（上下文窗口 − 输出 − 开销），口径不另造。超限的终局语义不变——仍走既有
+	// 的预算终局路径收尾。
+	ledger, ledgerErr := console.NewBudget(console.Limits{MaxContextTokens: int64(contextBudget.InputBudgetTokens)})
+	if ledgerErr != nil {
+		return s.failCloudAgent(run, &state, cloudAgentContextBudgetMessage(contextBudget))
+	}
+	decision, chargeErr := ledger.Charge(console.Usage{ContextTokens: int64(tokens)})
+	if chargeErr == nil && decision.Terminal && decision.Dimension == console.DimensionContext {
 		return s.failCloudAgent(run, &state, cloudAgentContextBudgetMessage(contextBudget))
 	}
 	if softReadGuard {
@@ -604,9 +631,29 @@ func cloudAgentInvalidCallReason(call cloudAgentCall, seen map[string]bool) (str
 	return "", false
 }
 
-func (s *Service) terminateCloudAgent(run *model.CloudAgentExecution, message string) error {
+// terminateCloudAgent 停掉一轮并写终态。被宿主停下的轮次也要有验收结论：
+// 失败轮的结论是 rejected（验收层对失败轮不需要事件流就能给结论）。
+// 有运行态时，结论与 run_failed 事件随终态一起落盘；落盘本身失败（例如存储已满）
+// 才退回只标终态——那时连事件都写不进去，记录「验收不可用」比丢掉检查点更安全。
+func (s *Service) terminateCloudAgent(run *model.CloudAgentExecution, state *cloudAgentRuntime, message string) error {
 	if run == nil {
 		return errors.New(message)
+	}
+	if state != nil {
+		err := s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
+			current.Status = "failed"
+			current.FailureMessage = truncateRunes(message, 1000)
+			s.cloudAgentRecordVerdict(run.ID, state, false, message)
+			state.event(run.ID, "run_failed", map[string]any{"text": message})
+			return cloudAgentSave(current, state)
+		})
+		if err == nil || errors.Is(err, repository.ErrCreationConflict) {
+			return nil
+		}
+		if !agentStorageCapacityError(err) {
+			return err
+		}
+		// 存储容量不够：结论与事件都落不进去，至少把终态标上。
 	}
 	if err := s.repo.MarkCloudAgentFailed(run.UserID, run.ID, run.Revision, message); err != nil && !errors.Is(err, repository.ErrCreationConflict) {
 		return err
@@ -619,11 +666,14 @@ func (s *Service) failCloudAgent(run *model.CloudAgentExecution, state *cloudAge
 		current.Status = "failed"
 		current.FailureMessage = truncateRunes(message, 1000)
 		cloudAgentDropInterjections(run.ID, "本轮已结束："+truncateRunes(message, 120), state)
+		// 共享的失败收尾：结论以事件写回，形态与完成 / 失败两处一致。各调用点（预算耗尽、
+		// 工具状态无效、上下文判死、参考图取失败…）都经这里，不再各写各的终态。
+		s.cloudAgentRecordVerdict(run.ID, state, false, message)
 		state.event(run.ID, "run_failed", map[string]any{"text": message})
 		return cloudAgentSave(current, state)
 	})
 	if agentStorageCapacityError(err) {
-		return s.terminateCloudAgent(run, message)
+		return s.terminateCloudAgent(run, state, message)
 	}
 	return err
 }
@@ -631,11 +681,17 @@ func (s *Service) failCloudAgent(run *model.CloudAgentExecution, state *cloudAge
 // failCloudAgentAdmission records deterministic tool admission failures in the
 // same checkpoint transaction. Transient repository errors must still escape
 // the caller so the scheduler can retry them.
-func failCloudAgentAdmission(current *model.CloudAgentExecution, state *cloudAgentRuntime, runID string, err error) error {
+//
+// 工具准入失败也是一条终态路径：验收结论以事件写回，形态与完成 / 失败两处一致。
+// 收口成方法（不是包级函数）是因为验收结论由 policy 给出，宿主得有 service 句柄才能问它。
+func (s *Service) failCloudAgentAdmission(current *model.CloudAgentExecution, state *cloudAgentRuntime, runID string, err error) error {
 	message := cloudAgentSafeToolError(err)
 	current.Status = "failed"
 	current.FailureMessage = message
 	state.Approval = nil
+	if !cloudAgentHasVerdictEvent(state) {
+		s.cloudAgentRecordVerdict(runID, state, false, message)
+	}
 	state.event(runID, "run_failed", map[string]any{
 		"text":   message,
 		"reason": "tool_admission_failed",

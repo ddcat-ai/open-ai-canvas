@@ -6,6 +6,7 @@ services:
       dockerfile: backend/Dockerfile
       args:
         GOPROXY: ${GOPROXY:-https://goproxy.cn,direct}
+        CANVAS_DEPLOY_PROFILE: ${CANVAS_DEPLOY_PROFILE:-full}
     environment:
       CANVAS_BACKEND_ADDR: ":8080"
       CANVAS_BACKEND_DATA_DIR: /data
@@ -43,6 +44,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        CANVAS_DEPLOY_PROFILE: ${CANVAS_DEPLOY_PROFILE:-full}
     ports:
       - "3000:3000"
     volumes:

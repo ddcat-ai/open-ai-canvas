@@ -1,5 +1,5 @@
 import type { DramaCast, DramaCastKind, DramaEpisodeDetail, DramaSegment, DramaSegmentReference, DramaShot } from "@/services/api/drama";
-import { dramaCastDisplayName } from "./drama-format";
+import { dramaCastDisplayName } from "@/lib/canvas/canvas-short-drama-contract";
 
 export type DramaAssetUsageKind = DramaCastKind | "image";
 export type DramaAssetUsageIssue = "missing-asset" | "missing-image" | "not-selected" | "not-sent";

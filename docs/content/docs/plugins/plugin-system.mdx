@@ -119,7 +119,7 @@ eagle-asset-connector.yingce-plugin
 
 - `id`：全局唯一，使用小写 kebab-case；安装后不能随意变更。
 - `version`：遵循 SemVer，用于更新和回滚判断。
-- `apiVersion`：固定为 `yingce.plugin/v1`，不接受旧版本或平行 Manifest。
+- `apiVersion`：`yingce.plugin/v1` 或 `yingce.plugin/v2`（后端校验见 `backend/internal/protocol/manifest.go` 的 `ValidateManifest`）。两者并存是现状，不要写成「只接受 v1」。
 - `contributes`：声明 provider、workflow、canvasNodes、transforms、assetSources、agents 等能力。
 - `permissions`：最小权限集合，宿主在安装和首次使用时展示。
 - `dependencies`：插件依赖的其他插件或宿主能力。
@@ -358,3 +358,49 @@ plugins/
 - Eagle 插件可以浏览原始文件树、搜索和读取素材，并将图片、视频和音频写入 Eagle；用户可以配置生成结果是否自动归档及目标文件夹。
 - Eagle Token 不进入画布节点、任务正文、日志或 URL。
 - 插件错误和权限拒绝能够显示给用户。
+
+## 13. 插件契约与「一切皆插件」的对齐面（2026-12-09）
+
+本节是插件的**契约**（怎么写才算合规），与前面的**机制**（怎么实现）分开：机制会变，契约是门禁。
+
+### 13.1 三条铁律
+
+1. **插件 = 清单 + 能力声明，不含运行期事实。** 密钥、渠道 ID、后端 origin、模型 SKU 一律走环境变量名 +
+   运行时注入；清单与 profile 文件里不得出现字面量。**声明了却没有实现 → 启动期报错，不登记**（注册表已有此门禁）。
+2. **插件的档位归属必须显式。** 每个插件要么属于 core（技能库、插件中心这类不可裁的核心能力），
+   要么属于某个可摘域。插件随域被摘掉时，档位表要同批同步——否则「插件清单」与「产物」会分叉
+   （实测：`poselib` 域的前端产物已搬出、档位表里却还留着这个 key，关掉它产物零变化，是个**假开关**）。
+3. **声明能力，不写运行期事实。** 影策与 dsh 两侧遵守同一条边界（见 13.2）。
+
+### 13.2 与 dsh 的对齐面
+
+dsh 侧已经是「一切皆插件」的形态：`deploy/dsh/profile-yingce/` 是**补丁层**，叠在 `dsh-base` +
+`dsh-headless` 两个 bundle 之上；影策**只声明两件事**：
+
+1. 模型流量走影策系统渠道代理（`/api/ai/system/{channelId}/*path` 原样转发）；
+2. 工具走影策的 MCP server（`backend/internal/agent/dramagon/mcp-server.mjs`）。
+
+dsh profile 已确立的安全边界（沿用，不另立）：
+
+- 文件里**不含密钥字面量**（只写环境变量名，值由 Go 在每次 run 时注入进程环境）；
+- **不含固定渠道 ID / 后端 origin / 模型 SKU**（运行时用 `!!js process.env.*` 插值；Loader 不做 `${VAR}` 字符串插值）。
+
+**要对齐的是三份契约，不是三套实现**：
+
+| 对齐面 | 影策侧 | dsh 侧 |
+| --- | --- | --- |
+| 能力声明的形状 | 插件清单 `contributes` | bundle / patch 层 |
+| 运行期事实的注入契约 | 进程环境（`runtime_env.go` 白名单） | `YINGCE_*` 环境变量 + `!!js` 表达式 |
+| 失败语义 | 声明了没有 → 启动期报错，不静默降级 | 同（patch 层校验失败即失败） |
+
+### 13.3 可执行判据
+
+| 判据 | 位置 |
+| --- | --- |
+| 清单 apiVersion 只接受 `yingce.plugin/v1`、`v2` | `backend/internal/protocol/manifest.go` 的 `ValidateManifest` |
+| 声明了没有实现的插件不登记 | 插件注册表启动门禁 |
+| 被关域的专属产物残留 = 0 | `scripts/verify-deploy-profile-chunks.mjs`、`scripts/measure-deploy-profile-sizes.mjs` |
+| 档位表里的 key 必须有可测的产物贡献 | 逐模块矩阵（零贡献 key 报 WARN，不判红） |
+
+档位与功能开放两层的完整口径（两层闸、五种行状态、角色分层、挂件投影契约）见
+[部署档位与功能开放](/docs/backend/feature-availability-and-deploy-profile)。

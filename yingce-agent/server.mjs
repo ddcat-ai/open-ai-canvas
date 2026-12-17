@@ -61,6 +61,9 @@ function sendError(response, error) {
 export async function createAgentServer(options = {}) {
   const serviceToken = options.token ?? process.env.YINGCE_AGENT_TOKEN ?? "";
   if (serviceToken.length < 32) throw new Error("YINGCE_AGENT_TOKEN must contain at least 32 characters");
+  // 运行时入口：默认是上游既有的 pi 执行进程（agent-runtime.mjs），上游默认行为不变。
+  // 镜像里另装了 Dramagon 运行时（runtime.mjs / runtime-dsh.mjs），需要换执行体时用
+  // YINGCE_AGENT_RUNTIME 指向对应入口即可。
   const runtimePath = options.runtimePath ?? process.env.YINGCE_AGENT_RUNTIME ?? "/app/agent-runtime/agent-runtime.mjs";
   const memoryMB = positiveInt(options.memoryMB ?? process.env.NODE_MAX_OLD_SPACE_SIZE, 512, 8192);
   const sessionCap = Number(options.sessionCap ?? process.env.YINGCE_AGENT_SESSION_CAP ?? 64);

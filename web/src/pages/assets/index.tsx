@@ -12,13 +12,14 @@ import { Select } from "@/components/ui/base/select";
 import { AssetFilterGroup, AssetsBatchBar, AssetsEmptyState, AssetDrawer } from "./asset-library-panels";
 import { DeleteButton } from "@/components/ui/base/buttons/delete-button";
 import { cn } from "@/lib/utils";
+import { deployModuleEnabled } from "@/lib/deploy-modules";
 import { WorkspaceNoResultsState, WorkspaceState } from "@/components/layout/workspace-state";
 import { AssetCard } from "./asset-library-cards";
 import { resourceStorageTitle, resourceStorageLabel } from "@/lib/canvas/resource-storage-status";
 import { AssetBatchUploadModal } from "./asset-batch-upload-modal";
 import { AssetRenameModal } from "./asset-rename-modal";
 import { assetGridCardMinWidth, type AssetGridDensity, assetGridDensityOptions, parseAssetGridDensity } from "./asset-grid-density";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Form, Popconfirm, Button, Checkbox, Dropdown, Input, Modal, Space, Tag, Typography, Progress } from "antd";
 import { createOfficialAssetRecommendation } from "@/services/api/official-asset-recommendations";
@@ -26,12 +27,9 @@ import { ensureAssetAvailableForRecommendation } from "@/services/user-data-sync
 import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { translate } from "@/i18n";
-import { ArkCertifyModal } from "./ark-certify-modal";
-import { arkPortraitOverviewQueryKey, getArkPortraitOverview } from "@/services/api/ark-portraits";
 import { useArkLibraryReconcile } from "@/hooks/use-ark-library-reconcile";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { arkLibraryProgressMap } from "@/lib/ark-assets";
 import { ARK_ASSET_CATEGORY, ASSET_ASSIGNABLE_CATEGORY_OPTIONS, ASSET_CATEGORY_LABELS, ASSET_CATEGORY_OPTIONS, defaultAssetCategoryForKind, normalizeAssetCategory } from "@/lib/asset-category";
 import { downloadBrowserMedia } from "@/services/browser-download";
 import { flushAssetStorePersistence, useAssetStore, type AssetCategory, type AssetKind, type ImageAsset } from "@/stores/use-asset-store";
@@ -41,9 +39,30 @@ import { createAssetFolder, deleteAssetFolder, listAssetFolders, listRemoteAsset
 import { assetCountMap, assetSearchText, readAssetGridDensity, assetKindIcons, assetCategoryIcons } from "./asset-library-format";
 import { ASSET_GRID_DENSITY_KEY, type LibraryAsset } from "./asset-library-format";
 import { selectAssetIds } from "./asset-library-selection";
-import { TeamAssetShareModal } from "@/components/assets/team-asset-share-modal";
+import { loadTeamAssetShareModal } from "@/lib/space-domain";
 
 export { ASSET_GRID_DENSITY_KEY, type LibraryAsset, assetKindIcons } from "./asset-library-format";
+
+// 部署档位模块开关，由 vite.config.ts 的 define 注入（生成器见 backend/cmd/deploy-profile）。
+// 必须是构建期常量：被关域的动态 import 落在死分支里，摇树才能连同 chunk 一起删掉。
+declare const __M_ARK__: boolean;
+
+/** 团队共享弹窗属团队域：核心侧的入口在 @/lib/space-domain。域关闭时素材库里不留这个入口。 */
+const TeamAssetShareModal = lazy(() => loadTeamAssetShareModal().then((module) => ({ default: module.TeamAssetShareModal })));
+
+// 方舟认证的概览与进度映射属方舟域：按部署档位 gate，域关闭时素材库里不留认证区块。
+const loadArkPortraitsModule = __M_ARK__ ? () => import("@/services/api/ark-portraits") : null;
+const loadArkAssetsModule = __M_ARK__ ? () => import("@/lib/ark-assets") : null;
+type ArkPortraitsModule = Awaited<ReturnType<NonNullable<typeof loadArkPortraitsModule>>>;
+type ArkAssetsModule = Awaited<ReturnType<NonNullable<typeof loadArkAssetsModule>>>;
+// 方舟概览的查询键取自域内模块：域模块没装载前用不到真实键，此时查询也是关着的。
+const ARK_OVERVIEW_PENDING_KEY = ["ark-portraits", "pending"] as const;
+
+/** 方舟认证弹窗属方舟域：按部署档位 gate。lazy 必须留在被 gate 的函数体内。 */
+function arkCertifyModal() {
+    return lazy(() => import("@/pages/assets/ark-certify-modal").then((module) => ({ default: module.ArkCertifyModal })));
+}
+const ArkCertifyModal = __M_ARK__ ? arkCertifyModal() : null;
 
 type AssetFormValues = {
     kind: AssetKind;
@@ -137,18 +156,35 @@ export default function AssetsPage() {
 
     const updateAsset = useAssetStore((state) => state.updateAsset);
     const userId = useUserStore((state) => state.user?.id || "");
-    const teamsEnabled = useUserStore((state) => state.features.teamsEnabled) && !workspaceTeamId;
+    const teamsFeatureEnabled = useUserStore((state) => state.features.teamsEnabled);
+    // 团队共享入口：编译期档位 AND 运行期开关（D-27）。团队域没装载时素材库里不留这个入口。
+    const teamsEnabled = deployModuleEnabled("teams") && teamsFeatureEnabled && !workspaceTeamId;
     const retentionDays = useUserStore((state) => (workspaceTeamId ? 0 : (state.runtimeLimits.recycleBinRetentionDays ?? 30)));
+    // 方舟域的客户端与进度映射按部署档位装载：域关闭时这两块都不请求，素材库里不留认证区块。
+    const [arkModules, setArkModules] = useState<{ portraits: ArkPortraitsModule; assets: ArkAssetsModule } | null>(null);
+    useEffect(() => {
+        if (!loadArkPortraitsModule || !loadArkAssetsModule) return;
+        let active = true;
+        void Promise.all([loadArkPortraitsModule(), loadArkAssetsModule()]).then(([portraits, assets]) => {
+            if (active) setArkModules({ portraits, assets });
+        });
+        return () => {
+            active = false;
+        };
+    }, []);
     // 方舟审核由服务端定时刷新；有审核中的素材时降频轮询概览，让认证角标跟上结果。
     const arkQuery = useQuery({
-        queryKey: arkPortraitOverviewQueryKey,
-        queryFn: ({ signal }) => getArkPortraitOverview(signal),
-        enabled: Boolean(userId) && !workspaceTeamId,
+        queryKey: arkModules?.portraits.arkPortraitOverviewQueryKey ?? ARK_OVERVIEW_PENDING_KEY,
+        queryFn: async ({ signal }) => {
+            if (!arkModules) throw new Error("当前部署未启用方舟，认证概览不可用");
+            return arkModules.portraits.getArkPortraitOverview(signal);
+        },
+        enabled: Boolean(arkModules) && Boolean(userId) && !workspaceTeamId,
         staleTime: 60_000,
         refetchInterval: (query) => (query.state.data?.groups.some((group) => group.owned && group.assets.some((asset) => asset.status === "processing")) ? 30_000 : false),
     });
     const arkEnabled = Boolean(arkQuery.data?.enabled);
-    const arkProgress = useMemo(() => arkLibraryProgressMap(arkQuery.data), [arkQuery.data]);
+    const arkProgress = useMemo(() => (arkModules ? arkModules.assets.arkLibraryProgressMap(arkQuery.data) : undefined), [arkModules, arkQuery.data]);
     useArkLibraryReconcile(arkQuery.data);
     const [viewMode, setViewMode] = useState<"library" | "trash">("library");
     const [keyword, setKeyword] = useState("");
@@ -1021,7 +1057,7 @@ export default function AssetsPage() {
                                                                   setRecommendConsent(false);
                                                               }
                                                     }
-                                                    arkProgress={arkEnabled ? arkProgress.get(asset.id) : undefined}
+                                                    arkProgress={arkEnabled ? arkProgress?.get(asset.id) : undefined}
                                                 />
                                             ))}
                                         </CollectionGrid>
@@ -1043,7 +1079,11 @@ export default function AssetsPage() {
                 </div>
             </WorkspacePage>
 
-            <ArkCertifyModal asset={certifyingAsset} onClose={() => setCertifyingAsset(null)} />
+            {ArkCertifyModal ? (
+                <Suspense fallback={null}>
+                    <ArkCertifyModal asset={certifyingAsset} onClose={() => setCertifyingAsset(null)} />
+                </Suspense>
+            ) : null}
             {renamingAsset ? (
                 <AssetRenameModal
                     key={renamingAsset.id}
@@ -1212,7 +1252,7 @@ export default function AssetsPage() {
                 ark={
                     arkEnabled && previewAsset
                         ? {
-                              progress: arkProgress.get(previewAsset.id),
+                              progress: arkProgress?.get(previewAsset.id),
                               onCertify: (asset) => setCertifyingAsset(asset),
                               onManage: () => navigate("/settings?section=ark-assets"),
                           }
@@ -1341,7 +1381,11 @@ export default function AssetsPage() {
             >
                 {t("library.assets.delete.batchConfirm", { count: selectedIds.length })}
             </Modal>
-            {teamsEnabled && teamShareIds ? <TeamAssetShareModal key={userId} assetIds={teamShareIds} onClose={() => setTeamShareIds(null)} /> : null}
+            {teamsEnabled && teamShareIds ? (
+                <Suspense fallback={null}>
+                    <TeamAssetShareModal key={userId} assetIds={teamShareIds} onClose={() => setTeamShareIds(null)} />
+                </Suspense>
+            ) : null}
         </>
     );
 }

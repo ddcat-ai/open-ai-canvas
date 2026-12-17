@@ -500,6 +500,21 @@ func (s *Service) writeCloudAgentContextCheckpoint(run *model.CloudAgentExecutio
 		} else if !keepTerminal {
 			current.Status = "completed"
 		}
+		// 收尾路径同样过 policy：结论以事件写回，形态与完成 / 失败两处一致。
+		// keepTerminal=false 且不 resume 是本轮被压缩收成完成；keepTerminal=true 是已终态
+		// 轮次（失败 / 取消）的保底收尾，按失败判定——那类轮次若没被判过，这里补上结论。
+		// resume=true 是轮内暂停（压完继续），本轮没收尾，不写结论。判过的不重复写：事件
+		// 流里两条结论会被读成判了两次。
+		if (keepTerminal || !resume) && !cloudAgentHasVerdictEvent(state) {
+			failure := ""
+			if keepTerminal {
+				failure = current.FailureMessage
+				if failure == "" {
+					failure = reason
+				}
+			}
+			s.cloudAgentRecordVerdict(run.ID, state, !keepTerminal, failure)
+		}
 		payload := map[string]any{
 			"mode": mode, "resume": resume,
 			"compactedTurnCount": checkpoint.CompactedTurnCount,

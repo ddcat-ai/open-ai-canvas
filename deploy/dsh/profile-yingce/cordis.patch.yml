@@ -1,0 +1,83 @@
+# Your patch layer for this dsh profile, applied after every bundle layer:
+# a top-level YAML array of loader patch entries (id-targeted config
+# overrides, disables, and insert lists; `!!js` expressions allowed).
+#
+# 影策（yingce）profile：dsh-base + dsh-headless 之上只声明两件事——
+#   1. 模型流量走影策系统渠道代理（/api/ai/system/{channelId}/*path 原样转发）
+#   2. 工具走本仓库的 MCP server（backend/internal/agent/dramagon/mcp-server.mjs）
+#
+# 安全边界（本文件入库，因此不含任何运行期事实）：
+#   - 没有密钥字面量。llm-pi-ai 的 apiKeyEnv 只写环境变量名；值由 Go 在启动本次
+#     run 时注入进程环境，headless 的凭据链按「启动环境 → <cwd>/.env →
+#     $DSH_HOME/.env」解析。
+#   - 没有固定渠道 ID / 后端 origin / 模型 SKU。三者都用 `!!js process.env.*`
+#     在该行激活前插值，每次 run 由 Go 注入。Loader 不做 ${VAR} 字符串插值，
+#     env 值只能经 `!!js` 表达式进入配置。
+#
+# Go 侧每次 run 必须注入：
+#   YINGCE_BACKEND_ORIGIN      影策后端 origin（如 http://127.0.0.1:8080）
+#   YINGCE_SYSTEM_CHANNEL_ID   本次 run 的系统渠道 ID
+#   YINGCE_SYSTEM_MODEL_ID     本次 run 的模型 SKU
+#   YINGCE_API_KEY             走系统渠道代理 API Key 鉴权通道的密钥
+#   YINGCE_MCP_BRIDGE_CMD      影策 MCP 执行桥可执行文件（backend/cmd/mcp-stdio 的构建产物）
+#   YINGCE_MCP_BRIDGE_ARGS     执行桥参数（身份由入口固定；**不得**含 --declare）
+#   YINGCE_MCP_USER_ID         本次 run 的用户 ID（执行桥入口固定身份用）
+#   YINGCE_MCP_RUN_ID          本次 run 的运行 ID（执行桥入口固定身份用）
+# 可选：
+#   YINGCE_MCP_SERVER_PATH     mcp-server.mjs 的绝对路径（缺省用仓库相对路径）
+#   YINGCE_MCP_DECLARE_WAIT_MS 执行桥等待声明落库的上限（毫秒，缺省 10000）
+
+# ── 1. LLM provider：影策系统渠道代理 ───────────────────────────────────────
+# 覆盖 dsh-base 的 `llm-pi-ai` 行。patch 整体替换该行 config（不合并），所以这里
+# 写全量 `providers`。路由键 `yingce` 不在 pi-ai 已装目录里，按 llm-pi-ai 的约定
+# 必须自己列出 models，否则该路由解析不出模型。
+- id: llm-pi-ai
+  config:
+    providers:
+      yingce:
+        # OpenAI 兼容端点；影策系统代理对 path 与 body 原样转发。
+        api: openai-completions
+        # 只给环境变量名，不给值。
+        apiKeyEnv: YINGCE_API_KEY
+        displayName: yingce system channel
+        baseURL: !!js "`${process.env.YINGCE_BACKEND_ORIGIN}/api/ai/system/${process.env.YINGCE_SYSTEM_CHANNEL_ID}`"
+        models:
+          - id: !!js "process.env.YINGCE_SYSTEM_MODEL_ID"
+
+# ── 1b. Agent 默认模型：必须落在上面那条 yingce 路由上 ─────────────────────
+# dsh-base 的 agent-default-model 默认是 deepseek-official / deepseek-flash；
+# 不覆盖它，agent 会去要 DeepSeek 官方凭据，模型流量根本不会经过影策渠道代理
+# （实测：不加这段时一轮直接以凭据缺失失败）。
+- id: agent-default-model
+  config:
+    provider: yingce
+    model: !!js "process.env.YINGCE_SYSTEM_MODEL_ID"
+
+# ── 2. MCP server：本仓库的 dramagon MCP server（stdio） ─────────────────────
+# mcp-client 是 namespace plugin，一个实例连一个 server，所以这里 insert 一行。
+# 子进程 env = 父进程 env 去掉凭据形状（/KEY|PASSWORD|SECRET|TOKEN/i）与 DSH_*，
+# 再叠加下面显式写的 env；因此 YINGCE_API_KEY 不会进 MCP 子进程，这是刻意的。
+# 若 mcp-server.mjs 需要凭据形状的变量，必须在 env 里显式列出（显式层在 scrub 之后合并）。
+- insert:
+    - id: mcp-client-yingce
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        transport: stdio
+        # 模型可见工具名前缀 mcp__yingce__<rawName>；须匹配 [A-Za-z0-9_-]{1,32}。
+        serverName: yingce
+        # 复用跑 DSH 的那个 node，不依赖 PATH。
+        command: !!js "process.execPath"
+        args:
+          - !!js "process.env.YINGCE_MCP_SERVER_PATH ?? 'backend/internal/agent/dramagon/mcp-server.mjs'"
+        # MCP server 的子进程 env：显式层在 scrub 之后合并（scrub 只去掉凭据形状与
+        # DSH_*）。执行桥与身份在这里显式声明，值仍由启动本次 run 的一侧注入。
+        #   - 执行桥 = T1 的入口 backend/cmd/mcp-stdio（mcp-server.mjs 拉起它）。
+        #   - 参数里**没有** --declare：MCP 客户端拉起的桥实例不开声明通道，它不能自己
+        #     声明待执行调用；声明只能来自观察到模型 tool_call 的那一侧（dsh adapter）。
+        #   - 身份（用户 / 运行）由桥进程入口固定，请求体里没有身份字段。
+        env:
+          YINGCE_MCP_BRIDGE_CMD: !!js "process.env.YINGCE_MCP_BRIDGE_CMD ?? ''"
+          YINGCE_MCP_BRIDGE_ARGS: !!js "process.env.YINGCE_MCP_BRIDGE_ARGS ?? ''"
+          YINGCE_MCP_USER_ID: !!js "process.env.YINGCE_MCP_USER_ID ?? ''"
+          YINGCE_MCP_RUN_ID: !!js "process.env.YINGCE_MCP_RUN_ID ?? ''"
+          YINGCE_MCP_DECLARE_WAIT_MS: !!js "process.env.YINGCE_MCP_DECLARE_WAIT_MS ?? ''"

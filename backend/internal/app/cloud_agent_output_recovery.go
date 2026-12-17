@@ -2,7 +2,9 @@ package app
 
 import (
 	"fmt"
+	"log"
 
+	"yingce/backend/internal/agent/dramagon/console"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
@@ -11,7 +13,20 @@ func cloudAgentOutputViolation(text string, callCount int) string {
 	if len(text) > cloudAgentMaxOutputBytes {
 		return fmt.Sprintf("正文 %d 字节，超过单步 %d 字节上限", len(text), cloudAgentMaxOutputBytes)
 	}
-	if callCount > cloudAgentMaxToolCalls {
+	// 工具调用次数的记账与判超经操作台的预算账本（console.Budget）：上限沿用 app 既有预算
+	// 面（单步工具调用上限），口径不另造。超限的终局语义不变——仍按既有的纠偏路径处理
+	// （整批拒绝并让模型重发），账本只判超不执行。
+	ledger, err := console.NewBudget(console.Limits{MaxToolCalls: cloudAgentMaxToolCalls})
+	if err != nil {
+		log.Printf("[Agent] budget ledger unavailable: %v", err)
+		return ""
+	}
+	decision, err := ledger.Charge(console.Usage{ToolCalls: callCount})
+	if err != nil {
+		log.Printf("[Agent] budget charge rejected: %v", err)
+		return ""
+	}
+	if decision.Terminal && decision.Dimension == console.DimensionToolCalls {
 		return fmt.Sprintf("一次发起了 %d 个工具调用，超过单步 %d 个上限", callCount, cloudAgentMaxToolCalls)
 	}
 	return ""

@@ -14,7 +14,7 @@ import { isFreshInspiration, localDayKey, orderInspirationsByLatest, orderInspir
 import { isCustomInspiration, resolveInspirations } from "@/lib/inspirations/resolve";
 import { loadInspirationCatalog, type InspirationCatalog } from "@/services/inspiration-catalog";
 import { useInspirationStore } from "@/stores/use-inspiration-store";
-import { useUserStore } from "@/stores/use-user-store";
+import { useWidgets } from "@/stores/use-user-store";
 import { InspirationCover, InspirationDetailModal } from "./inspiration-detail-modal";
 import { InspirationEditorModal, type InspirationCategoryChoice } from "./inspiration-editor-modal";
 import "./inspirations.css";
@@ -68,7 +68,7 @@ function downloadText(text: string, fileName: string) {
 
 export function InspirationHall({ onUse }: { onUse: (item: CreationInspiration) => void }) {
     const { message, modal } = App.useApp();
-    const inspirationSourcesVisible = useUserStore((state) => state.features.inspirationSourcesVisible);
+    const inspirationSourcesVisible = useWidgets().inspirations;
 
     const custom = useInspirationStore((state) => state.custom);
     const overrides = useInspirationStore((state) => state.overrides);

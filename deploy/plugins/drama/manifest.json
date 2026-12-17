@@ -1,0 +1,30 @@
+{
+  "apiVersion": "yingce.plugin/v3",
+  "id": "drama",
+  "kind": "feature",
+  "name": "短剧",
+  "description": "短剧创作：项目 / 剧集 / 分镜 / 成片。跨域耦合强但非叶子，属需接口化的域。",
+  "dependencies": [],
+  "contributes": {
+    "capabilities": [{ "id": "short-drama-creation", "feature": "shortDramaEnabled" }],
+    "sourcePaths": {
+      "dirs": ["src/pages/projects/"],
+      "namePrefixes": ["drama"],
+      "paths": []
+    },
+    "exclusions": [
+      {
+        "prefix": "src/i18n/messages/areas/drama/",
+        "reason": "i18n 区域文案目录属核心 i18n 设施——同目录下 create/library/account/canvasPage/canvasA~C 七个区域本就登记为核心，仓库没有「文案随域开关」的机制；域能力本身（短剧页面/API/库）在关闭档位不装载，随核心常驻的只有文案字典（7 文件 / 约 1.2KB 源码）。域名表从未登记前端 i18n 区域目录，脚本按目录 token 前缀归域属启发式误判（裁决见 .planning/02-CONTEXT.md D-29）"
+      }
+    ],
+    "domains": [
+      {
+        "domain": "短剧",
+        "package": "internal/production",
+        "kind": "interface-first",
+        "evidence": "D-09 域归属实测结论，短剧为非叶子需接口化（非叶子但跨域耦合强）；backend/internal/app/drama_orchestrator.go:2309 submitDramaTask"
+      }
+    ]
+  }
+}

@@ -266,7 +266,7 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 	}
 	finalizingDraft := input.Mode == "video" && metadataString(input.Metadata, "videoDraftProviderTaskId") != ""
 	if !finalizingDraft {
-		if err := s.validateArkPortraitReferences(userID, &input); err != nil {
+		if err := s.hooksRegistry().PortraitFor().ValidatePortraitReferences(userID, &input); err != nil {
 			return nil, err
 		}
 	}

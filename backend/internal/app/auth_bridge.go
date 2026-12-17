@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"yingce/backend/internal/auth"
@@ -125,15 +126,59 @@ func (h authHost) AllowRequest(ctx context.Context, key string, limit int, windo
 	if h.svc == nil {
 		return true, nil
 	}
-	return h.svc.AllowRequest(ctx, key, limit, window)
+	return h.svc.rateLimitAspectFor().AllowRequest(ctx, key, limit, window)
 }
 
 func (h authHost) RequestRetryAfter(ctx context.Context, key string, window time.Duration) time.Duration {
 	if h.svc == nil {
 		return 0
 	}
-	return h.svc.RequestRetryAfter(ctx, key, window)
+	return h.svc.rateLimitAspectFor().RequestRetryAfter(ctx, key, window)
 }
+
+// authHostFor 是鉴权切面（auth.Host）的宿主装配点：
+//   - 显式注入（SetAuthHost）→ 注入值；
+//   - CANVAS_ASPECTS_OFF 含 auth → auth.Noop（切面关闭：不做管理员门禁、不加密、不限流）；
+//   - CANVAS_AUTH_HOST=direct → auth.Direct（第二个完整实现）；
+//   - 缺省 → authHost{svc: s}（现状行为）。
+//
+// 换实现时 auth 与 handler 的调用面零改动。
+func (s *Service) authHostFor() auth.Host {
+	if s == nil {
+		return auth.Noop{}
+	}
+	if s.authHost != nil {
+		return s.authHost
+	}
+	if !aspectEnabled("auth") {
+		return auth.Noop{}
+	}
+	if authHostMode == "direct" {
+		return auth.Direct{
+			Repo:     s.repo,
+			Key:      settingsKeySource{svc: s},
+			Limiter:  s.rateLimitAspectFor(),
+			Bonus:    s.ensureSignupBonus,
+			Referral: s.bindReferral,
+			Activity: s.recordActivity,
+		}
+	}
+	return authHost{svc: s}
+}
+
+// settingsKeySource 把宿主的设置密钥能力适配成 auth.SecretKey：
+// 密钥文件的发布与并发读取逻辑只留在宿主一份，auth 不重复实现。
+type settingsKeySource struct{ svc *Service }
+
+func (k settingsKeySource) SettingsEncryptionKey() ([]byte, error) {
+	if k.svc == nil {
+		return nil, errors.New("存储加密密钥来源未装配")
+	}
+	return k.svc.settingsEncryptionKey()
+}
+
+// SetAuthHost 供测试与受控嵌入方整体替换鉴权 Host 实现。
+func (s *Service) SetAuthHost(host auth.Host) { s.authHost = host }
 
 func (s *Service) authDomain() *auth.Service {
 	if s == nil {
@@ -142,9 +187,33 @@ func (s *Service) authDomain() *auth.Service {
 	if s.auth != nil {
 		return s.auth
 	}
-	domain := auth.New(s.repo, authHost{svc: s}, nil)
-	domain.SetSMSDelivery(s.smsDomain())
+	domain := auth.New(s.repo, s.authHostFor(), nil)
+	s.applyNotifyAspect(domain)
 	return domain
+}
+
+// AuthProvider 是认证切面的稳定面：宿主只依赖这三个入口，
+// handler 层的 currentUser / 登录 / 注册调用面不因实现替换而变化。
+type AuthProvider interface {
+	Register(req RegisterRequest) (*AuthSessionResult, error)
+	Login(req LoginRequest) (*AuthSessionResult, error)
+	CurrentUser(cookieValue string) (*model.User, error)
+}
+
+// defaultAuthProvider 把认证切面委托给既有 authDomain()（现状行为，零语义变化）。
+// 它调用 authDomain() 而不是 s.Register/s.Login/s.CurrentUser，避免经切面回环造成无限递归。
+type defaultAuthProvider struct{ svc *Service }
+
+func (p defaultAuthProvider) Register(req RegisterRequest) (*AuthSessionResult, error) {
+	return p.svc.authDomain().Register(req)
+}
+
+func (p defaultAuthProvider) Login(req LoginRequest) (*AuthSessionResult, error) {
+	return p.svc.authDomain().Login(req)
+}
+
+func (p defaultAuthProvider) CurrentUser(cookieValue string) (*model.User, error) {
+	return p.svc.authDomain().CurrentUser(cookieValue)
 }
 
 func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
@@ -152,11 +221,11 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 }
 
 func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
-	return s.authDomain().Register(req)
+	return s.authProviderFor().Register(req)
 }
 
 func (s *Service) Login(req LoginRequest) (*AuthSessionResult, error) {
-	return s.authDomain().Login(req)
+	return s.authProviderFor().Login(req)
 }
 
 func (s *Service) LoginRateLimitSubject(account string) (string, error) {
@@ -172,7 +241,7 @@ func (s *Service) LogoutForExpectedUser(cookieValue, expectedUserID string, cont
 }
 
 func (s *Service) CurrentUser(cookieValue string) (*model.User, error) {
-	return s.authDomain().CurrentUser(cookieValue)
+	return s.authProviderFor().CurrentUser(cookieValue)
 }
 
 func (s *Service) PublicAuthUser(user *model.User) (AuthUser, error) {

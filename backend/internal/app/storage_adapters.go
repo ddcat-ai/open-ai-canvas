@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"io"
 	"time"
 
 	"yingce/backend/internal/storage"
@@ -26,15 +28,52 @@ func (s *Service) storageSettingWithRuntimePolicy(setting ossSettingValue) ossSe
 	return normalizeOSSSetting(setting)
 }
 
+// storageAspectFor 是对象存储切面的宿主装配点：宿主决定本次部署是否装配对象存储。
+//
+// 选择逻辑照 billing.Select：有存储场景（切面已装配）走真实实现，无场景走 Noop。
+// 关掉存储切面时对象操作明确报错，由宿主既有的本地兜底接管，主流程不静默改变存储位置。
+func storageAspectFor() storage.Aspect {
+	return storage.Select(storage.Objects{}, storage.Scenario{Enabled: aspectEnabled("storage")})
+}
+
+// 以下对象存储 seam 改为经切面派发：变量类型与调用面不变（既有测试仍可整体替换），
+// 真实实现逐字委托 storage 包既有入口，行为与接入切面前一致。
 var (
-	putOSSObject                = storage.PutOSSObject
-	putOSSObjectContext         = storage.PutOSSObjectContext
+	putOSSObject = func(setting ossSettingValue, objectKey string, mimeType string, size int64, body io.Reader) (string, error) {
+		return storageAspectFor().Put(context.Background(), setting, objectKey, mimeType, size, body)
+	}
+	putOSSObjectContext = func(ctx context.Context, setting ossSettingValue, objectKey string, mimeType string, size int64, body io.Reader) (string, error) {
+		return storageAspectFor().Put(ctx, setting, objectKey, mimeType, size, body)
+	}
+	getOSSObjectRange = func(setting ossSettingValue, objectKey string, rangeHeader string) (*ossObjectStream, error) {
+		return storageAspectFor().GetRange(context.Background(), setting, objectKey, rangeHeader)
+	}
+	getOriginOSSObjectRange = func(setting ossSettingValue, objectKey string, rangeHeader string) (*ossObjectStream, error) {
+		return storageAspectFor().GetOriginRange(context.Background(), setting, objectKey, rangeHeader)
+	}
+	signedOSSObjectURL = func(setting ossSettingValue, objectKey string, expiresAt time.Time) (string, error) {
+		return storageAspectFor().SignedURL(setting, objectKey, expiresAt)
+	}
+	signedOriginObjectURL = func(setting ossSettingValue, objectKey string, expiresAt time.Time) (string, error) {
+		return storageAspectFor().SignedOriginURL(setting, objectKey, expiresAt)
+	}
+	deleteAliyunOSSObject = func(setting ossSettingValue, objectKey string) error {
+		return storageAspectFor().Delete(setting, aliyunOSSProvider, objectKey)
+	}
+	deleteTencentCOSObject = func(setting ossSettingValue, objectKey string) error {
+		return storageAspectFor().Delete(setting, tencentCOSProvider, objectKey)
+	}
+	deleteQiniuObject = func(setting ossSettingValue, objectKey string) error {
+		return storageAspectFor().Delete(setting, qiniuKodoProvider, objectKey)
+	}
+	deleteS3Object = func(setting ossSettingValue, objectKey string) error {
+		return storageAspectFor().Delete(setting, s3Provider, objectKey)
+	}
+)
+
+var (
 	classifyStorageError        = storage.ClassifyError
-	getOSSObjectRange           = storage.GetOSSObjectRange
 	getAliyunOSSObjectRange     = storage.GetAliyunOSSObjectRange
-	signedOSSObjectURL          = storage.SignedOSSObjectURL
-	signedOriginObjectURL       = storage.SignedOriginObjectURL
-	getOriginOSSObjectRange     = storage.GetOriginObjectRange
 	signedAliyunOSSObjectURL    = storage.SignedAliyunOSSObjectURL
 	putCOSObject                = storage.PutCOSObject
 	putQiniuObject              = storage.PutQiniuObject
@@ -52,9 +91,6 @@ var (
 	newOSSRequest               = storage.NewOSSRequest
 	ossBucketBaseURL            = storage.OssBucketBaseURL
 	escapeObjectKey             = storage.EscapeObjectKey
-	deleteAliyunOSSObject       = storage.DeleteAliyunOSSObject
-	deleteTencentCOSObject      = storage.DeleteTencentCOSObject
-	deleteQiniuObject           = storage.DeleteQiniuObject
 	validateStorageEndpoint     = storage.ValidateStorageEndpoint
 	validateTOSLocation         = storage.ValidateVolcengineTOSLocation
 	tosRegionFromEndpoint       = storage.VolcengineTOSRegionFromEndpoint
@@ -64,7 +100,6 @@ var (
 	putS3Object                 = storage.PutS3Object
 	getS3ObjectRange            = storage.GetS3ObjectRange
 	signedS3ObjectURL           = storage.SignedS3ObjectURL
-	deleteS3Object              = storage.DeleteS3Object
 	cloneOSSProviderCredentials = storage.CloneCredentials
 	normalizeOSSSetting         = storage.NormalizeSettings
 )

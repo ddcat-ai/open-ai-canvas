@@ -3,15 +3,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 import { useNavigate } from "react-router";
 
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { dramaSummaryQuery } from "@/lib/drama/drama-summary-query";
-import { dramaIsWorking } from "@/lib/drama/use-drama-cast";
+import { dramaIsWorking } from "@/lib/canvas/canvas-short-drama-cast";
 import { getDramaEpisode, type DramaCast, type DramaEpisodeDetail, type DramaEpisodeRow, type DramaSummary } from "@/services/api/drama";
 import { encodeDramaCanvasFocus, openDramaCanvasPath, type DramaCanvasEditor, type DramaCanvasFocus } from "@/services/drama-canvas";
 
 export { dramaKeys };
 
-export { useDramaCast } from "@/lib/drama/use-drama-cast";
+export { useDramaCast } from "@/lib/canvas/canvas-short-drama-cast";
 
 export function useDramaSummary(projectId: string) {
     return useQuery({

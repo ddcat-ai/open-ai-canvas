@@ -29,7 +29,7 @@ func (s *Service) terminateStuckCloudAgent(run *model.CloudAgentExecution) bool 
 		return false
 	}
 	idle := time.Since(last)
-	if err := s.terminateCloudAgent(run, fmt.Sprintf("运行已 %.0f 分钟没有任何进展（既没有新事件、也没有在跑的任务），已判定为卡住并停止；可以重新发起", idle.Minutes())); err != nil {
+	if err := s.terminateCloudAgent(run, &state, fmt.Sprintf("运行已 %.0f 分钟没有任何进展（既没有新事件、也没有在跑的任务），已判定为卡住并停止；可以重新发起", idle.Minutes())); err != nil {
 		if !errors.Is(err, repository.ErrCreationConflict) {
 			log.Printf("agent stuck cleanup %s: %v", run.ID, err)
 		}

@@ -1,7 +1,7 @@
 import { Popover } from "antd";
 import { ChevronRight, ChevronsUpDown, CircleUserRound, Clock3, ImagePlay, PanelLeftClose, PanelLeftOpen, Store, UsersRound, Video, Wallet, FileText } from "lucide-react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -15,19 +15,42 @@ import { navigationTools, type NavigationToolSlug } from "@/constant/navigation-
 import { useWorkspaceLogout } from "@/hooks/use-workspace-logout";
 import { aceternityMotion } from "@/lib/aceternity-motion";
 import { cn } from "@/lib/utils";
+import { deployModuleEnabled } from "@/lib/deploy-modules";
 import { preloadWorkspaceRoute } from "@/lib/workspace-route-modules";
-import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store";
+import type { WidgetAvailability } from "@/lib/widget-registry";
+import { sidebarEntryVisible, type AgentRuntimeView } from "@/lib/agent-runtime";
+import { loadAgentRuntimes } from "@/services/api/agent-runtime";
+import { useUserStore, useWidgets, type FeatureAvailability } from "@/stores/use-user-store";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { WorkspaceAccountCard } from "./workspace-account-card";
 import { WorkspaceSidebarCheckin } from "./workspace-sidebar-checkin";
 import { WorkspaceSidebarStorageMeter } from "./workspace-sidebar-storage-meter";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
-import { trackSiteTrafficAction } from "@/services/site-traffic";
+import { trackSiteTrafficAction } from "@/lib/workspace-traffic";
+import { loadTeamSpaceSwitcher } from "@/lib/space-domain";
 import { WorkspaceSidebarHistory } from "./workspace-sidebar-history";
-import { TeamSpaceSwitcher } from "./team-space-switcher";
-import { teamIdFromPath } from "@/lib/team-query-keys";
+import { teamIdFromPath } from "@/lib/workspace-routes";
 import "./workspace-sidebar-history.css";
+
+// 团队空间切换器属团队域：核心侧的入口在 @/lib/space-domain（那里才有档位常量，
+// 动态 import 必须待在带档位常量的文件里，摇树才删得掉）。
+const TeamSpaceSwitcherComponent = lazy(() => loadTeamSpaceSwitcher().then((module) => ({ default: module.TeamSpaceSwitcher })));
+
+// 侧栏条目的显隐是三个闸串联：编译期档位 AND 运行期功能开关 AND 执行 Agent 配置（D-27）。
+// 三个闸各取自既有标记（档位常量、feature_availability、Agent 配置表），不另设第二套开关来源；
+// 档位这一闸统一读 @/lib/deploy-modules（由生成物 deploy-modules.generated.ts 派生）。
+
+/**
+ * 侧栏条目与执行 Agent 的对应关系。
+ *
+ * 短剧制作与电商 Agent 都由内置执行体 Dramagon 驱动：管理员把它停用或让它不可用时，
+ * 这两个入口不再出现；其他条目不依赖执行 Agent，不受这一闸影响。
+ */
+const NAV_AGENT_KEYS = {
+    projects: "dramagon",
+    ecommerce: "dramagon",
+} as const;
 
 export type WorkspaceNavItem = {
     id: string;
@@ -62,26 +85,30 @@ function toolItem(slug: NavigationToolSlug, to: string, t: TFunction): Workspace
     return { id: slug, title: tool ? t(tool.labelKey) : slug, icon: tool?.icon, to };
 }
 
-function buildNav(features: FeatureAvailability, t: TFunction, canUseSkills: boolean): { groups: WorkspaceNavGroup[]; footer: WorkspaceNavItem[] } {
+function buildNav(features: FeatureAvailability, widgets: WidgetAvailability, t: TFunction, canUseSkills: boolean, agentRuntimes: AgentRuntimeView[] | null): { groups: WorkspaceNavGroup[]; footer: WorkspaceNavItem[] } {
     const groups: WorkspaceNavGroup[] = [
         {
             items: [
                 { ...toolItem("create", "/", t), id: "home", title: t("nav.sidebar.home") },
                 { ...toolItem("assets", "/assets", t), title: t("nav.sidebar.assets") },
                 { ...toolItem("canvas", "/canvas", t), title: t("nav.sidebar.canvas") },
-                ...(features.teamsEnabled ? [{ id: "teams", title: "公司与团队", collapsedTitle: "团队", icon: UsersRound, to: "/teams" }] : []),
-                ...(features.shortDramaEnabled ? [{ ...toolItem("projects", "/projects", t), title: t("nav.sidebar.projects") }] : []),
-                ...(features.ecommerceEnabled ? [{ id: "ecommerce", title: t("nav.sidebar.ecommerce"), icon: Store, to: "/ecommerce" }] : []),
+                ...(sidebarEntryVisible({ moduleEnabled: deployModuleEnabled("teams"), featureEnabled: features.teamsEnabled }) ? [{ id: "teams", title: "公司与团队", collapsedTitle: "团队", icon: UsersRound, to: "/teams" }] : []),
+                ...(sidebarEntryVisible({ moduleEnabled: deployModuleEnabled("drama"), featureEnabled: features.shortDramaEnabled, agentKey: NAV_AGENT_KEYS.projects, runtimes: agentRuntimes })
+                    ? [{ ...toolItem("projects", "/projects", t), title: t("nav.sidebar.projects") }]
+                    : []),
+                ...(sidebarEntryVisible({ moduleEnabled: deployModuleEnabled("ecommerce"), featureEnabled: features.ecommerceEnabled, agentKey: NAV_AGENT_KEYS.ecommerce, runtimes: agentRuntimes })
+                    ? [{ id: "ecommerce", title: t("nav.sidebar.ecommerce"), icon: Store, to: "/ecommerce" }]
+                    : []),
             ],
         },
         {
             heading: t("nav.sidebar.headingTools"),
             items: [
-                ...(features.imageWorkbenchEnabled ? [{ id: "toolbox-image", title: t("nav.sidebar.toolboxImage"), icon: ImagePlay, to: "/toolbox/image" }] : []),
-                ...(features.videoWorkbenchEnabled ? [{ id: "toolbox-video", title: t("nav.sidebar.toolboxVideo"), icon: Video, to: "/toolbox/video" }] : []),
+                ...(sidebarEntryVisible({ moduleEnabled: deployModuleEnabled("workbench"), featureEnabled: features.imageWorkbenchEnabled }) ? [{ id: "toolbox-image", title: t("nav.sidebar.toolboxImage"), icon: ImagePlay, to: "/toolbox/image" }] : []),
+                ...(sidebarEntryVisible({ moduleEnabled: deployModuleEnabled("workbench"), featureEnabled: features.videoWorkbenchEnabled }) ? [{ id: "toolbox-video", title: t("nav.sidebar.toolboxVideo"), icon: Video, to: "/toolbox/video" }] : []),
                 ...(canUseSkills ? [{ ...toolItem("skills", "/skills", t), title: t("nav.sidebar.skills") }] : []),
                 ...(features.pluginCenterEnabled ? [{ ...toolItem("plugins", "/plugins", t), title: t("nav.sidebar.plugins") }] : []),
-                ...(features.taskCenterEnabled ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: Clock3, to: "/tasks" }] : []),
+                ...(widgets["tasks-entry"] ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: Clock3, to: "/tasks" }] : []),
             ],
         },
     ];
@@ -148,6 +175,9 @@ function WorkspaceSwitcher({ collapsed, onNavigate, onExpand, onCollapse }: { co
     const { t } = useTranslation();
     const user = useUserStore((state) => state.user);
     const teamsEnabled = useUserStore((state) => state.features.teamsEnabled);
+    // 团队空间入口：编译期档位 AND 运行期开关（D-27）。档位没装团队域时不渲染切换器，
+    // 否则点它会跳到未注册的 /teams。
+    const teamsAvailable = deployModuleEnabled("teams") && teamsEnabled;
     // 未上传自定义 Logo 时用内置取景框字形（与欢迎页、登录框、加载页同一个 /logo.svg），放在墨色实底方块里；
     // 自定义 Logo 的配色不可预知，改用中性浅底方块承托。
     const mark = (
@@ -158,16 +188,23 @@ function WorkspaceSwitcher({ collapsed, onNavigate, onExpand, onCollapse }: { co
             fallback={<span className="app-workspace-brand-glyph" aria-hidden />}
         />
     );
+    const brandLink = (
+        <Link to="/" onClick={onNavigate} className="app-workspace-sidebar-brand-button group" aria-label={t("shell.brandHome", { brand: appearance.brandName })}>
+            {mark}
+            {!collapsed ? <span className="app-workspace-sidebar-brand-wordmark truncate">{appearance.brandName}</span> : null}
+        </Link>
+    );
     return (
         <div className={cn("app-workspace-sidebar-brand-row relative shrink-0", collapsed && "is-collapsed")}>
-            {user && teamsEnabled && !collapsed ? (
-                <TeamSpaceSwitcher collapsed={false} onNavigate={onNavigate} />
+            {user && teamsAvailable && !collapsed ? (
+                // 切换器属团队域，按档位动态装载：品牌入口先顶上，切换器到位后再换过来。
+                <Suspense fallback={brandLink}>
+                    <TeamSpaceSwitcherComponent collapsed={false} onNavigate={onNavigate} />
+                </Suspense>
             ) : (
-                <Link to="/" onClick={onNavigate} className="app-workspace-sidebar-brand-button group" aria-label={t("shell.brandHome", { brand: appearance.brandName })}>
-                    {mark}
-                    {!collapsed ? <span className="app-workspace-brand-wordmark truncate">{appearance.brandName}</span> : null}
-                </Link>
+                brandLink
             )}
+
             <button
                 type="button"
                 className="product-icon-button app-workspace-brand-toggle"
@@ -361,12 +398,32 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
     const { pathname } = useLocation();
     const [searchParams] = useSearchParams();
     const features = useUserStore((state) => state.features);
+    const widgets = useWidgets();
     const user = useUserStore((state) => state.user);
     const { handleLogout } = useWorkspaceLogout();
     const { t, i18n } = useTranslation();
     const canUseSkills = useSkillLibraryAccess();
-    const personalNav = useMemo(() => buildNav(features, t, canUseSkills), [features, t, i18n.language, canUseSkills]);
-    const teamId = features.teamsEnabled ? teamIdFromPath(pathname) : undefined;
+    // 执行 Agent 配置（第三闸）：读不到时按今天的行为显示（普通用户没有管理台权限）。
+    const [agentRuntimes, setAgentRuntimes] = useState<AgentRuntimeView[] | null>(null);
+    useEffect(() => {
+        // 未登录时不拉：登录后账号变了再拉一次，别把「未登录」当成「读不到配置」。
+        if (!user?.id) return;
+        let active = true;
+        void loadAgentRuntimes()
+            .then((runtimes) => {
+                if (active) setAgentRuntimes(runtimes);
+            })
+            .catch(() => {
+                if (active) setAgentRuntimes(null);
+            });
+        return () => {
+            active = false;
+        };
+    }, [user?.id]);
+    const personalNav = useMemo(() => buildNav(features, widgets, t, canUseSkills, agentRuntimes), [features, widgets, t, i18n.language, canUseSkills, agentRuntimes]);
+    // 团队空间：编译期档位 AND 运行期开关（D-27）。档位没装团队域时不进团队空间视图。
+    const teamsAvailable = deployModuleEnabled("teams") && features.teamsEnabled;
+    const teamId = teamsAvailable ? teamIdFromPath(pathname) : undefined;
     const base = teamId ? `/teams/${encodeURIComponent(teamId)}` : "";
     const { groups, footer } = teamId
         ? {
@@ -374,10 +431,10 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
                   {
                       items: [
                           ...personalNav.groups[0].items
-                              .filter((item) => item.id === "canvas" || item.id === "assets" || (features.creditsEnabled && item.id === "home"))
+                              .filter((item) => item.id === "canvas" || item.id === "assets" || (widgets["credits-balance"] && item.id === "home"))
                               .map((item) => ({ ...item, to: `${base}${item.id === "home" ? "/create" : item.to}` })),
                           { id: "team-members", title: "成员与邀请", icon: UsersRound, to: `${base}/members` },
-                          ...(features.creditsEnabled ? [{ id: "team-wallet", title: "团队积分", icon: Wallet, to: `${base}/wallet` }] : []),
+                          ...(widgets["credits-balance"] ? [{ id: "team-wallet", title: "团队积分", icon: Wallet, to: `${base}/wallet` }] : []),
                       ],
                   },
               ],

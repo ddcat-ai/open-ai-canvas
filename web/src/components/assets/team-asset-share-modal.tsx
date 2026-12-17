@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Select } from "antd";
 import { Link } from "react-router";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { teamKeys } from "@/lib/team-query-keys";
+import { teamKeys } from "@/lib/space-contract";
 import { listTeams, type TeamAssetPublicationResult } from "@/services/api/teams";
 import { createPersonalAssetPublication } from "@/services/team-asset-publication";
 import { useUserStore } from "@/stores/use-user-store";

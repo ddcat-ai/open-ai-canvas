@@ -2,10 +2,11 @@ import { App, Button, Popconfirm } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History } from "lucide-react";
 
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { ApiError } from "@/services/api/request";
-import { DRAMA_ERROR_REASON, listDramaTakes, restoreDramaSegmentTake, type DramaTake, type DramaTakeKind, type DramaTakeSource } from "@/services/api/drama";
+import { listDramaTakes, restoreDramaSegmentTake, type DramaTake, type DramaTakeKind, type DramaTakeSource } from "@/services/api/drama";
+import { DRAMA_ERROR_REASON } from "@/lib/canvas/canvas-short-drama-contract";
 
 import { MediaThumb } from "../drama-shared";
 

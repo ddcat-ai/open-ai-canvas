@@ -52,6 +52,21 @@
     }
 }
 
+/* 手机竖屏：操作区与标题同排时只按「状态 + 主题切换」的需要占宽，放不下就整块换到下一行
+   （换行规则见 admin-ui.css 的页头块）。搜索框在这个宽度下总是独占一行，所以不占同排的宽度预算：
+   它按内容宽度计入预算的话，操作区会在明明放得下的宽度上也掉到下一行。 */
+@media (max-width: 767px) {
+    [data-admin-root] .admin-page-header .admin-page-actions {
+        width: max-content;
+        max-width: 100%;
+    }
+
+    [data-admin-root] .admin-page-actions .admin-global-search {
+        min-width: 0;
+        contain: inline-size;
+    }
+}
+
 [data-admin-root] .admin-page-actions .admin-page-theme-toggle {
     width: var(--admin-control-h);
     height: var(--admin-control-h);

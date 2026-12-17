@@ -226,11 +226,14 @@ test("task-first settings reveal dependent configuration only after the primary 
     expect(accessSource).toContain('title="1. 是否允许创建新账号"');
     expect(accessSource).toContain('title="2. 是否开放 Linux.do 登录"');
 
-    // 功能开放按前台位置分组；子开关在上级关闭时不可切换，跨组依赖在行内提示。
+    // 功能开放按前台位置分组；子开关在上级关闭时不可切换，跨组依赖在详情里提示。
     expect(featureSource).toContain('title: "创作功能"');
     expect(featureSource).toContain('title: "插件与记录"');
     expect(featureSource).toContain('title: "模型与计费"');
-    expect(featureSource).toContain('disabled={savingKey !== null || state === "blocked"}');
+    // 本档位未装载 / 上级未开启的行**不摆开关**（改了也不生效，灰开关只会让人反复试）。
+    expect(featureSource).toContain('const switchable = state !== "blocked" && state !== "notLoaded";');
+    expect(featureSource).toContain("{switchable ? (");
+    expect(featureSource).toContain("disabled={savingKey !== null}");
     expect(featureSource).toContain('requires: [{ key: "imageWorkbenchEnabled"');
     expect(appearanceSource).toContain("<WelcomeSetting />");
     expect(welcomeSource).toContain("<strong>启用欢迎页</strong>");

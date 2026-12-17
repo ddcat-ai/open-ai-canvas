@@ -1,7 +1,12 @@
 // 方舟素材库的纯函数：类型、状态与费用的派生规则，供设置页、素材库与画布共用。
+//
+// 认证角标那几条纯规则已归属重划到核心（@/lib/asset-certification）：它们的输入只有核心的
+// 素材记录类型，画布节点与素材库卡片要同步渲染角标，不能等域内模块异步到位。
+// 域内的费用、额度与进度映射仍留在这里。
 
 import type { ArkAssetConfig, ArkAssetStatus, ArkGroupKind, ArkPortraitGroup, ArkPortraitOverview } from "@/services/api/ark-portraits";
-import type { ArkCertification, Asset } from "@/stores/use-asset-store";
+
+export { arkAssetMatchesImage, arkAssetStatusTone, arkCertificationBadgeKey, arkCertificationExpired, formatArkDate } from "@/lib/asset-certification";
 
 export const ARK_GROUP_KINDS: readonly ArkGroupKind[] = ["real", "virtual", "ip"];
 
@@ -40,14 +45,6 @@ export function arkGroupWritable(group: ArkPortraitGroup) {
     return group.owned && group.available && group.expiryStatus !== "expired";
 }
 
-export function arkAssetStatusTone(status: ArkAssetStatus | string): "neutral" | "success" | "warning" | "error" | "loading" {
-    if (status === "active") return "success";
-    if (status === "processing") return "loading";
-    if (status === "pending_review") return "warning";
-    if (status === "rejected" || status === "failed") return "error";
-    return "neutral";
-}
-
 /** 素材库图片在方舟侧的认证记录，用于卡片角标与详情；已通过的展示以素材 payload 的 arkCertification 为准。 */
 export type ArkLibraryProgress = { status: ArkAssetStatus; error?: string; groupId: string; groupName: string; kind: ArkGroupKind; portraitAssetId: string; resourceId: string; createdAt: string };
 
@@ -76,32 +73,7 @@ export function arkLibrarySubmissionBlockerKey(progress: ArkLibraryProgress | un
     return `library.ark.badge.${progress.status}`;
 }
 
-/**
- * 方舟素材 ID 只对应素材库里认证时的那张图。画布节点换过图片（存储键不同）后不再引用该 ID，
- * 也不显示认证标识；节点或素材缺少存储键时无法比对，按绑定关系处理。
- */
-export function arkAssetMatchesImage(asset: Asset, storageKey: string | undefined) {
-    if (asset.kind !== "image") return false;
-    return !asset.data.storageKey || !storageKey || asset.data.storageKey === storageKey;
-}
-
-export function arkCertificationExpired(certification: ArkCertification | undefined, now = Date.now()) {
-    if (!certification?.expiresAt) return false;
-    const time = Date.parse(certification.expiresAt);
-    return Number.isFinite(time) && time <= now;
-}
-
-/** i18n 键：方舟认证角标。 */
-export function arkCertificationBadgeKey(certification: ArkCertification) {
-    return arkCertificationExpired(certification) ? "library.ark.badge.expired" : `library.ark.badge.${certification.kind}`;
-}
-
-export function formatArkDate(value: string | undefined, locale: string) {
-    if (!value) return "";
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(locale, { year: "numeric", month: "2-digit", day: "2-digit" });
-}
-
+/** 素材时间：与 @/lib/asset-certification 的日期格式化同源，但只服务域内的时刻展示。 */
 export function formatArkTime(value: string | undefined, locale: string) {
     if (!value) return "";
     const date = new Date(value);

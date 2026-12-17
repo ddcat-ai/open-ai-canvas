@@ -1,0 +1,24 @@
+{
+  "removals": [
+    {
+      "path": "web/src/lib/drama/drama-format.ts",
+      "reason": "phase 01 域装载化时内容迁到 web/src/lib/canvas/canvas-short-drama-contract.ts，符号与调用点全在（DRAMA_CAST_KIND_LABEL / DRAMA_STATUS_LABEL / dramaCastDisplayName / formatDramaCredits / dramaKeys 均可查，无人引用旧路径）",
+      "rollback": "从 merge base 恢复这两个路径并改回引用点",
+      "movedTo": "web/src/lib/canvas/canvas-short-drama-contract.ts"
+    },
+    {
+      "path": "web/src/lib/drama/drama-query-keys.ts",
+      "reason": "phase 01 域装载化时内容迁到 web/src/lib/canvas/canvas-short-drama-contract.ts，符号与调用点全在（DRAMA_CAST_KIND_LABEL / DRAMA_STATUS_LABEL / dramaCastDisplayName / formatDramaCredits / dramaKeys 均可查，无人引用旧路径）",
+      "rollback": "从 merge base 恢复这两个路径并改回引用点",
+      "movedTo": "web/src/lib/canvas/canvas-short-drama-contract.ts"
+    }
+  ],
+  "renames": [
+    {
+      "path": "/admin/settings/turnstile",
+      "renamedTo": "/admin/settings/captcha",
+      "reason": "上游 PR #1201 统一人机验证配置（提交 d8bea5cb）随该提交进入本分支；上游合并后这条差集会自然消失，届时删掉本条登记",
+      "rollback": "改回旧路径：在 backend/internal/handler/finance.go 把 /admin/settings/captcha 两处注册改回 /admin/settings/turnstile，并同步前端 web/src/services/api/captcha.ts 的两处调用"
+    }
+  ]
+}

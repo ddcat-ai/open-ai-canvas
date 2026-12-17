@@ -1,0 +1,33 @@
+{
+  "apiVersion": "yingce.plugin/v3",
+  "id": "workbench",
+  "kind": "feature",
+  "name": "创建台",
+  "description": "创建台：图片生成 / 视频生成等工作面。D-10 部署期 profile 决定「有什么」，创建台是可装配工作面。",
+  "dependencies": [],
+  "contributes": {
+    "capabilities": [
+      { "id": "image-generation", "feature": "imageWorkbenchEnabled" },
+      { "id": "video-generation", "feature": "videoWorkbenchEnabled" }
+    ],
+    "sourcePaths": {
+      "dirs": [],
+      "namePrefixes": ["workbench"],
+      "paths": []
+    },
+    "exclusions": [
+      {
+        "prefix": "src/pages/skills/workbench/",
+        "reason": "技能工作台属「技能库」域；registry 判定技能库 = core（不可裁，F8），不属于创建台域"
+      }
+    ],
+    "domains": [
+      {
+        "domain": "创建台",
+        "package": "internal/workbench",
+        "kind": "pluggable",
+        "evidence": "D-10 部署期 profile 决定「有什么」，创建台是可装配工作面；D-09 核心能力边界之外其余为可插拔面；D-14 复用仓库已有 seam，注册表驱动；backend/internal/workbench/catalog.go:11 InputContract；backend/internal/workbench/service.go:21 AdminGate"
+      }
+    ]
+  }
+}

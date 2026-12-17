@@ -6,7 +6,7 @@ import { AssetLibraryPickerModal, type AssetLibraryPickerItem } from "@/componen
 import { WorkspaceErrorState } from "@/components/layout/workspace-state";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { ASSET_CATEGORY_LABELS, normalizeAssetCategory, type AssetCategory } from "@/lib/asset-category";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { getDrama, getDramaEpisode, type DramaEpisodeDetail } from "@/services/api/drama";
 import { resourceIdFromStorageKey, resourceStorageKey } from "@/services/api/resources";
 

@@ -30,6 +30,7 @@ func Models() []any {
 		&model.CloudAgentResourceLease{},
 		&model.CloudAgentGeminiCache{},
 		&model.AgentProfile{},
+		&model.AgentRuntimeConfig{},
 		&model.AgentLesson{},
 		&model.AgentMemorySetting{},
 		&model.AgentMemoryProposal{},

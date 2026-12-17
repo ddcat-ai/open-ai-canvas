@@ -5,7 +5,7 @@ import { Alert, App, Button, Input, Select, Table } from "antd";
 import { Coins, Lock, Vault } from "lucide-react";
 import { PageHeader, TableSurface, WorkspacePage } from "@/components/layout/workspace-page";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { parseTeamCreditAmount, teamCredits, teamKeys } from "@/lib/team-query-keys";
+import { parseTeamCreditAmount, teamCredits, teamKeys } from "@/lib/space-contract";
 import { getTeamLedger, getTeamWallet, listTeamMembers, transferTeamCredits, type TeamLedgerEntry, type TeamSummary } from "@/services/api/teams";
 import { useUserStore } from "@/stores/use-user-store";
 

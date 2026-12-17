@@ -1,12 +1,10 @@
 package app
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -103,77 +101,101 @@ func (s *Service) settleReviewedAudio(actor *model.User, order *model.BillingOrd
 
 // Build the output clock from decoded samples at their native rate. A container
 // duration, timestamp gap, or partial metadata probe cannot authorize a debit.
+//
+// The decoded sample count is counted directly, by decoding to PCM and counting
+// the output bytes. It deliberately does NOT read ffmpeg's `-progress`
+// out_time_us: that value is truncated to the last complete output frame
+// (1024 samples), so it systematically under-reports by up to one frame —
+// measured 2100ms → 2048ms at 8kHz, 1001ms → 976ms at 44.1kHz, 90000ms →
+// 89984ms at 48kHz. The demuxer's own duration is no better: for MP3 it is a
+// bitrate estimate (measured 1045ms for a 1001ms clip).
 func measureAudioFile(path string) (int64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), mediaProbeTimeout)
 	defer cancel()
-	cmd := hideCommandWindow(exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-xerror",
-		"-protocol_whitelist", "file", "-format_whitelist", "wav,mp3,flac,ogg,mov,matroska,webm,aac,aiff,amr,ac3,caf",
-		"-i", path, "-map", "0:a:0", "-af", "asetpts=N/SR/TB", "-c:a", "pcm_s16le", "-f", "framecrc", "pipe:1"))
-	stdout, err := cmd.StdoutPipe()
+	rate, channels, err := probeAudioStream(ctx, path)
 	if err != nil {
 		return 0, err
 	}
-	var durationMs int64
-	err = cmd.Start()
-	if err == nil {
-		durationMs = decodedAudioDurationMs(stdout)
-		// An invalid report can return before EOF. Drain it so FFmpeg can exit.
-		_, _ = io.Copy(io.Discard, stdout)
-		err = cmd.Wait()
-	}
+	samples, err := decodeAudioSamples(ctx, path, channels)
 	if err != nil {
-		if ctx.Err() != nil {
-			return 0, WrapAppError(503, "解码音频超时，暂时无法核实时长", ctx.Err())
-		}
-		if errors.Is(err, exec.ErrNotFound) {
-			return 0, WrapAppError(503, "服务端缺少 FFmpeg，暂时无法核实音频时长", err)
-		}
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return 0, audioReviewError("audio_duration_unverified", "音频内容不可解码，无法核实完整时长")
-		}
 		return 0, err
 	}
-	if durationMs == 0 {
-		return 0, audioReviewError("audio_duration_unverified", "音频结果缺少有效时长")
-	}
-	return durationMs, nil
+	// 毫秒向上取整：与既有的 (us-1)/1000+1 同口径（1000.02ms → 1001ms）。
+	return (samples*1000 + rate - 1) / rate, nil
 }
 
-func decodedAudioDurationMs(report io.Reader) int64 {
-	var numerator, denominator, ticks int64
-	scanner := bufio.NewScanner(report)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if clock, ok := strings.CutPrefix(line, "#tb 0:"); ok {
-			num, den, ok := strings.Cut(strings.TrimSpace(clock), "/")
-			n, numErr := strconv.ParseInt(num, 10, 64)
-			d, denErr := strconv.ParseInt(den, 10, 64)
-			if !ok || numErr != nil || denErr != nil || n <= 0 || d <= 0 || denominator != 0 {
-				return 0
-			}
-			numerator, denominator = n, d
+// probeAudioStream 读音频流的原生采样率与声道数——它们是流的格式事实，不是时长估计。
+func probeAudioStream(ctx context.Context, path string) (int64, int64, error) {
+	cmd := hideCommandWindow(exec.CommandContext(ctx, "ffprobe", "-v", "error",
+		"-select_streams", "a:0", "-show_entries", "stream=sample_rate,channels",
+		"-of", "default=nw=1", path))
+	report, err := cmd.Output()
+	if err != nil {
+		return 0, 0, audioProbeError(ctx, err)
+	}
+	var rate, channels int64
+	for _, line := range strings.Split(string(report), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
 			continue
 		}
-		if line == "" || strings.HasPrefix(line, "#") {
+		parsed, parseErr := strconv.ParseInt(value, 10, 64)
+		if parseErr != nil {
 			continue
 		}
-		// framecrc rows start with stream index, DTS, PTS, and packet duration.
-		fields := strings.SplitN(line, ",", 5)
-		if len(fields) != 5 || strings.TrimSpace(fields[0]) != "0" || denominator == 0 {
-			return 0
+		switch key {
+		case "sample_rate":
+			rate = parsed
+		case "channels":
+			channels = parsed
 		}
-		packetTicks, err := strconv.ParseInt(strings.TrimSpace(fields[3]), 10, 64)
-		if err != nil || packetTicks <= 0 || ticks > math.MaxInt64-packetTicks {
-			return 0
-		}
-		ticks += packetTicks
 	}
-	if scanner.Err() != nil || ticks == 0 || ticks > math.MaxInt64/1000/numerator {
-		return 0
+	if rate <= 0 || channels <= 0 {
+		return 0, 0, audioReviewError("audio_duration_unverified", "音频缺少有效的采样率信息，无法核实完整时长")
 	}
-	// Round up only after summing every packet, including the final partial packet.
-	return (ticks*numerator*1000-1)/denominator + 1
+	return rate, channels, nil
+}
+
+// byteCounter 数输出字节：解码结果边产出边丢，不在内存里攒整段 PCM。
+type byteCounter struct{ n int64 }
+
+func (c *byteCounter) Write(p []byte) (int, error) {
+	c.n += int64(len(p))
+	return len(p), nil
+}
+
+// decodeAudioSamples 解码到 PCM 并数出字节数——字节数除以每样本字节数就是解码样本数。
+func decodeAudioSamples(ctx context.Context, path string, channels int64) (int64, error) {
+	cmd := hideCommandWindow(exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-xerror",
+		"-protocol_whitelist", "file", "-format_whitelist", "wav,mp3,flac,ogg,mov,matroska,webm,aac,aiff,amr,ac3,caf",
+		"-i", path, "-map", "0:a:0", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1"))
+	counter := &byteCounter{}
+	cmd.Stdout = counter
+	if err := cmd.Run(); err != nil {
+		return 0, audioProbeError(ctx, err)
+	}
+	if counter.n == 0 {
+		return 0, audioReviewError("audio_duration_unverified", "音频结果缺少有效时长")
+	}
+	if channels <= 0 {
+		channels = 1
+	}
+	return counter.n / 2 / channels, nil
+}
+
+// audioProbeError 把 ffmpeg/ffprobe 的失败按「超时 / 缺工具 / 不可解码」分开归类。
+func audioProbeError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return WrapAppError(503, "解码音频超时，暂时无法核实时长", ctx.Err())
+	}
+	if errors.Is(err, exec.ErrNotFound) {
+		return WrapAppError(503, "服务端缺少 FFmpeg/ffprobe，暂时无法核实音频时长", err)
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return audioReviewError("audio_duration_unverified", "音频内容不可解码，无法核实完整时长")
+	}
+	return err
 }
 
 func measureAudioReader(body io.Reader, size int64) (int64, error) {

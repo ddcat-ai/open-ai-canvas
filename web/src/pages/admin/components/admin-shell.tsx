@@ -58,9 +58,10 @@ import { BrandLogoFrame } from "@/components/brand/brand-logo";
 import { publishWorkspaceSidebarCollapsed, readWorkspaceSidebarCollapsed, subscribeWorkspaceSidebarCollapsed } from "@/components/layout/workspace-sidebar-state";
 import { AppFeedbackProvider } from "@/components/layout/app-feedback";
 import { cn } from "@/lib/utils";
+import { deployModuleEnabled, type DeployModuleKey } from "@/lib/deploy-modules";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
-import { useUserStore } from "@/stores/use-user-store";
+import { useUserStore, useWidgets } from "@/stores/use-user-store";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { getIsolatedAdminAntTheme } from "../theme/admin-ant-theme";
 import { AdminTooltip } from "../ui/controls";
@@ -71,6 +72,9 @@ import "@/styles/admin-ui.css";
 import "../theme/admin-tokens.css";
 import "../theme/admin-chrome.css";
 
+// 部署档位模块开关统一读 @/lib/deploy-modules（由生成物 deploy-modules.generated.ts 派生）。
+// 菜单显隐与路由注册读同一份标记：被关域的页面不注册路由，菜单项也不出现（REQ-11 不另设第二套开关来源）。
+
 type AdminNavigationItem = {
     path: string;
     label: string;
@@ -79,6 +83,8 @@ type AdminNavigationItem = {
     keywords?: string;
     icon: ReactNode;
     requireFeature?: "frontendModelsEnabled";
+    /** 部署档位关域时整项不出现（构建期常量，不读运行期配置）。 */
+    requireModule?: DeployModuleKey;
 };
 
 type AdminNavigationGroup = { key: string; label: string; items: AdminNavigationItem[] };
@@ -92,7 +98,7 @@ const adminNavigation: AdminNavigationGroup[] = [
         label: "运营监控",
         items: [
             { path: "/admin", keywords: "统计 仪表盘 收入 使用量 dashboard analytics", label: "运行总览", shortLabel: "总览", icon: <BarChart3 className="size-4" /> },
-            { path: "/admin/traffic", keywords: "访问 访客 页面 操作 流量 traffic", label: "访问统计", shortLabel: "访问", icon: <MousePointerClick className="size-4" /> },
+            { path: "/admin/traffic", keywords: "访问 访客 页面 操作 流量 traffic", label: "访问统计", shortLabel: "访问", icon: <MousePointerClick className="size-4" />, requireModule: "traffic" },
             { path: "/admin/logs", keywords: "请求 日志 错误 调用 计费 退款", label: "请求明细", shortLabel: "请求", icon: <FileClock className="size-4" /> },
             { path: "/admin/login-logs", keywords: "登录 记录 IP 安全", label: "登录日志", shortLabel: "登录", icon: <LogIn className="size-4" /> },
             { path: "/admin/email-logs", keywords: "邮件 发送 记录 验证码", label: "邮件记录", shortLabel: "邮件", icon: <MailSearch className="size-4" /> },
@@ -122,15 +128,17 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/channels", keywords: "渠道 模型 API Key 密钥 上游 定价 协议", label: "渠道与模型", shortLabel: "渠道", icon: <RadioTower className="size-4" /> },
             { path: "/admin/request-protocols", keywords: "请求协议 接口 供应商 映射 声明式 插件 版本", label: "请求协议", shortLabel: "协议", icon: <PlugZap className="size-4" /> },
             { path: "/admin/models", keywords: "前台模型 逻辑模型 能力", label: "前台模型", shortLabel: "模型", icon: <Layers3 className="size-4" />, requireFeature: "frontendModelsEnabled" },
+            { path: "/admin/agent-runtimes", keywords: "Agent 运行时 执行体 CLI dramagon dsh codex claude-code 渠道 模型", label: "Agent 运行时", shortLabel: "运行", icon: <Bot className="size-4" /> },
+            { path: "/admin/system-channel-api-keys", keywords: "渠道 API Key 密钥 凭据 签发 吊销 Bearer 频次", label: "渠道 API Key", shortLabel: "API Key", icon: <KeyRound className="size-4" /> },
         ],
     },
     {
         key: "creation",
         label: "创作与扩展",
         items: [
-            { path: "/admin/workbench-tools", keywords: "工作台 工具 首页", label: "工作台工具", shortLabel: "工具", icon: <Shapes className="size-4" /> },
+            { path: "/admin/workbench-tools", keywords: "工作台 工具 首页", label: "工作台工具", shortLabel: "工具", icon: <Shapes className="size-4" />, requireModule: "workbench" },
             { path: "/admin/prompt-templates", keywords: "提示词 模板 分镜 prompt", label: "提示词模板", shortLabel: "模板", icon: <MessageSquareText className="size-4" /> },
-            { path: "/admin/pose-library", keywords: "姿势 动作 pose", label: "姿势库", shortLabel: "姿势", icon: <PersonStanding className="size-4" /> },
+            { path: "/admin/pose-library", keywords: "姿势 动作 pose", label: "姿势库", shortLabel: "姿势", icon: <PersonStanding className="size-4" />, requireModule: "poselib" },
             { path: "/admin/settings/drawing-engine", keywords: "绘图 画板 引擎", label: "绘图工具", shortLabel: "绘图", icon: <Paintbrush className="size-4" /> },
             { path: "/admin/plugins", keywords: "插件 扩展 协议 plugin", label: "插件管理", shortLabel: "插件", icon: <PlugZap className="size-4" /> },
             { path: "/admin/mcp", keywords: "MCP 工具 连接 市场 Agent", label: "MCP 管理", shortLabel: "MCP", icon: <PlugZap className="size-4" /> },
@@ -146,8 +154,8 @@ const adminNavigation: AdminNavigationGroup[] = [
         key: "ecommerce-agent",
         label: "电商 Agent",
         items: [
-            { path: "/admin/ecommerce/agent", keywords: "电商 Agent 模型 配置", label: "电商 Agent 配置", shortLabel: "配置", icon: <Bot className="size-4" /> },
-            { path: "/admin/ecommerce/library", keywords: "电商 知识 技能 品类", label: "知识与技能", shortLabel: "知识", icon: <Database className="size-4" /> },
+            { path: "/admin/ecommerce/agent", keywords: "电商 Agent 模型 配置", label: "电商 Agent 配置", shortLabel: "配置", icon: <Bot className="size-4" />, requireModule: "ecommerce" },
+            { path: "/admin/ecommerce/library", keywords: "电商 知识 技能 品类", label: "知识与技能", shortLabel: "知识", icon: <Database className="size-4" />, requireModule: "ecommerce" },
         ],
     },
     {
@@ -155,14 +163,14 @@ const adminNavigation: AdminNavigationGroup[] = [
         label: "系统设置",
         items: [
             { path: "/admin/settings/appearance", keywords: "站点 外观 品牌 主题 Logo 皮肤", label: "站点及外观", shortLabel: "外观", icon: <Palette className="size-4" /> },
-            { path: "/admin/settings/features", keywords: "功能 开关 开放", label: "功能开放", shortLabel: "功能", icon: <ToggleLeft className="size-4" /> },
+            { path: "/admin/settings/features", keywords: "功能 开关 开放 插件 部署 档位 依赖 树", label: "功能开放", shortLabel: "功能", icon: <ToggleLeft className="size-4" /> },
             { path: "/admin/settings/access", keywords: "登录 注册 验证码 认证", label: "登录与注册", shortLabel: "注册", icon: <ShieldCheck className="size-4" /> },
             { path: "/admin/settings/sms", keywords: "短信 阿里云 腾讯云 手机号 认证策略", label: "短信与验证码", shortLabel: "短信", icon: <KeyRound className="size-4" /> },
             { path: "/admin/settings/email", keywords: "邮件 SMTP 发信 邮箱", label: "邮件服务", shortLabel: "邮件", icon: <Mail className="size-4" /> },
             { path: "/admin/settings/storage", keywords: "存储 OSS S3 对象存储 上传", label: "存储服务", shortLabel: "存储", icon: <HardDrive className="size-4" /> },
             { path: "/admin/settings/database-backup", keywords: "数据库 备份 定时 恢复 密钥", label: "数据库备份", shortLabel: "备份", icon: <Database className="size-4" /> },
             { path: "/admin/settings/runtime-policy", keywords: "资源 策略 并发 限流 配额 worker", label: "资源与策略", shortLabel: "策略", icon: <Settings2 className="size-4" /> },
-            { path: "/admin/settings/ark-private-assets", keywords: "方舟 素材库 火山", label: "方舟素材库", shortLabel: "方舟", icon: <CloudUpload className="size-4" /> },
+            { path: "/admin/settings/ark-private-assets", keywords: "方舟 素材库 火山", label: "方舟素材库", shortLabel: "方舟", icon: <CloudUpload className="size-4" />, requireModule: "ark" },
             { path: "/admin/settings/third-party", keywords: "第三方 参数 配置 密钥 LibTV", label: "第三方参数配置", shortLabel: "三方", icon: <KeyRound className="size-4" /> },
             { path: "/admin/settings/response-interception", keywords: "模型 响应 拦截 敏感词 过滤", label: "模型响应拦截", shortLabel: "拦截", icon: <ShieldAlert className="size-4" /> },
             { path: "/admin/settings/system-update", keywords: "系统 更新 升级 版本 部署", label: "系统更新", shortLabel: "更新", icon: <RefreshCw className="size-4" /> },
@@ -186,7 +194,12 @@ function findAdminNavigation(pathname: string) {
 }
 
 function visibleNavigationGroups(features: Partial<Record<"frontendModelsEnabled", boolean>>) {
-    return adminNavigation.map((group) => ({ ...group, items: group.items.filter((item) => !item.requireFeature || features[item.requireFeature]) })).filter((group) => group.items.length > 0);
+    return adminNavigation
+        .map((group) => ({
+            ...group,
+            items: group.items.filter((item) => (!item.requireFeature || features[item.requireFeature]) && (!item.requireModule || deployModuleEnabled(item.requireModule))),
+        }))
+        .filter((group) => group.items.length > 0);
 }
 
 // v2：从“全部展开”改为默认只展开当前所在分组，菜单更紧凑。
@@ -350,7 +363,12 @@ export function AdminPageFrame({
                                 ) : null}
                                 <h1 className="admin-page-title truncate">{title}</h1>
                             </nav>
-                            {description ? <p className="admin-page-description">{description}</p> : null}
+                            {description ? (
+                                /* 说明只有一个元素：宽屏独占标题下一行；窄屏由 CSS 收成
+                                   面包屑那一行的次级文字（不重复渲染，读屏器只念一次）。
+                                   依据知识库《专注界面元素草图》：每状态只呈现该状态该有的元素。 */
+                                <p className="admin-page-description">{description}</p>
+                            ) : null}
                         </div>
                     </div>
                     <div className="admin-page-actions flex shrink-0 flex-wrap items-center">
@@ -394,6 +412,7 @@ function AdminThemeButton() {
 
 function MobileAdminNavigation() {
     const features = useUserStore((state) => state.features);
+    const agentLauncherVisible = useWidgets()["agent-launcher"];
     const location = useLocation();
     const visibleGroups = visibleNavigationGroups(features);
     // 与桌面侧栏同一规则按前缀匹配；当前页可能因功能关闭而不在菜单里但仍可直达。
@@ -427,9 +446,12 @@ function MobileAdminNavigation() {
                 </button>
             </Dropdown>
             <div className="flex shrink-0 items-center gap-1">
-                <button type="button" className="admin-mobile-navigation-action admin-mobile-agent-entry" aria-label="打开 Agent 助手" title="打开 Agent 助手" onClick={() => useGlobalAgentStore.getState().openAgent()}>
-                    <Bot className="size-4" />
-                </button>
+                {/* 与角落挂件同一个投影：Agent 入口被收起时（管理员停了能跑的执行体）不列。 */}
+                {agentLauncherVisible ? (
+                    <button type="button" className="admin-mobile-navigation-action admin-mobile-agent-entry" aria-label="打开 Agent 助手" title="打开 Agent 助手" onClick={() => useGlobalAgentStore.getState().openAgent()}>
+                        <Bot className="size-4" />
+                    </button>
+                ) : null}
                 <AdminTooltip title="返回创作台">
                     <Link to="/" className="admin-mobile-navigation-action" aria-label="返回创作台">
                         <Home className="size-4" aria-hidden="true" />

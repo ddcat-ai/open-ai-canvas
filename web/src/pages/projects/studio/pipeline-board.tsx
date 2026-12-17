@@ -4,7 +4,7 @@ import { App, Button, Dropdown, Input, InputNumber, Select } from "antd";
 import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Expand, Film, Library, ListFilter, Loader2, Pencil, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import { dramaTextModelFor } from "@/lib/drama/model-choice";
 import { TRANSITION_LABEL } from "@/lib/drama/storyboard";
 import {

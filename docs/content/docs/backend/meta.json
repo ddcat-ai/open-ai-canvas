@@ -6,6 +6,8 @@
     "local-development",
     "canvas-agent-appearance",
     "agent-mcp",
+    "feature-availability-and-deploy-profile",
+    "agent-runtime",
     "http-api",
     "wechat-login",
     "code-map",

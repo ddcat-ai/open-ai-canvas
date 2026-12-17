@@ -9,7 +9,6 @@ import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import type { AssetLibraryPickerItem } from "@/components/assets/asset-library-picker-modal";
-import { PersonalSpaceCreditOverview } from "@/components/layout/team-space-directory";
 import { generationErrorCode, generationErrorMessage } from "@/lib/generation-error";
 import { creationMessageMayHaveExternalVideoResult } from "@/lib/creation-message-recovery";
 import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
@@ -99,14 +98,33 @@ import { CreationHistoryConflicts } from "./creation-history-conflicts";
 import { createCreationSubmitGate } from "./creation-submit-gate";
 import { useCreationConversationRoute } from "./use-creation-conversation-route";
 import { creationVideoConfig, creationVideoSettings } from "./creation-generation-config";
-import { trackSiteTrafficAction } from "@/services/site-traffic";
+import { trackSiteTrafficAction } from "@/lib/workspace-traffic";
+import { deployModuleEnabled } from "@/lib/deploy-modules";
+import { loadTeamSpaceDirectory } from "@/lib/space-domain";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { getPublicHomeHallConfig } from "@/services/api/auth";
 import type { HomeHallMode } from "@/stores/use-user-store";
 
-const AssetLibraryPickerModal = lazy(() => import("@/components/assets/asset-library-picker-modal").then((module) => ({ default: module.AssetLibraryPickerModal })));
-const InspirationHall = lazy(() => import("@/pages/inspirations"));
+declare const __M_INSPIRATION__: boolean;
+
+/**
+ * 灵感大厅属灵感域的可摘半（core 半的 lib/inspirations 任何档位都装）。
+ * 域关闭时整段不进产物，入口随域一起消失，不留点不动的死链。
+ */
+function inspirationHall() {
+    return lazy(() => import("@/pages/inspirations"));
+}
+
+const InspirationHall = __M_INSPIRATION__ ? inspirationHall() : null;
+
+/** 发现广场属核心能力（上游新增），不受档位闸控。 */
 const DiscoverHall = lazy(() => import("@/pages/discover"));
+
+// 「我的空间积分」属团队域：核心侧的入口在 @/lib/space-domain（那里才有档位常量，
+// 动态 import 必须待在带档位常量的文件里，摇树才删得掉）。域关闭时这一块随域一起消失。
+const PersonalSpaceCreditOverview = lazy(() => loadTeamSpaceDirectory().then((module) => ({ default: module.PersonalSpaceCreditOverview })));
+
+const AssetLibraryPickerModal = lazy(() => import("@/components/assets/asset-library-picker-modal").then((module) => ({ default: module.AssetLibraryPickerModal })));
 const loadCreationRuntime = () => import("./creation-runtime");
 type CreationRuntime = Awaited<ReturnType<typeof loadCreationRuntime>>;
 
@@ -1824,6 +1842,12 @@ export default function CreatePage() {
                                     </CreationModeCard>
                                 </div>
                             </section>
+                            {!workspaceTeamId && deployModuleEnabled("teams") ? (
+                                <Suspense fallback={null}>
+                                    <PersonalSpaceCreditOverview />
+                                </Suspense>
+                            ) : null}
+                            <CreationRecentCanvases onRequireLogin={() => openAuth()} />
                             {!workspaceTeamId && (
                                 <CreationEmptySuggest
                                     onStartPrompt={startPrompt}
@@ -1858,7 +1882,7 @@ export default function CreatePage() {
                                 }
                             >
                                 {!workspaceTeamId && (effectiveHomeHallMode === "discover" || (effectiveHomeHallMode === "both" && bothActiveHall === "discover")) ? <DiscoverHall /> : null}
-                                {!workspaceTeamId && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
+                                {!workspaceTeamId && InspirationHall && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
                                     <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />
                                 ) : null}
                             </Suspense>

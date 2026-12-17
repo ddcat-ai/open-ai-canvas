@@ -1,0 +1,25 @@
+{
+  "apiVersion": "yingce.plugin/v3",
+  "id": "teams",
+  "kind": "feature",
+  "name": "团队协作",
+  "description": "团队空间：成员 / 钱包 / 团队画布。跨域耦合强但非叶子，属需接口化的域。",
+  "dependencies": [],
+  "contributes": {
+    "capabilities": [{ "id": "team-space", "feature": "teamsEnabled" }],
+    "sourcePaths": {
+      "dirs": [],
+      "namePrefixes": ["team"],
+      "paths": []
+    },
+    "exclusions": [],
+    "domains": [
+      {
+        "domain": "团队协作",
+        "package": "internal/teams",
+        "kind": "interface-first",
+        "evidence": "D-09 域归属实测结论，团队协作为非叶子需接口化；backend/internal/teams"
+      }
+    ]
+  }
+}

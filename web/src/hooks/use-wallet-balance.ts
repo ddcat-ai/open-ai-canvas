@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { getWallet, totalAvailableMicrocredits, type CreditAccount, type WalletSummary } from "@/services/api/wallet";
-import { getTeamWallet } from "@/services/api/teams";
+import { loadTeamsApi } from "@/lib/space-domain";
 import { workspaceTeamId } from "@/lib/workspace-routes";
 
 // 余额不是页面心跳数据。工作区内多个位置共享同一个 Query，只在首次进入、显式
@@ -25,7 +25,8 @@ export function useWalletBalance(userId?: string, enabled = true) {
         enabled: Boolean(activeUserId),
         queryFn: async ({ signal }): Promise<WalletSnapshot> => {
             if (workspaceTeamId) {
-                const { myAccount } = await getTeamWallet(workspaceTeamId, signal);
+                // 团队域的 HTTP 客户端按部署档位 gate：档位关闭时这里抛可读错误（团队空间本就没装）。
+                const { myAccount } = await (await loadTeamsApi()).getTeamWallet(workspaceTeamId, signal);
                 return { availableMicrocredits: myAccount.availableMicrocredits, account: null, policy: null };
             }
             const wallet = await getWallet(1, 1);

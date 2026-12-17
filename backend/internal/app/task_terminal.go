@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"yingce/backend/internal/billing"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
@@ -16,7 +17,7 @@ import (
 // 不能散落在 provider/worker 分支中。
 type taskTerminalCoordinator struct {
 	repo              taskTerminalRepository
-	billing           taskBillingLifecycle
+	billing           taskTerminalBilling
 	replay            taskReplayLifecycle
 	logger            taskLifecycleLogger
 	outputs           taskOutputLifecycle
@@ -24,16 +25,24 @@ type taskTerminalCoordinator struct {
 	logFailedAttempt  func(model.Task, error)
 }
 
-type taskTerminalRepository interface {
-	Task(id string) (*model.Task, error)
-	UpdateTaskTerminalDiagnostic(task *model.Task, completedAt time.Time) (bool, error)
-}
-
-type taskBillingLifecycle interface {
+// taskTerminalBilling 是终态协调器用到的计费切面动作集合。
+//
+// 真实实现来自 internal/billing 的切面（billing.Aspect 全集覆盖这里的四个动作，
+// 见下面的编译期断言）；这里只声明终态收尾真正会调用的动作，
+// 让替身只需实现被用到的部分，不把「标记运行中」这类终态用不到的动作强加进来。
+type taskTerminalBilling interface {
 	MarkBillingUncertain(orderID string, errorText string) error
 	RefundBilling(orderID string, errorText string) error
 	BillingFailureRequiresReview(orderID string, taskID string, err error) bool
 	SettleBilling(orderID string, providerRequestID string) error
+}
+
+// 编译期断言：计费切面的稳定面必须覆盖终态协调器用到的全部计费动作。
+var _ taskTerminalBilling = (billing.Aspect)(nil)
+
+type taskTerminalRepository interface {
+	Task(id string) (*model.Task, error)
+	UpdateTaskTerminalDiagnostic(task *model.Task, completedAt time.Time) (bool, error)
 }
 
 type taskReplayLifecycle interface {

@@ -5,7 +5,7 @@ import { UserPlus } from "lucide-react";
 import { useNavigate, useOutletContext } from "react-router";
 import { PageHeader, TableSurface } from "@/components/layout/workspace-page";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { teamKeys } from "@/lib/team-query-keys";
+import { teamKeys } from "@/lib/space-contract";
 import { inviteTeamUser, leaveTeam, listTeamInvitations, listTeamMembers, removeTeamMember, revokeTeamInvitation, searchTeamInviteCandidates, type TeamSummary } from "@/services/api/teams";
 import { useUserStore } from "@/stores/use-user-store";
 

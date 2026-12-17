@@ -10,7 +10,7 @@ import (
 
 func TestCloudAgentCanvasExclusivityAndTerminalRelease(t *testing.T) {
 	for _, legacy := range []bool{false, true} {
-		name := "pi"
+		name := "default"
 		if legacy {
 			name = "legacy"
 		}

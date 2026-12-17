@@ -229,6 +229,7 @@ func (s *Service) cloudAgentMediaError(run *model.CloudAgentExecution, state *cl
 	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
 		if state.CallIndex < 0 || state.CallIndex >= len(state.Calls) {
 			current.Status = "failed"
+			s.cloudAgentRecordVerdict(run.ID, state, false, "Agent 媒体调用状态无效，本轮已停止")
 			state.event(run.ID, "run_failed", map[string]any{"text": "Agent 媒体调用状态无效，本轮已停止"})
 			return cloudAgentSave(current, state)
 		}
@@ -238,7 +239,7 @@ func (s *Service) cloudAgentMediaError(run *model.CloudAgentExecution, state *cl
 			err = cloudAgentWrapMediaAdmissionError(err)
 		}
 		toolName := state.Calls[state.CallIndex].Function.Name
-		cloudAgentRecordToolResult(current, state, state.Calls[state.CallIndex], map[string]any{"phase": phase, "taskSubmitted": submitted}, err)
+		s.cloudAgentRecordToolResult(current, state, state.Calls[state.CallIndex], map[string]any{"phase": phase, "taskSubmitted": submitted}, err)
 		// Any admission failure advances the call into the repair path. Do not let
 		// a prepared quote from the failed attempt leak into the corrected call.
 		state.AutoPreparedMedia = nil
@@ -274,6 +275,7 @@ func (s *Service) cloudAgentMediaError(run *model.CloudAgentExecution, state *cl
 			}
 			current.FailureMessage = truncateRunes(message, 1000)
 			cloudAgentDropInterjections(run.ID, "本轮已结束："+truncateRunes(message, 120), state)
+			s.cloudAgentRecordVerdict(run.ID, state, false, message)
 			state.event(run.ID, "run_failed", map[string]any{"text": message, "reason": reason, "toolName": toolName})
 		}
 		return cloudAgentSave(current, state)
@@ -373,6 +375,9 @@ func (s *Service) advanceCloudAgentMedia(run *model.CloudAgentExecution, state *
 					current.Status = "failed"
 				}
 				current.FailureMessage = cloudAgentSafeToolError(toolErr)
+				if current.Status == "failed" {
+					s.cloudAgentRecordVerdict(run.ID, state, false, current.FailureMessage)
+				}
 				state.event(run.ID, "run_failed", map[string]any{
 					"text": current.FailureMessage, "taskId": task.ID, "nodeId": target.NodeID,
 					"reason": result["writebackReason"], "generationStatus": task.Status,
@@ -434,7 +439,7 @@ func (s *Service) DecideCloudAgentApproval(userID, id, approvalID, decision, rea
 		return creationConflict("审批不存在或已过期")
 	}
 	if policy := agenttool.Of(state.Approval.Call.Function.Name); policy.RequiresWorkspaceAdmin && !state.Request.WorkspaceAdmin {
-		_ = s.terminateCloudAgent(run, "当前账号权限已变化，本次管理员操作已取消")
+		_ = s.terminateCloudAgent(run, &state, "当前账号权限已变化，本次管理员操作已取消")
 		return Forbidden("当前账号已无权执行该管理员操作")
 	}
 	// 批准后的收尾由本请求负责，先登记再落库：决定一落库运行就是 running，Pi 会话据登记
@@ -808,6 +813,8 @@ func (s *Service) CancelCloudAgent(ctx context.Context, userID, id string) error
 					if mediaContinues {
 						text = "已停止本轮，Agent 不再继续操作；已提交的生成任务已开始计费，会继续完成并回写画布"
 					}
+					// 取消也是一条终态路径：结论以事件写回（本轮没有产出可交付的结果）。
+					s.cloudAgentRecordVerdict(id, &state, false, "用户已取消本轮")
 					state.event(id, "run_cancelled", map[string]any{"source": "user_request", "activeTaskId": state.ActiveTaskID, "mediaTaskId": state.MediaTaskID, "mediaContinues": mediaContinues, "text": text})
 					cloudAgentDropInterjections(id, "本轮已结束：用户已取消本轮", &state)
 					if saveErr := cloudAgentSave(current, &state); saveErr != nil {

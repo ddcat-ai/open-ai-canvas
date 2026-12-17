@@ -6,13 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"yingce/backend/internal/agent/dramagon/console"
 	"yingce/backend/internal/auth"
+	"yingce/backend/internal/billing"
 	"yingce/backend/internal/canvas"
+	"yingce/backend/internal/hooks"
 	"yingce/backend/internal/inspirations"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
@@ -54,10 +58,14 @@ type Service struct {
 	coordinator              *platform.Coordinator
 	platform                 *platform.Service
 	taskBillingCoordinator   *taskBillingCoordinator
+	billingAspect            billing.Aspect // 计费切面的装配点（组合根决定用哪个实现）
 	taskTerminalCoordinator  *taskTerminalCoordinator
 	taskRouteExecutor        *taskRouteExecutor
 	taskWorkerCoordinator    *taskWorkerCoordinator
 	taskLifecycleCoordinator *taskLifecycleCoordinator
+	// agentConsole 是操作台装配面（D-02 console 层，G-01-13 收口）：run 准入的预算与
+	// 路由判定经它承载；组合根装配一次，访问走 agentConsoleFacade()。
+	agentConsole             *console.Console
 	runtimeErr               error
 	pluginRuntime            *pluginRuntime
 	pluginRuntimeErr         error
@@ -85,15 +93,24 @@ type Service struct {
 	tools                    *tools.Service
 	prompts                  *prompts.Service
 	auth                     *auth.Service
-	sms                      *sms.Service
-	canvas                   *canvas.Service
-	canvasRealtime           *canvas.RealtimeHub
-	workbench                *workbench.Service
-	poseLibrary              *poselibrary.Service
-	inspirationFeed          *inspirations.Service
-	piRunnerMu               sync.Mutex
-	piRunnerWg               sync.WaitGroup
-	piRunners                map[string]context.CancelFunc
+	// authProvider 是认证切面的装配点：默认委托 authDomain()，可整体替换注入。
+	authProvider AuthProvider
+	// authHost 是鉴权切面（auth.Host）的显式装配点：nil 时按 authHostFor() 的开关选择实现。
+	authHost auth.Host
+	// notifyAspect / rateLimitAspect 是通知与限流切面的显式装配点：nil 时按切面开关选择实现。
+	notifyAspect    NotifyAspect
+	rateLimitAspect RateLimitAspect
+	sms             *sms.Service
+	canvas          *canvas.Service
+	canvasRealtime  *canvas.RealtimeHub
+	workbench       *workbench.Service
+	// 叶子域按部署档位装配：false 时对应字段保持 nil，所有消费点按 nil 短路
+	// （档位关的是「装不装」，不是「有没有」——域实现留在编译树内，见《影策插件化原则》P2）。
+	poseLibrary     *poselibrary.Service
+	inspirationFeed *inspirations.Service
+	piRunnerMu      sync.Mutex
+	piRunnerWg      sync.WaitGroup
+	piRunners       map[string]context.CancelFunc
 	// piRunnerRestarts 记录审批恢复时旧会话仍在收尾的运行，旧会话退出后再启动一次。
 	piRunnerRestarts map[string]struct{}
 	piRunnersClosed  bool
@@ -125,10 +142,40 @@ type Service struct {
 	// dramaTails 跟踪调度循环之外的尾帧抽取；dramaBackgroundRunner 为空时用后台 worker，测试替换为同步执行。
 	dramaTails            dramaTailWorker
 	dramaBackgroundRunner func(fn func()) bool
+	// hooks 是核心→域反向钩子的注册表，语义边界如下：
+	//   - nil（部分单元测试直接构造 Service 字面量）→ 经 hooksRegistry() 惰性装配全域默认实现，
+	//     与改造前直接调用域方法的行为一致，不是"关闭态"；
+	//   - 显式装配（newService 或后续装配点赋非 nil 值）→ 以显式值为准，
+	//     字段留 nil 即表示该域关闭（走 hooks 包的 Noop），叶子域开关靠这条路径表达。
+	hooks *hooks.Registry
 }
 
 const taskWorkerConcurrency = 3
 const taskLogPayloadLimit = 4000
+
+// aspectsOff 是存储 / 鉴权 / 通知 / 限流四个切面共用的唯一开关来源：
+// 环境变量 CANVAS_ASPECTS_OFF（逗号分隔的切面名，如 storage,auth,notify,ratelimit）。
+//
+// 复用仓库既有的 env 开关机制（ENABLE_PROVIDER_PLUGINS / CANVAS_REGISTRATION_ENABLED 同源），
+// 不新增配置表、接口或第二套机制；四个切面共用这一个来源。
+var aspectsOff = parseAspectsOff(os.Getenv("CANVAS_ASPECTS_OFF"))
+
+// authHostMode 是鉴权切面的实现选择：CANVAS_AUTH_HOST=direct 装配 auth.Direct（第二个实现），
+// 缺省装配宿主适配器 authHost（现状行为）。
+var authHostMode = strings.ToLower(strings.TrimSpace(os.Getenv("CANVAS_AUTH_HOST")))
+
+func parseAspectsOff(raw string) map[string]bool {
+	off := map[string]bool{}
+	for _, item := range strings.Split(raw, ",") {
+		if name := strings.ToLower(strings.TrimSpace(item)); name != "" {
+			off[name] = true
+		}
+	}
+	return off
+}
+
+// aspectEnabled 报告某个切面是否处于装配态（未被 CANVAS_ASPECTS_OFF 关掉）。
+func aspectEnabled(name string) bool { return !aspectsOff[name] }
 
 type CreateTaskRequest struct {
 	creationPrepare *creationTaskPreparation
@@ -174,7 +221,16 @@ func newService(repo *repository.Repository, dataDir string) *Service {
 		}
 	}
 	service := &Service{repo: repo, dataDir: dataDir, activeStorageTests: make(map[string]bool), activeCancels: make(map[string]context.CancelFunc), agentConflictStreak: make(map[string]int), agentSchedulerWake: make(chan struct{}, 1), taskDispatcherWake: make(chan struct{}, 1), piRunners: make(map[string]context.CancelFunc), coordinator: coordinator, runtimeErr: err, pluginRuntime: pluginRuntime, pluginRuntimeErr: pluginRuntimeErr, paymentRegistry: paymentRegistry, workerID: newID(), routeCatalogTTL: 30 * time.Second, routeCatalogMaxStale: 5 * time.Minute, routeHealthBlocked: make(map[string]time.Time), geminiCacheLocks: make(map[string]*geminiCacheKeyLock)}
-	service.taskBillingCoordinator = newTaskBillingCoordinator(service.repo)
+	// 计费切面：真实实现装配在组合根；按是否存在计费订单逐次选实现。
+	service.billingAspect = billing.NewCredit(service.repo, providerErrorJudge{})
+	service.taskBillingCoordinator = newTaskBillingCoordinatorWithAspect(service.repo, service.billingAspect)
+	// 操作台装配面（D-02 console 层）：run 准入的预算归一化与执行路由判定经它承载
+	// （G-01-13 收口）。纯装配、无副作用；进程治理（Supervisor）不在此接 spawn 路径，
+	// 显式 deferred 到 phase 2（REQ-17），依据见 console 包头注释。
+	service.agentConsole = console.New(console.Options{
+		WorkspaceRoots: service.agentWorkspaceRoots(),
+		BudgetPolicy:   console.BudgetPolicy{StepCeiling: cloudAgentMaxStepsLimit, CreditCeiling: cloudAgentMaxCreditsLimit},
+	})
 	service.taskTerminalCoordinator = newTaskTerminalCoordinator(service)
 	service.taskRouteExecutor = newTaskRouteExecutor(service)
 	service.taskWorkerCoordinator = newTaskWorkerCoordinator(service)
@@ -182,17 +238,87 @@ func newService(repo *repository.Repository, dataDir string) *Service {
 	service.skills = skills.New(service.repo, service.dataDir, service.runWorkerLoop)
 	service.tools = tools.New(service.repo)
 	service.prompts = prompts.New(service.repo, promptAdminGate{svc: service})
-	service.auth = auth.New(service.repo, authHost{svc: service}, nil)
+	service.auth = auth.New(service.repo, service.authHostFor(), nil)
 	service.sms = service.newSMSDomain()
-	service.auth.SetSMSDelivery(service.sms)
+	// 通知切面：把实现装进 auth 既有的两个投递 seam（邮件 / 短信）。
+	service.applyNotifyAspect(service.auth)
+	// 认证切面：默认实现委托既有 authDomain()；替换注入时 handler 调用面零改动。
+	// authProvider 不在此处显式赋值，保持惰性——首次调用经 authProviderFor() 回退到默认实现。
 	service.canvas = canvas.New(service.repo, canvasHost{svc: service})
 	service.canvasRealtime = canvasRealtime
 	service.workbench = workbench.New(service.repo, workbenchAdminGate{svc: service}, workbenchAdminGate{svc: service})
-	service.poseLibrary = poselibrary.New(service.repo, service.dataDir, poseLibraryAdminGate{svc: service})
-	service.inspirationFeed = inspirations.New(service.repo, inspirationFeedAdminGate{svc: service}, service.inspirationFeedLock, service.runWorkerLoop)
 	service.platform = platform.New(service.repo, coordinator, platformHost{svc: service})
+	// 叶子域装配：按部署档位决定。档位关闭 = 该域不装配（路由不注册 / worker 不启动 /
+	// 前端不装载），域实现仍在编译树内 —— 档位关的是「装不装」，不是「有没有」。
+	service.assembleLeafDomains()
+	// 反向钩子装配：短剧 / 方舟 / 电商 / 团队四个非叶子域经 hooks 接口被核心调用，
+	// 核心不再硬引用域实现；适配器见 domain_hook_adapters.go。
+	service.hooks = service.defaultHooks()
 	return service
 }
+
+// assembleLeafDomains 按部署档位装配两个叶子域（姿势库 / 灵感 feed）。
+//
+// 档位关闭时对应字段保持 nil，两个 bridge 的委托方法按 nil 短路 ——
+// 域实现留在编译树内，关档只是「不装配」（《影策插件化原则》P2）。
+func (s *Service) assembleLeafDomains() {
+	if ModuleEnabled("poselib") {
+		s.poseLibrary = poselibrary.New(s.repo, s.dataDir, poseLibraryAdminGate{svc: s})
+	}
+	if ModuleEnabled("inspiration") {
+		s.inspirationFeed = inspirations.New(s.repo, inspirationFeedAdminGate{svc: s}, s.inspirationFeedLock, s.runWorkerLoop)
+	}
+}
+
+// authProviderFor 返回认证切面实现：未注入时惰性回退到默认实现（委托 authDomain()）。
+func (s *Service) authProviderFor() AuthProvider {
+	if s.authProvider != nil {
+		return s.authProvider
+	}
+	return defaultAuthProvider{s}
+}
+
+// hooksRegistry 返回钩子注册表：未显式装配（部分单元测试直接构造 Service 字面量）时
+// 惰性创建默认注册表并注册四个域实现，保持既有行为；显式装配时用显式值
+// （叶子域开关靠显式装配表达：Registry 里对应字段留 nil 即该域关闭、走 Noop）。
+//
+// 注意与 hooks.Registry 的 nil 安全契约的分工：Registry 的 For 方法对 nil Registry 和
+// nil 字段仍返回 Noop（契约不变），只是 app 侧不再把 nil Registry 直接传给它们。
+func (s *Service) hooksRegistry() *hooks.Registry {
+	if s.hooks != nil {
+		return s.hooks
+	}
+	return s.defaultHooks()
+}
+
+// defaultHooks 装配非叶子域（短剧 / 方舟 / 电商 / 团队）与站点流量叶子域的钩子实现。
+//
+// 每个域按部署档位门控（REQ-11：档位关闭 = 不装配）：关闭域的字段保持 nil，
+// Registry 的 For 方法对其返回 Noop——钩子体不执行，站点流量的常驻清理循环不启动。
+// 当前仓库签入的档位是 full（八域全开），full 构建下行为与逐域判断之前完全一致；
+// personal 构建下被关域的钩子不再注册。
+func (s *Service) defaultHooks() *hooks.Registry {
+	registry := &hooks.Registry{}
+	if ModuleEnabled("drama") {
+		registry.AfterTask = dramaAfterTaskHook{svc: s}
+	}
+	if ModuleEnabled("ark") {
+		registry.Portrait = arkPortraitHook{svc: s}
+	}
+	if ModuleEnabled("ecommerce") {
+		registry.Workbench = ecommerceWorkbenchHook{svc: s}
+	}
+	if ModuleEnabled("teams") {
+		registry.Team = teamAuthorizerHook{svc: s}
+	}
+	if ModuleEnabled("traffic") {
+		registry.SiteTraffic = siteTrafficCleanerHook{svc: s}
+	}
+	return registry
+}
+
+// SetAuthProvider 供测试与受控嵌入方整体替换认证实现。
+func (s *Service) SetAuthProvider(provider AuthProvider) { s.authProvider = provider }
 
 func (s *Service) taskBilling() *taskBillingCoordinator {
 	if s.taskBillingCoordinator != nil {
@@ -200,6 +326,26 @@ func (s *Service) taskBilling() *taskBillingCoordinator {
 	}
 	// 部分单元测试直接构造 Service 字面量；延迟创建保持这些测试和内部工具兼容。
 	return newTaskBillingCoordinator(s.repo)
+}
+
+// agentConsoleFacade 返回操作台装配面：组合根显式装配（newService）的实例优先；直接构造
+// Service 字面量的单元测试按宿主惯例（照 taskBilling）惰性回退到默认装配，行为与显式
+// 装配一致（同一份策略常量与工作空间白名单根）。本函数不缓存回退实例：console.New 是
+// 纯构造，重复构造无副作用，也避免在 Service 上引入并发写。
+func (s *Service) agentConsoleFacade() *console.Console {
+	if s.agentConsole != nil {
+		return s.agentConsole
+	}
+	return console.New(console.Options{
+		WorkspaceRoots: s.agentWorkspaceRoots(),
+		BudgetPolicy:   console.BudgetPolicy{StepCeiling: cloudAgentMaxStepsLimit, CreditCeiling: cloudAgentMaxCreditsLimit},
+	})
+}
+
+// billingAspectFor 返回本次计费动作应使用的切面实现：
+// 有计费订单 → 真实实现；没有订单 → Noop（走正常业务流程）。
+func (s *Service) billingAspectFor(orderID string) billing.Aspect {
+	return s.taskBilling().aspectFor(orderID)
 }
 
 func (s *Service) StartWorker() {
@@ -213,12 +359,22 @@ func (s *Service) StartWorker() {
 	s.startResourceOffloadWorker()
 	s.startResourceThumbnailWorker()
 	s.startSkillSyncWorker(ctx)
-	s.startEcommerceSkillSyncWorker(ctx)
+	// 域 worker 按部署档位装配：档位关闭时该域的 worker 不启动（关档是不装配，不是启动后空转）。
+	if ModuleEnabled("ecommerce") {
+		s.startEcommerceSkillSyncWorker(ctx)
+	}
 	s.startPaymentWorker(ctx)
 	s.startBillingAutoRefundWorker()
-	s.startArkPortraitWorker()
-	s.startDramaScheduler()
-	s.startInspirationFeedWorker()
+	if ModuleEnabled("ark") {
+		s.startArkPortraitWorker()
+	}
+	if ModuleEnabled("drama") {
+		s.startDramaScheduler()
+	}
+	// 灵感 feed 的定时同步 worker 随档位启动：关档时域没装配，worker 也不能空转。
+	if ModuleEnabled("inspiration") {
+		s.startInspirationFeedWorker()
+	}
 	s.startConsumptionReportWorker()
 	s.startFeishuFeedbackWorker()
 	s.startDatabaseBackupWorker()

@@ -4,7 +4,7 @@ import { App, Button, Checkbox, Input, Progress } from "antd";
 import { AlertTriangle, FileArchive, X } from "lucide-react";
 
 import { AppModal } from "@/components/ui/product/app-modal";
-import { dramaKeys } from "@/lib/drama/drama-query-keys";
+import { dramaKeys } from "@/lib/canvas/canvas-short-drama-contract";
 import type { DramaEpisodeRow } from "@/services/api/drama";
 import { previewDramaJianyingDraft, type JianyingDraftPreview } from "@/services/api/drama-export";
 import { formatBytes } from "@/lib/image-utils";
