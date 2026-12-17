@@ -30,6 +30,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         label: "Audioeinstellungen",
     },
     connections: {
+        cut: "Verbindung trennen",
         clippedHint: "{{label}} (außerhalb des Scrollbereichs der Tabelle)",
         scrollToView: "{{label}} · Zum Anzeigen scrollen",
     },

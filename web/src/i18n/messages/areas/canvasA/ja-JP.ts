@@ -30,6 +30,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         label: "音声設定",
     },
     connections: {
+        cut: "接続を切断",
         clippedHint: "{{label}}（表のスクロール範囲外）",
         scrollToView: "{{label}} · スクロールして表示",
     },
