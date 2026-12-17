@@ -1338,6 +1338,7 @@ function CanvasViewportPage() {
         onBatchConnectionTarget: handleBatchConnectionTargetClick,
         onLinkedFolderDrop: archiveNodesToLinkedFolder,
         onDeselect: handleCanvasDeselect,
+        onViewportChange: setViewport,
     });
 
     const keepNodeToolbar = useCallback(
