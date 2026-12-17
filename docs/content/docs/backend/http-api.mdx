@@ -97,11 +97,13 @@ description: 信封、错误码与 OpenAPI
 
 冲突期间不允许提交视频。显式保存核对后的非空正文可解除冲突，AI 重写为可选。重新撰写完成时如有手写稿，返回 `promptStatus=review`，新稿位于 `generated`，手写稿继续作为 `videoPrompt` 展示；保存非空正文表示确认手写稿，清空覆盖值表示采用 AI 新稿。参考资产换号不解除未确认的对白冲突。
 
-## 图片用量计费
+## 图片用量与 Token 计费
 
 渠道模型价格档可提交 `billingMode=image_usage` 与 `imagePricing={inputPriceMicrocredits,freeInputImages,outputTiers:[{maxPixels,unitPriceMicrocredits}]}`。仅图片模型可启用；输出上限递增且含边界，最后一档可用 0 表示不限。成本规则为管理员专用 `costPricing.imagePricing`。目录只发布换算后的售价规则。
 
-`POST /model-catalog/quote` 与逻辑模型报价沿用 `intent` 合同，图片拆分选项包含 `layerDecomposition`、`maxImages`。图片用量报价增加 `imageUsage={inputImages,maxOutputImages}`，`amountMicrocredits` 为预留上限，`estimated=true`。订单返回实际 `imageUsage={inputImages,outputs:[{index,width,height}],source}`；内部成本快照不进入用户响应。详见[图片用量计费](/docs/backend/image-usage-billing)。
+`openai-image` 协议的图片模型另支持 `billingMode=token` 与 `imageTokenPricing={textInputPriceMicrocredits,imageInputPriceMicrocredits,textOutputPriceMicrocredits,imageOutputPriceMicrocredits,cachedTextInputPriceMicrocredits,cachedImageInputPriceMicrocredits}`（单位为每百万 Token）。核心四项必填且拒绝 `null`；缓存输入两项可选（默认 0，拒绝 `null`），因为 OpenAI 独立 Images API（`/v1/images/generations`、`/v1/images/edits`）不适用缓存折扣，仅 Responses API 或返回缓存明细的网关会触发。独立成本规则为 `costPricing.imageTokenPricing`；标量按成本批量加价接口不处理图片 Token 档。
+
+`POST /model-catalog/quote` 与逻辑模型报价沿用 `intent` 合同，图片拆分选项包含 `layerDecomposition`、`maxImages`。图片用量报价增加 `imageUsage={inputImages,maxOutputImages}`，`amountMicrocredits` 为预留上限，`estimated=true`。图片 Token 报价增加 `imageTokenEstimate={inputImages,outputImages,textInputTokens,imageInputTokens,textOutputTokens,imageOutputTokens,totalTokens}`，为基于提示词、参考图张数、画质/尺寸与数量的保守预估（不计入 base64 原始字节），完成后按上游真实 `usage` 明细多退少补；缺失用量或明细冲突时进入待核对。订单返回实际 `imageUsage` 或 `imageTokenUsage`；内部成本快照不进入用户响应。详见[图片用量计费](/docs/backend/image-usage-billing)。
 
 ## 短信认证与密码找回
 

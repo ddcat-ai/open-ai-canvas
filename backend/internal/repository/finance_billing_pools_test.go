@@ -162,7 +162,12 @@ func TestBillingPoolsIsolateCapabilitiesAndAllowAgent(t *testing.T) {
 	imgOrder := &model.BillingOrder{
 		ID: "order-img-mixed", UserID: userID, IdempotencyKey: "k-img-mixed",
 		Capability: "image", Scene: "image", BillingMode: "token",
-		InputTokenPriceMicrocredits: 1_000_000, OutputTokenPriceMicrocredits: 1_000_000,
+		ImageTokenPricing: &model.ImageTokenPricing{
+			TextInputPriceMicrocredits:   1_000_000,
+			ImageInputPriceMicrocredits:  1_000_000,
+			TextOutputPriceMicrocredits:  1_000_000,
+			ImageOutputPriceMicrocredits: 1_000_000,
+		},
 		MultiplierBasisPoints: 10_000,
 		AmountMicrocredits:    350, ReservedAmountMicrocredits: 350, Status: model.BillingStatusReserved,
 	}
@@ -175,7 +180,9 @@ func TestBillingPoolsIsolateCapabilitiesAndAllowAgent(t *testing.T) {
 	// 上游实耗 310 积分 (OutputTokens=310)：应先用掉 300 图片券 + 10 通用，余下 40 通用退回 General！
 	if err := repo.db.Create(&model.ApiCallLog{
 		ID: "call-img-mixed", BillingOrderID: imgOrder.ID, Status: model.ApiCallStatusSucceeded,
-		UsageAvailable: true, OutputTokens: 310, CreatedAt: time.Now(),
+		UsageAvailable: true, OutputTokens: 310,
+		ImageTokenUsage: &model.ImageTokenUsage{ImageOutputTokens: 310, Source: "provider"},
+		CreatedAt:       time.Now(),
 	}).Error; err != nil {
 		t.Fatalf("seed ApiCallLog error = %v", err)
 	}

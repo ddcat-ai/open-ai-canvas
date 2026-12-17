@@ -6,6 +6,7 @@ import type { ModelCapabilityChoice as EditableCapability } from "@/components/m
 import type { ChannelModelFormValues as FormValues } from "./channel-model-editor-form";
 import { normalizeUpstreamModelKey, priceTierAmountsComplete } from "./channel-model-price-tier-form";
 import { CreditCostFields } from "./credit-cost-fields";
+import { ImageTokenPriceFields } from "./image-token-price-fields";
 import { ImageUsagePriceFields } from "./image-usage-price-fields";
 import { priceCurrencyUnit } from "@/services/api/user-groups";
 import { Select } from "@/components/ui/base/select";
@@ -196,7 +197,9 @@ export function PriceTierFields({
                             {billingMode === "image_usage" ? (
                                 <ImageUsagePriceFields index={index} form={form} unit={priceUnit} />
                             ) : billingMode === "token" ? (
-                                isVideo ? (
+                                isImage ? (
+                                    <ImageTokenPriceFields index={index} form={form} unit={priceUnit} />
+                                ) : isVideo ? (
                                     <Form.Item className="admin-price-tier-unit-price mb-0" name={[index, "outputTokenPrice"]} label={`${priceUnit} / 百万视频 Token`} rules={[{ required: requirePrice, message: "请输入视频 Token 价格" }]}>
                                         <InputNumber className="w-full" min={0} max={1_000_000} precision={6} step={0.1} />
                                     </Form.Item>
@@ -255,7 +258,7 @@ export function PriceTierFields({
                                 </span>
                             </div>
                         ) : null}
-                        <CreditCostFields index={index} form={form} billingMode={billingMode} isVideo={isVideo} referenceVideoBilling={referenceVideoBilling} />
+                        <CreditCostFields index={index} form={form} billingMode={billingMode} isVideo={isVideo} isImage={isImage} referenceVideoBilling={referenceVideoBilling} />
                     </section>
                 </div>
                 {staleTierUpstream ? (

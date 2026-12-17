@@ -32,6 +32,8 @@ export type ModelRequestIntent = {
 };
 
 export type PublicLogicalModel = {
+    imagePricing?: import("./wallet").ImagePricing | null;
+    imageTokenPricing?: import("./wallet").ImageTokenPricing | null;
     id: string;
     code: string;
     name: string;
@@ -56,6 +58,7 @@ export type PublicLogicalModel = {
 
 export type PublicLogicalModelPriceTier = {
     imagePricing?: import("./wallet").ImagePricing | null;
+    imageTokenPricing?: import("./wallet").ImageTokenPricing | null;
     selector: Record<string, string>;
     resolution: string;
     videoSeconds: number;
@@ -124,6 +127,7 @@ export type LogicalModelMutation = {
     outputPriceMicrocredits: number;
     cachedPriceMicrocredits: number;
     cacheWritePriceMicrocredits?: number;
+    imageTokenPricing?: import("./wallet").ImageTokenPricing | null;
     legacyModelIds?: string[];
     capabilitySpec: CapabilitySpec;
     defaultOptions: Record<string, unknown>;
@@ -137,6 +141,15 @@ export type RouteSimulationResult = {
 
 export type LogicalModelQuote = {
     imageUsage?: { inputImages: number; maxOutputImages: number };
+    imageTokenEstimate?: {
+        inputImages: number;
+        outputImages: number;
+        textInputTokens: number;
+        imageInputTokens: number;
+        textOutputTokens: number;
+        imageOutputTokens: number;
+        totalTokens: number;
+    };
     logicalModelId: string;
     billingMode: PublicLogicalModel["billingMode"];
     quantity: number;
@@ -227,6 +240,7 @@ export type PublicChannelModelAvailabilityDay = {
 
 export type PublicChannelModelPriceTier = {
     imagePricing?: import("./wallet").ImagePricing | null;
+    imageTokenPricing?: import("./wallet").ImageTokenPricing | null;
     id: string;
     selector?: Record<string, string>;
     resolution: string;

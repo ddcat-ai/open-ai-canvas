@@ -18,21 +18,22 @@ import (
 var logicalModelCodePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,79}$`)
 
 type LogicalModelRequest struct {
-	ImagePricing                *model.ImagePricing `json:"imagePricing,omitempty"`
-	Code                        string              `json:"code"`
-	Name                        string              `json:"name"`
-	Icon                        string              `json:"icon"`
-	Description                 string              `json:"description"`
-	Capability                  string              `json:"capability"`
-	Enabled                     bool                `json:"enabled"`
-	SortOrder                   int                 `json:"sortOrder"`
-	PricePolicy                 string              `json:"pricePolicy"`
-	BillingMode                 string              `json:"billingMode"`
-	UnitPriceMicrocredits       int64               `json:"unitPriceMicrocredits"`
-	InputPriceMicrocredits      int64               `json:"inputPriceMicrocredits"`
-	OutputPriceMicrocredits     int64               `json:"outputPriceMicrocredits"`
-	CachedPriceMicrocredits     int64               `json:"cachedPriceMicrocredits"`
-	CacheWritePriceMicrocredits int64               `json:"cacheWritePriceMicrocredits"`
+	ImagePricing                *model.ImagePricing      `json:"imagePricing,omitempty"`
+	ImageTokenPricing           *model.ImageTokenPricing `json:"imageTokenPricing,omitempty"`
+	Code                        string                   `json:"code"`
+	Name                        string                   `json:"name"`
+	Icon                        string                   `json:"icon"`
+	Description                 string                   `json:"description"`
+	Capability                  string                   `json:"capability"`
+	Enabled                     bool                     `json:"enabled"`
+	SortOrder                   int                      `json:"sortOrder"`
+	PricePolicy                 string                   `json:"pricePolicy"`
+	BillingMode                 string                   `json:"billingMode"`
+	UnitPriceMicrocredits       int64                    `json:"unitPriceMicrocredits"`
+	InputPriceMicrocredits      int64                    `json:"inputPriceMicrocredits"`
+	OutputPriceMicrocredits     int64                    `json:"outputPriceMicrocredits"`
+	CachedPriceMicrocredits     int64                    `json:"cachedPriceMicrocredits"`
+	CacheWritePriceMicrocredits int64                    `json:"cacheWritePriceMicrocredits"`
 	// LegacyModelIDs 只用于将用户本地保存的旧目录选择迁移到当前模型家族，
 	// 不能用它重写任务、账单或路由尝试中的不可变快照。
 	LegacyModelIDs []string              `json:"legacyModelIds"`
@@ -52,6 +53,7 @@ type LogicalRouteRequest struct {
 
 type PublicLogicalModel struct {
 	ImagePricing                *model.ImagePricing           `json:"imagePricing,omitempty"`
+	ImageTokenPricing           *model.ImageTokenPricing      `json:"imageTokenPricing,omitempty"`
 	ID                          string                        `json:"id"`
 	Code                        string                        `json:"code"`
 	Name                        string                        `json:"name"`
@@ -81,22 +83,23 @@ type PublicLogicalModel struct {
 // PublicLogicalModelPriceTier 是创作端用于约束规格选择和展示当前报价的安全投影，
 // 不暴露供应渠道、上游模型 ID 或内部路由信息。
 type PublicLogicalModelPriceTier struct {
-	ImagePricing                     *model.ImagePricing `json:"imagePricing,omitempty"`
-	Selector                         map[string]string   `json:"selector"`
-	Resolution                       string              `json:"resolution"`
-	VideoSeconds                     int                 `json:"videoSeconds"`
-	BillingMode                      string              `json:"billingMode"`
-	PriceCurrency                    string              `json:"priceCurrency"`
-	UnitPriceMicrocredits            int64               `json:"unitPriceMicrocredits"`
-	UnitPriceCredits                 string              `json:"priceCredits,omitempty"`
-	InputTokenPriceMicrocredits      int64               `json:"inputTokenPriceMicrocredits"`
-	InputTokenPriceCredits           string              `json:"inputPriceCredits,omitempty"`
-	OutputTokenPriceMicrocredits     int64               `json:"outputTokenPriceMicrocredits"`
-	OutputTokenPriceCredits          string              `json:"outputPriceCredits,omitempty"`
-	CachedTokenPriceMicrocredits     int64               `json:"cachedTokenPriceMicrocredits"`
-	CachedTokenPriceCredits          string              `json:"cachedPriceCredits,omitempty"`
-	CacheWriteTokenPriceMicrocredits int64               `json:"cacheWriteTokenPriceMicrocredits"`
-	CacheWriteTokenPriceCredits      string              `json:"cacheWritePriceCredits,omitempty"`
+	ImagePricing                     *model.ImagePricing      `json:"imagePricing,omitempty"`
+	ImageTokenPricing                *model.ImageTokenPricing `json:"imageTokenPricing,omitempty"`
+	Selector                         map[string]string        `json:"selector"`
+	Resolution                       string                   `json:"resolution"`
+	VideoSeconds                     int                      `json:"videoSeconds"`
+	BillingMode                      string                   `json:"billingMode"`
+	PriceCurrency                    string                   `json:"priceCurrency"`
+	UnitPriceMicrocredits            int64                    `json:"unitPriceMicrocredits"`
+	UnitPriceCredits                 string                   `json:"priceCredits,omitempty"`
+	InputTokenPriceMicrocredits      int64                    `json:"inputTokenPriceMicrocredits"`
+	InputTokenPriceCredits           string                   `json:"inputPriceCredits,omitempty"`
+	OutputTokenPriceMicrocredits     int64                    `json:"outputTokenPriceMicrocredits"`
+	OutputTokenPriceCredits          string                   `json:"outputPriceCredits,omitempty"`
+	CachedTokenPriceMicrocredits     int64                    `json:"cachedTokenPriceMicrocredits"`
+	CachedTokenPriceCredits          string                   `json:"cachedPriceCredits,omitempty"`
+	CacheWriteTokenPriceMicrocredits int64                    `json:"cacheWriteTokenPriceMicrocredits"`
+	CacheWriteTokenPriceCredits      string                   `json:"cacheWritePriceCredits,omitempty"`
 }
 
 type AdminLogicalRoute struct {
@@ -458,6 +461,8 @@ func (s *Service) logicalModelBundle(actor *model.User, id string, req LogicalMo
 	if pricePolicy == "channel" {
 		billingMode = "fixed_request"
 		req.UnitPriceMicrocredits, req.InputPriceMicrocredits, req.OutputPriceMicrocredits, req.CachedPriceMicrocredits, req.CacheWritePriceMicrocredits = 0, 0, 0, 0, 0
+		req.ImagePricing = nil
+		req.ImageTokenPricing = nil
 	} else if billingMode != "fixed_request" && billingMode != "per_second" && billingMode != "token" && billingMode != imagebilling.Mode {
 		return nil, nil, nil, false, BadAuthRequest("前台模型计费方式仅支持按次、按秒、Token 或图片用量")
 	}
@@ -468,6 +473,14 @@ func (s *Service) logicalModelBundle(actor *model.User, id string, req LogicalMo
 		if err := validateTokenPrices(capability, req.InputPriceMicrocredits, req.OutputPriceMicrocredits, req.CachedPriceMicrocredits, req.CacheWritePriceMicrocredits); err != nil {
 			return nil, nil, nil, false, err
 		}
+		if capability == "image" {
+			if err := imagebilling.ValidateTokenPricing(req.ImageTokenPricing); err != nil {
+				return nil, nil, nil, false, BadAuthRequest(err.Error())
+			}
+		}
+	}
+	if !(pricePolicy == "unified" && billingMode == "token" && capability == "image") && req.ImageTokenPricing != nil {
+		return nil, nil, nil, false, BadAuthRequest("图片 Token 价格仅用于图片模型的 Token 计费模式")
 	}
 	if pricePolicy == "unified" && billingMode == imagebilling.Mode {
 		if capability != "image" {
@@ -502,6 +515,7 @@ func (s *Service) logicalModelBundle(actor *model.User, id string, req LogicalMo
 	item.UnitPriceMicrocredits, item.InputPriceMicrocredits, item.OutputPriceMicrocredits, item.CachedPriceMicrocredits = req.UnitPriceMicrocredits, req.InputPriceMicrocredits, req.OutputPriceMicrocredits, req.CachedPriceMicrocredits
 	item.CacheWritePriceMicrocredits = req.CacheWritePriceMicrocredits
 	item.ImagePricing = req.ImagePricing
+	item.ImageTokenPricing = req.ImageTokenPricing
 	if req.LegacyModelIDs != nil {
 		legacyJSON, marshalErr := json.Marshal(normalizeLegacyModelIDs(req.LegacyModelIDs))
 		if marshalErr != nil {
@@ -571,7 +585,7 @@ func (s *Service) logicalModelBundle(actor *model.User, id string, req LogicalMo
 	}
 	if pricePolicy == "unified" && billingMode == "token" {
 		if !supportsLogicalModelTokenBilling(capability, enabledRouteProtocols) {
-			return nil, nil, nil, false, BadAuthRequest("Token 计费仅支持文本和视频前台模型")
+			return nil, nil, nil, false, BadAuthRequest("Token 计费仅支持文本、视频和 OpenAI Images 图片前台模型")
 		}
 	}
 	if capability == "image" && len(structuralRouteSpecs) > 0 {
@@ -609,7 +623,7 @@ func supportsLogicalModelTokenBilling(capability string, enabledRouteProtocols [
 	if capability == "text" {
 		return true
 	}
-	if capability != "video" || len(enabledRouteProtocols) == 0 {
+	if (capability != "video" && capability != "image") || len(enabledRouteProtocols) == 0 {
 		return false
 	}
 	for _, protocol := range enabledRouteProtocols {
@@ -814,6 +828,9 @@ func computeModelPriceDisplay(model model.LogicalModel, priceTiers []PublicLogic
 			if tier.BillingMode == imagebilling.Mode {
 				return "provider", nil, "按图片用量计费"
 			}
+			if tier.BillingMode == "token" && tier.ImageTokenPricing != nil {
+				return "provider", nil, "按图片 Token 计费"
+			}
 		}
 		// 跟随渠道价格
 		if len(priceTiers) == 0 {
@@ -841,8 +858,11 @@ func computeModelPriceDisplay(model model.LogicalModel, priceTiers []PublicLogic
 		return "unified", &price, "按秒"
 	}
 	if model.BillingMode == "token" {
-		// Token 计费显示输入/输出价格
-		if model.InputPriceMicrocredits > 0 || model.OutputPriceMicrocredits > 0 {
+		if model.Capability == "image" {
+			if model.ImageTokenPricing != nil {
+				return "unified", nil, "按图片 Token 计费"
+			}
+		} else if model.InputPriceMicrocredits > 0 || model.OutputPriceMicrocredits > 0 {
 			return "unified", nil, "按 Token"
 		}
 	}
@@ -854,6 +874,9 @@ func computeModelPriceDisplay(model model.LogicalModel, priceTiers []PublicLogic
 func getTierDisplayPrice(tier PublicLogicalModelPriceTier) int64 {
 	if tier.BillingMode == "fixed_request" || tier.BillingMode == "per_second" {
 		return tier.UnitPriceMicrocredits
+	}
+	if tier.ImageTokenPricing != nil {
+		return tier.ImageTokenPricing.ImageOutputPriceMicrocredits
 	}
 	// Token 计费返回输出价格（如果有）
 	if tier.OutputTokenPriceMicrocredits > 0 {

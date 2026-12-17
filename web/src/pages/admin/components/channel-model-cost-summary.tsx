@@ -28,6 +28,25 @@ export function ChannelModelCostSummary({ item }: { item: ChannelModel }) {
 
 function priceLabel(tier: ChannelModelPriceTier, capability: ChannelModel["capability"], currency?: ChannelModel["priceCurrency"]) {
     const saleUnit = priceCurrencyUnit(currency);
+    if (tier.billingMode === "token" && tier.imageTokenPricing) {
+        const pricing = tier.imageTokenPricing;
+        return (
+            <div>
+                <div>
+                    文本入 {formatModelPrice(pricing.textInputPriceMicrocredits)} / 图片入 {formatModelPrice(pricing.imageInputPriceMicrocredits)} {saleUnit} / 百万
+                </div>
+                <div>
+                    文本出 {formatModelPrice(pricing.textOutputPriceMicrocredits)} / 图片出 {formatModelPrice(pricing.imageOutputPriceMicrocredits)} {saleUnit} / 百万
+                </div>
+                {pricing.cachedTextInputPriceMicrocredits > 0 || pricing.cachedImageInputPriceMicrocredits > 0 ? (
+                    <div>
+                        缓存：文本 {formatModelPrice(pricing.cachedTextInputPriceMicrocredits)} / 图片 {formatModelPrice(pricing.cachedImageInputPriceMicrocredits)} {saleUnit} / 百万
+                    </div>
+                ) : null}
+                <span className="admin-model-cost-unit">按实际 Token 用量结算 · {tier.costPricing?.configured ? "已配置独立成本" : "未配置成本"}</span>
+            </div>
+        );
+    }
     if (tier.billingMode === "image_usage" && tier.imagePricing) {
         const pricing = tier.imagePricing;
         return (

@@ -6633,7 +6633,7 @@ components:
                         type: array
                         minItems: 1
                         maxItems: 48
-                        description: 完整替换价格档；与模型编辑的 ChannelModelPriceTierRequest 相同。每档必填 billingMode、priceConfigured、enabled，以及对应计费模式的全部金额字段；缺失金额不能视为免费，所有字段拒绝 null。支持 selector、resolution、videoSeconds、providerModelKey、costPricing、Token 规则、参考视频价和 image_usage 的 imagePricing。
+                        description: 完整替换价格档；与模型编辑的 ChannelModelPriceTierRequest 相同。每档必填 billingMode、priceConfigured、enabled，以及对应计费模式的全部金额字段；缺失金额不能视为免费，所有字段拒绝 null。支持 selector、resolution、videoSeconds、providerModelKey、costPricing、Token 规则、参考视频价、image_usage 的 imagePricing，以及图片模型（openai-image）token 计费的 imageTokenPricing。
                         items:
                           type: object
                           required: [billingMode, priceConfigured, enabled]
@@ -6641,6 +6641,8 @@ components:
                             billingMode: {type: string}
                             imagePricing:
                               $ref: "#/components/schemas/ImagePricing"
+                            imageTokenPricing:
+                              $ref: "#/components/schemas/ImageTokenPricing"
                             priceConfigured: {type: boolean}
                             enabled: {type: boolean}
     ThinkingRequest:
@@ -6961,6 +6963,34 @@ components:
                 minimum: 0
                 description: 含边界的递增像素上限；仅最后一档可用 0 表示不限
               unitPriceMicrocredits: {type: integer, format: int64, minimum: 0}
+    ImageTokenPricing:
+      type: object
+      description: 图片模型（openai-image）按每百万 Token 配置的分模态单价；核心四项必填，缓存输入两项可选（默认 0，拒绝 null）。
+      required:
+        [
+          textInputPriceMicrocredits,
+          imageInputPriceMicrocredits,
+          textOutputPriceMicrocredits,
+          imageOutputPriceMicrocredits,
+        ]
+      properties:
+        textInputPriceMicrocredits: {type: integer, format: int64, minimum: 0, maximum: 1000000000000}
+        imageInputPriceMicrocredits: {type: integer, format: int64, minimum: 0, maximum: 1000000000000}
+        textOutputPriceMicrocredits: {type: integer, format: int64, minimum: 0, maximum: 1000000000000}
+        imageOutputPriceMicrocredits: {type: integer, format: int64, minimum: 0, maximum: 1000000000000}
+        cachedTextInputPriceMicrocredits: {type: integer, format: int64, minimum: 0, maximum: 1000000000000}
+        cachedImageInputPriceMicrocredits: {type: integer, format: int64, minimum: 0, maximum: 1000000000000}
+    ImageTokenEstimate:
+      type: object
+      description: 图片 Token 计费下单前的保守预估明细（不计入参考图 base64 原始字节），仅用于预授权展示，最终按上游真实 usage 结算。
+      properties:
+        inputImages: {type: integer, format: int64, minimum: 0}
+        outputImages: {type: integer, format: int64, minimum: 1}
+        textInputTokens: {type: integer, format: int64, minimum: 0}
+        imageInputTokens: {type: integer, format: int64, minimum: 0}
+        textOutputTokens: {type: integer, format: int64, minimum: 0}
+        imageOutputTokens: {type: integer, format: int64, minimum: 0}
+        totalTokens: {type: integer, format: int64, minimum: 1}
     LogicalModelQuote:
       type: object
       required:
@@ -6991,6 +7021,8 @@ components:
           properties:
             inputImages: {type: integer, format: int64, minimum: 0}
             maxOutputImages: {type: integer, format: int64, minimum: 1, maximum: 128}
+        imageTokenEstimate:
+          $ref: "#/components/schemas/ImageTokenEstimate"
         videoTokenEstimate:
           $ref: "#/components/schemas/VideoTokenEstimate"
         referenceVideo:

@@ -6,6 +6,7 @@
 package repository
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -224,6 +225,7 @@ type BillingUsage struct {
 	CachedTokens int64
 	// CacheWriteTokens 已计入 InputTokens。
 	CacheWriteTokens int64
+	ImageTokens      *model.ImageTokenUsage
 }
 
 func (r *Repository) BillingUsage(orderID string) (*BillingUsage, error) {
@@ -242,7 +244,7 @@ func billingUsage(db *gorm.DB, orderID string) (*BillingUsage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &BillingUsage{InputTokens: log.InputTokens, OutputTokens: log.OutputTokens, CachedTokens: log.CachedTokens, CacheWriteTokens: log.CacheWriteTokens}, nil
+	return &BillingUsage{InputTokens: log.InputTokens, OutputTokens: log.OutputTokens, CachedTokens: log.CachedTokens, CacheWriteTokens: log.CacheWriteTokens, ImageTokens: log.ImageTokenUsage}, nil
 }
 
 const (
@@ -442,6 +444,13 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 				"image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video,
 				"input_tokens": usage.InputTokens, "output_tokens": usage.OutputTokens, "cached_tokens": usage.CachedTokens, "cache_write_tokens": usage.CacheWriteTokens,
 				"usage_available": usageSource == billingUsageSourceProvider, "usage_source": usageSource, "token_price_rule": priceRule}
+			if usage.ImageTokens != nil {
+				raw, marshalErr := json.Marshal(usage.ImageTokens)
+				if marshalErr != nil {
+					return marshalErr
+				}
+				updates["image_token_usage"] = string(raw)
+			}
 			if providerRequestID != "" {
 				updates["provider_request_id"] = providerRequestID
 			}
@@ -593,6 +602,11 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 			"cached_tokens": observedUsage.CachedTokens, "cache_write_tokens": observedUsage.CacheWriteTokens, "usage_available": observedUsageSource == billingUsageSourceProvider,
 			"usage_source": observedUsageSource, "updated_at": time.Now(),
 		}
+		if observedUsage.ImageTokens != nil {
+			if raw, marshalErr := json.Marshal(observedUsage.ImageTokens); marshalErr == nil {
+				updates["image_token_usage"] = string(raw)
+			}
+		}
 		if observedActualAvailable {
 			updates["actual_amount_microcredits"] = observedActual
 			updates["uncapped_amount_microcredits"] = observedUncappedActual
@@ -722,6 +736,13 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 			orderUpdates["usage_available"] = usageSource == billingUsageSourceProvider
 			orderUpdates["usage_source"] = usageSource
 			orderUpdates["token_price_rule"] = priceRule
+			if usage.ImageTokens != nil {
+				raw, marshalErr := json.Marshal(usage.ImageTokens)
+				if marshalErr != nil {
+					return marshalErr
+				}
+				orderUpdates["image_token_usage"] = string(raw)
+			}
 		}
 		orderUpdate := tx.Model(&model.BillingOrder{}).
 			Where("id = ? AND status = ?", order.ID, model.BillingStatusRefunded).
@@ -758,8 +779,13 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 }
 
 func zeroPricedTokenOrder(order model.BillingOrder) bool {
-	if order.BillingMode != "token" ||
-		order.InputTokenPriceMicrocredits != 0 ||
+	if order.BillingMode != "token" {
+		return false
+	}
+	if order.Capability == "image" {
+		return imagebilling.IsZeroTokenPricing(order.ImageTokenPricing)
+	}
+	if order.InputTokenPriceMicrocredits != 0 ||
 		order.OutputTokenPriceMicrocredits != 0 ||
 		order.CachedTokenPriceMicrocredits != 0 ||
 		order.CacheWriteTokenPriceMicrocredits != 0 {
@@ -896,6 +922,19 @@ func tokenUsageAmount(order model.BillingOrder, usage *BillingUsage) (int64, int
 	}
 	if usage.InputTokens < 0 || usage.OutputTokens < 0 || usage.CachedTokens < 0 || usage.CacheWriteTokens < 0 {
 		return 0, 0, errors.New("invalid token usage amount")
+	}
+	if order.Capability == "image" {
+		if order.ImageTokenPricing == nil {
+			return 0, 0, errors.New("图片 Token 价格快照缺失，无法结算")
+		}
+		if usage.ImageTokens == nil {
+			return 0, 0, ErrBillingUsageUnavailable
+		}
+		amount, err := imagebilling.TokenAmount(order.ImageTokenPricing, usage.ImageTokens, order.ImageInputImages, order.MultiplierBasisPoints)
+		if err != nil {
+			return 0, 0, err
+		}
+		return amount, 0, nil
 	}
 	if order.Capability == "video" && usage.OutputTokens <= 0 {
 		return 0, 0, ErrBillingUsageUnavailable

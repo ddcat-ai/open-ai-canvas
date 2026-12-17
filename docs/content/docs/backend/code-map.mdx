@@ -30,6 +30,7 @@ description: 从产品功能快速定位主要代码入口
 - 规则与计算：`model/image_billing.go`、`imagebilling/pricing.go`；价格校验、换算和报价在 `app/channel_models_pricing.go`、`app/image_billing.go`、`app/finance.go`、`app/logical_model_quote.go`。
 - 实际用量与结算：声明式协议映射 `protocol/manifest_adapter.go` → `app/provider_protocol_result.go` → `repository/finance_image.go`；恢复素材保留图层元数据，迁移为 `database/migration_image_billing.go`（105）。
 - 官方接口：`plugin-packages/volcengine-ark-seedream/` 及对应插件包，5.5 参数与默认能力在 `app/seedream55.go`；前端模型价格编辑、服务端报价和账单展示分别位于 `pages/admin/components/image-usage-price-fields.tsx`、`lib/model-pricing.ts`、`credit-operations-panel.tsx`。
+- 图片 Token 计费（`openai-image`）：`model/image_token_billing.go`、`imagebilling/token_pricing.go`；保守预估与同步代理 multipart/JSON 解析在 `app/image_token_billing.go`；上游 `usage` 分模态严格校验在 `app/analytics_enrich.go`（`applyImageTokenUsage`），结算与快照在 `repository/finance_billing.go`、`repository/logical_models.go`、`database/migration_image_token_billing.go`（127）；前端位于 `lib/image-token-pricing.ts` 与 `pages/admin/components/image-token-price-fields.tsx`。
 
 ## 微信登录
 

@@ -189,6 +189,11 @@ func cloudAgentQuoteHash(order *model.BillingOrder) string {
 		quote["imageInputImages"] = order.ImageInputImages
 		quote["imageMaxOutputImages"] = order.ImageMaxOutputImages
 	}
+	if order.ImageTokenPricing != nil {
+		quote["imageTokenPricing"] = order.ImageTokenPricing
+		quote["imageInputImages"] = order.ImageInputImages
+		quote["imageMaxOutputImages"] = order.ImageMaxOutputImages
+	}
 	return creationHash(quote)
 }
 

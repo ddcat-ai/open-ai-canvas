@@ -89,6 +89,19 @@ func (s *Service) groupLogicalModel(policy CreditPolicy, access *userGroupAccess
 					}
 					tiers[index].ImagePricing = converted
 				}
+				if tiers[index].ImageTokenPricing != nil {
+					converted, err := imagebilling.MapTokenPrices(tiers[index].ImageTokenPricing, func(price int64) (int64, error) {
+						value, err := pricing.convertPrice(price)
+						if err != nil {
+							return 0, err
+						}
+						return effectiveCatalogPrice(value, pricing.MultiplierBPS), nil
+					})
+					if err != nil {
+						return cached, false, err
+					}
+					tiers[index].ImageTokenPricing = converted
+				}
 				tiers[index].UnitPriceMicrocredits = effectiveCatalogPrice(prices.Unit, pricing.MultiplierBPS)
 				tiers[index].InputTokenPriceMicrocredits = effectiveCatalogPrice(prices.Input, pricing.MultiplierBPS)
 				tiers[index].OutputTokenPriceMicrocredits = effectiveCatalogPrice(prices.Output, pricing.MultiplierBPS)
@@ -120,6 +133,13 @@ func (s *Service) groupLogicalModel(policy CreditPolicy, access *userGroupAccess
 			}
 			item.ImagePricing = converted
 		}
+		if item.ImageTokenPricing != nil {
+			converted, err := imagebilling.MapTokenPrices(item.ImageTokenPricing, func(price int64) (int64, error) { return effectiveCatalogPrice(price, pricing.MultiplierBPS), nil })
+			if err != nil {
+				return cached, false, err
+			}
+			item.ImageTokenPricing = converted
+		}
 		item.UnitPriceMicrocredits = effectiveCatalogPrice(item.UnitPriceMicrocredits, pricing.MultiplierBPS)
 		item.InputPriceMicrocredits = effectiveCatalogPrice(item.InputPriceMicrocredits, pricing.MultiplierBPS)
 		item.OutputPriceMicrocredits = effectiveCatalogPrice(item.OutputPriceMicrocredits, pricing.MultiplierBPS)
@@ -150,8 +170,8 @@ func publicLogicalModel(cached cachedLogicalModel, available bool) PublicLogical
 	pricingMode, displayPrice, priceLabel := computeModelPriceDisplay(item, priceTiers)
 
 	return PublicLogicalModel{
-		ImagePricing: item.ImagePricing,
-		ID:           item.ID, Code: item.Code, Name: item.Name, Icon: item.Icon,
+		ImagePricing: item.ImagePricing, ImageTokenPricing: item.ImageTokenPricing,
+		ID: item.ID, Code: item.Code, Name: item.Name, Icon: item.Icon,
 		Description: item.Description, Capability: item.Capability, SortOrder: item.SortOrder,
 		PricePolicy: item.PricePolicy, PricingMode: pricingMode, DisplayPrice: displayPrice,
 		PriceLabel: priceLabel, BillingMode: item.BillingMode,
@@ -199,11 +219,18 @@ func publicLogicalModelPriceTiers(cached cachedLogicalModel) []PublicLogicalMode
 				}
 				key += ":" + string(raw)
 			}
+			if tier.ImageTokenPricing != nil {
+				raw, err := json.Marshal(tier.ImageTokenPricing)
+				if err != nil {
+					continue
+				}
+				key += ":tok:" + string(raw)
+			}
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
-			result = append(result, PublicLogicalModelPriceTier{ImagePricing: tier.ImagePricing, Selector: selector, Resolution: normalizeChannelModelTierResolution(tier.Resolution), VideoSeconds: tier.VideoSeconds, BillingMode: tier.BillingMode, PriceCurrency: route.ChannelModel.PriceCurrency, UnitPriceMicrocredits: tier.UnitPriceMicrocredits, InputTokenPriceMicrocredits: tier.InputTokenPriceMicrocredits, OutputTokenPriceMicrocredits: tier.OutputTokenPriceMicrocredits, CachedTokenPriceMicrocredits: tier.CachedTokenPriceMicrocredits, CacheWriteTokenPriceMicrocredits: tier.CacheWriteTokenPriceMicrocredits})
+			result = append(result, PublicLogicalModelPriceTier{ImagePricing: tier.ImagePricing, ImageTokenPricing: tier.ImageTokenPricing, Selector: selector, Resolution: normalizeChannelModelTierResolution(tier.Resolution), VideoSeconds: tier.VideoSeconds, BillingMode: tier.BillingMode, PriceCurrency: route.ChannelModel.PriceCurrency, UnitPriceMicrocredits: tier.UnitPriceMicrocredits, InputTokenPriceMicrocredits: tier.InputTokenPriceMicrocredits, OutputTokenPriceMicrocredits: tier.OutputTokenPriceMicrocredits, CachedTokenPriceMicrocredits: tier.CachedTokenPriceMicrocredits, CacheWriteTokenPriceMicrocredits: tier.CacheWriteTokenPriceMicrocredits})
 		}
 	}
 	return result

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 
 	"gorm.io/gorm"
@@ -110,6 +111,8 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 	if log.Capability == "video" {
 		log.InputTokens, log.CachedTokens, log.CacheWriteTokens = 0, 0, 0
 		log.OutputTokens, log.UsageAvailable = videoCompletionTokens(payload, arkVideo)
+	} else if log.Capability == "image" && usage != nil {
+		applyImageTokenUsage(log, usage)
 	} else if usage != nil {
 		applyTextTokenUsage(log, usage)
 	}
@@ -194,6 +197,202 @@ func applyTextTokenUsage(log *model.ApiCallLog, usage map[string]any) {
 	if inputAvailable {
 		log.InputTokens = inputTokens
 	}
+}
+
+// applyImageTokenUsage parses OpenAI-compatible Images API usage with strict integer
+// validation and cross-checks against totals. Malformed or conflicting modality
+// breakdowns are left unavailable so billing orders route to manual review.
+func applyImageTokenUsage(log *model.ApiCallLog, usage map[string]any) {
+	hasInput := hasAnyKey(usage, "input_tokens", "prompt_tokens")
+	hasOutput := hasAnyKey(usage, "output_tokens", "completion_tokens")
+	if !hasInput && !hasOutput {
+		return
+	}
+	inputTokens, inputAvailable := strictNonNegativeInt64Value(usage, "input_tokens", "prompt_tokens")
+	outputTokens, outputAvailable := strictNonNegativeInt64Value(usage, "output_tokens", "completion_tokens")
+	if (hasInput && !inputAvailable) || !outputAvailable {
+		return
+	}
+	if hasAnyKey(usage, "total_tokens") {
+		totalTokens, totalOK := strictNonNegativeInt64Value(usage, "total_tokens")
+		if !totalOK || totalTokens < inputTokens || totalTokens-inputTokens != outputTokens {
+			return
+		}
+	}
+
+	parsed := &model.ImageTokenUsage{Source: "provider"}
+	inputDetails, hasInputDetails := usage["input_tokens_details"].(map[string]any)
+	promptDetails, hasPromptDetails := usage["prompt_tokens_details"].(map[string]any)
+	if hasNonNilKey(usage, "input_tokens_details") && !hasInputDetails {
+		return
+	}
+	if !hasInputDetails && hasNonNilKey(usage, "prompt_tokens_details") && !hasPromptDetails {
+		return
+	}
+	if !hasInputDetails && hasPromptDetails {
+		inputDetails = promptDetails
+		hasInputDetails = true
+	}
+	if hasInputDetails && hasNonNilKey(inputDetails, "text_tokens", "image_tokens") {
+		textIn, textOK := optionalNonNegativeInt64(inputDetails, "text_tokens")
+		imageIn, imageOK := optionalNonNegativeInt64(inputDetails, "image_tokens")
+		if !textOK || !imageOK {
+			return
+		}
+		if hasInput && (textIn > inputTokens || inputTokens-textIn != imageIn) {
+			return
+		}
+		if !hasInput && textIn > math.MaxInt64-imageIn {
+			return
+		}
+		parsed.TextInputTokens = textIn
+		parsed.ImageInputTokens = imageIn
+		parsed.InputDetailsExplicit = true
+		inputTokens = textIn + imageIn
+	} else {
+		parsed.TextInputTokens = inputTokens
+	}
+
+	outputDetails, hasOutputDetails := usage["output_tokens_details"].(map[string]any)
+	completionDetails, hasCompletionDetails := usage["completion_tokens_details"].(map[string]any)
+	if hasNonNilKey(usage, "output_tokens_details") && !hasOutputDetails {
+		return
+	}
+	if !hasOutputDetails && hasNonNilKey(usage, "completion_tokens_details") && !hasCompletionDetails {
+		return
+	}
+	if !hasOutputDetails && hasCompletionDetails {
+		outputDetails = completionDetails
+		hasOutputDetails = true
+	}
+	if hasOutputDetails && hasNonNilKey(outputDetails, "text_tokens", "image_tokens") {
+		textOut, textOK := optionalNonNegativeInt64(outputDetails, "text_tokens")
+		imageOut, imageOK := optionalNonNegativeInt64(outputDetails, "image_tokens")
+		if !textOK || !imageOK || textOut > outputTokens || outputTokens-textOut != imageOut {
+			return
+		}
+		parsed.TextOutputTokens = textOut
+		parsed.ImageOutputTokens = imageOut
+		parsed.OutputDetailsExplicit = true
+	} else {
+		// In OpenAI's ImagesResponse schema, output_tokens_details is optional;
+		// when omitted (e.g. legacy gpt-image-1), all output tokens are image tokens.
+		parsed.ImageOutputTokens = outputTokens
+	}
+
+	cachedDetails, hasCachedDetails := usage["cached_tokens_details"].(map[string]any)
+	if hasNonNilKey(usage, "cached_tokens_details") && !hasCachedDetails {
+		return
+	}
+	if !hasCachedDetails && hasInputDetails {
+		if hasNonNilKey(inputDetails, "cached_tokens_details") {
+			cachedDetails, hasCachedDetails = inputDetails["cached_tokens_details"].(map[string]any)
+			if !hasCachedDetails {
+				return
+			}
+		}
+	}
+	flatCached, hasFlatCached := int64(0), false
+	for _, container := range []map[string]any{inputDetails, promptDetails, usage} {
+		if container == nil {
+			continue
+		}
+		if !hasNonNilKey(container, "cached_tokens", "cache_read_input_tokens") {
+			continue
+		}
+		value, ok := strictNonNegativeInt64Value(container, "cached_tokens", "cache_read_input_tokens")
+		if !ok {
+			return
+		}
+		flatCached, hasFlatCached = value, true
+		break
+	}
+	if hasCachedDetails && hasNonNilKey(cachedDetails, "cached_text_tokens", "cached_image_tokens", "text_tokens", "image_tokens") {
+		cachedText, ctOK := optionalNonNegativeInt64(cachedDetails, "cached_text_tokens", "text_tokens")
+		cachedImage, ciOK := optionalNonNegativeInt64(cachedDetails, "cached_image_tokens", "image_tokens")
+		if !ctOK || !ciOK || cachedText > parsed.TextInputTokens || cachedImage > parsed.ImageInputTokens {
+			return
+		}
+		if hasFlatCached && (cachedText > flatCached || flatCached-cachedText != cachedImage) {
+			return
+		}
+		parsed.CachedTextInputTokens = cachedText
+		parsed.CachedImageInputTokens = cachedImage
+	} else if hasFlatCached && flatCached > 0 {
+		if flatCached > inputTokens {
+			return
+		}
+		switch {
+		case parsed.ImageInputTokens == 0:
+			parsed.CachedTextInputTokens = flatCached
+		case parsed.TextInputTokens == 0:
+			parsed.CachedImageInputTokens = flatCached
+		default:
+			parsed.CachedTokensUnassigned = flatCached
+		}
+	}
+
+	log.InputTokens = inputTokens
+	log.OutputTokens = outputTokens
+	log.CachedTokens = parsed.CachedTextInputTokens + parsed.CachedImageInputTokens + parsed.CachedTokensUnassigned
+	log.CacheWriteTokens = 0
+	log.ImageTokenUsage = parsed
+	log.UsageAvailable = true
+}
+
+func hasAnyKey(values map[string]any, keys ...string) bool {
+	for _, key := range keys {
+		if _, exists := values[key]; exists {
+			return true
+		}
+	}
+	return false
+}
+
+func hasNonNilKey(values map[string]any, keys ...string) bool {
+	for _, key := range keys {
+		if value, exists := values[key]; exists && value != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func strictNonNegativeInt64Value(values map[string]any, keys ...string) (int64, bool) {
+	for _, key := range keys {
+		raw, exists := values[key]
+		if !exists {
+			continue
+		}
+		switch value := raw.(type) {
+		case json.Number:
+			parsed, err := value.Int64()
+			if err == nil && parsed >= 0 {
+				return parsed, true
+			}
+			return 0, false
+		case int64:
+			if value >= 0 {
+				return value, true
+			}
+			return 0, false
+		case float64:
+			if value >= 0 && value == math.Trunc(value) && value < float64(math.MaxInt64) {
+				return int64(value), true
+			}
+			return 0, false
+		default:
+			return 0, false
+		}
+	}
+	return 0, false
+}
+
+func optionalNonNegativeInt64(values map[string]any, keys ...string) (int64, bool) {
+	if !hasNonNilKey(values, keys...) {
+		return 0, true
+	}
+	return strictNonNegativeInt64Value(values, keys...)
 }
 
 func videoCompletionTokens(payload map[string]any, arkProtocol bool) (int64, bool) {

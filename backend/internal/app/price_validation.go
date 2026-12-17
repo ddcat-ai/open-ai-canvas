@@ -14,6 +14,9 @@ func validateTokenPrices(capability string, inputPrice, outputPrice, cachedPrice
 	if capability == "video" && (inputPrice != 0 || cachedPrice != 0 || cacheWritePrice != 0) {
 		return BadAuthRequest("视频 Token 仅按视频用量计费，输入和缓存 Token 价格必须为 0")
 	}
+	if capability == "image" && (inputPrice != 0 || outputPrice != 0 || cachedPrice != 0 || cacheWritePrice != 0) {
+		return BadAuthRequest("图片 Token 请在分项单价中配置，通用 Token 价格必须为 0")
+	}
 	if inputPrice > maxChannelModelTokenPriceMicrocredits || outputPrice > maxChannelModelTokenPriceMicrocredits || cachedPrice > maxChannelModelTokenPriceMicrocredits || cacheWritePrice > maxChannelModelTokenPriceMicrocredits {
 		return BadAuthRequest("Token 每百万用量价格不能超过 1,000,000 积分")
 	}
@@ -54,6 +57,9 @@ func ValidatePriceTierPrice(tier *model.ChannelModelPriceTier, capability string
 	}
 	if tier.BillingMode == imagebilling.Mode {
 		return capability == "image" && imagebilling.Validate(tier.ImagePricing) == nil
+	}
+	if tier.BillingMode == "token" && capability == "image" {
+		return supportsTokenBilling(capability, protocol) && imagebilling.ValidateTokenPricing(tier.ImageTokenPricing) == nil
 	}
 	return ValidateChannelModelPrice(tier.BillingMode, capability, protocol, tier.UnitPriceMicrocredits, tier.InputTokenPriceMicrocredits, tier.OutputTokenPriceMicrocredits, tier.CachedTokenPriceMicrocredits, tier.CacheWriteTokenPriceMicrocredits)
 }

@@ -131,10 +131,18 @@ func (s *Service) dramaModelOptions(userID string, capability string) ([]DramaMo
 			}
 			price := item.PriceLabel
 			if item.PricingMode == "unified" {
-				price = dramaSinglePriceLabel(price, item.BillingMode, item.UnitPriceMicrocredits, item.InputPriceMicrocredits, item.OutputPriceMicrocredits)
+				if item.BillingMode == "token" && item.ImageTokenPricing != nil {
+					price = "按图片 Token 计费"
+				} else {
+					price = dramaSinglePriceLabel(price, item.BillingMode, item.UnitPriceMicrocredits, item.InputPriceMicrocredits, item.OutputPriceMicrocredits)
+				}
 			} else if len(item.PriceTiers) == 1 {
 				tier := item.PriceTiers[0]
-				price = dramaSinglePriceLabel(price, tier.BillingMode, tier.UnitPriceMicrocredits, tier.InputTokenPriceMicrocredits, tier.OutputTokenPriceMicrocredits)
+				if tier.BillingMode == "token" && tier.ImageTokenPricing != nil {
+					price = "按图片 Token 计费"
+				} else {
+					price = dramaSinglePriceLabel(price, tier.BillingMode, tier.UnitPriceMicrocredits, tier.InputTokenPriceMicrocredits, tier.OutputTokenPriceMicrocredits)
+				}
 			}
 			add(DramaModelChoice{LogicalModelID: item.ID, Label: item.Name, PriceLabel: price}, "l:"+item.ID, item.Icon, item.Available)
 		}
@@ -152,9 +160,13 @@ func (s *Service) dramaModelOptions(userID string, capability string) ([]DramaMo
 			price := item.PriceLabel
 			if len(item.PriceTiers) == 1 {
 				tier := item.PriceTiers[0]
-				price = dramaSinglePriceLabel(price, tier.BillingMode, tier.UnitPriceMicrocredits, tier.InputTokenPriceMicrocredits, tier.OutputTokenPriceMicrocredits)
-				if len(tier.TokenPriceRules) > 0 {
-					price += "，分时与上下文规则另计"
+				if tier.BillingMode == "token" && tier.ImageTokenPricing != nil {
+					price = "按图片 Token 计费"
+				} else {
+					price = dramaSinglePriceLabel(price, tier.BillingMode, tier.UnitPriceMicrocredits, tier.InputTokenPriceMicrocredits, tier.OutputTokenPriceMicrocredits)
+					if len(tier.TokenPriceRules) > 0 {
+						price += "，分时与上下文规则另计"
+					}
 				}
 			}
 			add(DramaModelChoice{ChannelID: channel.ID, ModelKey: item.ModelKey, Label: label, PriceLabel: price}, "c:"+channel.ID+":"+item.ModelKey, item.Icon, item.Available)

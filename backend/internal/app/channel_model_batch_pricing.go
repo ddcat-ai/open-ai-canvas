@@ -16,6 +16,9 @@ func batchRequiredAmounts(capability, billingMode string, referenceVideoBilling 
 	}
 	fields := []string{"unitPriceMicrocredits"}
 	if billingMode == "token" {
+		if capability == "image" {
+			return []string{"imageTokenPricing"}
+		}
 		fields = []string{"inputTokenPriceMicrocredits", "outputTokenPriceMicrocredits", "cachedTokenPriceMicrocredits", "cacheWriteTokenPriceMicrocredits"}
 		if capability == "video" {
 			fields = []string{"outputTokenPriceMicrocredits"}
@@ -34,6 +37,9 @@ func batchRequiredAmounts(capability, billingMode string, referenceVideoBilling 
 func batchTierAmountsComplete(item model.ChannelModel, tier model.ChannelModelPriceTier) bool {
 	if tier.BillingMode == imagebilling.Mode {
 		return item.Capability == "image" && imagebilling.Validate(tier.ImagePricing) == nil
+	}
+	if tier.BillingMode == "token" && item.Capability == "image" {
+		return imagebilling.ValidateTokenPricing(tier.ImageTokenPricing) == nil
 	}
 	amounts := map[string]int64{
 		"unitPriceMicrocredits": tier.UnitPriceMicrocredits, "inputTokenPriceMicrocredits": tier.InputTokenPriceMicrocredits,
@@ -113,8 +119,8 @@ func validateBatchPricingTemplate(template *BatchModelPricingTemplate, item mode
 func batchTierRequest(tier model.ChannelModelPriceTier) ChannelModelPriceTierRequest {
 	enabled := tier.Enabled
 	return ChannelModelPriceTierRequest{
-		ImagePricing: tier.ImagePricing,
-		CostPricing:  tier.CostPricing, Selector: tier.Selector, Resolution: tier.Resolution, VideoSeconds: tier.VideoSeconds,
+		ImagePricing: tier.ImagePricing, ImageTokenPricing: tier.ImageTokenPricing,
+		CostPricing: tier.CostPricing, Selector: tier.Selector, Resolution: tier.Resolution, VideoSeconds: tier.VideoSeconds,
 		ProviderModelKey: tier.ProviderModelKey, BillingMode: tier.BillingMode,
 		UnitPriceMicrocredits: tier.UnitPriceMicrocredits, InputTokenPriceMicrocredits: tier.InputTokenPriceMicrocredits,
 		OutputTokenPriceMicrocredits: tier.OutputTokenPriceMicrocredits, CachedTokenPriceMicrocredits: tier.CachedTokenPriceMicrocredits,

@@ -3,6 +3,7 @@ import { useUserStore } from "@/stores/use-user-store";
 import { validateChannelModelPrices, type ChannelModelFormValues } from "./channel-model-editor-form";
 import { defaultPriceTier, defaultTokenPriceRule } from "./channel-model-price-tier-form";
 import { validImagePricingForm } from "@/lib/image-usage-pricing";
+import { validImageTokenPricingForm } from "@/lib/image-token-pricing";
 
 export type PricingSnapshot = Pick<ChannelModelFormValues, "priceTiers" | "priceCurrency" | "referenceVideoBilling">;
 export type SavedPricingTemplate = { id: string; revision: string; name: string; capability: ChannelModelFormValues["capability"]; pricing: PricingSnapshot };
@@ -29,7 +30,7 @@ function copyFields<T extends object>(value: unknown, defaults: T): T {
     ) as T;
 }
 
-export function pricingSnapshot(value: PricingSnapshot): PricingSnapshot {
+export function pricingSnapshot(value: PricingSnapshot, capability?: ChannelModelFormValues["capability"]): PricingSnapshot {
     const source = object(value);
     if (!["credits", "USD", "CNY"].includes(String(source.priceCurrency)) || typeof source.referenceVideoBilling !== "boolean" || !Array.isArray(source.priceTiers) || !source.priceTiers.length || source.priceTiers.length > 48)
         throw new Error("模板须包含有效币种和 1–48 个价格档");
@@ -44,6 +45,14 @@ export function pricingSnapshot(value: PricingSnapshot): PricingSnapshot {
             if (tier.costConfigured) {
                 if (!validImagePricingForm(item.costImagePricing as typeof tier.costImagePricing)) throw new Error("模板图片成本价无效");
                 tier.costImagePricing = structuredClone(item.costImagePricing) as typeof tier.costImagePricing;
+            }
+        }
+        if (tier.billingMode === "token" && (capability === "image" || item.imageTokenPricing !== undefined)) {
+            if (!validImageTokenPricingForm(item.imageTokenPricing as typeof tier.imageTokenPricing)) throw new Error("模板图片 Token 价格无效");
+            tier.imageTokenPricing = structuredClone(item.imageTokenPricing) as typeof tier.imageTokenPricing;
+            if (tier.costConfigured) {
+                if (!validImageTokenPricingForm(item.costImageTokenPricing as typeof tier.costImageTokenPricing)) throw new Error("模板图片 Token 成本价无效");
+                tier.costImageTokenPricing = structuredClone(item.costImageTokenPricing) as typeof tier.costImageTokenPricing;
             }
         }
         if (item.imageSelector !== undefined) {
@@ -96,7 +105,8 @@ export function readPricingTemplates(scope: string): SavedPricingTemplate[] {
             if (names.has(nameKey)) throw new Error();
             ids.add(item.id);
             names.add(nameKey);
-            return { id: item.id, revision: item.revision, name: item.name.trim(), capability: item.capability as SavedPricingTemplate["capability"], pricing: pricingSnapshot(item.pricing as PricingSnapshot) };
+            const itemCapability = item.capability as SavedPricingTemplate["capability"];
+            return { id: item.id, revision: item.revision, name: item.name.trim(), capability: itemCapability, pricing: pricingSnapshot(item.pricing as PricingSnapshot, itemCapability) };
         });
     } catch {
         throw new Error("本机积分模板数据无效，已保留原数据，请检查后重试");
@@ -111,7 +121,7 @@ export function savePricingTemplate(scope: string, name: string, values: Channel
     if (previous && !templates.some((item) => item.id === previous.id && item.revision === previous.revision)) throw new Error("模板已被修改，请关闭后重新编辑");
     if (!previous && templates.length >= 32) throw new Error("最多保存 32 个积分模板");
     if (templates.some((item) => item.id !== previous?.id && item.capability === values.capability && item.name.toLowerCase() === name.toLowerCase())) throw new Error("模板名称已存在，请换一个名称");
-    const template: SavedPricingTemplate = { id: previous?.id || crypto.randomUUID(), revision: crypto.randomUUID(), name, capability: values.capability, pricing: pricingSnapshot(values) };
+    const template: SavedPricingTemplate = { id: previous?.id || crypto.randomUUID(), revision: crypto.randomUUID(), name, capability: values.capability, pricing: pricingSnapshot(values, values.capability) };
     validateChannelModelPrices({ ...values, ...template.pricing });
     const next = previous ? templates.map((item) => (item.id === previous.id ? template : item)) : [...templates, template];
     const serialized = JSON.stringify({ version: 1, templates: next });
@@ -127,5 +137,5 @@ export function savePricingTemplate(scope: string, name: string, values: Channel
 
 export function templatePricingForModel(template: SavedPricingTemplate, values: ChannelModelFormValues): PricingSnapshot {
     if (template.capability !== values.capability) throw new Error("模板与当前模型能力类型不一致");
-    return pricingSnapshot(template.pricing);
+    return pricingSnapshot(template.pricing, template.capability);
 }

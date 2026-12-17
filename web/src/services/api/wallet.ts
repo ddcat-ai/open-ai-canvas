@@ -121,6 +121,7 @@ export type ChannelModel = {
 
 export type ChannelModelPriceTier = {
     imagePricing?: ImagePricing | null;
+    imageTokenPricing?: ImageTokenPricing | null;
     /** 仅管理员模型编辑接口返回，不能复制到用户模型目录。 */
     costPricing?: CreditCostPricing;
     id: string;
@@ -173,6 +174,7 @@ export type TokenPriceRule = {
 
 export type CreditCostPricing = {
     imagePricing?: ImagePricing | null;
+    imageTokenPricing?: ImageTokenPricing | null;
     configured: boolean;
     unitPriceMicrocredits: number;
     inputTokenPriceMicrocredits: number;
@@ -188,6 +190,28 @@ export type ImagePricing = {
     inputPriceMicrocredits: number;
     freeInputImages: number;
     outputTiers: Array<{ maxPixels: number; unitPriceMicrocredits: number }>;
+};
+
+export type ImageTokenPricing = {
+    textInputPriceMicrocredits: number;
+    imageInputPriceMicrocredits: number;
+    textOutputPriceMicrocredits: number;
+    imageOutputPriceMicrocredits: number;
+    cachedTextInputPriceMicrocredits: number;
+    cachedImageInputPriceMicrocredits: number;
+};
+
+export type ImageTokenUsage = {
+    textInputTokens: number;
+    imageInputTokens: number;
+    textOutputTokens: number;
+    imageOutputTokens: number;
+    cachedTextInputTokens: number;
+    cachedImageInputTokens: number;
+    cachedTokensUnassigned?: number;
+    inputDetailsExplicit: boolean;
+    outputDetailsExplicit: boolean;
+    source?: string;
 };
 
 // 系统渠道模型的写入合同。标量价格只用于兼容旧管理请求；新的后台界面只提交 priceTiers。
@@ -322,7 +346,9 @@ export type AdminRedeemCodePage = {
 
 export type BillingOrder = {
     imagePricing?: ImagePricing | null;
+    imageTokenPricing?: ImageTokenPricing | null;
     imageUsage?: { inputImages: number; outputs: Array<{ index: number; width: number; height: number }>; source: string } | null;
+    imageTokenUsage?: ImageTokenUsage | null;
     imageInputImages?: number;
     imageMaxOutputImages?: number;
     id: string;

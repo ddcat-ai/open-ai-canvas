@@ -246,6 +246,7 @@ export function systemChannelModelChannels(channels: PublicChannelCatalog[]): Mo
                     videoSeconds: tier.videoSeconds || 0,
                     billingMode: tier.billingMode as "fixed_request" | "per_second" | "token" | "image_usage",
                     imagePricing: tier.imagePricing,
+                    imageTokenPricing: tier.imageTokenPricing,
                     unitPriceMicrocredits: tier.unitPriceMicrocredits || 0,
                     inputTokenPriceMicrocredits: tier.inputTokenPriceMicrocredits || 0,
                     outputTokenPriceMicrocredits: tier.outputTokenPriceMicrocredits || 0,

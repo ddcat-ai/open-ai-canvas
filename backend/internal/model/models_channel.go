@@ -89,22 +89,23 @@ type ChannelModel struct {
 // SelectorKey 是规范化 JSON，用于 PostgreSQL 的活动规格唯一约束。旧的 Resolution / VideoSeconds
 // 仅保留给历史 API 与升级回填，不能再作为 SKU 唯一性依据。
 type ChannelModelPriceTier struct {
-	ImagePricing                     *ImagePricing     `json:"imagePricing,omitempty" gorm:"serializer:json;type:text"`
-	CostPricing                      CreditCostPricing `json:"-" gorm:"embedded;embeddedPrefix:cost_"`
-	ID                               string            `json:"id" gorm:"primaryKey;size:36"`
-	ChannelModelID                   string            `json:"channelModelId" gorm:"size:36;index;uniqueIndex:idx_channel_model_price_tier_active,priority:1,where:deleted_at IS NULL"`
-	SelectorKey                      string            `json:"selectorKey" gorm:"size:500;not null;default:{};uniqueIndex:idx_channel_model_price_tier_active,priority:2,where:deleted_at IS NULL"`
-	SelectorJSON                     string            `json:"-" gorm:"type:text;not null;default:{}"`
-	Selector                         map[string]string `json:"selector,omitempty" gorm:"-"`
-	Resolution                       string            `json:"resolution" gorm:"size:24;not null;default:*"`
-	VideoSeconds                     int               `json:"videoSeconds" gorm:"not null;default:0"`
-	ProviderModelKey                 string            `json:"providerModelKey" gorm:"size:120"`
-	BillingMode                      string            `json:"billingMode" gorm:"size:32"`
-	UnitPriceMicrocredits            int64             `json:"unitPriceMicrocredits"`
-	InputTokenPriceMicrocredits      int64             `json:"inputTokenPriceMicrocredits"`
-	OutputTokenPriceMicrocredits     int64             `json:"outputTokenPriceMicrocredits"`
-	CachedTokenPriceMicrocredits     int64             `json:"cachedTokenPriceMicrocredits"`
-	CacheWriteTokenPriceMicrocredits int64             `json:"cacheWriteTokenPriceMicrocredits" gorm:"not null;default:0"`
+	ImagePricing                     *ImagePricing      `json:"imagePricing,omitempty" gorm:"serializer:json;type:text"`
+	ImageTokenPricing                *ImageTokenPricing `json:"imageTokenPricing,omitempty" gorm:"serializer:json;type:text"`
+	CostPricing                      CreditCostPricing  `json:"-" gorm:"embedded;embeddedPrefix:cost_"`
+	ID                               string             `json:"id" gorm:"primaryKey;size:36"`
+	ChannelModelID                   string             `json:"channelModelId" gorm:"size:36;index;uniqueIndex:idx_channel_model_price_tier_active,priority:1,where:deleted_at IS NULL"`
+	SelectorKey                      string             `json:"selectorKey" gorm:"size:500;not null;default:{};uniqueIndex:idx_channel_model_price_tier_active,priority:2,where:deleted_at IS NULL"`
+	SelectorJSON                     string             `json:"-" gorm:"type:text;not null;default:{}"`
+	Selector                         map[string]string  `json:"selector,omitempty" gorm:"-"`
+	Resolution                       string             `json:"resolution" gorm:"size:24;not null;default:*"`
+	VideoSeconds                     int                `json:"videoSeconds" gorm:"not null;default:0"`
+	ProviderModelKey                 string             `json:"providerModelKey" gorm:"size:120"`
+	BillingMode                      string             `json:"billingMode" gorm:"size:32"`
+	UnitPriceMicrocredits            int64              `json:"unitPriceMicrocredits"`
+	InputTokenPriceMicrocredits      int64              `json:"inputTokenPriceMicrocredits"`
+	OutputTokenPriceMicrocredits     int64              `json:"outputTokenPriceMicrocredits"`
+	CachedTokenPriceMicrocredits     int64              `json:"cachedTokenPriceMicrocredits"`
+	CacheWriteTokenPriceMicrocredits int64              `json:"cacheWriteTokenPriceMicrocredits" gorm:"not null;default:0"`
 	// TokenPriceRulesEnabled 打开后，文本 Token 档按 TokenPriceRules 的分时与上下文单价计费；
 	// 关闭时规则保留但不参与报价和结算。
 	TokenPriceRulesEnabled bool             `json:"tokenPriceRulesEnabled" gorm:"not null;default:false"`
@@ -167,6 +168,7 @@ type ApiCallLog struct {
 	CachedTokens           int64         `json:"cachedTokens"`
 	// CacheWriteTokens 是本次写入提示词缓存的输入 Token，已计入 InputTokens。
 	CacheWriteTokens      int64                     `json:"cacheWriteTokens" gorm:"not null;default:0"`
+	ImageTokenUsage       *ImageTokenUsage          `json:"imageTokenUsage,omitempty" gorm:"serializer:json;type:text"`
 	UsageAvailable        bool                      `json:"usageAvailable"`
 	MediaCount            int                       `json:"mediaCount"`
 	MediaPreviewURL       string                    `json:"mediaPreviewUrl,omitempty" gorm:"-"`
