@@ -1234,7 +1234,9 @@ function CanvasViewportPage() {
         defaultDrawingEngine,
         nodesRef,
         connectionsRef,
+        containerRef,
         viewportRef,
+        onViewportChange: setViewport,
         scriptScrollTopById,
         batchScrollById,
         onBatchCellConnect: batchReferences.connectCell,
@@ -1362,6 +1364,7 @@ function CanvasViewportPage() {
         onBatchConnectionTarget: handleBatchConnectionTargetClick,
         onLinkedFolderDrop: archiveNodesToLinkedFolder,
         onDeselect: handleCanvasDeselect,
+        onViewportChange: setViewport,
     });
 
     const {

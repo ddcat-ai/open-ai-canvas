@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react";
 
 import { applyCanvasNodeDragPreview, applyCanvasNodeSelectionPreview, applyCanvasSelectionPreview } from "@/lib/canvas/canvas-live-viewport";
+import { useCanvasEdgePan } from "./use-canvas-edge-pan";
 import { calculateNodeAlignment, createNodeAlignmentContext, sameStringSet, type NodeAlignmentContext } from "@/lib/canvas/canvas-project-domain";
 import { applyFrameDrop, buildCanvasFrameDropIndex, findFrameDropTargetFromIndex, getFrameChildIds, isFrameNode } from "@/lib/canvas/canvas-frame";
 import {
@@ -39,6 +40,8 @@ type UseCanvasSelectionControllerOptions = {
     onBatchConnectionTarget?: (event: ReactMouseEvent | ReactPointerEvent, nodeId: string) => boolean;
     onLinkedFolderDrop?: (folder: CanvasNodeData, nodes: CanvasNodeData[]) => void;
     onDeselect: () => void;
+    /** 拖节点到边缘自动平移后，在松手时提交最终视口。 */
+    onViewportChange?: (viewport: ViewportTransform) => void;
 };
 
 type DragState = {
@@ -91,6 +94,7 @@ export function useCanvasSelectionController({
     onBatchConnectionTarget,
     onLinkedFolderDrop,
     onDeselect,
+    onViewportChange,
 }: UseCanvasSelectionControllerOptions) {
     const dragFrameRef = useRef<number | null>(null);
     const pendingNodeDragRef = useRef<Position>({ x: 0, y: 0 });
@@ -102,6 +106,9 @@ export function useCanvasSelectionController({
     const pendingSelectionPointRef = useRef<Position | null>(null);
     const selectionGestureRef = useRef<SelectionGestureState>({ phase: "idle" });
     const nodeDraggingRef = useRef(false);
+    const lastDragPointerRef = useRef<Position | null>(null);
+    const lastSelectionPointerRef = useRef<Position | null>(null);
+    const stopSelectionEdgePanRef = useRef<(() => void) | null>(null);
     const dragRef = useRef<DragState>({ ...EMPTY_DRAG_STATE });
     const dragPointerIdRef = useRef<number | null>(null);
     const frameDropIndexRef = useRef(buildCanvasFrameDropIndex([]));
@@ -121,6 +128,8 @@ export function useCanvasSelectionController({
     }, [containerRef]);
 
     const cancelSelectionBox = useCallback(() => {
+        stopSelectionEdgePanRef.current?.();
+        lastSelectionPointerRef.current = null;
         const gesture = selectionGestureRef.current;
         const initialSelection = gesture.phase === "selecting" ? gesture.initialSelection : null;
         const initialConnectionSelection = gesture.phase === "selecting" ? gesture.initialConnectionSelection : null;
@@ -264,12 +273,41 @@ export function useCanvasSelectionController({
         [containerRef, historyPausedRef, nodesRef, onBatchConnectionTarget, onNodeBringToFront, onNodeClick, onNodeInteractionStart, screenToCanvas, selectedNodeIdsRef, setSelectedConnectionId, setSelectedNodeIds],
     );
 
+    const renderDragPreview = useCallback(() => {
+        const aligned = calculateNodeAlignment(alignmentContextRef.current, pendingNodeDragRef.current, 7 / viewportRef.current.k);
+        const latest = aligned.offset;
+        const now = performance.now();
+        if (now - lastFrameDropCheckRef.current >= 100) {
+            lastFrameDropCheckRef.current = now;
+            const draggedNodeIds = new Set(dragRef.current.draggedNodeIds);
+            setFrameDropTargetId(findFrameDropTargetFromIndex(frameDropIndexRef.current, draggedNodesRef.current, draggedNodeIds, latest));
+        }
+        applyCanvasNodeDragPreview(containerRef.current, { ...latest, nodeIds: dragRef.current.draggedRenderNodeIdSet, guides: aligned.guides }, selectionBoundsElementRef.current);
+    }, [containerRef, viewportRef]);
+
+    // 拖动节点时指针进入视口边缘区，画布朝该方向自动平移（越靠边越快），
+    // 节点世界坐标随视口移动同步增长，松手落点与预览一致；多选拖动同样适用。
+    const { startEdgePan, stopEdgePan, takeEdgePanned } = useCanvasEdgePan({
+        containerRef,
+        viewportRef,
+        isActive: () => dragRef.current.isDraggingNode && dragRef.current.hasMoved,
+        getPointer: () => lastDragPointerRef.current,
+        onPan: (pointer) => {
+            const world = screenToCanvas(pointer.x, pointer.y);
+            pendingNodeDragRef.current = { x: world.x - dragRef.current.startWorld.x, y: world.y - dragRef.current.startWorld.y };
+            renderDragPreview();
+        },
+    });
+
     const finishNodeDrag = useCallback(
         (clientX?: number, clientY?: number) => {
             if (dragFrameRef.current) {
                 cancelAnimationFrame(dragFrameRef.current);
                 dragFrameRef.current = null;
             }
+            stopEdgePan();
+            lastDragPointerRef.current = null;
+            if (takeEdgePanned()) onViewportChange?.({ ...viewportRef.current });
             if (!dragRef.current.isDraggingNode) return;
             dragPointerIdRef.current = null;
             const shouldOpenPanelOnClick = dragRef.current.openPanelOnClick;
@@ -317,7 +355,7 @@ export function useCanvasSelectionController({
                 if (clickedNode) onNodeClick(clickedNode);
             }
         },
-        [historyPausedRef, nodesRef, onLinkedFolderDrop, onNodeClick, onNodeDragEnd, screenToCanvas, setNodes, viewportRef],
+        [historyPausedRef, nodesRef, onLinkedFolderDrop, onNodeClick, onNodeDragEnd, onViewportChange, screenToCanvas, setNodes, stopEdgePan, takeEdgePanned, viewportRef],
     );
 
     const handleNodeDragMove = useCallback(
@@ -325,27 +363,21 @@ export function useCanvasSelectionController({
             if (!dragRef.current.isDraggingNode) return;
             if (dragPointerIdRef.current !== null && (!("pointerId" in event) || event.pointerId !== dragPointerIdRef.current)) return;
             // 拖动中缩放不能重新缩放已走过的屏幕位移；抓取点始终以画布坐标为基准。
+            lastDragPointerRef.current = { x: event.clientX, y: event.clientY };
             const world = screenToCanvas(event.clientX, event.clientY);
             pendingNodeDragRef.current = { x: world.x - dragRef.current.startWorld.x, y: world.y - dragRef.current.startWorld.y };
             if (Math.abs(event.clientX - dragRef.current.startX) > 3 || Math.abs(event.clientY - dragRef.current.startY) > 3) dragRef.current.hasMoved = true;
+            if (dragRef.current.hasMoved) startEdgePan();
             // 点击时指针常有 1~3px 抖动；未越过拖动阈值前不预览位移，否则对齐吸附会把节点
             // 临时拉偏最多 7px，松手判定为点击后又弹回原位，表现为“点一下左右抖动”。
             if (!dragRef.current.hasMoved) return;
             if (dragFrameRef.current) return;
             dragFrameRef.current = requestAnimationFrame(() => {
-                const aligned = calculateNodeAlignment(alignmentContextRef.current, pendingNodeDragRef.current, 7 / viewportRef.current.k);
-                const latest = aligned.offset;
-                const now = performance.now();
-                if (now - lastFrameDropCheckRef.current >= 100) {
-                    lastFrameDropCheckRef.current = now;
-                    const draggedNodeIds = new Set(dragRef.current.draggedNodeIds);
-                    setFrameDropTargetId(findFrameDropTargetFromIndex(frameDropIndexRef.current, draggedNodesRef.current, draggedNodeIds, latest));
-                }
-                applyCanvasNodeDragPreview(containerRef.current, { ...latest, nodeIds: dragRef.current.draggedRenderNodeIdSet, guides: aligned.guides }, selectionBoundsElementRef.current);
                 dragFrameRef.current = null;
+                renderDragPreview();
             });
         },
-        [containerRef, screenToCanvas, viewportRef],
+        [renderDragPreview, screenToCanvas, startEdgePan],
     );
 
     const updateSelectionPreview = useCallback(
@@ -406,6 +438,23 @@ export function useCanvasSelectionController({
         [connectionsRef, containerRef, nodesRef, selectedConnectionIdsRef, selectedNodeIdsRef, setSelectedConnectionIds, setSelectedNodeIds, viewportRef],
     );
 
+    // 框选拖到边缘同样自动平移，选框当前点随视口刷新，框外节点也能框进来。
+    const {
+        startEdgePan: startSelectionEdgePan,
+        stopEdgePan: stopSelectionEdgePan,
+        takeEdgePanned: takeSelectionEdgePanned,
+    } = useCanvasEdgePan({
+        containerRef,
+        viewportRef,
+        isActive: () => selectionGestureRef.current.phase === "selecting",
+        getPointer: () => lastSelectionPointerRef.current,
+        onPan: (pointer) => updateSelectionPreview(screenToCanvas(pointer.x, pointer.y), false),
+    });
+    stopSelectionEdgePanRef.current = () => {
+        stopSelectionEdgePan();
+        if (takeSelectionEdgePanned()) onViewportChange?.({ ...viewportRef.current });
+    };
+
     const handlePointerMove = useCallback(
         (event: PointerEvent) => {
             if (dragRef.current.isDraggingNode) {
@@ -414,15 +463,18 @@ export function useCanvasSelectionController({
             }
             const currentGesture = selectionGestureRef.current;
             if (currentGesture.phase === "idle") return;
+            lastSelectionPointerRef.current = { x: event.clientX, y: event.clientY };
             pendingSelectionPointRef.current = screenToCanvas(event.clientX, event.clientY);
+            if (currentGesture.phase === "selecting") startSelectionEdgePan();
             if (selectionFrameRef.current) return;
             selectionFrameRef.current = requestAnimationFrame(() => {
                 selectionFrameRef.current = null;
                 const world = pendingSelectionPointRef.current;
                 if (world) updateSelectionPreview(world, false);
+                if (selectionGestureRef.current.phase === "selecting") startSelectionEdgePan();
             });
         },
-        [handleNodeDragMove, screenToCanvas, updateSelectionPreview],
+        [handleNodeDragMove, screenToCanvas, startSelectionEdgePan, updateSelectionPreview],
     );
 
     const finishSelection = useCallback(
@@ -432,11 +484,14 @@ export function useCanvasSelectionController({
             const strategy = gesture.phase === "idle" ? null : gesture.selection.strategy;
             if (selectionFrameRef.current) cancelAnimationFrame(selectionFrameRef.current);
             selectionFrameRef.current = null;
+            stopSelectionEdgePan();
+            lastSelectionPointerRef.current = null;
             const wasSelection = hadPendingSelection && updateSelectionPreview(screenToCanvas(clientX, clientY), true);
+            if (takeSelectionEdgePanned()) onViewportChange?.({ ...viewportRef.current });
             resetSelectionBox();
             if (hadPendingSelection && !wasSelection && strategy === "replace") deselectCanvas();
         },
-        [deselectCanvas, resetSelectionBox, screenToCanvas, updateSelectionPreview],
+        [deselectCanvas, onViewportChange, resetSelectionBox, screenToCanvas, stopSelectionEdgePan, takeSelectionEdgePanned, updateSelectionPreview, viewportRef],
     );
 
     // 重渲染只更新回调，不能拆掉进行中的手势监听并清除 iframe 保护层 / 待执行帧。
