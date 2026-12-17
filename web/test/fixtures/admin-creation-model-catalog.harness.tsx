@@ -90,7 +90,19 @@ test("渠道页仅向管理员展示只读创作模型预览，并保留服务�
                 throw new Error(`未声明的请求：${path}`);
         }
     });
-    const post = spyOn(http, "post").mockRejectedValue(new Error("预览不应发送 POST"));
+    const quoteRequests: Array<{ channelId?: string; modelKey?: string; intent: { capability: string; options?: Record<string, unknown> } }> = [];
+    const post = spyOn(http, "post").mockImplementation(async (path, body) => {
+        if (path !== "/model-catalog/quote") throw new Error(`预览不应发送生成请求：${path}`);
+        const request = body as (typeof quoteRequests)[number];
+        quoteRequests.push(request);
+        const seconds = Number(request.intent.options?.videoSeconds) || 1;
+        return {
+            quote:
+                request.intent.capability === "video"
+                    ? { logicalModelId: "", billingMode: "per_second", quantity: seconds, amountMicrocredits: seconds * 10_000_000, estimated: false }
+                    : { logicalModelId: "", billingMode: "fixed_request", quantity: 1, amountMicrocredits: 5_000_000, estimated: true },
+        };
+    });
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -116,7 +128,7 @@ test("渠道页仅向管理员展示只读创作模型预览，并保留服务�
         expect(get).not.toHaveBeenCalled();
         await act(async () => useUserStore.setState(({ user }) => ({ user: { ...user!, role: "admin" } })));
         expect(document.querySelector("[data-test-search]")?.getAttribute("data-test-search")).toBe("?filter=kept");
-        expect(document.querySelector(".pcw-root [aria-label='接入步骤']")).not.toBeNull();
+        expect(document.querySelector(".pcw-root [aria-label='接入步骤']")).not.toBe(null);
         await act(async () => button(".pcw-root .ant-modal-close").click());
 
         await act(async () => previewTrigger()!.click());
@@ -134,21 +146,55 @@ test("渠道页仅向管理员展示只读创作模型预览，并保留服务�
         const route = Array.from(menu().querySelectorAll("button")).find((entry) => entry.textContent?.includes("可见视频线路"))!;
         await act(async () => route.click());
         expect(button(".creation-model-picker").textContent).toContain("可见视频");
+        // 视频模拟计价：默认时长报价后显示原价与倍率乘积，改倍率只做前端乘积不发新请求。
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
+        expect(quoteRequests.length).toBe(1);
+        expect(quoteRequests[0].intent.capability).toBe("video");
+        const simResult = () => preview().querySelector(".admin-creation-catalog-sim-result")!.textContent!;
+        expect(simResult()).toContain("原价");
+        expect(simResult()).toContain("按秒计费");
+        const multiplierInput = preview().querySelector<HTMLInputElement>('[aria-label="模拟倍率"]')!;
+        const setNativeValue = (input: HTMLInputElement, value: string) => {
+            const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set;
+            setter?.call(input, value);
+            input.dispatchEvent(new dom.Event("input", { bubbles: true }));
+            input.dispatchEvent(new dom.Event("change", { bubbles: true }));
+        };
+        await act(async () => setNativeValue(multiplierInput, "2"));
+        await act(async () => multiplierInput.dispatchEvent(new dom.Event("blur", { bubbles: true })));
+        expect(simResult()).toContain("× 2 = 模拟");
+        expect(quoteRequests.length).toBe(1);
+        // 参考音频上限为 0 时不展示控件；视频条数只做前端乘数不发新请求。
+        expect(preview().querySelector('[aria-label="参考音频段数"]')).toBe(null);
+        const countInput = preview().querySelector<HTMLInputElement>('[aria-label="生成条数"]')!;
+        await act(async () => setNativeValue(countInput, "3"));
+        await act(async () => countInput.dispatchEvent(new dom.Event("blur", { bubbles: true })));
+        expect(simResult()).toContain("× 3 条");
+        expect(quoteRequests.length).toBe(1);
         await chooseMode("image");
         expect(menu().textContent).toContain("可见图片");
+        const imageGroup = Array.from(menu().querySelectorAll("button")).find((entry) => entry.textContent?.includes("可见图片"))!;
+        await act(async () => imageGroup.click());
+        const imageRoute = Array.from(menu().querySelectorAll("button")).find((entry) => entry.textContent?.includes("可见图片线路"))!;
+        await act(async () => imageRoute.click());
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
+        expect(quoteRequests.at(-1)?.intent.capability).toBe("image");
+        expect(simResult()).toContain("预估 原价 5 积分");
         await chooseMode("text");
         expect(menu().textContent).toContain("可见文本");
+        expect(preview().querySelector(".admin-creation-catalog-sim")).toBe(null);
         activeModels = list.filter((entry) => entry.displayName !== "可见视频").concat(model("video", "新增视频"));
         await act(async () => dom.dispatchEvent(new dom.Event(AGENT_CHANNELS_CHANGED)));
         await chooseMode("video");
         expect(menu().textContent).toContain("新增视频");
         expect(menu().textContent).not.toContain("可见视频");
         await act(async () => button(".admin-creation-catalog-dialog .ant-modal-close").click());
-        expect(preview()).toBeNull();
+        expect(preview()).toBe(null);
         await act(async () => previewTrigger()!.click());
         expect(button(".creation-model-picker").textContent).toContain("选择视频模型");
         expect(catalogRequests).toBe(4);
-        expect(post).not.toHaveBeenCalled();
+        expect(quoteRequests.length).toBeGreaterThan(0);
+        expect(post.mock.calls.every(([path]) => path === "/model-catalog/quote")).toBe(true);
     } finally {
         await act(async () => root.unmount());
         get.mockRestore();

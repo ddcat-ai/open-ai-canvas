@@ -222,3 +222,147 @@
         transition-duration: 0.01ms;
     }
 }
+
+.admin-creation-catalog-sim {
+    display: grid;
+    gap: var(--space-3);
+}
+
+.admin-creation-catalog-sim-hint {
+    margin: 0;
+}
+
+.admin-creation-catalog-sim-params {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: var(--space-3);
+}
+
+.admin-creation-catalog-sim-wide {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+.admin-creation-catalog-sim-field {
+    display: grid;
+    align-content: start;
+    gap: var(--space-1);
+    min-width: 0;
+    color: var(--admin-text-secondary);
+    font-size: var(--fs-caption);
+}
+
+.admin-creation-catalog-sim-field .ant-select,
+.admin-creation-catalog-sim-field .ant-input-number {
+    width: 100%;
+}
+
+.admin-creation-catalog-sim-result {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius);
+    background: var(--admin-surface);
+}
+
+.admin-creation-catalog-sim-total {
+    margin: 0;
+    color: var(--admin-text);
+    font-size: var(--fs-body);
+}
+
+.admin-creation-catalog-sim-total strong {
+    font-size: calc(var(--fs-body) * 1.15);
+}
+
+.admin-creation-catalog-sim-detail {
+    margin: 0;
+}
+
+.admin-creation-catalog-sim-error {
+    margin: 0;
+    color: var(--admin-status-error);
+}
+
+.admin-creation-catalog-sim-quoting {
+    margin-inline-start: var(--space-2);
+    color: var(--admin-text-muted);
+    font-size: var(--fs-caption);
+}
+
+.admin-creation-catalog-sim-video-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.admin-creation-catalog-sim-video-controls .creation-chat-control {
+    height: var(--admin-control-h);
+    padding-inline: var(--space-3);
+    border: 1px solid var(--admin-border-strong);
+    border-radius: var(--admin-radius);
+    background: var(--admin-surface);
+    color: var(--admin-text);
+    font-size: var(--fs-caption);
+    box-shadow: none;
+}
+
+.admin-creation-catalog-sim-video-controls .creation-chat-control:is(:hover, [aria-expanded="true"]) {
+    background: var(--admin-surface-2);
+    transform: none;
+}
+
+.admin-creation-catalog-sim-video-controls .creation-chat-control[aria-pressed="true"] {
+    border-color: var(--admin-border-strong);
+    background: var(--admin-surface-2);
+    box-shadow: inset 0 0 0 1px var(--admin-border-strong);
+}
+
+.admin-creation-catalog-sim-video-controls .creation-chat-control:focus-visible {
+    outline: 2px solid var(--admin-focus);
+    outline-offset: 2px;
+}
+
+/* 共享视频参数浮层挂在 body，用 admin token 覆盖创作端深色基样式。 */
+.admin-creation-catalog-video-popover .ant-popover-inner {
+    padding: 0;
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius-lg);
+    background: var(--admin-surface);
+    box-shadow: var(--admin-shadow-popover, 0 18px 40px rgba(0, 0, 0, 0.18));
+}
+
+.admin-creation-catalog-video-popover .creation-parameter-section h3,
+.admin-creation-catalog-video-popover .creation-duration-heading > span {
+    color: var(--admin-text-secondary);
+}
+
+.admin-creation-catalog-video-popover .creation-parameter-section > header > span,
+.admin-creation-catalog-video-popover .creation-duration-heading strong {
+    color: var(--admin-text);
+}
+
+.admin-creation-catalog-video-popover :is(.creation-choice-grid, .creation-duration-choices) button {
+    border: 1px solid transparent;
+    border-radius: var(--admin-radius-sm);
+    background: transparent;
+    color: var(--admin-text-secondary);
+}
+
+.admin-creation-catalog-video-popover :is(.creation-choice-grid, .creation-duration-choices) button:hover {
+    background: var(--admin-surface-2);
+    color: var(--admin-text);
+}
+
+.admin-creation-catalog-video-popover :is(.creation-choice-grid, .creation-duration-choices) button.is-selected {
+    border-color: var(--admin-border-strong);
+    background: var(--admin-surface-2);
+    color: var(--admin-text);
+}
+
+.admin-creation-catalog-video-popover .creation-custom-value {
+    background: var(--admin-surface-2);
+    color: var(--admin-text-secondary);
+}
