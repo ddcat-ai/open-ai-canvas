@@ -56,13 +56,30 @@ function snapshotMedia(metadata: CanvasNodeMetadata | undefined): CanvasMediaVer
     return media;
 }
 
-function snapshotGeneration(metadata: CanvasNodeMetadata | undefined): CanvasMediaVersionGeneration | undefined {
+function snapshotGeneration(node: CanvasNodeData): CanvasMediaVersionGeneration | undefined {
+    const metadata = node.metadata;
     const generation: CanvasMediaVersionGeneration = {};
     for (const key of GENERATION_KEYS) {
         const value = metadata?.[key];
         if (value !== undefined && value !== null && value !== "") Object.assign(generation, { [key]: value });
     }
+    if (node.type === CanvasNodeType.Video) {
+        const sourceTaskId = metadata?.videoDraftSourceTaskId?.trim();
+        if (metadata?.videoDraftStage === "draft_ready" && sourceTaskId) {
+            generation.videoDraft = { stage: "draft_ready", sourceTaskId, resolution: metadata.videoDraftResolution };
+        } else {
+            generation.videoDraft = metadata?.videoDraftStage === "final_ready" ? { stage: "final_ready" } : null;
+        }
+    }
     return Object.keys(generation).length ? generation : undefined;
+}
+
+// 样片来源跟随媒体版本。下一次生成的模式、提示词和任务轮询绑定都不从历史恢复。
+function applyVideoDraft(metadata: CanvasNodeMetadata, draft: CanvasMediaVersionGeneration["videoDraft"]) {
+    metadata.videoDraftStage = draft?.stage;
+    metadata.videoDraftSourceTaskId = draft?.stage === "draft_ready" ? draft.sourceTaskId : undefined;
+    metadata.videoDraftResolution = draft?.stage === "draft_ready" ? draft.resolution : undefined;
+    metadata.videoDraftError = undefined;
 }
 
 function inferSource(metadata: CanvasNodeMetadata | undefined): MediaVersionSource {
@@ -112,7 +129,7 @@ export function ensureCurrentMediaVersion(node: CanvasNodeData, options: { sourc
         createdAt: options.now || node.metadata?.taskCompletedAt || new Date().toISOString(),
         source: options.source || inferSource(node.metadata),
         media: snapshotMedia(node.metadata),
-        generation: snapshotGeneration(node.metadata),
+        generation: snapshotGeneration(node),
     };
     return {
         ...node,
@@ -140,6 +157,11 @@ export function recordCommittedMediaVersion(node: CanvasNodeData): CanvasNodeDat
 
 /** 上传替换：旧媒体先入历史，新媒体作为当前版本；媒体类型变化时历史不再有意义。 */
 export function recordReplacedMediaVersion(previous: CanvasNodeData | undefined, next: CanvasNodeData, source: MediaVersionSource): CanvasNodeData {
+    if (previous?.type === CanvasNodeType.Video && mediaIdentity(previous.metadata) !== mediaIdentity(next.metadata)) {
+        const metadata = { ...next.metadata };
+        applyVideoDraft(metadata, null);
+        next = { ...next, metadata };
+    }
     if (!previous || previous.type !== next.type) {
         const cleared = { ...next, metadata: { ...next.metadata, mediaVersions: undefined, currentMediaVersionId: undefined } };
         return ensureCurrentMediaVersion(cleared, { source });
@@ -176,6 +198,7 @@ export function adoptMediaVersion(node: CanvasNodeData, versionId: string): Canv
     for (const key of MEDIA_KEYS) Object.assign(metadata, { [key]: version.media[key] });
     metadata.producedModel = version.generation?.producedModel;
     metadata.taskDurationMs = version.generation?.taskDurationMs;
+    if (node.type === CanvasNodeType.Video) applyVideoDraft(metadata, version.generation?.videoDraft);
     metadata.currentMediaVersionId = version.id;
     return { ...node, ...adoptedGeometry(node, version.media), metadata };
 }
@@ -212,6 +235,7 @@ export function createNodeFromMediaVersion(node: CanvasNodeData, versionId: stri
     metadata.composerContent = version.generation?.prompt ?? metadata.composerContent;
     metadata.producedModel = version.generation?.producedModel;
     metadata.taskDurationMs = version.generation?.taskDurationMs;
+    if (node.type === CanvasNodeType.Video) applyVideoDraft(metadata, version.generation?.videoDraft);
     metadata.copiedFromNodeId = node.id;
     metadata.generationResultPlacement = "replace-node";
     const geometry = adoptedGeometry({ ...node, metadata: { ...node.metadata, manualSize: false, locked: false, freeResize: false } }, version.media);

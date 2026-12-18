@@ -176,6 +176,7 @@ import { useCanvasActiveTasks } from "./use-canvas-active-tasks";
 import { useCanvasStyleWorkflow } from "./use-canvas-style-workflow";
 import { useCanvasPrevis } from "./use-canvas-previs";
 import { useCanvasGeneration } from "./use-canvas-generation";
+import { useCanvasVideoDraftRecovery } from "./use-canvas-video-draft-recovery";
 import { useCanvasGenerationBatches } from "./use-canvas-generation-batches";
 import { useCanvasBatchTable } from "./use-canvas-batch-table";
 import { useCanvasGenerationExecutor, type CanvasNodeGenerationOptions } from "./use-canvas-generation-executor";
@@ -1616,6 +1617,7 @@ function CanvasViewportPage() {
         });
     }, [mentionReferencesByNodeId, setNodes]);
     const dialogNode = dialogNodeId ? nodeById.get(dialogNodeId) || null : null;
+    useCanvasVideoDraftRecovery(projectId, dialogNode, effectiveConfig, nodesRef, setNodes);
     const dialogDraftStage = dialogNode?.type === CanvasNodeType.Video ? dialogNode.metadata?.videoDraftStage : undefined;
     const hasVideoDraftActions = (dialogDraftStage === "draft_ready" || dialogDraftStage === "final_generating") && Boolean(dialogNode?.metadata?.videoDraftSourceTaskId);
     const showVideoDraftFinal = hasVideoDraftActions && dialogNodeId === videoDraftFinalNodeId;
@@ -3495,12 +3497,13 @@ function CanvasViewportPage() {
                                 >
                                     {hasVideoDraftActions ? (
                                         <CanvasVideoDraftActions
-                                            key={dialogNode.id}
+                                            key={dialogNode.metadata?.videoDraftSourceTaskId}
                                             open={showVideoDraftFinal}
+                                            draftMode={Boolean(dialogNode.metadata?.videoDraftMode)}
                                             running={isCanvasNodeGenerating(dialogNode, runningNodeId)}
                                             locked={Boolean(dialogNode.metadata?.locked) || dialogDraftStage !== "draft_ready"}
                                             error={dialogNode.metadata?.videoDraftError}
-                                            resolutions={videoDraftFinalResolutions(effectiveConfig, dialogNode.metadata?.model ?? "")}
+                                            resolutions={videoDraftFinalResolutions(effectiveConfig, dialogNode.metadata?.producedModel || dialogNode.metadata?.model || "")}
                                             onOpenChange={(open) => setVideoDraftFinalNodeId(open ? dialogNode.id : null)}
                                             onGenerate={(resolution) => void handleGenerateNode(dialogNode.id, "video", "", { videoDraftFinalResolution: resolution })}
                                         />

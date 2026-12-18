@@ -1,5 +1,6 @@
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-result";
+import { currentMediaVersion, mediaVersionAdoptBlock } from "@/lib/canvas/canvas-media-versions";
 import { batchOutputResultPending } from "@/lib/canvas/canvas-batch-references";
 import { findCanvasNodeAsset } from "@/lib/canvas/canvas-node-asset";
 import { findAvailableGenerationGroupPosition, imageGenerationChildPosition } from "@/lib/canvas/canvas-generation-layout";
@@ -35,6 +36,7 @@ export function generationTaskInput(task: GenerationTask) {
             metadata?: {
                 nodeId?: string;
                 sourceNodeId?: string;
+                videoDraft?: boolean;
                 domainProjectId?: string;
                 layerDecomposition?: boolean;
                 layeredGeneration?: { enabled?: boolean; layerCount?: number; layerDescriptions?: string[] };
@@ -45,6 +47,34 @@ export function generationTaskInput(task: GenerationTask) {
     } catch {
         return null;
     }
+}
+
+export function unverifiedVideoVersion(node: CanvasNodeData | null) {
+    if (node?.type !== CanvasNodeType.Video || mediaVersionAdoptBlock(node) || node.metadata?.taskId || node.metadata?.videoDraftStage) return;
+    const version = currentMediaVersion(node);
+    if (version?.source === "generate" && version.media.storageKey && version.generation?.taskId && version.generation.videoDraft === undefined) return version;
+}
+
+/** 旧版本只存了任务 ID。核对当前资源后才恢复样片操作，不重绑已结束的轮询。 */
+export function recoverMediaVersionDraft(node: CanvasNodeData, versionId: string, projectId: string, task: GenerationTask, resolution: string): CanvasNodeData {
+    const version = unverifiedVideoVersion(node);
+    if (!version || version.id !== versionId || !projectId || task.projectId !== projectId || task.id !== version.generation?.taskId) return node;
+    if (task.type !== "canvas_video" || task.status !== "succeeded" || !task.providerRequestId?.trim()) return node;
+    const input = generationTaskInput(task);
+    if (input?.mode !== "video" || input.metadata?.videoDraft !== true) return node;
+    if (parseBackendGenerationResult(task).video?.storageKey !== version.media.storageKey) return node;
+
+    const videoDraft = { stage: "draft_ready" as const, sourceTaskId: task.id, resolution };
+    return {
+        ...node,
+        metadata: {
+            ...node.metadata,
+            mediaVersions: node.metadata?.mediaVersions?.map((item) => (item.id === version.id ? { ...item, generation: { ...item.generation, videoDraft } } : item)),
+            videoDraftStage: videoDraft.stage,
+            videoDraftSourceTaskId: task.id,
+            videoDraftResolution: resolution,
+        },
+    };
 }
 
 export function generationTaskNodeId(task: GenerationTask) {

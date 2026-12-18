@@ -20,6 +20,10 @@ const COPIED_MEDIA_RESULT_FIELDS = [
     "assetId",
     "producedModel",
     "producedModelCandidate",
+    "videoDraftStage",
+    "videoDraftSourceTaskId",
+    "videoDraftResolution",
+    "videoDraftError",
 ] as const satisfies ReadonlyArray<keyof CanvasNodeMetadata>;
 
 type IsolateCopiedNodeMetadataOptions = {

@@ -436,7 +436,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                             <BatchPrimaryBadge visible={batchPrimary || hovered || isSelected} selected={batchPrimary} theme={theme} onSelect={() => onSetBatchPrimary?.(data)} />
                         ) : null}
                         {dramaStale ? <DramaStaleBadge theme={theme} onRefresh={refreshFromDrama ? () => refreshFromDrama(data) : undefined} /> : null}
-                        {showVersionBadge ? <MediaVersionBadge node={data} theme={theme} onOpen={() => openMediaVersions?.(data)} /> : null}
+                        {showVersionBadge ? <MediaVersionBadge node={data} onOpen={() => openMediaVersions?.(data)} /> : null}
                         {data.metadata?.locked ? <NodeLockBadge theme={theme} /> : null}
                     </div>
                 ) : null}
@@ -595,15 +595,14 @@ function ResourceStorageBadge({ storageKey, active, theme }: { storageKey?: stri
     );
 }
 
-function MediaVersionBadge({ node, theme, onOpen }: { node: CanvasNodeData; theme: CanvasTheme; onOpen: () => void }) {
+function MediaVersionBadge({ node, onOpen }: { node: CanvasNodeData; onOpen: () => void }) {
     const total = node.metadata?.mediaVersions?.length || 0;
     const current = currentMediaVersion(node);
     const label = current ? `当前 V${current.number}，共 ${total} 个版本，打开版本历史` : `共 ${total} 个历史版本，打开版本历史`;
     return (
         <button
             type="button"
-            className="canvas-node-tool-button inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[var(--fs-tiny)] font-semibold tabular-nums backdrop-blur-md"
-            style={{ background: `${theme.toolbar.panel}d9`, borderColor: `${theme.toolbar.border}cc`, color: theme.node.text }}
+            className="canvas-node-tool-button canvas-node-resource-label inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[var(--fs-tiny)] font-semibold tabular-nums"
             title={label}
             aria-label={label}
             onClick={(event) => {
@@ -613,10 +612,9 @@ function MediaVersionBadge({ node, theme, onOpen }: { node: CanvasNodeData; them
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
         >
-            <History className="size-3 opacity-70" />
+            <History className="size-3" aria-hidden />
             <span className="leading-none">
-                {current ? `V${current.number}` : "V–"}
-                <span className="opacity-50">/{total}</span>
+                {current ? `V${current.number}` : "V–"}/{total}
             </span>
         </button>
     );
