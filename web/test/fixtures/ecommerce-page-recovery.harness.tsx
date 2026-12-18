@@ -2113,6 +2113,30 @@ describe("真实电商页面生命周期", () => {
         expect(paidSubmissions).toHaveLength(0);
     });
 
+    test("作品预览保留完整长提示词，商品文案、规格和下载操作独立于滚动区", async () => {
+        const image = { ...planImage("product", "photo"), copy: "日常聆听\n蓝色款", prompt: "① 保持商品真实外观。\n② 使用柔和侧光。\n".repeat(60) };
+        const saved = project(draft);
+        saved.planJson = JSON.stringify({ productSummary: "耳机", confirmedFacts: [], uncertainFacts: [], qualityChecks: [], visualStrategy: "主图", inputSignature: commerceInputSignature(draft), images: [image] });
+        projects.set(saved.id, saved);
+        tasks.set("photo", { ...runningTask("photo"), status: "succeeded", outputs: [{ outputIndex: 0, materializedAssetId: "asset" }], resultJson: JSON.stringify({ images: [{ dataUrl: "/photo.png" }] }) });
+        await render(`/ecommerce?project=${saved.id}`);
+        await act(async () => {
+            observers.get("photo")?.forEach((listener) => listener(tasks.get("photo")!));
+        });
+        await act(async () => {
+            host.querySelector<HTMLButtonElement>('[aria-label="预览第 1 张图片"]')!.click();
+        });
+        const preview = document.querySelector(".commerce-output-preview")!;
+        const prompt = preview.querySelector<HTMLElement>('[role="region"][aria-label="生成提示词"]')!;
+        expect(prompt.textContent).toBe(image.prompt);
+        expect(prompt.tabIndex).toBe(0);
+        expect(preview.querySelector("p")?.textContent).toBe(image.copy);
+        expect(preview.querySelector("dl")?.textContent).toContain(image.imageModel);
+        expect(preview.querySelector("button")?.textContent).toContain("下载原图");
+        expect(prompt.querySelector("p, dl, button")).toBeNull();
+        expect(paidSubmissions).toHaveLength(0);
+    });
+
     test("历史轮次按页加载；保存与开新轮只提交本轮计划，不回传整包历史", async () => {
         roundsServer = true;
         const active = planImage("active-image", "active-task");
