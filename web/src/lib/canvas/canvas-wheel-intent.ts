@@ -85,3 +85,44 @@ export function observeCanvasEditorWheelZoom(container: HTMLElement) {
     container.addEventListener("wheel", guard, { passive: false, capture: true });
     return () => container.removeEventListener("wheel", guard, true);
 }
+
+/** 节点上方悬浮工具条、二级菜单/参数面板及其下拉弹层：Ctrl+滚轮只滚菜单，不缩放画布。 */
+export const CANVAS_MENU_WHEEL_SELECTOR = "[data-canvas-node-toolbar],[data-canvas-node-panel],.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown,[role='menu'],[role='listbox']";
+
+export function canvasMenuWheelBoundary(target: Element | null) {
+    return target?.closest(CANVAS_MENU_WHEEL_SELECTOR) ?? null;
+}
+
+type MenuScrollElement = {
+    parentElement: MenuScrollElement | null;
+    scrollTop: number;
+    scrollLeft: number;
+    scrollHeight: number;
+    clientHeight: number;
+    scrollWidth: number;
+    clientWidth: number;
+};
+
+/** 菜单内可滚则滚菜单（贴边后不再外溢），不可滚则什么都不发生。返回是否真的滚动了。 */
+export function scrollCanvasMenuWheel(boundary: MenuScrollElement, target: MenuScrollElement | null, deltaX: number, deltaY: number) {
+    let current: MenuScrollElement | null = target;
+    while (current) {
+        const maxTop = current.scrollHeight - current.clientHeight;
+        const maxLeft = current.scrollWidth - current.clientWidth;
+        const style = typeof getComputedStyle === "function" && current instanceof Element ? getComputedStyle(current) : null;
+        const canScrollY = maxTop > 1 && (!style || style.overflowY === "auto" || style.overflowY === "scroll");
+        const canScrollX = maxLeft > 1 && (!style || style.overflowX === "auto" || style.overflowX === "scroll");
+        if (canScrollY || canScrollX) {
+            const nextTop = canScrollY ? Math.min(Math.max(current.scrollTop + deltaY, 0), maxTop) : current.scrollTop;
+            const nextLeft = canScrollX ? Math.min(Math.max(current.scrollLeft + deltaX, 0), maxLeft) : current.scrollLeft;
+            const moved = nextTop !== current.scrollTop || nextLeft !== current.scrollLeft;
+            current.scrollTop = nextTop;
+            current.scrollLeft = nextLeft;
+            if (moved) return true;
+            // 已贴边：继续找外层可滚区域，找不到就停在菜单内。
+        }
+        if (current === boundary) break;
+        current = current.parentElement;
+    }
+    return false;
+}

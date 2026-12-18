@@ -430,6 +430,7 @@ export function CanvasNodeToolbar({
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
             data-canvas-no-zoom
+            data-canvas-node-toolbar
             onKeyDown={(event) => event.stopPropagation()}
             onFocus={() => onKeep?.(node.id)}
             onBlur={(event) => {
