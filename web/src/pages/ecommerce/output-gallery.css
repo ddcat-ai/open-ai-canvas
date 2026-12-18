@@ -269,24 +269,74 @@
 .commerce-output-preview {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+    grid-template-rows: minmax(0, 1fr);
     gap: var(--space-5);
-    max-height: min(72vh, 820px);
+    height: min(72dvh, 820px);
 }
 .commerce-output-preview > .commerce-result-image-shell {
+    min-width: 0;
     min-height: 0;
-    max-height: min(72vh, 820px);
-    background: var(--user-surface-muted);
+    height: 100%;
 }
-.commerce-output-preview > section {
+.commerce-output-preview-details {
     display: flex;
-    min-height: 0;
     flex-direction: column;
     gap: var(--space-3);
-    overflow: auto;
-}
-.commerce-output-preview > section > p {
-    margin: 0;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    color: var(--user-ink);
     line-height: var(--lh-body);
+    overflow-wrap: anywhere;
+}
+.commerce-output-preview-details > * {
+    flex: none;
+}
+.commerce-output-preview-details h3 {
+    margin: 0 0 var(--space-1);
+    font-size: var(--fs-body);
+    font-weight: 600;
+}
+.commerce-output-preview-copy {
+    max-height: 30%;
+    overflow-y: auto;
+}
+.commerce-output-preview-copy p {
+    margin: 0;
+    white-space: pre-wrap;
+}
+.commerce-output-preview-copy p::first-line {
+    font-weight: 600;
+}
+.commerce-output-preview-copy + .commerce-output-preview-prompt,
+.commerce-output-preview dl {
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--user-border);
+}
+.commerce-output-preview-prompt {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 96px;
+    min-height: 0;
+}
+.commerce-output-preview-prompt > div {
+    overflow-y: auto;
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+    border-radius: var(--r-sm);
+    white-space: pre-wrap;
+    color: var(--user-ink-muted);
+}
+.commerce-output-preview-prompt > div:focus-visible {
+    outline: var(--focus-ring-width, 2px) solid var(--ring);
+    outline-offset: -2px;
+}
+.commerce-output-preview-prompt > div::-webkit-scrollbar {
+    width: 6px;
+}
+.commerce-output-preview-prompt > div::-webkit-scrollbar-thumb {
+    border-radius: var(--r-full);
+    background: var(--user-ink-soft);
 }
 .commerce-output-preview dl {
     display: grid;
@@ -300,9 +350,11 @@
     font-size: var(--fs-caption);
 }
 .commerce-output-preview dt {
+    flex: none;
     color: var(--user-ink-muted);
 }
 .commerce-output-preview dd {
+    min-width: 0;
     margin: 0;
     text-align: right;
 }
@@ -313,12 +365,25 @@
     }
     .commerce-output-preview {
         grid-template-columns: minmax(0, 1fr);
-    }
-    .commerce-output-preview > .commerce-result-image-shell {
-        max-height: 48vh;
+        grid-template-rows: minmax(0, 36%) minmax(0, 1fr);
+        gap: var(--space-3);
+        height: calc(100dvh - 120px);
     }
     .commerce-output-card-check {
         opacity: 1;
+    }
+}
+
+/* 矮屏把滚动交给整个详情栏，避免提示词只剩一两行。 */
+@media (max-height: 540px), (max-width: 760px) and (max-height: 720px) {
+    .commerce-output-preview-copy,
+    .commerce-output-preview-prompt {
+        flex: none;
+        max-height: none;
+        overflow: visible;
+    }
+    .commerce-output-preview-prompt > div {
+        overflow: visible;
     }
 }
 
