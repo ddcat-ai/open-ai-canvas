@@ -5,6 +5,7 @@ import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
 
 export function CanvasVideoDraftActions({
     open,
+    draftMode,
     running,
     locked,
     error,
@@ -13,6 +14,7 @@ export function CanvasVideoDraftActions({
     onGenerate,
 }: {
     open: boolean;
+    draftMode: boolean;
     running: boolean;
     locked: boolean;
     error?: string;
@@ -29,7 +31,7 @@ export function CanvasVideoDraftActions({
         <div className="mx-auto flex w-full max-w-[300px] flex-col items-center gap-1.5 pb-1.5">
             <div role="group" aria-label="样片操作" className="flex max-w-full flex-wrap justify-center gap-1 rounded-[var(--r-xl)] border border-[var(--border)] bg-[var(--bg-secondary)] p-1 shadow-[var(--shadow-sm)]">
                 <Button type={open ? "text" : "default"} size="small" aria-pressed={!open} onClick={() => onOpenChange(false)}>
-                    继续生成样片
+                    {draftMode ? "继续生成样片" : "视频生成"}
                 </Button>
                 <Button type={open ? "default" : "text"} size="small" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => onOpenChange(!open)}>
                     生成成片

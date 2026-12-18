@@ -38,6 +38,14 @@ export function videoDraftFinalResolutions(config: AiConfig, model: string) {
     return videoDraftCapabilityFor(config, model)?.finalResolutions ?? [];
 }
 
+/** 版本切换保留编辑器的下次生成设置，成片则必须沿用样片的产出模型。 */
+export function buildVideoDraftUpgradeConfig(config: AiConfig, node: CanvasNodeData | undefined): AiConfig {
+    const metadata = node?.metadata;
+    const model = resolveCanvasGenerationModel(config, metadata?.producedModel || metadata?.model, "video");
+    if (!model || !videoDraftCapabilityFor(config, model)) throw new Error("原样片模型不可用，无法生成成片");
+    return resolvedMediaConfig({ ...config, model, taskWorkflowProvider: "model", videoDraftMode: false }, "video");
+}
+
 export async function runBackendCanvasGenerationTask(
     {
         projectId,
