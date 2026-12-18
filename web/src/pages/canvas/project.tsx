@@ -81,6 +81,7 @@ import { useCanvasCreateCommands } from "@/components/canvas/use-canvas-create-c
 import { AssetPickerModal, assetPickerSelectionToInsertPayloads, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { getProject, listCharacters, type ProjectAsset } from "@/services/api/projects";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
+import { CanvasEmptyViewportNotice } from "@/components/canvas/canvas-empty-viewport-notice";
 import { persistCanvasAgentCameraFollow, readCanvasAgentCameraFollow } from "@/lib/canvas/canvas-agent-camera-follow";
 import { CanvasShareModal } from "@/components/canvas/canvas-share-modal";
 import { CanvasScriptEditor, CanvasScriptNodeContent } from "@/components/canvas/canvas-script-node";
@@ -196,6 +197,8 @@ import { useCanvasStoryboard } from "./use-canvas-storyboard";
 import { useCanvasUpload } from "./use-canvas-upload";
 import { useCanvasProjectAssetPicker } from "./use-canvas-project-asset-picker";
 import { useCanvasViewportController } from "./use-canvas-viewport-controller";
+import { useCanvasEmptyViewportNotice } from "./use-canvas-empty-viewport-notice";
+import { isNodeHiddenByCollapsedFrame } from "@/lib/canvas/canvas-frame";
 import "./canvas-agent-focus.css";
 import {
     CanvasNodeType,
@@ -737,6 +740,7 @@ function CanvasViewportPage() {
         handleViewportChange,
         handleViewportPreviewChange,
         previewViewport,
+        returnToCanvasNode,
         screenToCanvas,
         setZoomScale,
         zoomCanvasIn,
@@ -756,6 +760,14 @@ function CanvasViewportPage() {
         setContextMenu,
         setDialogNodeId,
         setToolbarNodeId,
+    });
+
+    const emptyViewportNotice = useCanvasEmptyViewportNotice({
+        enabled: projectLoaded && canvasView === "canvas",
+        nodes: nodes.filter((node) => !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes)),
+        viewport,
+        size,
+        onReturnToNode: returnToCanvasNode,
     });
 
     // 记录鼠标在画布容器内的位置，键盘粘贴时整组节点落在鼠标处；移出容器后清空回退中心。
@@ -3669,6 +3681,8 @@ function CanvasViewportPage() {
                                 onToggleLocked={(node) => toggleNodeLocked(node.id)}
                                 onDelete={(node) => deleteNodes(new Set([node.id]))}
                             />
+
+                            {emptyViewportNotice.visible ? <CanvasEmptyViewportNotice onReturnToNearestNode={emptyViewportNotice.returnToNearestNode} onDismiss={emptyViewportNotice.dismiss} /> : null}
 
                             {isMiniMapOpen && !focusMode ? <Minimap nodes={nodes} viewport={viewport} viewportSize={size} canvasContainerRef={containerRef} onViewportPreviewChange={previewViewport} onViewportChange={handleViewportChange} /> : null}
 
