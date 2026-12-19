@@ -80,11 +80,77 @@ func validateStructuredReplacementQuotaWithPolicy(usage repository.UserStorageUs
 	return validateStructuredStorageQuotaWithPolicy(usage, kind, false, deltaBytes, policy)
 }
 
+const taskStorageUsageCacheTTL = 15 * time.Second
+
+type taskStorageUsageEntry struct {
+	usage     repository.UserStorageUsage
+	fetchedAt time.Time
+}
+
+// taskStorageUsageLocked 读取用户任务存储用量：远低于限额时复用 15s 短缓存并随每次写入增量更新，
+// 避免 Agent 连续建 run/审批/模型步时每次全表扫描历史任务与请求日志正文（可节省 1.5s–2.5s/次）；
+// 接近限额（>=75%）或缓存过期时实时查库，确保配额门禁不放宽。调用方须已持有 s.storageMu。
+func (s *Service) taskStorageUsageLocked(repo *repository.Repository, userID string, incomingBytes int64, policy RuntimeResourcePolicy) (repository.UserStorageUsage, error) {
+	if s != nil && s.taskStorageUsageCache != nil {
+		if entry, ok := s.taskStorageUsageCache[userID]; ok && time.Since(entry.fetchedAt) < taskStorageUsageCacheTTL {
+			nearCount := policy.TaskCount > 0 && entry.usage.TaskCount+1 >= policy.TaskCount*3/4
+			nearBytes := policy.TaskDataGB > 0 && entry.usage.TaskBytes+max(int64(0), incomingBytes) >= gigabytes(policy.TaskDataGB)*3/4
+			if !nearCount && !nearBytes {
+				return entry.usage, nil
+			}
+		}
+	}
+	usage, err := repo.UserTaskStorageUsage(userID)
+	if err != nil {
+		return usage, err
+	}
+	if s != nil {
+		if s.taskStorageUsageCache == nil {
+			s.taskStorageUsageCache = make(map[string]taskStorageUsageEntry)
+		}
+		s.taskStorageUsageCache[userID] = taskStorageUsageEntry{usage: usage, fetchedAt: time.Now()}
+	}
+	return usage, nil
+}
+
+func (s *Service) recordTaskStorageDeltaLocked(userID string, countDelta int64, bytesDelta int64) {
+	if s == nil || s.taskStorageUsageCache == nil {
+		return
+	}
+	entry, ok := s.taskStorageUsageCache[userID]
+	if !ok {
+		return
+	}
+	entry.usage.TaskCount = max(int64(0), entry.usage.TaskCount+countDelta)
+	entry.usage.TaskBytes = max(int64(0), entry.usage.TaskBytes+bytesDelta)
+	s.taskStorageUsageCache[userID] = entry
+}
+
+func (s *Service) createTaskWithStorageQuotaLocked(repo *repository.Repository, task *model.Task, billingOrder *model.BillingOrder, policy RuntimePolicySetting) error {
+	incomingBytes := int64(len([]byte(task.Prompt)) + len([]byte(task.InputJSON)) + len([]byte(task.Error)))
+	usage, err := s.taskStorageUsageLocked(repo, task.UserID, incomingBytes, policy.Resource)
+	if err != nil {
+		return err
+	}
+	if err := validateTaskStorageQuotaWithPolicy(usage, incomingBytes, policy.Resource); err != nil {
+		return err
+	}
+	if billingOrder != nil {
+		err = repo.CreateTaskWithCreditReservation(task, billingOrder, policy.Task.ActiveTaskLimit, policy.Task.AgentMaxRunsPerUser)
+	} else {
+		err = repo.CreateTaskWithActiveLimit(task, policy.Task.ActiveTaskLimit, policy.Task.AgentMaxRunsPerUser)
+	}
+	if err == nil {
+		s.recordTaskStorageDeltaLocked(task.UserID, 1, incomingBytes)
+	}
+	return err
+}
+
 func (s *Service) createTaskWithinStorageQuota(task *model.Task, billingOrder *model.BillingOrder, policy RuntimePolicySetting) error {
 	s.storageMu.Lock()
 	err := func() error {
 		defer s.storageMu.Unlock()
-		return createTaskWithStorageQuotaRepository(s.repo, task, billingOrder, policy)
+		return s.createTaskWithStorageQuotaLocked(s.repo, task, billingOrder, policy)
 	}()
 	if err == nil {
 		s.wakeTaskDispatcher()
@@ -93,7 +159,7 @@ func (s *Service) createTaskWithinStorageQuota(task *model.Task, billingOrder *m
 }
 
 func createTaskWithStorageQuotaRepository(repo *repository.Repository, task *model.Task, billingOrder *model.BillingOrder, policy RuntimePolicySetting) error {
-	usage, err := repo.UserStorageUsage(task.UserID)
+	usage, err := repo.UserTaskStorageUsage(task.UserID)
 	if err != nil {
 		return err
 	}
@@ -116,22 +182,6 @@ func (s *Service) saveTaskCompletionWithinStorageQuota(task *model.Task, resultJ
 	s.storageMu.Lock()
 	defer s.storageMu.Unlock()
 
-	usage, err := s.repo.UserStorageUsage(task.UserID)
-	if err != nil {
-		return err
-	}
-	var register func(*repository.Repository) error
-	if _, team := model.TeamIDFromContentKey(task.UserID); team && task.Type == "canvas_text" {
-		asset, encoded, err := s.workspaceTextResultAsset(task, resultJSON)
-		if err != nil {
-			return err
-		}
-		if err := validateStructuredStorageQuotaWithPolicy(usage, "asset", true, int64(len(asset.PayloadJSON)), policy.Resource); err != nil {
-			return err
-		}
-		register = func(repo *repository.Repository) error { return repo.UpsertAsset(&asset) }
-		resultJSON = encoded
-	}
 	publicInputJSON := publicTaskInputJSON(task.InputJSON)
 	taskDelta := int64(len(resultJSON) + len(publicInputJSON) - len(task.ResultJSON) - len(task.InputJSON))
 
@@ -143,11 +193,42 @@ func (s *Service) saveTaskCompletionWithinStorageQuota(task *model.Task, resultJ
 	for index := range results {
 		taskDelta += int64(len(results[index].URL) + len(results[index].Payload))
 	}
+
+	usage, err := s.taskStorageUsageLocked(s.repo, task.UserID, taskDelta, policy.Resource)
+	if err != nil {
+		return err
+	}
+	var register func(*repository.Repository) error
+	if _, team := model.TeamIDFromContentKey(task.UserID); team && task.Type == "canvas_text" {
+		structuredUsage, structErr := s.repo.UserStructuredStorageUsage(task.UserID)
+		if structErr != nil {
+			return structErr
+		}
+		asset, encoded, err := s.workspaceTextResultAsset(task, resultJSON)
+		if err != nil {
+			return err
+		}
+		if err := validateStructuredStorageQuotaWithPolicy(structuredUsage, "asset", true, int64(len(asset.PayloadJSON)), policy.Resource); err != nil {
+			return err
+		}
+		register = func(repo *repository.Repository) error { return repo.UpsertAsset(&asset) }
+		resultJSON = encoded
+		taskDelta = int64(len(resultJSON) + len(publicInputJSON) - len(task.ResultJSON) - len(task.InputJSON))
+		for index := range results {
+			taskDelta += int64(len(results[index].URL) + len(results[index].Payload))
+		}
+	}
 	if err := validateTaskDataGrowthQuotaWithPolicy(usage, taskDelta, policy.Resource); err != nil {
 		return err
 	}
-	if err := validateStructuredStorageQuotaWithPolicy(usage, "canvas", false, structuredDelta, policy.Resource); err != nil {
-		return err
+	if structuredDelta > 0 {
+		structuredUsage, structErr := s.repo.UserStructuredStorageUsage(task.UserID)
+		if structErr != nil {
+			return structErr
+		}
+		if err := validateStructuredStorageQuotaWithPolicy(structuredUsage, "canvas", false, structuredDelta, policy.Resource); err != nil {
+			return err
+		}
 	}
 
 	expectedStatus := task.Status
@@ -192,6 +273,7 @@ func (s *Service) saveTaskCompletionWithinStorageQuota(task *model.Task, resultJ
 	if err := s.repo.SaveTaskCompletionWithRegistration(&completed, expectedStatus, results, register); err != nil {
 		return err
 	}
+	s.recordTaskStorageDeltaLocked(task.UserID, 0, taskDelta)
 	*task = completed
 	return nil
 }

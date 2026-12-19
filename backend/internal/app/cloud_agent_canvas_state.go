@@ -204,7 +204,7 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 			candidateNodes = append(candidateNodes, node)
 		}
 	}
-	limit := 320
+	limit := 160
 	if len(ids) > 0 || len(focus) > 0 {
 		limit = 16000
 	}
@@ -324,12 +324,19 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 				generation["taskStatus"] = "unavailable"
 				task, err := repo.TaskForUser(userID, taskID)
 				if err == nil && task.ProjectID == canvasID {
-					for key, value := range cloudAgentTaskDiagnostic(repo, task) {
-						generation[key] = value
+					if precise || task.Status != "succeeded" {
+						for key, value := range cloudAgentTaskDiagnostic(repo, task) {
+							generation[key] = value
+						}
+					} else {
+						generation["taskId"] = task.ID
+						generation["taskStatus"] = task.Status
 					}
 				}
 			}
-			item["generation"] = generation
+			if precise || len(generation) > 1 || generation["taskStatus"] != "not_submitted" {
+				item["generation"] = generation
+			}
 		}
 		if draftRunID := stringValue(meta["agentDraftRunId"]); draftRunID != "" && stringValue(meta["taskId"]) == "" && stringValue(meta["generationTaskId"]) == "" {
 			draft := map[string]any{"submitted": false, "requiresApproval": true, "ownerStatus": "unknown"}
@@ -351,10 +358,16 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 				// Provider references contain a storage key for task submission.
 				// The model only needs the verified public characteristics; never
 				// forward the provider payload or storage locator into the read tool.
-				item["asset"] = map[string]any{
-					"mimeType": ref["mimeType"], "bytes": ref["bytes"],
-					"width": ref["width"], "height": ref["height"],
-					"durationMs": ref["durationMs"], "inputKind": ref["inputKind"],
+				asset := map[string]any{}
+				for _, field := range []string{"mimeType", "bytes", "width", "height", "durationMs", "inputKind"} {
+					val := ref[field]
+					if val == nil || val == "" || val == 0 || val == int64(0) {
+						continue
+					}
+					asset[field] = val
+				}
+				if len(asset) > 0 {
+					item["asset"] = asset
 				}
 			}
 		}

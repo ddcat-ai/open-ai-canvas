@@ -1025,6 +1025,17 @@ func maxOutputTokens(payload map[string]any) int64 {
 			return value
 		}
 	}
+	if textOptions, ok := payload["textOptions"].(map[string]any); ok {
+		for _, key := range []string{"max_output_tokens", "max_tokens", "maxOutputTokens"} {
+			value, err := strconv.ParseInt(strings.TrimSpace(fmt.Sprint(textOptions[key])), 10, 64)
+			if err == nil && value > 0 {
+				if value > 131072 {
+					return 131072
+				}
+				return value
+			}
+		}
+	}
 	if config, ok := payload["config"].(map[string]any); ok {
 		return maxOutputTokens(config)
 	}

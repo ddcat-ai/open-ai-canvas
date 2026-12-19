@@ -38,7 +38,7 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 			if !cloudAgentVideoCatalogMatches(intent, m.CapabilitySpec.Operations, "") {
 				continue
 			}
-			items = append(items, map[string]any{"name": m.Name, "capability": m.Capability, "selection": map[string]any{"logicalModelId": m.ID}, "priceLabel": m.PriceLabel, "priceTiers": cloudAgentPriceTiersWithCredits(m.PriceTiers), "options": m.CapabilitySpec, "profiles": m.CapabilityProfiles, "defaults": m.DefaultOptions})
+			items = append(items, map[string]any{"name": m.Name, "capability": m.Capability, "selection": map[string]any{"logicalModelId": m.ID}, "priceLabel": m.PriceLabel, "priceTiers": cloudAgentPriceTiersWithCredits(m.PriceTiers), "options": compactAgentModelValue(m.CapabilitySpec), "profiles": compactAgentModelValue(m.CapabilityProfiles), "defaults": m.DefaultOptions})
 		}
 	}
 	for _, channel := range catalog.Channels {
@@ -50,7 +50,7 @@ func (s *Service) cloudAgentModelList(userID string, intent *ModelRequestIntent)
 						continue
 					}
 				}
-				items = append(items, map[string]any{"name": m.DisplayName, "capability": m.Capability, "selection": map[string]any{"channelId": channel.ID, "channelModelKey": m.ModelKey}, "priceLabel": m.PriceLabel, "priceTiers": cloudAgentChannelPriceTiersWithCredits(m.PriceTiers), "options": m.CapabilityConfig, "defaults": m.DefaultOptions})
+				items = append(items, map[string]any{"name": m.DisplayName, "capability": m.Capability, "selection": map[string]any{"channelId": channel.ID, "channelModelKey": m.ModelKey}, "priceLabel": m.PriceLabel, "priceTiers": cloudAgentChannelPriceTiersWithCredits(m.PriceTiers), "options": compactAgentModelValue(m.CapabilityConfig), "defaults": m.DefaultOptions})
 			}
 		}
 	}
@@ -95,6 +95,72 @@ func cloudAgentChannelPriceTiersWithCredits(tiers []PublicChannelModelPriceTier)
 		result[i].CacheWriteTokenPriceCredits = formatCreditAmount(result[i].CacheWriteTokenPriceMicrocredits)
 	}
 	return result
+}
+
+// compactAgentModelValue 裁掉 model_list 中每个模型几十条冗余的 presets、未开启项和空值，
+// 保留 Agent 选模与传参所需的真实能力取值，避免 70+ 模型时撑爆事件上限和上下文预算。
+func compactAgentModelValue(raw any) any {
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return raw
+	}
+	var decoded any
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		return raw
+	}
+	compacted, ok := compactAgentModelNode(decoded, "")
+	if !ok {
+		return map[string]any{}
+	}
+	return compacted
+}
+
+func compactAgentModelNode(value any, key string) (any, bool) {
+	switch typed := value.(type) {
+	case nil:
+		return nil, false
+	case string:
+		if strings.TrimSpace(typed) == "" {
+			return nil, false
+		}
+		return typed, true
+	case []any:
+		if len(typed) == 0 {
+			return nil, false
+		}
+		if key == "presets" || key == "sizePresets" {
+			return nil, false
+		}
+		out := make([]any, 0, len(typed))
+		for _, item := range typed {
+			if next, ok := compactAgentModelNode(item, ""); ok {
+				out = append(out, next)
+			}
+		}
+		if len(out) == 0 {
+			return nil, false
+		}
+		return out, true
+	case map[string]any:
+		if supported, exists := typed["supported"].(bool); exists && !supported {
+			return nil, false
+		}
+		out := make(map[string]any, len(typed))
+		for k, v := range typed {
+			if k == "presets" || k == "sizePresets" || k == "description" {
+				continue
+			}
+			if next, ok := compactAgentModelNode(v, k); ok {
+				out[k] = next
+			}
+		}
+		if len(out) == 0 {
+			return nil, false
+		}
+		return out, true
+	default:
+		return typed, true
+	}
 }
 
 // Resolve actual canvas resources before filtering the shared catalog. Counts

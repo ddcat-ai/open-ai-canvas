@@ -138,6 +138,9 @@ func cloudAgentUserFailureMessage(runID string, cause error) string {
 	if cause == nil {
 		return "Agent 执行中断，请重新发送消息"
 	}
+	if strings.Contains(strings.ToLower(cause.Error()), "step budget exhausted") {
+		return errCloudAgentStepBudgetExhausted.Message
+	}
 	var appErr *AppError
 	if errors.As(cause, &appErr) && appErr != nil && cloudAgentReadableMessage(appErr.Message) {
 		return strings.TrimSpace(appErr.Message)

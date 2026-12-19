@@ -128,6 +128,29 @@ func (r *Repository) UserStorageUsage(userID string) (UserStorageUsage, error) {
 	return usage, err
 }
 
+// UserTaskStorageUsage reads only task-related counts and bytes used by task
+// creation and completion quotas. Keeping assets, canvases, agent/MCP blobs
+// out of this hot path avoids scanning unrelated tables on every Agent step.
+func (r *Repository) UserTaskStorageUsage(userID string) (UserStorageUsage, error) {
+	var usage UserStorageUsage
+	query := `
+		SELECT
+			(SELECT COUNT(*) FROM tasks WHERE user_id = ?) AS task_count,
+			(SELECT COALESCE(SUM(length(CAST(COALESCE(prompt, '') AS BLOB)) + length(CAST(COALESCE(input_json, '') AS BLOB)) + length(CAST(COALESCE(result_json, '') AS BLOB)) + length(CAST(COALESCE(media_recovery_json, '') AS BLOB)) + length(CAST(COALESCE(text_draft, '') AS BLOB)) + length(CAST(COALESCE(error, '') AS BLOB))), 0) FROM tasks WHERE user_id = ?)
+			+ (SELECT COALESCE(SUM(length(CAST(COALESCE(message, '') AS BLOB)) + length(CAST(COALESCE(payload, '') AS BLOB))), 0) FROM task_logs WHERE user_id = ?)
+			+ (SELECT COALESCE(SUM(length(CAST(COALESCE(url, '') AS BLOB)) + length(CAST(COALESCE(payload, '') AS BLOB))), 0) FROM results WHERE user_id = ?)
+			+ (SELECT COALESCE(SUM(byte_count), 0) FROM task_text_delta WHERE user_id = ?)
+			+ (SELECT COALESCE(SUM(length(CAST(COALESCE(path, '') AS BLOB)) + length(CAST(COALESCE(model, '') AS BLOB)) + length(CAST(COALESCE(provider_request_id, '') AS BLOB)) + length(CAST(COALESCE(error_code, '') AS BLOB)) + length(CAST(COALESCE(error, '') AS BLOB)) + length(CAST(COALESCE(upstream_url, '') AS BLOB)) + length(CAST(COALESCE(request_body, '') AS BLOB)) + length(CAST(COALESCE(response_body, '') AS BLOB)) + length(CAST(COALESCE(generation_content_json, '') AS BLOB))
+				+ length(CAST(COALESCE(protocol_plugin_id, '') AS BLOB)) + length(CAST(COALESCE(protocol_plugin_name, '') AS BLOB)) + length(CAST(COALESCE(protocol_plugin_version, '') AS BLOB)) + length(CAST(COALESCE(protocol_provider_id, '') AS BLOB))), 0) FROM api_call_logs WHERE user_id = ?) AS task_bytes
+	`
+	if r.Dialect() == "postgres" {
+		query = strings.ReplaceAll(query, "length(CAST(COALESCE(", "octet_length(COALESCE(")
+		query = strings.ReplaceAll(query, ", '') AS BLOB))", ", ''))")
+	}
+	err := r.db.Raw(query, userID, userID, userID, userID, userID, userID).Scan(&usage).Error
+	return usage, err
+}
+
 // UserStructuredStorageUsage reads only the counters and payload bytes used by
 // asset/canvas structured-data quotas. Keeping task and API-log accounting out of
 // this path avoids scanning unrelated large history rows on every canvas write.

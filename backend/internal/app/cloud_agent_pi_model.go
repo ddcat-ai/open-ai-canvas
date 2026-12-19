@@ -178,6 +178,9 @@ const cloudAgentModelStepRetries = 3
 // errCloudAgentAwaitingApproval 运行正在等用户审批，本步模型请求被拒绝（未入队、未计费）。
 var errCloudAgentAwaitingApproval = errors.New("run is waiting for approval")
 
+// errCloudAgentStepBudgetExhausted 步数达到上限时的用户可读错误，不再被包装成内部故障中断。
+var errCloudAgentStepBudgetExhausted = BadAuthRequest("本轮已达到单轮步数上限；已完成的画布修改与生成任务均已保留，请发送“继续”接着处理剩余步骤")
+
 type cloudAgentTruncatedArgumentsError struct {
 	error
 	context cloudAgentRuntimeContext
@@ -230,9 +233,9 @@ func (s *Service) runCloudAgentModelStep(ctx context.Context, userID, runID stri
 		}
 		if cloudAgentStepBudgetExhausted(&state) {
 			// 最终回答之后的插话续步会在这里撞上限；若确实停在最终回答边界，
-			// 按完成收尾而不是把整轮判失败（见 settleCloudAgentPiFinalAnswer）。
+			// 按完成收尾；其余情况返回明确可读提示，不伪装成内部异常中断。
 			s.settleCloudAgentPiFinalAnswer(userID, runID)
-			return nil, false, fmt.Errorf("step budget exhausted")
+			return nil, false, errCloudAgentStepBudgetExhausted
 		}
 		if state.StepLimits, err = s.cloudAgentStepLimits(); err != nil {
 			return nil, false, err

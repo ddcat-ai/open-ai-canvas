@@ -85,6 +85,28 @@ func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *c
 	req.admission = &taskAdmission{ID: cloudAgentID(run.UserID, fmt.Sprintf("%s:task:%d", run.ID, len(state.TaskIDs))), MaxCharge: remaining, AgentRunID: run.ID, GenerationID: generationID, ApprovalID: approvalID}
 	req.creationPrepare = prepare
 	task, err := s.CreateTask(run.UserID, req)
+	// Token 计费的模型步若仅因保守预估的 maxOutputTokens（如 16k）超出剩余积分被拒，
+	// 逐档收紧本步 maxOutputTokens 适配剩余预算，避免已执行完任务的收尾回复被误杀。
+	if err != nil && media == nil && req.Operation == cloudAgentStepOperation && strings.Contains(err.Error(), "超过本轮 Agent 积分上限") {
+		currentMax := maxOutputTokens(req.Input)
+		for _, capped := range []int64{4096, 2048, 1024, 512} {
+			if currentMax > 0 && capped >= currentMax {
+				continue
+			}
+			textOptions, _ := req.Input["textOptions"].(map[string]any)
+			if textOptions == nil {
+				textOptions = map[string]any{}
+				req.Input["textOptions"] = textOptions
+			}
+			textOptions["maxOutputTokens"] = capped
+			prepare = &creationTaskPreparation{}
+			req.creationPrepare = prepare
+			task, err = s.CreateTask(run.UserID, req)
+			if err == nil || !strings.Contains(err.Error(), "超过本轮 Agent 积分上限") {
+				break
+			}
+		}
+	}
 	if err != nil {
 		if media != nil {
 			return s.cloudAgentMediaError(run, state, "admission", false, false, err)
@@ -153,7 +175,7 @@ func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *c
 				return err
 			}
 		}
-		if err := createTaskWithStorageQuotaRepository(repo, task, prepare.Order, policy); err != nil {
+		if err := s.createTaskWithStorageQuotaLocked(repo, task, prepare.Order, policy); err != nil {
 			return err
 		}
 		if media != nil && prepared != nil {
