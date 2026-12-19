@@ -59,8 +59,8 @@
     line-height: 22px;
 }
 .team-role-pill.is-owner {
-    background: color-mix(in srgb, var(--workspace-accent) 12%, var(--user-surface));
-    color: var(--workspace-accent);
+    background: color-mix(in srgb, #6366f1 13%, var(--user-surface));
+    color: color-mix(in srgb, #4f46e5 78%, var(--user-ink));
 }
 .team-group-list {
     display: flex;
@@ -119,7 +119,7 @@
 .team-stat-label svg {
     width: 16px;
     height: 16px;
-    color: var(--user-ink-muted);
+    color: color-mix(in srgb, #6366f1 70%, var(--user-ink-soft));
 }
 .team-stat-value {
     display: block;
@@ -153,36 +153,31 @@
 }
 
 :root:not([data-skin="longying-ink"]) .team-space-head .space-directory-icon {
-    border-color: var(--user-border);
-    background: var(--user-surface-muted);
-    color: var(--user-ink);
+    border-color: color-mix(in srgb, #818cf8 30%, var(--user-border));
+    background: color-mix(in srgb, #5b7fe8 13%, var(--user-surface));
+    color: color-mix(in srgb, #2563eb 72%, var(--user-ink));
 }
 :root:not([data-skin="longying-ink"]) .team-role-pill.is-owner {
-    background: color-mix(in srgb, var(--workspace-accent) 12%, var(--user-surface));
-    color: var(--workspace-accent);
-}
-html.dark:not([data-skin="longying-ink"]) .team-role-pill.is-owner {
-    color: var(--user-ink);
+    background: color-mix(in srgb, #6366f1 13%, var(--user-surface));
+    color: color-mix(in srgb, #4f46e5 78%, var(--user-ink));
 }
 :root:not([data-skin="longying-ink"]) .team-stat-label svg {
-    color: var(--user-ink-muted);
+    color: color-mix(in srgb, #6366f1 70%, var(--user-ink-soft));
 }
 
 :root:not([data-skin="longying-ink"]) .teams-page .teams-studio-band {
     margin-bottom: var(--space-5);
 }
 :root:not([data-skin="longying-ink"]) .teams-page .team-space-card {
-    min-height: 132px;
-    padding: 12px 14px 14px;
-    border: 1px solid var(--user-border);
-    border-radius: var(--r-lg);
-    background: var(--user-surface);
-    box-shadow: none;
+    min-height: 156px;
+    padding: var(--space-3);
+    background: color-mix(in srgb, var(--user-surface) 74%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
 }
 :root:not([data-skin="longying-ink"]) .teams-page .team-space-card:hover,
 :root:not([data-skin="longying-ink"]) .teams-page .team-space-card:focus-within {
-    background: var(--user-card-hover);
-    border-color: color-mix(in srgb, var(--user-ink) 20%, var(--user-border));
+    background: color-mix(in srgb, var(--user-card-hover) 88%, transparent);
 }
 :root:not([data-skin="longying-ink"]) .teams-page .team-group-list {
     margin-top: var(--space-3);
@@ -190,7 +185,7 @@ html.dark:not([data-skin="longying-ink"]) .team-role-pill.is-owner {
 }
 :root:not([data-skin="longying-ink"]) .teams-page .team-group-link {
     min-height: 36px;
-    background: transparent;
+    background: color-mix(in srgb, var(--user-surface-muted) 44%, transparent);
 }
 :root:not([data-skin="longying-ink"]) .teams-page .team-group-link:hover {
     background: color-mix(in srgb, var(--user-surface-muted) 82%, transparent);
