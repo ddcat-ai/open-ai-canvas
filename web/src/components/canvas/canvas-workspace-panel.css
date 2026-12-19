@@ -82,7 +82,7 @@
     left: var(--canvas-workspace-inset);
 }
 .canvas-workspace-corner {
-    --canvas-workspace-material: color-mix(in srgb, var(--canvas-workspace-base) 86%, transparent);
+    --canvas-workspace-material: var(--canvas-workspace-base);
     position: absolute;
     z-index: 2;
     inset: max(var(--canvas-workspace-edge), env(safe-area-inset-top)) max(var(--canvas-workspace-edge), env(safe-area-inset-right)) max(var(--canvas-workspace-edge), env(safe-area-inset-bottom)) var(--canvas-workspace-left);
@@ -101,8 +101,9 @@
     background: var(--canvas-workspace-material);
     border: var(--stroke-1) solid var(--canvas-workspace-outline);
     border-radius: var(--r-2xl);
-    -webkit-backdrop-filter: blur(22px) saturate(140%);
-    backdrop-filter: blur(22px) saturate(140%);
+}
+.canvas-workspace-corner:not(.is-expanded) > :is(.canvas-topbar-project-cluster, .canvas-workspace-shell) {
+    box-shadow: var(--shadow-sm);
 }
 .canvas-workspace-corner > .canvas-topbar-project-cluster {
     position: relative;
@@ -128,6 +129,16 @@
     width: min(100%, var(--canvas-workspace-open-width));
     border-top: 0;
     border-radius: 0 0 var(--r-2xl) var(--r-2xl);
+}
+@media (min-width: 768px) {
+    .canvas-workspace-corner:not(.is-expanded) > .canvas-workspace-shell {
+        position: absolute;
+        inset-block: 0;
+        left: 0;
+        height: fit-content;
+        max-height: 100%;
+        margin-block: auto;
+    }
 }
 @container (max-width: 48rem) {
     .canvas-workspace-corner.is-expanded > .canvas-workspace-shell {
@@ -212,7 +223,7 @@
     line-height: 1;
     font-weight: 500;
     text-align: center;
-    color: color-mix(in srgb, currentColor 64%, transparent);
+    color: color-mix(in srgb, currentColor 86%, transparent);
     transition:
         background-color var(--motion-instant) ease-out,
         color var(--motion-instant) ease-out;
@@ -242,7 +253,7 @@
 }
 .canvas-workspace-rail .canvas-workspace-rail-button:hover {
     background: var(--dock-command-hover);
-    color: inherit;
+    color: var(--dock-command-active-text);
 }
 .canvas-workspace-rail .canvas-workspace-rail-button[aria-pressed="true"] {
     background: var(--dock-command-active);
@@ -255,6 +266,11 @@
 .canvas-workspace-rail :focus-visible[data-input-modality="keyboard"] {
     outline: 1px solid var(--dock-command-active-text);
     outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .canvas-workspace-shell > aside {
+        animation: workspace-state-enter var(--motion-dur-base-calc) var(--motion-ease-out);
+    }
 }
 @media (max-width: 767px) {
     .canvas-main-with-workspace {

@@ -173,7 +173,9 @@ export function ErrorContent({ node, theme, onRetry, onReloadResource, onOpenTas
                     {view.description}
                 </span>
             </span>
-            {view.kind === "uncertain" || view.kind === "moderation" ? null : (
+            {view.kind === "uncertain" || view.kind === "moderation" ? (
+                <TaskDetailButton node={node} onOpenTaskDetails={onOpenTaskDetails} />
+            ) : (
                 <span className="canvas-gen-actions">
                     {view.kind === "recover-media" ? (
                         <button {...actionProps} className="canvas-gen-action is-primary" onClick={runAction(onRetry)}>
@@ -197,9 +199,9 @@ export function ErrorContent({ node, theme, onRetry, onReloadResource, onOpenTas
                             {node.metadata?.isBatchRoot ? "重新生成失败项" : "重新生成"}
                         </button>
                     )}
+                    <TaskDetailButton node={node} onOpenTaskDetails={onOpenTaskDetails} />
                 </span>
             )}
-            <TaskDetailButton node={node} onOpenTaskDetails={onOpenTaskDetails} />
         </div>
     );
 }

@@ -21,6 +21,7 @@ import { resolveVideoMediaUrl } from "@/services/file-storage";
 import { hydrateCanvasVideoPreview } from "@/services/canvas-video-preview";
 import { type CanvasTheme } from "@/lib/canvas-theme";
 import { fitImageMaterialNodeSize, fitImageNodeSize, fitVideoNodeToSource } from "@/lib/canvas/canvas-node-size";
+import { CANVAS_BATCH_PREVIEW_LIMIT } from "@/lib/canvas/canvas-node-lod";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { isCanvasImageActive, prepareCanvasImage, subscribeCanvasImageActivity } from "@/services/canvas-image-loader";
 import { useCachedResourceUrl } from "@/hooks/use-cached-resource-url";
@@ -906,17 +907,16 @@ export function BatchFrame({
         >
             {isBatchRoot ? (
                 <div className="pointer-events-none absolute inset-0 overflow-visible">
-                    {Array.from({ length: Math.min(batchCount - 1, 5) }).map((_, index) => (
+                    {Array.from({ length: Math.min(batchCount - 1, CANVAS_BATCH_PREVIEW_LIMIT) }).map((_, index) => (
                         <div
                             key={index}
-                            className="absolute rounded-[var(--r-lg)] transition-[transform,opacity] duration-200"
+                            className="absolute overflow-hidden rounded-[var(--node-radius)] motion-safe:transition-[transform,opacity] duration-200"
                             style={{
                                 inset: 0,
                                 background: theme.node.panel,
                                 boxShadow: `inset 0 0 0 1px ${theme.node.stroke}`,
                                 opacity: batchExpanded && !batchOpening ? 0.34 : 1,
-                                transform:
-                                    batchOpening || batchRecovering ? `translate(${54 + index * 22}px, ${20 + index * 12}px) rotate(${8 + index * 5}deg) scale(.98)` : `translate(${34 + index * 18}px, ${14 + index * 10}px) rotate(${6 + index * 4}deg)`,
+                                transform: batchOpening || batchRecovering ? `translate(${34 + index * 14}px, ${14 + index * 8}px) rotate(${6 + index * 4}deg)` : `translate(${2.4 * (index + 1)}%, ${3 * (index + 1)}%) rotate(${2 * (index + 1)}deg)`,
                                 zIndex: -index - 1,
                             }}
                         >

@@ -6,6 +6,7 @@ import type { MenuProps } from "antd";
 import { Camera, Check, ChevronDown, ChevronRight, Ellipsis, Palette, Plus, SlidersHorizontal, Wrench } from "lucide-react";
 
 import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
+import { CANVAS_THUMBNAIL_WIDTH } from "@/lib/canvas/canvas-node-lod";
 import { avoidCanvasNodePanels, canvasNodePanelBounds, canvasOverlayBounds, canvasToolbarLayoutLevel, observeCanvasOverlayBounds, subscribeCanvasNodePanelBounds } from "@/lib/canvas/canvas-overlay-layout";
 import { ASSET_ASSIGNABLE_CATEGORY_OPTIONS } from "@/lib/asset-category";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -31,8 +32,9 @@ type CanvasNodeToolbarProps = {
     node: CanvasNodeData | null;
     viewport: ViewportTransform;
     containerRef: RefObject<HTMLDivElement | null>;
-    onKeep: (nodeId: string) => void;
-    onLeave: () => void;
+    /** 只读画布按悬停显示，编辑画布由单选状态控制。 */
+    onKeep?: (nodeId: string) => void;
+    onLeave?: () => void;
     onInfo: (node: CanvasNodeData) => void;
     onEditText: (node: CanvasNodeData) => void;
     onDecreaseFont: (node: CanvasNodeData) => void;
@@ -164,7 +166,11 @@ export function CanvasNodeToolbar({
 }: CanvasNodeToolbarProps) {
     const [openMenuId, setOpenMenuId] = useState<string | null>(null);
     const [containerWidth, setContainerWidth] = useState(1000);
-    const [layoutLevel, setLayoutLevel] = useState(0);
+    // 小图即使在宽屏上也只展开常用工具，按提交后的缩放比例切档。
+    const imageWidth = node?.type === CanvasNodeType.Image ? node.width * viewport.k : Infinity;
+    const minimumLevel = imageWidth < CANVAS_THUMBNAIL_WIDTH ? 2 : imageWidth < 320 ? 1 : 0;
+    const [fitLevel, setFitLevel] = useState(0);
+    const layoutLevel = Math.max(minimumLevel, fitLevel);
     const measuredToolbarWidths = useRef<number[]>([0, 0, 0]);
     const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null);
     const toolbarRef = useRef<HTMLDivElement>(null);
@@ -179,10 +185,10 @@ export function CanvasNodeToolbar({
         setOpenMenuId(null);
     }, [node?.id]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         measuredToolbarWidths.current = [0, 0, 0];
-        setLayoutLevel(0);
-    }, [node?.id, workspaceMode]);
+        setFitLevel(0);
+    }, [node?.id, workspaceMode, minimumLevel]);
 
     useLayoutEffect(() => {
         const container = containerRef.current;
@@ -243,7 +249,8 @@ export function CanvasNodeToolbar({
             const dock = toolbarRef.current?.firstElementChild as HTMLElement | null;
             if (dock) {
                 measuredToolbarWidths.current[layoutLevel] = dock.scrollWidth;
-                setLayoutLevel(canvasToolbarLayoutLevel(availableWidth, measuredToolbarWidths.current, layoutLevel));
+                const widths = measuredToolbarWidths.current;
+                setFitLevel(widths[minimumLevel] ? canvasToolbarLayoutLevel(availableWidth, widths, layoutLevel) : minimumLevel);
             }
             setContainerWidth(availableWidth);
             scheduleUpdate();
@@ -275,7 +282,7 @@ export function CanvasNodeToolbar({
             unsubscribeDrag();
             window.removeEventListener("resize", measure);
         };
-    }, [anchor === null, containerRef, layoutLevel, node, resizeMotion, viewport.k, viewport.x, viewport.y]);
+    }, [anchor === null, containerRef, layoutLevel, minimumLevel, node, resizeMotion, viewport.k, viewport.x, viewport.y]);
 
     if (!node || !anchor) return null;
 
@@ -414,8 +421,8 @@ export function CanvasNodeToolbar({
     const processMenuLabel = compact ? "工具" : isVideo ? "视频工具" : isImage ? "图片工具" : isAudio ? "音频处理" : "文本调整";
     const handleMenuOpenChange = (menuId: string, open: boolean) => {
         setOpenMenuId((current) => (open ? menuId : current === menuId ? null : current));
-        if (open) onKeep(node.id);
-        else if (!toolbarRef.current?.contains(document.activeElement)) onLeave();
+        if (open) onKeep?.(node.id);
+        else if (!toolbarRef.current?.contains(document.activeElement)) onLeave?.();
     };
     const dockStyle = canvasDockStyle(theme, theme.node.text);
 
@@ -425,25 +432,20 @@ export function CanvasNodeToolbar({
             data-popover-anchor-container
             className="canvas-node-toolbar absolute z-[var(--z-node-toolbar)] -translate-x-1/2 -translate-y-full"
             style={{ left: 0, top: 0, transform: `translate3d(${anchor.left}px, ${anchor.top}px, 0)`, width: "max-content", maxWidth: containerWidth, color: theme.node.text }}
-            onMouseEnter={() => onKeep(node.id)}
+            onMouseEnter={() => onKeep?.(node.id)}
             onMouseLeave={() => {
-                if (!openMenuId) onLeave();
+                if (!openMenuId) onLeave?.();
             }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
             data-canvas-no-zoom
             onKeyDown={(event) => event.stopPropagation()}
-            onFocus={() => onKeep(node.id)}
+            onFocus={() => onKeep?.(node.id)}
             onBlur={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget) && !openMenuId) onLeave();
+                if (!event.currentTarget.contains(event.relatedTarget) && !openMenuId) onLeave?.();
             }}
         >
-            <div
-                role="toolbar"
-                aria-label="节点快捷工具"
-                className="canvas-node-toolbar-dock flex h-11 max-w-full items-center gap-0.5 overflow-visible rounded-[var(--dock-radius-tight)] border px-2 backdrop-blur-2xl"
-                style={{ ...dockStyle, borderColor: "color-mix(in srgb, currentColor 8%, transparent)" }}
-            >
+            <div role="toolbar" aria-label="节点快捷工具" className="canvas-node-toolbar-dock flex h-11 max-w-full items-center gap-0.5 overflow-visible rounded-[var(--dock-radius-tight)] border px-2" style={dockStyle}>
                 {primaryTools.map((tool) => (
                     <NodeDockToolButton key={tool.id} tool={tool} iconOnly={narrow} />
                 ))}

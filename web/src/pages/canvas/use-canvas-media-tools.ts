@@ -107,7 +107,6 @@ type UseCanvasMediaToolsOptions = {
     setDialogNodeId: Dispatch<SetStateAction<string | null>>;
     setContextMenu: Dispatch<SetStateAction<ContextMenuState | null>>;
     setHoveredNodeId: Dispatch<SetStateAction<string | null>>;
-    setToolbarNodeId: Dispatch<SetStateAction<string | null>>;
     setRunningNodeId: Dispatch<SetStateAction<string | null>>;
     startUploadStatus: StartCanvasUploadStatus;
     startGenerationRequest: (targetNodeId: string, originNodeId: string, runningId?: string, controller?: AbortController) => AbortController;
@@ -134,7 +133,6 @@ export function useCanvasMediaTools({
     setDialogNodeId,
     setContextMenu,
     setHoveredNodeId,
-    setToolbarNodeId,
     setRunningNodeId,
     startUploadStatus,
     startGenerationRequest,
@@ -257,14 +255,13 @@ export function useCanvasMediaTools({
             const child = createPortraitTextureNode(node, nanoid());
             child.metadata = { ...child.metadata, portraitTexture: portraitTextureSettings };
             setHoveredNodeId(null);
-            setToolbarNodeId(null);
             setNodes((current) => [...current, child]);
             setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: child.id }]);
             setSelectedNodeIds(new Set([child.id]));
             setSelectedConnectionId(null);
             setDialogNodeId(child.id);
         },
-        [message, setConnections, setDialogNodeId, setHoveredNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds, setToolbarNodeId],
+        [message, setConnections, setDialogNodeId, setHoveredNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
     );
 
     const cropImageNode = useCallback(
@@ -359,10 +356,9 @@ export function useCanvasMediaTools({
             }
             if (extractingVideoFramesNodeIdRef.current) return;
             setHoveredNodeId(null);
-            setToolbarNodeId(null);
             setFrameDialogNodeId(node.id);
         },
-        [message, setHoveredNodeId, setToolbarNodeId],
+        [message, setHoveredNodeId],
     );
 
     const closeFrameDialog = useCallback(() => {
@@ -432,11 +428,10 @@ export function useCanvasMediaTools({
             }
             if (segmentRunningRef.current) return;
             setHoveredNodeId(null);
-            setToolbarNodeId(null);
             setSegmentDialogNodeId(node.id);
             setSegmentDialogMode("audio");
         },
-        [message, setHoveredNodeId, setToolbarNodeId],
+        [message, setHoveredNodeId],
     );
 
     const openVideoSegmentExtractor = useCallback(
@@ -447,11 +442,10 @@ export function useCanvasMediaTools({
             }
             if (segmentRunningRef.current) return;
             setHoveredNodeId(null);
-            setToolbarNodeId(null);
             setSegmentDialogNodeId(node.id);
             setSegmentDialogMode("video");
         },
-        [message, setHoveredNodeId, setToolbarNodeId],
+        [message, setHoveredNodeId],
     );
 
     const closeSegmentDialog = useCallback(() => {
@@ -1848,14 +1842,13 @@ export function useCanvasMediaTools({
             }
             const child = createNineGridNode(node, nanoid(), toolId, label, "nine_grid", icon);
             setHoveredNodeId(null);
-            setToolbarNodeId(null);
             setNodes((current) => [...current, child]);
             setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: child.id }]);
             setSelectedNodeIds(new Set([child.id]));
             setSelectedConnectionId(null);
             setDialogNodeId(child.id);
         },
-        [message, setConnections, setDialogNodeId, setHoveredNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds, setToolbarNodeId],
+        [message, setConnections, setDialogNodeId, setHoveredNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
     );
 
     const generateLightingNode = useCallback(
@@ -2030,10 +2023,9 @@ export function useCanvasMediaTools({
                 return;
             }
             setHoveredNodeId(null);
-            setToolbarNodeId(null);
             setVideoProcessingDialog({ nodeId: node.id, operation });
         },
-        [effectiveConfig, message, setHoveredNodeId, setToolbarNodeId],
+        [effectiveConfig, message, setHoveredNodeId],
     );
 
     // 确认处理后才创建结果节点、连线与任务，统一结果回写保留原视频。

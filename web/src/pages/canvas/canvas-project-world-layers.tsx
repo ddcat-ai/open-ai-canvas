@@ -16,7 +16,7 @@ import { batchCellAnchor, BATCH_COLUMN_HEADER_HEIGHT, BATCH_TABLE_HEADER_HEIGHT,
 import { sortCanvasNodesByStackOrder, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { isFrameNode } from "@/lib/canvas/canvas-frame";
-import type { CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
+import { CANVAS_BATCH_PREVIEW_LIMIT, type CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
 import type { CanvasSpatialBounds } from "@/lib/canvas/canvas-spatial-index";
 import { useCanvasProgressiveNodeMount } from "./use-canvas-progressive-node-mount";
 import type { CanvasDisplayConnection, CanvasFolderStyle, CanvasFolderTheme, CanvasNodeData, Position, SelectionBox } from "@/types/canvas";
@@ -127,11 +127,13 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
             visibleNodes
                 .filter((node) => node.metadata?.isBatchRoot)
                 .map((node): [string, CanvasNodeData[]] => {
-                    const children = (node.metadata?.batchChildIds || [])
-                        .filter((id) => id !== node.metadata?.primaryImageId)
-                        .map((id) => props.nodeById.get(id))
-                        .filter((child): child is CanvasNodeData => Boolean(child && child.metadata?.batchRootId === node.id))
-                        .slice(0, 5);
+                    const children: CanvasNodeData[] = [];
+                    for (const id of node.metadata?.batchChildIds || []) {
+                        if (id === node.metadata?.primaryImageId) continue;
+                        const child = props.nodeById.get(id);
+                        if (child?.metadata?.batchRootId === node.id) children.push(child);
+                        if (children.length === CANVAS_BATCH_PREVIEW_LIMIT) break;
+                    }
                     // 子图对象未变时沿用旧数组，避免挂载/视口变化让所有批次封面重渲染。
                     const current = previous.get(node.id);
                     return [node.id, current && current.length === children.length && children.every((child, index) => child === current[index]) ? current : children];

@@ -90,7 +90,6 @@ test("opening and cancelling create nothing; confirming creates one connected re
             setDialogNodeId: () => {},
             setContextMenu: () => {},
             setHoveredNodeId: () => {},
-            setToolbarNodeId: () => {},
             setRunningNodeId: () => {},
             startUploadStatus: () => () => {},
             startGenerationRequest: () => new AbortController(),

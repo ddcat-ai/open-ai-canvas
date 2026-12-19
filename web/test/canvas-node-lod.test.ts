@@ -1,8 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { canvasOverviewMode, resolveCanvasNodeLOD } from "../src/lib/canvas/canvas-node-lod";
+import { canvasOverviewMode, compactCanvasImage, resolveCanvasNodeLOD } from "../src/lib/canvas/canvas-node-lod";
+import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
 
 describe("canvas overview rendering", () => {
+    test("小图按屏幕宽度简化，选中后仍挂载完整控件", () => {
+        const image: CanvasNodeData = { id: "image", type: CanvasNodeType.Image, title: "分镜", position: { x: 0, y: 0 }, width: 256, height: 144, metadata: { storageKey: "image.webp" } };
+        const compact = compactCanvasImage(image, 0.44);
+        expect(compact).toBe(true);
+        expect(compactCanvasImage(image, 0.5)).toBe(false);
+        expect(resolveCanvasNodeLOD(compact, true, true, false)).toBe("preview");
+        expect(resolveCanvasNodeLOD(compact, true, true, true)).toBe("full");
+        expect(compactCanvasImage({ ...image, type: CanvasNodeType.Video }, 0.44)).toBe(false);
+        expect(compactCanvasImage({ ...image, metadata: {} }, 0.44)).toBe(false);
+        for (const state of [{ status: "loading" }, { status: "error" }, { isBatchRoot: true }, { imageLayer: { groupId: "group", outputIndex: 0 } }, { fileUpload: "uploading" }] as const) {
+            expect(compactCanvasImage({ ...image, metadata: { content: "image.webp", ...state } }, 0.44)).toBe(false);
+        }
+    });
+
     test("uses hysteresis without retaining full editors at 5%", () => {
         expect(canvasOverviewMode(0.05, false)).toBe(true);
         expect(canvasOverviewMode(0.24, false)).toBe(false);

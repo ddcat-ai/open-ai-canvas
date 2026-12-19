@@ -37,7 +37,6 @@ type UseCanvasViewportControllerOptions = {
     setSelectedConnectionId: Dispatch<SetStateAction<string | null>>;
     setContextMenu: Dispatch<SetStateAction<ContextMenuState | null>>;
     setDialogNodeId: Dispatch<SetStateAction<string | null>>;
-    setToolbarNodeId: Dispatch<SetStateAction<string | null>>;
 };
 
 export function useCanvasViewportController({
@@ -53,7 +52,6 @@ export function useCanvasViewportController({
     setSelectedConnectionId,
     setContextMenu,
     setDialogNodeId,
-    setToolbarNodeId,
 }: UseCanvasViewportControllerOptions) {
     const commitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -155,7 +153,6 @@ export function useCanvasViewportController({
             setSelectedConnectionId(null);
             setContextMenu(null);
             setDialogNodeId(null);
-            setToolbarNodeId(null);
         }
         const anchor = { x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 };
         transitionViewportTo(target, {
@@ -238,10 +235,9 @@ export function useCanvasViewportController({
             setSelectedNodeIds(new Set());
             setSelectedConnectionId(null);
             setDialogNodeId(null);
-            setToolbarNodeId(null);
             setContextMenu({ type: "canvas", x: event.clientX, y: event.clientY, position: screenToCanvas(event.clientX, event.clientY), createOpen: true });
         },
-        [screenToCanvas, setContextMenu, setDialogNodeId, setSelectedConnectionId, setSelectedNodeIds, setToolbarNodeId],
+        [screenToCanvas, setContextMenu, setDialogNodeId, setSelectedConnectionId, setSelectedNodeIds],
     );
 
     const selectFocusedNode = useCallback(
@@ -263,9 +259,8 @@ export function useCanvasViewportController({
             transitionViewportTo({ x: size.width / 2 - (node.position.x + node.width / 2) * scale, y: size.height / 2 - (node.position.y + node.height / 2) * scale, k: scale });
             selectFocusedNode(node.id);
             setDialogNodeId(null);
-            setToolbarNodeId(node.id);
         },
-        [nodesRef, selectFocusedNode, setDialogNodeId, setToolbarNodeId, size.height, size.width, transitionViewportTo, viewportRef],
+        [nodesRef, selectFocusedNode, setDialogNodeId, size.height, size.width, transitionViewportTo, viewportRef],
     );
 
     const focusCanvasNode = useCallback(

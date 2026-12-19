@@ -106,7 +106,6 @@ test("returning from canvas reference mode centers the target at the current 42 
             setDialogNodeId: (next) => {
                 openedNodeId = typeof next === "function" ? next(openedNodeId) : next;
             },
-            setToolbarNodeId: noop,
         });
         return <CanvasReferencePickerBar onReturn={() => focusCanvasNode(node.id, { preserveScale: true })} onClose={noop} />;
     }

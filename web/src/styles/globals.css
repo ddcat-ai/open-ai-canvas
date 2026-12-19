@@ -2247,14 +2247,12 @@
     }
 
     .canvas-topbar > .canvas-topbar-cluster {
-        border: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+        --dock-border: var(--cn-stroke);
+        --dock-shadow: var(--shadow-sm);
+        border: var(--stroke-1) solid var(--dock-border);
         border-radius: var(--r-2xl);
-        background: color-mix(in srgb, var(--dock-surface) 72%, transparent) !important;
-        box-shadow:
-            0 1px 2px color-mix(in srgb, color-mix(in srgb, black 16%, transparent) 50%, transparent),
-            0 10px 28px color-mix(in srgb, black 16%, transparent);
-        -webkit-backdrop-filter: blur(22px) saturate(140%);
-        backdrop-filter: blur(22px) saturate(140%);
+        background: var(--dock-surface);
+        box-shadow: var(--dock-shadow);
     }
 
     /* 顶部操作区复用底部 FloatingDock 的命令状态，保持两组浮层在不同主题下有同一套反馈。 */
@@ -2282,12 +2280,30 @@
 
     /* 视图切换：胶囊轨道 + 圆形图标按钮，当前视图为反色圆形（深色主题白底深色图标，浅色主题反之）；各状态形状不变。 */
     .canvas-topbar-cluster.canvas-topbar-view-switch {
+        position: relative;
         gap: var(--space-1);
         padding: var(--space-1);
         border-radius: var(--r-full);
     }
 
+    .canvas-topbar-view-switch::before {
+        content: "";
+        position: absolute;
+        inset-inline-start: var(--space-1);
+        width: var(--space-8);
+        height: var(--space-8);
+        border-radius: var(--r-full);
+        background: var(--view-switch-active-bg);
+        pointer-events: none;
+        transition: transform var(--motion-dur-base-calc) var(--motion-ease-out);
+    }
+
+    .canvas-topbar-view-switch[data-view="assets"]::before {
+        transform: translateX(calc(100% + var(--space-1)));
+    }
+
     .canvas-topbar-view-option {
+        position: relative;
         display: grid;
         place-items: center;
         width: var(--space-8);
@@ -2314,9 +2330,7 @@
     }
 
     .canvas-topbar-view-option[aria-pressed="true"] {
-        background: var(--view-switch-active-bg);
         --view-switch-color: var(--view-switch-active-fg);
-        box-shadow: 0 1px 2px color-mix(in srgb, black 24%, transparent);
     }
 
     .canvas-topbar-view-option:focus-visible {
@@ -2325,6 +2339,7 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
+        .canvas-topbar-view-switch::before,
         .canvas-topbar-view-option {
             transition: none;
         }
@@ -10429,6 +10444,11 @@
         background: color-mix(in srgb, currentColor 13%, transparent);
     }
 
+    .canvas-node-toolbar-dock {
+        --dock-border: var(--cn-stroke);
+        --dock-shadow: var(--shadow-sm);
+    }
+
     /* 节点悬停工具条：常态文字略降对比，悬停/展开回到全对比；
        菜单展开只用 hover 底色 + 箭头翻转表达，反色 is-active 留给真正的持久选中。 */
     .canvas-node-toolbar-dock .aceternity-dock-command:not(.is-active):not(.is-danger) {
@@ -11717,10 +11737,62 @@
         pointer-events: none;
     }
 
+    .canvas-node-title-input {
+        box-shadow: inset 0 0 0 var(--stroke-1) var(--control-focus-ring);
+    }
+
+    .node-element[data-node-kind="image"]:not([data-thumbnail]) {
+        --node-radius: clamp(var(--r-lg), calc(var(--r-md) * var(--canvas-live-inverse-scale, 1)), calc(var(--r-lg) * 2));
+    }
+
+    .canvas-node-badges {
+        --badge-scale: 1;
+        --badge-inset: calc(var(--space-2) * var(--badge-scale));
+        top: var(--badge-inset);
+        right: var(--badge-inset);
+        max-width: calc((100% - 2 * var(--badge-inset)) / var(--badge-scale));
+        transform-origin: right top;
+    }
+
+    .node-element[data-node-kind="image"] .canvas-node-badges:not([data-compact]) {
+        --badge-scale: clamp(1, var(--canvas-live-inverse-scale, 1), 2.5);
+        transform: scale(var(--badge-scale));
+    }
+
+    .canvas-node-batch-download {
+        transform: scale(clamp(1, var(--canvas-live-inverse-scale, 1), 1.75));
+        transform-origin: right bottom;
+    }
+
+    .canvas-node-external-header button {
+        transition: background-color var(--motion-dur-fast-calc) var(--motion-ease-out);
+    }
+
+    .canvas-node-external-header button:is(:hover, :focus-visible) {
+        background: var(--button-tonal-hover-bg);
+    }
+
     .canvas-node-shell {
+        --node-ring-width: calc(var(--stroke-1) * var(--canvas-live-inverse-scale, 1));
         box-shadow: none;
         transform-origin: center;
-        transition: transform var(--motion-dur-slow-calc) var(--motion-ease-out);
+        outline: var(--node-ring-width) solid transparent;
+        outline-offset: var(--node-ring-width);
+        transition:
+            transform var(--motion-dur-slow-calc) var(--motion-ease-out),
+            outline-color var(--motion-dur-fast-calc) var(--motion-ease-out);
+    }
+
+    @media (hover: hover) {
+        .node-element:hover > .canvas-node-shell:is([data-node-state="idle"], [data-node-state="related"]) {
+            outline-color: color-mix(in srgb, var(--node-focus) 32%, transparent);
+        }
+    }
+
+    .canvas-node-shell:is([data-node-state="selected"], [data-node-state="focus"], [data-node-state="target"]) {
+        outline-width: calc(2 * var(--node-ring-width));
+        outline-offset: calc(2 * var(--node-ring-width));
+        outline-color: var(--node-focus);
     }
 
     /* Only a valid connection approach tilts; selection and ordinary hover stay flat. */
@@ -11758,6 +11830,10 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
+        .canvas-node-external-header button {
+            transition: none;
+        }
+
         .canvas-node-shell[data-connection-tilt="true"] {
             transform: none;
             transition: none;
@@ -14440,28 +14516,33 @@
     }
 
     /* —— 画布节点生成状态（canvas-node-status-content.tsx）——
-       生成中：柔光呼吸 + 斜向光带 + 媒体类型指示 + 排队/生成/保存三段进度；失败：按下一步动作分类。
+       生成中显示媒体类型和阶段进度，失败时按下一步动作分类。
        颜色取画布主题（组件内联 --canvas-gen-*），强调色取 --status-loading，跟随皮肤。 */
     .canvas-gen-state {
+        /* 按屏幕尺寸收起信息，缩放手势期间沿用已提交倍率，避免逐帧重新排版。 */
+        --canvas-gen-scale: clamp(1, var(--canvas-live-inverse-scale, 1), 2.5);
         --canvas-gen-accent: var(--status-loading);
         --canvas-gen-tone: var(--canvas-gen-accent);
         --gen-steps-ink: var(--canvas-gen-ink);
         --gen-steps-muted: var(--canvas-gen-muted);
         --gen-steps-track: var(--canvas-gen-track);
         --gen-steps-accent: var(--canvas-gen-accent);
-        position: relative;
+        position: absolute;
+        inset: 0;
+        margin: auto;
         z-index: 0;
         isolation: isolate;
         display: flex;
-        width: 100%;
-        height: 100%;
+        width: calc(100% / var(--canvas-gen-scale));
+        height: calc(100% / var(--canvas-gen-scale));
+        transform: scale(var(--canvas-gen-scale));
         min-height: 0;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: var(--space-3);
+        gap: var(--space-2);
         overflow: hidden;
-        padding: var(--space-4);
+        padding: var(--space-2);
         color: var(--canvas-gen-ink);
         text-align: center;
         container-type: size;
@@ -14488,7 +14569,7 @@
     /* 柔光保持静态，不再叠加整块尺寸的呼吸与斜向光带动画：每个生成中节点原本有 5 个动画合成层，
        多节点同时生成时平移缩放掉帧；动感由进度环和三段进度条承担。 */
     .canvas-gen-state::before {
-        background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--canvas-gen-tone) 14%, transparent), transparent 58%);
+        background: radial-gradient(ellipse at 50% 20%, color-mix(in srgb, var(--canvas-gen-tone) 10%, transparent), transparent 72%);
         opacity: 0.8;
     }
     .canvas-gen-state::after {
@@ -14667,6 +14748,10 @@
         width: 12px;
         height: 12px;
     }
+    .canvas-gen-actions .canvas-gen-detail {
+        margin-top: 0;
+        height: 30px;
+    }
     .canvas-gen-action:focus-visible,
     .canvas-gen-detail:focus-visible {
         outline: 2px solid var(--canvas-gen-accent);
@@ -14681,29 +14766,42 @@
     }
     @container (max-height: 190px) {
         .canvas-gen-steps .generation-phase-steps-label,
-        .canvas-gen-detail {
+        .canvas-gen-state:not(.is-failure) .canvas-gen-detail {
             display: none;
+        }
+        .canvas-gen-reason {
+            -webkit-line-clamp: 2;
+        }
+        .canvas-gen-indicator {
+            width: var(--space-8);
+            height: var(--space-8);
         }
     }
     @container (max-height: 140px) {
         .canvas-gen-steps,
         .canvas-gen-meta,
-        .canvas-gen-reason,
         .canvas-gen-diagnostic {
             display: none;
         }
-        .canvas-gen-indicator {
-            width: 32px;
-            height: 32px;
+        .canvas-gen-state.is-failure .canvas-gen-indicator {
+            display: none;
         }
-        .canvas-gen-indicator > svg {
-            width: 14px;
-            height: 14px;
+        .canvas-gen-reason {
+            -webkit-line-clamp: 1;
         }
     }
     @container (max-height: 92px) {
-        .canvas-gen-indicator {
+        .canvas-gen-indicator,
+        .canvas-gen-reason,
+        .canvas-gen-detail {
             display: none;
+        }
+        .canvas-gen-actions {
+            gap: var(--space-1);
+        }
+        .canvas-gen-action {
+            height: var(--space-6);
+            padding-inline: var(--space-1);
         }
     }
     @container (max-width: 160px) {
@@ -14714,6 +14812,11 @@
         }
         .canvas-gen-action {
             padding: 0 var(--space-2);
+        }
+    }
+    @container (max-height: 56px) or (max-width: 96px) {
+        .canvas-gen-actions {
+            display: none;
         }
     }
 
@@ -28092,4 +28195,89 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 .canvas-image-preview-modal .ant-modal-close:hover {
     background: color-mix(in srgb, black 78%, transparent) !important;
     color: white !important;
+}
+
+/* 内容列表：用层级、留白和轻微表面色代替重复线框。 */
+.app-user-workspace .library-page .studio-band,
+.app-user-workspace .library-page .library-toolbar,
+.app-user-workspace .library-page .admin-list-toolbar {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.app-user-workspace .library-page .library-toolbar,
+.app-user-workspace .library-page .admin-list-toolbar {
+    margin-top: 8px;
+    padding: 8px 0;
+}
+
+.app-user-workspace .library-page .library-toolbar .ant-input-affix-wrapper,
+.app-user-workspace .library-page .admin-list-toolbar .ant-input-affix-wrapper,
+.app-user-workspace .library-page .admin-list-toolbar .ant-btn,
+.app-user-workspace .library-page .admin-list-toolbar .ant-select-selector {
+    border: 0 !important;
+    background: color-mix(in srgb, var(--foreground) 5%, transparent) !important;
+    box-shadow: none !important;
+}
+
+.app-user-workspace .library-page .library-toolbar .ant-input-affix-wrapper:focus-within,
+.app-user-workspace .library-page .admin-list-toolbar .ant-input-affix-wrapper:focus-within,
+.app-user-workspace .library-page .admin-list-toolbar .ant-btn:hover,
+.app-user-workspace .library-page .admin-list-toolbar .ant-select-focused .ant-select-selector {
+    background: color-mix(in srgb, var(--foreground) 9%, transparent) !important;
+}
+
+.app-user-workspace .library-page .app-table-surface,
+.app-user-workspace .library-page .team-space-card,
+.app-user-workspace .library-page .skill-tile,
+.app-user-workspace .library-page .product-collection-card,
+.app-user-workspace .library-page .drama-card {
+    border: 0 !important;
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+
+.app-user-workspace .library-page .app-table-surface:hover,
+.app-user-workspace .library-page .team-space-card:hover,
+.app-user-workspace .library-page .skill-tile:hover,
+.app-user-workspace .library-page .product-collection-card:hover,
+.app-user-workspace .library-page .drama-card:hover {
+    box-shadow: 0 14px 32px color-mix(in srgb, var(--foreground) 9%, transparent);
+    transform: translateY(-1px);
+}
+
+.app-user-workspace .library-page [aria-busy="true"] {
+    position: relative;
+}
+
+.app-user-workspace .library-page [aria-busy="true"]::after {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    content: "";
+    background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--foreground) 7%, transparent) 50%, transparent 65%);
+    background-size: 220% 100%;
+    animation: library-loading-sweep 1.6s ease-in-out infinite;
+}
+
+@keyframes library-loading-sweep {
+    from {
+        background-position: 200% 0;
+    }
+    to {
+        background-position: -20% 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .app-user-workspace .library-page [aria-busy="true"]::after {
+        animation: none;
+    }
+    .app-user-workspace .library-page .app-table-surface,
+    .app-user-workspace .library-page .team-space-card,
+    .app-user-workspace .library-page .skill-tile,
+    .app-user-workspace .library-page .product-collection-card,
+    .app-user-workspace .library-page .drama-card {
+        transition: none;
+    }
 }
