@@ -1,0 +1,1651 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "seedance-v2-gateway",
+  "name": "Seedance v2 网关",
+  "version": "1.0.0",
+  "author": "Seedance API / 影策",
+  "description": "适配 Seedance 网关 /v2/video/generate 与异步任务查询接口。",
+  "documentation": "# Seedance v2 网关\n\n在系统渠道或自定义渠道中选择「Seedance v2 网关」，填写网关的 Base URL 和 API Key，再在模型字段中填写账户可用的 Seedance 模型 ID。\n\n后端从生成的 `seedance-v2-gateway.yingce-plugin` 包加载，不依赖系统内置 `host:` 适配器。\n\n完整接口见 [docs/interface.md](docs/interface.md)。\n\n---\n\n# Seedance v2 网关 接口字段\n\n## 协议身份\n\n- 插件 ID：`seedance-v2-gateway`。\n- Provider ID：`seedance-v2-gateway`。\n- 能力：`video`。\n- 默认 Base URL：`由渠道配置`。\n- 鉴权驱动：`bearer`。\n- 创建：`POST /v2/video/generate`。\n- 查询：`GET /v2/video/tasks/{{taskId}}`。\n\n## 配置字段\n\n| 字段 | 类型 | 必填 | 含义 |\n| --- | --- | --- | --- |\n| `apiKey` | secret | 是 | API Key |\n\n## 统一字段映射\n\n| 统一字段 | 类型 | 必填 | 上游映射 | 说明 |\n| --- | --- | --- | --- | --- |\n| `model` | string | 是 | `model` | 网关账户可用的 Seedance 模型 ID。 |\n| `prompt` | string | 否 | `content[type=text].text` | 视频提示词。 |\n| `images` | media[] | 否 | `content[type=image_url]` | 参考图、首帧或尾帧，按顺序编号。 |\n| `videos` | media[] | 否 | `content[type=video_url]` | 参考视频，按顺序编号。 |\n| `audios` | media[] | 否 | `content[type=audio_url]` | 参考音频，按顺序编号。 |\n| `duration` | integer | 否 | `duration` | 输出时长秒数，支持 -1 智能时长。 |\n| `aspectRatio` | string | 否 | `ratio` | 画幅比例。首帧或尾帧输入时使用 adaptive。 |\n| `resolution` | string | 否 | `resolution` | 输出分辨率档位。 |\n| `generateAudio` | boolean | 否 | `generate_audio` | 是否同步生成音频。 |\n| `watermark` | boolean | 否 | `watermark` | 是否添加水印。 |\n| `seed` | integer | 否 | `providerOptions.seedance-v2-gateway.seed` | 随机种子，范围为 -1 至 2147483647。 |\n| `return_last_frame` | boolean | 否 | `providerOptions.seedance-v2-gateway.return_last_frame` | 是否返回最后一帧 PNG。 |\n| `draft` | boolean | 否 | `providerOptions.seedance-v2-gateway.draft` | Seedance 2.5 是否生成 480p 样片。 |\n| `draft_task_id` | string | 否 | `providerOptions.seedance-v2-gateway.draft_task_id` | Seedance 2.5 样片的 metadata.id。 |\n| `omni_reference_task_type` | string | 否 | `providerOptions.seedance-v2-gateway.omni_reference_task_type` | Seedance 2.5 全能参考任务类型。 |\n| `output_format` | string | 否 | `providerOptions.seedance-v2-gateway.output_format` | Seedance 2.5 输出格式：mp4 或 mov。 |\n| `callback_url` | string | 否 | `providerOptions.seedance-v2-gateway.callback_url` | 任务状态变化时接收回调的公网 HTTPS 地址。 |\n| `execution_expires_after` | integer | 否 | `providerOptions.seedance-v2-gateway.execution_expires_after` | 未完成任务的过期秒数，范围为 3600 至 259200。 |\n\n## 上游请求模板逐字段清单\n\n下表由插件请求模板生成，覆盖 body、query、headers 和 multipart 文件声明中的每个字段。\n\n| 上游位置 | 值或转换表达式 |\n| --- | --- |\n| `create.method` | `\"POST\"` |\n| `create.path` | `\"/v2/video/generate\"` |\n| `create.contentType` | `\"application/json\"` |\n| `create.body.model` | `{\"$ref\":\"request.model\"}` |\n| `create.body.content` | `{\"$if\":{\"condition\":{\"$gt\":[{\"$len\":{\"$trim\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.draft_task_id\"}}},0]},\"then\":[{\"type\":\"draft_task\",\"draft_task\":{\"id\":{\"$ref\":\"bindings.draftTaskId\"}}}],\"else\":{\"$concatArrays\":[{\"$if\":{\"condition\":{\"$gt\":[{\"$len\":{\"$trim\":{\"$ref\":\"request.prompt\"}}},0]},\"then\":[{\"type\":\"text\",\"text\":{\"$ref\":\"request.prompt\"}}],\"else\":[]}},{\"$map\":{\"from\":{\"$sortByOrder\":{\"$ref\":\"request.images\"}},\"as\":\"media\",\"in\":{\"type\":\"image_url\",\"image_url\":{\"url\":{\"$ref\":\"media.value\"}},\"role\":{\"$coalesce\":[{\"$ref\":\"media.role\"},\"reference_image\"]}}}},{\"$map\":{\"from\":{\"$sortByOrder\":{\"$ref\":\"request.videos\"}},\"as\":\"media\",\"in\":{\"type\":\"video_url\",\"video_url\":{\"url\":{\"$ref\":\"media.value\"}},\"role\":\"reference_video\"}}},{\"$map\":{\"from\":{\"$sortByOrder\":{\"$ref\":\"request.audios\"}},\"as\":\"media\",\"in\":{\"type\":\"audio_url\",\"audio_url\":{\"url\":{\"$ref\":\"media.value\"}},\"role\":\"reference_audio\"}}}]}}}` |\n| `create.body.duration` | `{\"$omitEmpty\":{\"$if\":{\"condition\":{\"$gt\":[{\"$len\":{\"$trim\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.draft_task_id\"}}},0]},\"then\":null,\"else\":{\"$ref\":\"request.duration\"}}}}` |\n| `create.body.resolution` | `{\"$omitEmpty\":{\"$ref\":\"request.resolution\"}}` |\n| `create.body.ratio` | `{\"$omitEmpty\":{\"$if\":{\"condition\":{\"$gt\":[{\"$len\":{\"$trim\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.draft_task_id\"}}},0]},\"then\":null,\"else\":{\"$ref\":\"bindings.ratio\"}}}}` |\n| `create.body.generate_audio` | `{\"$omitEmpty\":{\"$if\":{\"condition\":{\"$gt\":[{\"$len\":{\"$trim\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.draft_task_id\"}}},0]},\"then\":null,\"else\":{\"$ref\":\"request.generateAudio\"}}}}` |\n| `create.body.watermark` | `{\"$omitEmpty\":{\"$ref\":\"request.watermark\"}}` |\n| `create.body.seed` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.seed\"}}` |\n| `create.body.return_last_frame` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.return_last_frame\"}}` |\n| `create.body.draft` | `{\"$omitEmpty\":{\"$if\":{\"condition\":{\"$gt\":[{\"$len\":{\"$trim\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.draft_task_id\"}}},0]},\"then\":null,\"else\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.draft\"}}}}` |\n| `create.body.omni_reference_task_type` | `{\"$omitEmpty\":{\"$if\":{\"condition\":{\"$gt\":[{\"$len\":{\"$trim\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.draft_task_id\"}}},0]},\"then\":null,\"else\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.omni_reference_task_type\"}}}}` |\n| `create.body.output_format` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.output_format\"}}` |\n| `create.body.callback_url` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.callback_url\"}}` |\n| `create.body.execution_expires_after` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.seedance-v2-gateway.execution_expires_after\"}}` |\n| `poll.method` | `\"GET\"` |\n| `poll.path` | `\"/v2/video/tasks/{{taskId}}\"` |\n| `poll.intervalSeconds` | `5` |\n\n## Provider 扩展键\n\n- `providerOptions.seedance-v2-gateway.callback_url`\n- `providerOptions.seedance-v2-gateway.draft`\n- `providerOptions.seedance-v2-gateway.draft_task_id`\n- `providerOptions.seedance-v2-gateway.execution_expires_after`\n- `providerOptions.seedance-v2-gateway.omni_reference_task_type`\n- `providerOptions.seedance-v2-gateway.output_format`\n- `providerOptions.seedance-v2-gateway.return_last_frame`\n- `providerOptions.seedance-v2-gateway.seed`\n\n动态模型或工作流允许使用文档声明的完整 `parameters/input/extra_body` 对象；该对象是协议本身的开放 schema，不会被宿主裁剪。\n\n## 响应映射逐字段清单\n\n| 映射位置 | 上游路径或转换表达式 |\n| --- | --- |\n| `response.taskId` | `{\"$ref\":\"response.task.id\"}` |\n| `response.status` | `{\"$coalesce\":[{\"$ref\":\"response.task.status\"},\"pending\"]}` |\n| `response.message` | `{\"$coalesce\":[{\"$ref\":\"response.task.error.message\"},{\"$ref\":\"response.task.error\"},{\"$ref\":\"response.error.message\"},{\"$ref\":\"response.message\"}]}` |\n| `response.videos` | `{\"$coalesce\":[{\"$ref\":\"response.task.outputs\"},{\"$ref\":\"response.task.metadata.content.video_url\"},{\"$ref\":\"response.task.metadata.content.file_url\"}]}` |\n| `response.images` | `{\"$coalesce\":[{\"$ref\":\"response.task.last_frame_url\"},{\"$ref\":\"response.task.metadata.content.last_frame_url\"}]}` |\n| `response.usage` | `{\"$coalesce\":[{\"$ref\":\"response.task.usage\"},{\"$ref\":\"response.task.metadata.usage\"}]}` |\n| `response.errorPaths[0]` | `\"task.error\"` |\n| `response.errorPaths[1]` | `\"error.message\"` |\n| `response.errorPaths[2]` | `\"error.code\"` |\n| `response.resultEphemeral` | `true` |\n\n## 响应与错误\n\n插件把上游 task/status/text/media/usage 映射为统一结果。临时媒体 URL 标记为 ephemeral，由宿主立即下载持久化。HTTP 错误、业务 code 和 error object 保持失败语义，不包装成成功。\n\n## 兼容边界\n\n提交和轮询走 Seedance 网关 /v2 接口；素材须为上游可直接下载的公网 HTTPS 文件直链。2.0 / fast / mini 最多 9 张图、3 个视频和 3 个音频，且不接受纯音频；2.5 最多 30 张图、10 个视频和 10 个音频，并支持纯音频。首尾帧与参考素材互斥。样片及 edit/extend 等参数通过 providerOptions 配置，详细规则以网关实际支持的模型和响应为准。视频和尾帧响应为 24 小时签名地址，由宿主立即下载保存。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、Agent、查询、取消、结果下载、响应和 Agent 响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"seedance-v2-gateway\",\n  \"name\": \"Seedance v2 网关\",\n  \"version\": \"1.0.0\",\n  \"author\": \"Seedance API / 影策\",\n  \"description\": \"适配 Seedance 网关 /v2/video/generate 与异步任务查询接口。\",\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"API Key\",\n        \"required\": true\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"seedance-v2-gateway\",\n        \"label\": \"Seedance v2 网关\",\n        \"capabilities\": [\n          \"video\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"requiresPublicMediaUrls\": true,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"videoReferences\": {\n          \"layout\": \"content\",\n          \"token\": \"@Image{n}\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"网关账户可用的 Seedance 模型 ID。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"content[type=text].text\",\n            \"description\": \"视频提示词。\"\n          },\n          {\n            \"name\": \"images\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"content[type=image_url]\",\n            \"description\": \"参考图、首帧或尾帧，按顺序编号。\"\n          },\n          {\n            \"name\": \"videos\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"content[type=video_url]\",\n            \"description\": \"参考视频，按顺序编号。\"\n          },\n          {\n            \"name\": \"audios\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"content[type=audio_url]\",\n            \"description\": \"参考音频，按顺序编号。\"\n          },\n          {\n            \"name\": \"duration\",\n            \"type\": \"integer\",\n            \"required\": false,\n            \"mapping\": \"duration\",\n            \"description\": \"输出时长秒数，支持 -1 智能时长。\"\n          },\n          {\n            \"name\": \"aspectRatio\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"ratio\",\n            \"description\": \"画幅比例。首帧或尾帧输入时使用 adaptive。\"\n          },\n          {\n            \"name\": \"resolution\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"resolution\",\n            \"description\": \"输出分辨率档位。\"\n          },\n          {\n            \"name\": \"generateAudio\",\n            \"type\": \"boolean\",\n            \"required\": false,\n            \"mapping\": \"generate_audio\",\n            \"description\": \"是否同步生成音频。\"\n          },\n          {\n            \"name\": \"watermark\",\n            \"type\": \"boolean\",\n            \"required\": false,\n            \"mapping\": \"watermark\",\n            \"description\": \"是否添加水印。\"\n          },\n          {\n            \"name\": \"seed\",\n            \"type\": \"integer\",\n            \"required\": false,\n            \"mapping\": \"providerOptions.seedance-v2-gateway.seed\",\n            \"description\": \"随机种子，范围为 -1 至 2147483647。\"\n          },\n          {\n            \"name\": \"return_last_frame\",\n            \"type\": \"boolean\",\n            \"required\": false,\n            \"mapping\": \"providerOptions.seedance-v2-gateway.return_last_frame\",\n            \"description\": \"是否返回最后一帧 PNG。\"\n          },\n          {\n            \"name\": \"draft\",\n            \"type\": \"boolean\",\n            \"required\": false,\n            \"mapping\": \"providerOptions.seedance-v2-gateway.draft\",\n            \"description\": \"Seedance 2.5 是否生成 480p 样片。\"\n          },\n          {\n            \"name\": \"draft_task_id\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"providerOptions.seedance-v2-gateway.draft_task_id\",\n            \"description\": \"Seedance 2.5 样片的 metadata.id。\"\n          },\n          {\n            \"name\": \"omni_reference_task_type\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"providerOptions.seedance-v2-gateway.omni_reference_task_type\",\n            \"description\": \"Seedance 2.5 全能参考任务类型。\"\n          },\n          {\n            \"name\": \"output_format\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"providerOptions.seedance-v2-gateway.output_format\",\n            \"description\": \"Seedance 2.5 输出格式：mp4 或 mov。\"\n          },\n          {\n            \"name\": \"callback_url\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"providerOptions.seedance-v2-gateway.callback_url\",\n            \"description\": \"任务状态变化时接收回调的公网 HTTPS 地址。\"\n          },\n          {\n            \"name\": \"execution_expires_after\",\n            \"type\": \"integer\",\n            \"required\": false,\n            \"mapping\": \"providerOptions.seedance-v2-gateway.execution_expires_after\",\n            \"description\": \"未完成任务的过期秒数，范围为 3600 至 259200。\"\n          }\n        ],\n        \"requestBindings\": [\n          {\n            \"name\": \"ratio\",\n            \"value\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$filter\": {\n                          \"from\": {\n                            \"$sortByOrder\": {\n                              \"$ref\": \"request.images\"\n                            }\n                          },\n                          \"as\": \"media\",\n                          \"where\": {\n                            \"$in\": [\n                              {\n                                \"$ref\": \"media.role\"\n                              },\n                              [\n                                \"first_frame\",\n                                \"last_frame\"\n                              ]\n                            ]\n                          }\n                        }\n                      }\n                    },\n                    0\n                  ]\n                },\n                \"then\": \"adaptive\",\n                \"else\": {\n                  \"$coalesce\": [\n                    {\n                      \"$ref\": \"request.aspectRatio\"\n                    },\n                    \"adaptive\"\n                  ]\n                }\n              }\n            }\n          },\n          {\n            \"name\": \"draftTaskId\",\n            \"value\": {\n              \"$ref\": \"request.providerOptions.seedance-v2-gateway.draft_task_id\"\n            }\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$gt\": [\n                {\n                  \"$len\": {\n                    \"$trim\": {\n                      \"$ref\": \"request.model\"\n                    }\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"请填写 Seedance 上游模型 ID\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$trim\": {\n                          \"$ref\": \"request.providerOptions.seedance-v2-gateway.draft_task_id\"\n                        }\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$trim\": {\n                          \"$ref\": \"request.prompt\"\n                        }\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.images\"\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.videos\"\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.audios\"\n                      }\n                    },\n                    0\n                  ]\n                }\n              ]\n            },\n            \"message\": \"请填写视频提示词或添加参考素材\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.images\"\n                  }\n                },\n                {\n                  \"$if\": {\n                    \"condition\": {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"request.model\"\n                        },\n                        \"doubao-seedance-2-5-260628-max\"\n                      ]\n                    },\n                    \"then\": 30,\n                    \"else\": 9\n                  }\n                }\n              ]\n            },\n            \"message\": \"Seedance 图片数量超过当前型号限制\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.videos\"\n                  }\n                },\n                {\n                  \"$if\": {\n                    \"condition\": {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"request.model\"\n                        },\n                        \"doubao-seedance-2-5-260628-max\"\n                      ]\n                    },\n                    \"then\": 10,\n                    \"else\": 3\n                  }\n                }\n              ]\n            },\n            \"message\": \"Seedance 视频数量超过当前型号限制\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.audios\"\n                  }\n                },\n                {\n                  \"$if\": {\n                    \"condition\": {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"request.model\"\n                        },\n                        \"doubao-seedance-2-5-260628-max\"\n                      ]\n                    },\n                    \"then\": 10,\n                    \"else\": 3\n                  }\n                }\n              ]\n            },\n            \"message\": \"Seedance 音频数量超过当前型号限制\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$ref\": \"request.duration\"\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$eq\": [\n                    {\n                      \"$ref\": \"request.duration\"\n                    },\n                    -1\n                  ]\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$gte\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        4\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        {\n                          \"$if\": {\n                            \"condition\": {\n                              \"$eq\": [\n                                {\n                                  \"$ref\": \"request.model\"\n                                },\n                                \"doubao-seedance-2-5-260628-max\"\n                              ]\n                            },\n                            \"then\": 30,\n                            \"else\": 15\n                          }\n                        }\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 时长应为 -1 或当前型号支持的 4 秒起始范围\"\n          },\n          {\n            \"assert\": {\n              \"$eq\": [\n                {\n                  \"$len\": {\n                    \"$filter\": {\n                      \"from\": {\n                        \"$sortByOrder\": {\n                          \"$ref\": \"request.images\"\n                        }\n                      },\n                      \"as\": \"media\",\n                      \"where\": {\n                        \"$in\": [\n                          {\n                            \"$coalesce\": [\n                              {\n                                \"$ref\": \"media.role\"\n                              },\n                              \"reference_image\"\n                            ]\n                          },\n                          [\n                            \"reference_image\",\n                            \"first_frame\",\n                            \"last_frame\"\n                          ]\n                        ]\n                      }\n                    }\n                  }\n                },\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.images\"\n                  }\n                }\n              ]\n            },\n            \"message\": \"Seedance 图片 role 仅支持参考图、首帧和尾帧\"\n          },\n          {\n            \"assert\": {\n              \"$eq\": [\n                {\n                  \"$len\": {\n                    \"$filter\": {\n                      \"from\": {\n                        \"$sortByOrder\": {\n                          \"$ref\": \"request.videos\"\n                        }\n                      },\n                      \"as\": \"media\",\n                      \"where\": {\n                        \"$in\": [\n                          {\n                            \"$coalesce\": [\n                              {\n                                \"$ref\": \"media.role\"\n                              },\n                              \"reference_video\"\n                            ]\n                          },\n                          [\n                            \"reference_video\"\n                          ]\n                        ]\n                      }\n                    }\n                  }\n                },\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.videos\"\n                  }\n                }\n              ]\n            },\n            \"message\": \"Seedance 视频 role 仅支持参考视频\"\n          },\n          {\n            \"assert\": {\n              \"$eq\": [\n                {\n                  \"$len\": {\n                    \"$filter\": {\n                      \"from\": {\n                        \"$sortByOrder\": {\n                          \"$ref\": \"request.audios\"\n                        }\n                      },\n                      \"as\": \"media\",\n                      \"where\": {\n                        \"$in\": [\n                          {\n                            \"$coalesce\": [\n                              {\n                                \"$ref\": \"media.role\"\n                              },\n                              \"reference_audio\"\n                            ]\n                          },\n                          [\n                            \"reference_audio\",\n                            \"reference_voice\"\n                          ]\n                        ]\n                      }\n                    }\n                  }\n                },\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.audios\"\n                  }\n                }\n              ]\n            },\n            \"message\": \"Seedance 音频 role 仅支持参考音频或参考音色\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$filter\": {\n                      \"from\": {\n                        \"$sortByOrder\": {\n                          \"$ref\": \"request.images\"\n                        }\n                      },\n                      \"as\": \"media\",\n                      \"where\": {\n                        \"$eq\": [\n                          {\n                            \"$ref\": \"media.role\"\n                          },\n                          \"first_frame\"\n                        ]\n                      }\n                    }\n                  }\n                },\n                1\n              ]\n            },\n            \"message\": \"Seedance 最多支持一个首帧\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$filter\": {\n                      \"from\": {\n                        \"$sortByOrder\": {\n                          \"$ref\": \"request.images\"\n                        }\n                      },\n                      \"as\": \"media\",\n                      \"where\": {\n                        \"$eq\": [\n                          {\n                            \"$ref\": \"media.role\"\n                          },\n                          \"last_frame\"\n                        ]\n                      }\n                    }\n                  }\n                },\n                1\n              ]\n            },\n            \"message\": \"Seedance 最多支持一个尾帧\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$filter\": {\n                          \"from\": {\n                            \"$sortByOrder\": {\n                              \"$ref\": \"request.images\"\n                            }\n                          },\n                          \"as\": \"media\",\n                          \"where\": {\n                            \"$eq\": [\n                              {\n                                \"$ref\": \"media.role\"\n                              },\n                              \"last_frame\"\n                            ]\n                          }\n                        }\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$filter\": {\n                          \"from\": {\n                            \"$sortByOrder\": {\n                              \"$ref\": \"request.images\"\n                            }\n                          },\n                          \"as\": \"media\",\n                          \"where\": {\n                            \"$eq\": [\n                              {\n                                \"$ref\": \"media.role\"\n                              },\n                              \"first_frame\"\n                            ]\n                          }\n                        }\n                      }\n                    },\n                    1\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 尾帧必须同时提供首帧\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$filter\": {\n                          \"from\": {\n                            \"$sortByOrder\": {\n                              \"$ref\": \"request.images\"\n                            }\n                          },\n                          \"as\": \"media\",\n                          \"where\": {\n                            \"$in\": [\n                              {\n                                \"$ref\": \"media.role\"\n                              },\n                              [\n                                \"first_frame\",\n                                \"last_frame\"\n                              ]\n                            ]\n                          }\n                        }\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$eq\": [\n                        {\n                          \"$len\": {\n                            \"$filter\": {\n                              \"from\": {\n                                \"$sortByOrder\": {\n                                  \"$ref\": \"request.images\"\n                                }\n                              },\n                              \"as\": \"media\",\n                              \"where\": {\n                                \"$eq\": [\n                                  {\n                                    \"$coalesce\": [\n                                      {\n                                        \"$ref\": \"media.role\"\n                                      },\n                                      \"reference_image\"\n                                    ]\n                                  },\n                                  \"reference_image\"\n                                ]\n                              }\n                            }\n                          }\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$len\": {\n                            \"$ref\": \"request.videos\"\n                          }\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$len\": {\n                            \"$ref\": \"request.audios\"\n                          }\n                        },\n                        0\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 首尾帧不能与全能参考素材混用\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$ref\": \"request.model\"\n                    },\n                    \"doubao-seedance-2-5-260628-max\"\n                  ]\n                },\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.audios\"\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.images\"\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.videos\"\n                      }\n                    },\n                    0\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 2.0 不支持纯音频任务\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.images\"\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$filter\": {\n                          \"from\": {\n                            \"$sortByOrder\": {\n                              \"$ref\": \"request.images\"\n                            }\n                          },\n                          \"as\": \"media\",\n                          \"where\": {\n                            \"$publicHttpsUrl\": {\n                              \"$ref\": \"media.value\"\n                            }\n                          }\n                        }\n                      }\n                    },\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.images\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 参考图片须使用公网 HTTPS 文件直链\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.videos\"\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$filter\": {\n                          \"from\": {\n                            \"$sortByOrder\": {\n                              \"$ref\": \"request.videos\"\n                            }\n                          },\n                          \"as\": \"media\",\n                          \"where\": {\n                            \"$publicHttpsUrl\": {\n                              \"$ref\": \"media.value\"\n                            }\n                          }\n                        }\n                      }\n                    },\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.videos\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 参考视频须使用公网 HTTPS 文件直链\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.audios\"\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$filter\": {\n                          \"from\": {\n                            \"$sortByOrder\": {\n                              \"$ref\": \"request.audios\"\n                            }\n                          },\n                          \"as\": \"media\",\n                          \"where\": {\n                            \"$publicHttpsUrl\": {\n                              \"$ref\": \"media.value\"\n                            }\n                          }\n                        }\n                      }\n                    },\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.audios\"\n                      }\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 参考音频须使用公网 HTTPS 文件直链\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$trim\": {\n                          \"$ref\": \"request.providerOptions.seedance-v2-gateway.draft_task_id\"\n                        }\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$eq\": [\n                    {\n                      \"$ref\": \"request.model\"\n                    },\n                    \"doubao-seedance-2-5-260628-max\"\n                  ]\n                }\n              ]\n            },\n            \"message\": \"样片升级仅支持 Seedance 2.5\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$trim\": {\n                          \"$ref\": \"request.providerOptions.seedance-v2-gateway.draft_task_id\"\n                        }\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$eq\": [\n                        {\n                          \"$len\": {\n                            \"$trim\": {\n                              \"$ref\": \"request.prompt\"\n                            }\n                          }\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$len\": {\n                            \"$ref\": \"request.images\"\n                          }\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$len\": {\n                            \"$ref\": \"request.videos\"\n                          }\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$len\": {\n                            \"$ref\": \"request.audios\"\n                          }\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$in\": [\n                        {\n                          \"$lower\": {\n                            \"$ref\": \"request.resolution\"\n                          }\n                        },\n                        [\n                          \"1080p\",\n                          \"4k\"\n                        ]\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 样片升级仅接受 metadata.id 与 1080p 或 4k 成片分辨率\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$not\": {\n                    \"$eq\": [\n                      {\n                        \"$ref\": \"request.providerOptions.seedance-v2-gateway.draft\"\n                      },\n                      true\n                    ]\n                  }\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"request.model\"\n                        },\n                        \"doubao-seedance-2-5-260628-max\"\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$lower\": {\n                            \"$ref\": \"request.resolution\"\n                          }\n                        },\n                        \"480p\"\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 2.5 样片模式必须使用 480p\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.providerOptions.seedance-v2-gateway.omni_reference_task_type\"\n                        },\n                        \"auto\"\n                      ]\n                    },\n                    \"auto\"\n                  ]\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"request.model\"\n                        },\n                        \"doubao-seedance-2-5-260628-max\"\n                      ]\n                    },\n                    {\n                      \"$in\": [\n                        {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.providerOptions.seedance-v2-gateway.omni_reference_task_type\"\n                            },\n                            \"auto\"\n                          ]\n                        },\n                        [\n                          \"reference\",\n                          \"edit\",\n                          \"extend\"\n                        ]\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"omni_reference_task_type 仅支持 Seedance 2.5 的 auto/reference/edit/extend\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$not\": {\n                    \"$eq\": [\n                      {\n                        \"$coalesce\": [\n                          {\n                            \"$ref\": \"request.providerOptions.seedance-v2-gateway.omni_reference_task_type\"\n                          },\n                          \"auto\"\n                        ]\n                      },\n                      \"edit\"\n                    ]\n                  }\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"request.model\"\n                        },\n                        \"doubao-seedance-2-5-260628-max\"\n                      ]\n                    },\n                    {\n                      \"$gt\": [\n                        {\n                          \"$len\": {\n                            \"$ref\": \"request.videos\"\n                          }\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.ratio\"\n                        },\n                        \"adaptive\"\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        -1\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 2.5 edit 必须提供参考视频、adaptive 比例和 -1 智能时长\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$not\": {\n                    \"$eq\": [\n                      {\n                        \"$coalesce\": [\n                          {\n                            \"$ref\": \"request.providerOptions.seedance-v2-gateway.omni_reference_task_type\"\n                          },\n                          \"auto\"\n                        ]\n                      },\n                      \"extend\"\n                    ]\n                  }\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"request.model\"\n                        },\n                        \"doubao-seedance-2-5-260628-max\"\n                      ]\n                    },\n                    {\n                      \"$gt\": [\n                        {\n                          \"$len\": {\n                            \"$ref\": \"request.videos\"\n                          }\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$ref\": \"bindings.ratio\"\n                        },\n                        \"adaptive\"\n                      ]\n                    },\n                    {\n                      \"$or\": [\n                        {\n                          \"$eq\": [\n                            {\n                              \"$ref\": \"request.duration\"\n                            },\n                            0\n                          ]\n                        },\n                        {\n                          \"$eq\": [\n                            {\n                              \"$ref\": \"request.duration\"\n                            },\n                            -1\n                          ]\n                        },\n                        {\n                          \"$and\": [\n                            {\n                              \"$gte\": [\n                                {\n                                  \"$ref\": \"request.duration\"\n                                },\n                                4\n                              ]\n                            },\n                            {\n                              \"$lte\": [\n                                {\n                                  \"$ref\": \"request.duration\"\n                                },\n                                {\n                                  \"$if\": {\n                                    \"condition\": {\n                                      \"$eq\": [\n                                        {\n                                          \"$ref\": \"request.model\"\n                                        },\n                                        \"doubao-seedance-2-5-260628-max\"\n                                      ]\n                                    },\n                                    \"then\": 30,\n                                    \"else\": 15\n                                  }\n                                }\n                              ]\n                            }\n                          ]\n                        }\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Seedance 2.5 extend 必须提供参考视频和 adaptive 比例\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/v2/video/generate\",\n          \"contentType\": \"application/json\",\n          \"body\": {\n            \"model\": {\n              \"$ref\": \"request.model\"\n            },\n            \"content\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$trim\": {\n                          \"$ref\": \"request.providerOptions.seedance-v2-gateway.draft_task_id\"\n                        }\n                      }\n                    },\n                    0\n                  ]\n                },\n                \"then\": [\n                  {\n                    \"type\": \"draft_task\",\n                    \"draft_task\": {\n                      \"id\": {\n                        \"$ref\": \"bindings.draftTaskId\"\n                      }\n                    }\n                  }\n                ],\n                \"else\": {\n                  \"$concatArrays\": [\n                    {\n                      \"$if\": {\n                        \"condition\": {\n                          \"$gt\": [\n                            {\n                              \"$len\": {\n                                \"$trim\": {\n                                  \"$ref\": \"request.prompt\"\n                                }\n                              }\n                            },\n                            0\n                          ]\n                        },\n                        \"then\": [\n                          {\n                            \"type\": \"text\",\n                            \"text\": {\n                              \"$ref\": \"request.prompt\"\n                            }\n                          }\n                        ],\n                        \"else\": []\n                      }\n                    },\n                    {\n                      \"$map\": {\n                        \"from\": {\n                          \"$sortByOrder\": {\n                            \"$ref\": \"request.images\"\n                          }\n                        },\n                        \"as\": \"media\",\n                        \"in\": {\n                          \"type\": \"image_url\",\n                          \"image_url\": {\n                            \"url\": {\n                              \"$ref\": \"media.value\"\n                            }\n                          },\n                          \"role\": {\n                            \"$coalesce\": [\n                              {\n                                \"$ref\": \"media.role\"\n                              },\n                              \"reference_image\"\n                            ]\n                          }\n                        }\n                      }\n                    },\n                    {\n                      \"$map\": {\n                        \"from\": {\n                          \"$sortByOrder\": {\n                            \"$ref\": \"request.videos\"\n                          }\n                        },\n                        \"as\": \"media\",\n                        \"in\": {\n                          \"type\": \"video_url\",\n                          \"video_url\": {\n                            \"url\": {\n                              \"$ref\": \"media.value\"\n                            }\n                          },\n                          \"role\": \"reference_video\"\n                        }\n                      }\n                    },\n                    {\n                      \"$map\": {\n                        \"from\": {\n                          \"$sortByOrder\": {\n                            \"$ref\": \"request.audios\"\n                          }\n                        },\n                        \"as\": \"media\",\n                        \"in\": {\n                          \"type\": \"audio_url\",\n                          \"audio_url\": {\n                            \"url\": {\n                              \"$ref\": \"media.value\"\n                            }\n                          },\n                          \"role\": \"reference_audio\"\n                        }\n                      }\n                    }\n                  ]\n                }\n              }\n            },\n            \"duration\": {\n              \"$omitEmpty\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$gt\": [\n                      {\n                        \"$len\": {\n                          \"$trim\": {\n                            \"$ref\": \"request.providerOptions.seedance-v2-gateway.draft_task_id\"\n                          }\n                        }\n                      },\n                      0\n                    ]\n                  },\n                  \"then\": null,\n                  \"else\": {\n                    \"$ref\": \"request.duration\"\n                  }\n                }\n              }\n            },\n            \"resolution\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.resolution\"\n              }\n            },\n            \"ratio\": {\n              \"$omitEmpty\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$gt\": [\n                      {\n                        \"$len\": {\n                          \"$trim\": {\n                            \"$ref\": \"request.providerOptions.seedance-v2-gateway.draft_task_id\"\n                          }\n                        }\n                      },\n                      0\n                    ]\n                  },\n                  \"then\": null,\n                  \"else\": {\n                    \"$ref\": \"bindings.ratio\"\n                  }\n                }\n              }\n            },\n            \"generate_audio\": {\n              \"$omitEmpty\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$gt\": [\n                      {\n                        \"$len\": {\n                          \"$trim\": {\n                            \"$ref\": \"request.providerOptions.seedance-v2-gateway.draft_task_id\"\n                          }\n                        }\n                      },\n                      0\n                    ]\n                  },\n                  \"then\": null,\n                  \"else\": {\n                    \"$ref\": \"request.generateAudio\"\n                  }\n                }\n              }\n            },\n            \"watermark\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.watermark\"\n              }\n            },\n            \"seed\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.seedance-v2-gateway.seed\"\n              }\n            },\n            \"return_last_frame\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.seedance-v2-gateway.return_last_frame\"\n              }\n            },\n            \"draft\": {\n              \"$omitEmpty\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$gt\": [\n                      {\n                        \"$len\": {\n                          \"$trim\": {\n                            \"$ref\": \"request.providerOptions.seedance-v2-gateway.draft_task_id\"\n                          }\n                        }\n                      },\n                      0\n                    ]\n                  },\n                  \"then\": null,\n                  \"else\": {\n                    \"$ref\": \"request.providerOptions.seedance-v2-gateway.draft\"\n                  }\n                }\n              }\n            },\n            \"omni_reference_task_type\": {\n              \"$omitEmpty\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$gt\": [\n                      {\n                        \"$len\": {\n                          \"$trim\": {\n                            \"$ref\": \"request.providerOptions.seedance-v2-gateway.draft_task_id\"\n                          }\n                        }\n                      },\n                      0\n                    ]\n                  },\n                  \"then\": null,\n                  \"else\": {\n                    \"$ref\": \"request.providerOptions.seedance-v2-gateway.omni_reference_task_type\"\n                  }\n                }\n              }\n            },\n            \"output_format\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.seedance-v2-gateway.output_format\"\n              }\n            },\n            \"callback_url\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.seedance-v2-gateway.callback_url\"\n              }\n            },\n            \"execution_expires_after\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.seedance-v2-gateway.execution_expires_after\"\n              }\n            }\n          }\n        },\n        \"poll\": {\n          \"method\": \"GET\",\n          \"path\": \"/v2/video/tasks/{{taskId}}\",\n          \"intervalSeconds\": 5\n        },\n        \"response\": {\n          \"taskId\": {\n            \"$ref\": \"response.task.id\"\n          },\n          \"status\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.task.status\"\n              },\n              \"pending\"\n            ]\n          },\n          \"message\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.task.error.message\"\n              },\n              {\n                \"$ref\": \"response.task.error\"\n              },\n              {\n                \"$ref\": \"response.error.message\"\n              },\n              {\n                \"$ref\": \"response.message\"\n              }\n            ]\n          },\n          \"videos\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.task.outputs\"\n              },\n              {\n                \"$ref\": \"response.task.metadata.content.video_url\"\n              },\n              {\n                \"$ref\": \"response.task.metadata.content.file_url\"\n              }\n            ]\n          },\n          \"images\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.task.last_frame_url\"\n              },\n              {\n                \"$ref\": \"response.task.metadata.content.last_frame_url\"\n              }\n            ]\n          },\n          \"usage\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.task.usage\"\n              },\n              {\n                \"$ref\": \"response.task.metadata.usage\"\n              }\n            ]\n          },\n          \"errorPaths\": [\n            \"task.error\",\n            \"error.message\",\n            \"error.code\"\n          ],\n          \"resultEphemeral\": true\n        }\n      }\n    ]\n  }\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "seedance-v2-gateway",
+        "label": "Seedance v2 网关",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "videoReferences": {
+          "layout": "content",
+          "token": "@Image{n}"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "网关账户可用的 Seedance 模型 ID。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": false,
+            "mapping": "content[type=text].text",
+            "description": "视频提示词。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "content[type=image_url]",
+            "description": "参考图、首帧或尾帧，按顺序编号。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": false,
+            "mapping": "content[type=video_url]",
+            "description": "参考视频，按顺序编号。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "mapping": "content[type=audio_url]",
+            "description": "参考音频，按顺序编号。"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "required": false,
+            "mapping": "duration",
+            "description": "输出时长秒数，支持 -1 智能时长。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "ratio",
+            "description": "画幅比例。首帧或尾帧输入时使用 adaptive。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "输出分辨率档位。"
+          },
+          {
+            "name": "generateAudio",
+            "type": "boolean",
+            "required": false,
+            "mapping": "generate_audio",
+            "description": "是否同步生成音频。"
+          },
+          {
+            "name": "watermark",
+            "type": "boolean",
+            "required": false,
+            "mapping": "watermark",
+            "description": "是否添加水印。"
+          },
+          {
+            "name": "seed",
+            "type": "integer",
+            "required": false,
+            "mapping": "providerOptions.seedance-v2-gateway.seed",
+            "description": "随机种子，范围为 -1 至 2147483647。"
+          },
+          {
+            "name": "return_last_frame",
+            "type": "boolean",
+            "required": false,
+            "mapping": "providerOptions.seedance-v2-gateway.return_last_frame",
+            "description": "是否返回最后一帧 PNG。"
+          },
+          {
+            "name": "draft",
+            "type": "boolean",
+            "required": false,
+            "mapping": "providerOptions.seedance-v2-gateway.draft",
+            "description": "Seedance 2.5 是否生成 480p 样片。"
+          },
+          {
+            "name": "draft_task_id",
+            "type": "string",
+            "required": false,
+            "mapping": "providerOptions.seedance-v2-gateway.draft_task_id",
+            "description": "Seedance 2.5 样片的 metadata.id。"
+          },
+          {
+            "name": "omni_reference_task_type",
+            "type": "string",
+            "required": false,
+            "mapping": "providerOptions.seedance-v2-gateway.omni_reference_task_type",
+            "description": "Seedance 2.5 全能参考任务类型。"
+          },
+          {
+            "name": "output_format",
+            "type": "string",
+            "required": false,
+            "mapping": "providerOptions.seedance-v2-gateway.output_format",
+            "description": "Seedance 2.5 输出格式：mp4 或 mov。"
+          },
+          {
+            "name": "callback_url",
+            "type": "string",
+            "required": false,
+            "mapping": "providerOptions.seedance-v2-gateway.callback_url",
+            "description": "任务状态变化时接收回调的公网 HTTPS 地址。"
+          },
+          {
+            "name": "execution_expires_after",
+            "type": "integer",
+            "required": false,
+            "mapping": "providerOptions.seedance-v2-gateway.execution_expires_after",
+            "description": "未完成任务的过期秒数，范围为 3600 至 259200。"
+          }
+        ],
+        "requestBindings": [
+          {
+            "name": "ratio",
+            "value": {
+              "$if": {
+                "condition": {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$sortByOrder": {
+                              "$ref": "request.images"
+                            }
+                          },
+                          "as": "media",
+                          "where": {
+                            "$in": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              [
+                                "first_frame",
+                                "last_frame"
+                              ]
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                "then": "adaptive",
+                "else": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.aspectRatio"
+                    },
+                    "adaptive"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "name": "draftTaskId",
+            "value": {
+              "$ref": "request.providerOptions.seedance-v2-gateway.draft_task_id"
+            }
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$ref": "request.model"
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "请填写 Seedance 上游模型 ID"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$trim": {
+                          "$ref": "request.providerOptions.seedance-v2-gateway.draft_task_id"
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$trim": {
+                          "$ref": "request.prompt"
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$ref": "request.images"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$ref": "request.audios"
+                      }
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "请填写视频提示词或添加参考素材"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.images"
+                  }
+                },
+                {
+                  "$if": {
+                    "condition": {
+                      "$eq": [
+                        {
+                          "$ref": "request.model"
+                        },
+                        "doubao-seedance-2-5-260628-max"
+                      ]
+                    },
+                    "then": 30,
+                    "else": 9
+                  }
+                }
+              ]
+            },
+            "message": "Seedance 图片数量超过当前型号限制"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.videos"
+                  }
+                },
+                {
+                  "$if": {
+                    "condition": {
+                      "$eq": [
+                        {
+                          "$ref": "request.model"
+                        },
+                        "doubao-seedance-2-5-260628-max"
+                      ]
+                    },
+                    "then": 10,
+                    "else": 3
+                  }
+                }
+              ]
+            },
+            "message": "Seedance 视频数量超过当前型号限制"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.audios"
+                  }
+                },
+                {
+                  "$if": {
+                    "condition": {
+                      "$eq": [
+                        {
+                          "$ref": "request.model"
+                        },
+                        "doubao-seedance-2-5-260628-max"
+                      ]
+                    },
+                    "then": 10,
+                    "else": 3
+                  }
+                }
+              ]
+            },
+            "message": "Seedance 音频数量超过当前型号限制"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    -1
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        4
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        {
+                          "$if": {
+                            "condition": {
+                              "$eq": [
+                                {
+                                  "$ref": "request.model"
+                                },
+                                "doubao-seedance-2-5-260628-max"
+                              ]
+                            },
+                            "then": 30,
+                            "else": 15
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 时长应为 -1 或当前型号支持的 4 秒起始范围"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$sortByOrder": {
+                          "$ref": "request.images"
+                        }
+                      },
+                      "as": "media",
+                      "where": {
+                        "$in": [
+                          {
+                            "$coalesce": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              "reference_image"
+                            ]
+                          },
+                          [
+                            "reference_image",
+                            "first_frame",
+                            "last_frame"
+                          ]
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "$len": {
+                    "$ref": "request.images"
+                  }
+                }
+              ]
+            },
+            "message": "Seedance 图片 role 仅支持参考图、首帧和尾帧"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$sortByOrder": {
+                          "$ref": "request.videos"
+                        }
+                      },
+                      "as": "media",
+                      "where": {
+                        "$in": [
+                          {
+                            "$coalesce": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              "reference_video"
+                            ]
+                          },
+                          [
+                            "reference_video"
+                          ]
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "$len": {
+                    "$ref": "request.videos"
+                  }
+                }
+              ]
+            },
+            "message": "Seedance 视频 role 仅支持参考视频"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$sortByOrder": {
+                          "$ref": "request.audios"
+                        }
+                      },
+                      "as": "media",
+                      "where": {
+                        "$in": [
+                          {
+                            "$coalesce": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              "reference_audio"
+                            ]
+                          },
+                          [
+                            "reference_audio",
+                            "reference_voice"
+                          ]
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "$len": {
+                    "$ref": "request.audios"
+                  }
+                }
+              ]
+            },
+            "message": "Seedance 音频 role 仅支持参考音频或参考音色"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$sortByOrder": {
+                          "$ref": "request.images"
+                        }
+                      },
+                      "as": "media",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$ref": "media.role"
+                          },
+                          "first_frame"
+                        ]
+                      }
+                    }
+                  }
+                },
+                1
+              ]
+            },
+            "message": "Seedance 最多支持一个首帧"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$sortByOrder": {
+                          "$ref": "request.images"
+                        }
+                      },
+                      "as": "media",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$ref": "media.role"
+                          },
+                          "last_frame"
+                        ]
+                      }
+                    }
+                  }
+                },
+                1
+              ]
+            },
+            "message": "Seedance 最多支持一个尾帧"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$sortByOrder": {
+                              "$ref": "request.images"
+                            }
+                          },
+                          "as": "media",
+                          "where": {
+                            "$eq": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              "last_frame"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$sortByOrder": {
+                              "$ref": "request.images"
+                            }
+                          },
+                          "as": "media",
+                          "where": {
+                            "$eq": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              "first_frame"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    1
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 尾帧必须同时提供首帧"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$sortByOrder": {
+                              "$ref": "request.images"
+                            }
+                          },
+                          "as": "media",
+                          "where": {
+                            "$in": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              [
+                                "first_frame",
+                                "last_frame"
+                              ]
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$eq": [
+                        {
+                          "$len": {
+                            "$filter": {
+                              "from": {
+                                "$sortByOrder": {
+                                  "$ref": "request.images"
+                                }
+                              },
+                              "as": "media",
+                              "where": {
+                                "$eq": [
+                                  {
+                                    "$coalesce": [
+                                      {
+                                        "$ref": "media.role"
+                                      },
+                                      "reference_image"
+                                    ]
+                                  },
+                                  "reference_image"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$len": {
+                            "$ref": "request.videos"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$len": {
+                            "$ref": "request.audios"
+                          }
+                        },
+                        0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 首尾帧不能与全能参考素材混用"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$ref": "request.model"
+                    },
+                    "doubao-seedance-2-5-260628-max"
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.audios"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$ref": "request.images"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.0 不支持纯音频任务"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.images"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$sortByOrder": {
+                              "$ref": "request.images"
+                            }
+                          },
+                          "as": "media",
+                          "where": {
+                            "$publicHttpsUrl": {
+                              "$ref": "media.value"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "$len": {
+                        "$ref": "request.images"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 参考图片须使用公网 HTTPS 文件直链"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$sortByOrder": {
+                              "$ref": "request.videos"
+                            }
+                          },
+                          "as": "media",
+                          "where": {
+                            "$publicHttpsUrl": {
+                              "$ref": "media.value"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "$len": {
+                        "$ref": "request.videos"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 参考视频须使用公网 HTTPS 文件直链"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.audios"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$sortByOrder": {
+                              "$ref": "request.audios"
+                            }
+                          },
+                          "as": "media",
+                          "where": {
+                            "$publicHttpsUrl": {
+                              "$ref": "media.value"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "$len": {
+                        "$ref": "request.audios"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 参考音频须使用公网 HTTPS 文件直链"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$trim": {
+                          "$ref": "request.providerOptions.seedance-v2-gateway.draft_task_id"
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$ref": "request.model"
+                    },
+                    "doubao-seedance-2-5-260628-max"
+                  ]
+                }
+              ]
+            },
+            "message": "样片升级仅支持 Seedance 2.5"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$trim": {
+                          "$ref": "request.providerOptions.seedance-v2-gateway.draft_task_id"
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$eq": [
+                        {
+                          "$len": {
+                            "$trim": {
+                              "$ref": "request.prompt"
+                            }
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$len": {
+                            "$ref": "request.images"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$len": {
+                            "$ref": "request.videos"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$len": {
+                            "$ref": "request.audios"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$in": [
+                        {
+                          "$lower": {
+                            "$ref": "request.resolution"
+                          }
+                        },
+                        [
+                          "1080p",
+                          "4k"
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 样片升级仅接受 metadata.id 与 1080p 或 4k 成片分辨率"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$eq": [
+                      {
+                        "$ref": "request.providerOptions.seedance-v2-gateway.draft"
+                      },
+                      true
+                    ]
+                  }
+                },
+                {
+                  "$and": [
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.model"
+                        },
+                        "doubao-seedance-2-5-260628-max"
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$lower": {
+                            "$ref": "request.resolution"
+                          }
+                        },
+                        "480p"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 样片模式必须使用 480p"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.seedance-v2-gateway.omni_reference_task_type"
+                        },
+                        "auto"
+                      ]
+                    },
+                    "auto"
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.model"
+                        },
+                        "doubao-seedance-2-5-260628-max"
+                      ]
+                    },
+                    {
+                      "$in": [
+                        {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.providerOptions.seedance-v2-gateway.omni_reference_task_type"
+                            },
+                            "auto"
+                          ]
+                        },
+                        [
+                          "reference",
+                          "edit",
+                          "extend"
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "omni_reference_task_type 仅支持 Seedance 2.5 的 auto/reference/edit/extend"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$eq": [
+                      {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.providerOptions.seedance-v2-gateway.omni_reference_task_type"
+                          },
+                          "auto"
+                        ]
+                      },
+                      "edit"
+                    ]
+                  }
+                },
+                {
+                  "$and": [
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.model"
+                        },
+                        "doubao-seedance-2-5-260628-max"
+                      ]
+                    },
+                    {
+                      "$gt": [
+                        {
+                          "$len": {
+                            "$ref": "request.videos"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.ratio"
+                        },
+                        "adaptive"
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        -1
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 edit 必须提供参考视频、adaptive 比例和 -1 智能时长"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$eq": [
+                      {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.providerOptions.seedance-v2-gateway.omni_reference_task_type"
+                          },
+                          "auto"
+                        ]
+                      },
+                      "extend"
+                    ]
+                  }
+                },
+                {
+                  "$and": [
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.model"
+                        },
+                        "doubao-seedance-2-5-260628-max"
+                      ]
+                    },
+                    {
+                      "$gt": [
+                        {
+                          "$len": {
+                            "$ref": "request.videos"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "bindings.ratio"
+                        },
+                        "adaptive"
+                      ]
+                    },
+                    {
+                      "$or": [
+                        {
+                          "$eq": [
+                            {
+                              "$ref": "request.duration"
+                            },
+                            0
+                          ]
+                        },
+                        {
+                          "$eq": [
+                            {
+                              "$ref": "request.duration"
+                            },
+                            -1
+                          ]
+                        },
+                        {
+                          "$and": [
+                            {
+                              "$gte": [
+                                {
+                                  "$ref": "request.duration"
+                                },
+                                4
+                              ]
+                            },
+                            {
+                              "$lte": [
+                                {
+                                  "$ref": "request.duration"
+                                },
+                                {
+                                  "$if": {
+                                    "condition": {
+                                      "$eq": [
+                                        {
+                                          "$ref": "request.model"
+                                        },
+                                        "doubao-seedance-2-5-260628-max"
+                                      ]
+                                    },
+                                    "then": 30,
+                                    "else": 15
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 2.5 extend 必须提供参考视频和 adaptive 比例"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v2/video/generate",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "content": {
+              "$if": {
+                "condition": {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$trim": {
+                          "$ref": "request.providerOptions.seedance-v2-gateway.draft_task_id"
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                "then": [
+                  {
+                    "type": "draft_task",
+                    "draft_task": {
+                      "id": {
+                        "$ref": "bindings.draftTaskId"
+                      }
+                    }
+                  }
+                ],
+                "else": {
+                  "$concatArrays": [
+                    {
+                      "$if": {
+                        "condition": {
+                          "$gt": [
+                            {
+                              "$len": {
+                                "$trim": {
+                                  "$ref": "request.prompt"
+                                }
+                              }
+                            },
+                            0
+                          ]
+                        },
+                        "then": [
+                          {
+                            "type": "text",
+                            "text": {
+                              "$ref": "request.prompt"
+                            }
+                          }
+                        ],
+                        "else": []
+                      }
+                    },
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.images"
+                          }
+                        },
+                        "as": "media",
+                        "in": {
+                          "type": "image_url",
+                          "image_url": {
+                            "url": {
+                              "$ref": "media.value"
+                            }
+                          },
+                          "role": {
+                            "$coalesce": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              "reference_image"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.videos"
+                          }
+                        },
+                        "as": "media",
+                        "in": {
+                          "type": "video_url",
+                          "video_url": {
+                            "url": {
+                              "$ref": "media.value"
+                            }
+                          },
+                          "role": "reference_video"
+                        }
+                      }
+                    },
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.audios"
+                          }
+                        },
+                        "as": "media",
+                        "in": {
+                          "type": "audio_url",
+                          "audio_url": {
+                            "url": {
+                              "$ref": "media.value"
+                            }
+                          },
+                          "role": "reference_audio"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "duration": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$trim": {
+                            "$ref": "request.providerOptions.seedance-v2-gateway.draft_task_id"
+                          }
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$ref": "request.duration"
+                  }
+                }
+              }
+            },
+            "resolution": {
+              "$omitEmpty": {
+                "$ref": "request.resolution"
+              }
+            },
+            "ratio": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$trim": {
+                            "$ref": "request.providerOptions.seedance-v2-gateway.draft_task_id"
+                          }
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$ref": "bindings.ratio"
+                  }
+                }
+              }
+            },
+            "generate_audio": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$trim": {
+                            "$ref": "request.providerOptions.seedance-v2-gateway.draft_task_id"
+                          }
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$ref": "request.generateAudio"
+                  }
+                }
+              }
+            },
+            "watermark": {
+              "$omitEmpty": {
+                "$ref": "request.watermark"
+              }
+            },
+            "seed": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.seedance-v2-gateway.seed"
+              }
+            },
+            "return_last_frame": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.seedance-v2-gateway.return_last_frame"
+              }
+            },
+            "draft": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$trim": {
+                            "$ref": "request.providerOptions.seedance-v2-gateway.draft_task_id"
+                          }
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$ref": "request.providerOptions.seedance-v2-gateway.draft"
+                  }
+                }
+              }
+            },
+            "omni_reference_task_type": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$trim": {
+                            "$ref": "request.providerOptions.seedance-v2-gateway.draft_task_id"
+                          }
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": null,
+                  "else": {
+                    "$ref": "request.providerOptions.seedance-v2-gateway.omni_reference_task_type"
+                  }
+                }
+              }
+            },
+            "output_format": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.seedance-v2-gateway.output_format"
+              }
+            },
+            "callback_url": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.seedance-v2-gateway.callback_url"
+              }
+            },
+            "execution_expires_after": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.seedance-v2-gateway.execution_expires_after"
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v2/video/tasks/{{taskId}}",
+          "intervalSeconds": 5
+        },
+        "response": {
+          "taskId": {
+            "$ref": "response.task.id"
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.task.status"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.task.error.message"
+              },
+              {
+                "$ref": "response.task.error"
+              },
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$ref": "response.task.outputs"
+              },
+              {
+                "$ref": "response.task.metadata.content.video_url"
+              },
+              {
+                "$ref": "response.task.metadata.content.file_url"
+              }
+            ]
+          },
+          "images": {
+            "$coalesce": [
+              {
+                "$ref": "response.task.last_frame_url"
+              },
+              {
+                "$ref": "response.task.metadata.content.last_frame_url"
+              }
+            ]
+          },
+          "usage": {
+            "$coalesce": [
+              {
+                "$ref": "response.task.usage"
+              },
+              {
+                "$ref": "response.task.metadata.usage"
+              }
+            ]
+          },
+          "errorPaths": [
+            "task.error",
+            "error.message",
+            "error.code"
+          ],
+          "resultEphemeral": true
+        }
+      }
+    ]
+  }
+}

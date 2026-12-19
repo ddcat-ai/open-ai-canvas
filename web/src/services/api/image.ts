@@ -6,14 +6,14 @@ import type { ReferenceImage } from "@/types/image";
 import { withOpenAIPromptCacheKey } from "@/lib/openai-prompt-cache";
 import { imageResponseFormatFor, modelCapabilityConfigFor, normalizeImageValue } from "@/lib/model-capabilities";
 import { assertMediaSettings, resolvedMediaConfig } from "@/lib/media-settings";
-import { buildGeminiImageGenerationConfig, parseGeminiImageDataUrl, type GeminiImageGenerationConfig } from "@/lib/gemini-image";
+import { buildGeminiImageGenerationConfig, parseGeminiImageDataUrl } from "@/lib/gemini-image";
 import { isVolcengineArkImageProtocol } from "@/lib/model-protocols";
-import { aiApiUrl, aiHeaders, imageChannelTransport, postChannelJSON, postGeminiJSON, postVolcengineArkImage } from "@/services/api/image-transport";
+import { aiApiUrl, aiHeaders, geminiBaseUrl, imageChannelTransport, postChannelJSON, postGeminiJSON, postVolcengineArkImage } from "@/services/api/image-transport";
 
 const IMAGE_OUTPUT_FORMAT = "png";
-import type { AiTextMessage, GeminiPart, ImageApiResponse, RequestOptions, ResponseApiPayload, ResponseFunctionTool, ResponseInputMessage, ToolChoice, ToolResponseResult } from "@/services/api/image-contracts";
+import type { AiTextMessage, GeminiInteractionPayload, ImageApiResponse, RequestOptions, ResponseApiPayload, ResponseFunctionTool, ResponseInputMessage, ToolChoice, ToolResponseResult } from "@/services/api/image-contracts";
 import { normalizeGrokImageResolution, normalizeQuality, normalizeVolcengineArkImageSize, resolveImageRequestSize, validateImageCapability } from "@/services/api/image-validation";
-import { parseGeminiImagePayload, parseImagePayload, readAxiosError } from "@/services/api/image-response";
+import { parseGeminiImagePayload, parseGeminiInteractionImages, parseImagePayload, readAxiosError } from "@/services/api/image-response";
 import { toChatCompletionMessages, toChatCompletionToolChoice, toClaudeBody, toGeminiBody, toGeminiToolOptions, toResponseInput, toResponseTool, withSystemMessage } from "@/services/api/image-protocols";
 import { requestGeminiStreamingResponse, requestStreamingChatCompletion, requestStreamingClaude, requestStreamingResponse } from "@/services/api/image-streaming";
 import { resolveTextWire } from "@/services/api/text-wire";
@@ -30,7 +30,7 @@ function isToolChoiceCompatibilityError(error: unknown) {
     return /tool[_\s-]?choice|thinking\s+mode/i.test(message);
 }
 
-async function requestGeminiImages(config: AiConfig, prompt: string, references: ReferenceImage[], count: number, generationConfig: GeminiImageGenerationConfig, options?: RequestOptions) {
+async function requestGeminiImages(config: AiConfig, prompt: string, references: ReferenceImage[], image: ReturnType<typeof normalizeImageValue>, interactions: boolean, options?: RequestOptions) {
     // 参考图先完整读取并校验一次，再复用已解析的 inlineData；不能让每个输出重新读取 storageKey，
     // 否则资源缓存瞬时未命中时会出现“偶发缺参考图”或把 storageKey 当 URL 请求的问题。
     const referenceParts = await Promise.all(
@@ -40,21 +40,27 @@ async function requestGeminiImages(config: AiConfig, prompt: string, references:
             return { inlineData };
         }),
     );
-    const requests = Array.from({ length: count }, () => requestGeminiImagesOnce(config, prompt, referenceParts, generationConfig, options));
+    const generationConfig = buildGeminiImageGenerationConfig(image.size, image.quality, extractThinkingLevel(config), image.imageResolution);
+    const count = Number(image.count);
+    if (interactions) {
+        const url = geminiBaseUrl(config).replace(/\/v1$/i, "/v1beta") + "/interactions";
+        const thinking = generationConfig.thinkingConfig?.thinkingLevel;
+        const body = {
+            model: config.model,
+            input: [...referenceParts.map(({ inlineData }) => ({ type: "image", mime_type: inlineData.mimeType, data: inlineData.data })), { type: "text", text: prompt }],
+            system_instruction: config.systemPrompt.trim() || undefined,
+            generation_config: thinking ? { thinking_level: thinking.toLowerCase() } : undefined,
+            response_format: { type: "image", mime_type: "image/png", aspect_ratio: generationConfig.imageConfig?.aspectRatio, image_size: generationConfig.imageConfig?.imageSize },
+        };
+        const requests = Array.from({ length: count }, () => postChannelJSON<GeminiInteractionPayload>(config, url, body, options).then(parseGeminiInteractionImages));
+        return (await Promise.all(requests)).flat();
+    }
+    const body = {
+        ...toGeminiBody(config, [{ role: "user", content: prompt }], { generationConfig }),
+        contents: [{ role: "user", parts: [{ text: prompt }, ...referenceParts] }],
+    };
+    const requests = Array.from({ length: count }, () => postGeminiJSON(config, body, options).then(parseGeminiImagePayload));
     return (await Promise.all(requests)).flat();
-}
-
-async function requestGeminiImagesOnce(config: AiConfig, prompt: string, referenceParts: GeminiPart[], generationConfig: GeminiImageGenerationConfig, options?: RequestOptions) {
-    const parts: GeminiPart[] = [{ text: prompt }, ...referenceParts];
-    const response = await postGeminiJSON(
-        config,
-        {
-            ...toGeminiBody(config, [{ role: "user", content: prompt }], { generationConfig }),
-            contents: [{ role: "user", parts }],
-        },
-        options,
-    );
-    return parseGeminiImagePayload(response);
 }
 
 function extractThinkingLevel(config: AiConfig): string | undefined {
@@ -77,7 +83,7 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
     const n = Number(normalizedImage.count);
     if (requestConfig.interfaceType === "gemini-image") {
         try {
-            return await requestGeminiImages(requestConfig, prompt, [], n, buildGeminiImageGenerationConfig(normalizedImage.size, normalizedImage.quality, extractThinkingLevel(config), normalizedImage.imageResolution), options);
+            return await requestGeminiImages(requestConfig, prompt, [], normalizedImage, imageProfile.interactions?.supported === true, options);
         } catch (error) {
             throw new Error(readAxiosError(error, "请求失败"));
         }
@@ -158,7 +164,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
     if (requestConfig.interfaceType === "gemini-image") {
         if (mask) throw new Error("Gemini 调用格式暂不支持蒙版编辑");
         try {
-            return await requestGeminiImages(requestConfig, requestPrompt, references, n, buildGeminiImageGenerationConfig(normalizedImage.size, normalizedImage.quality, extractThinkingLevel(config), normalizedImage.imageResolution), options);
+            return await requestGeminiImages(requestConfig, requestPrompt, references, normalizedImage, imageProfile.interactions?.supported === true, options);
         } catch (error) {
             throw new Error(readAxiosError(error, "请求失败"));
         }

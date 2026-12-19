@@ -1,7 +1,19 @@
 import axios from "axios";
 import { nanoid } from "nanoid";
 import { consumeJsonEvents } from "@/lib/json-event-stream";
-import type { ChatCompletionPayload, ChatCompletionStreamState, GeminiPart, GeminiPayload, GeminiStreamState, ImageApiResponse, ResponseApiPayload, ResponseStreamState, ResponseToolCall, ToolResponseResult } from "@/services/api/image-contracts";
+import type {
+    ChatCompletionPayload,
+    ChatCompletionStreamState,
+    GeminiInteractionPayload,
+    GeminiPart,
+    GeminiPayload,
+    GeminiStreamState,
+    ImageApiResponse,
+    ResponseApiPayload,
+    ResponseStreamState,
+    ResponseToolCall,
+    ToolResponseResult,
+} from "@/services/api/image-contracts";
 
 type TextSink = (text: string) => void;
 type TextState = { text: string; reasoning: string };
@@ -86,6 +98,20 @@ export function parseGeminiToolResponse(payload: GeminiPayload): ToolResponseRes
     return result;
 }
 
+export function parseGeminiInteractionImages(payload: GeminiInteractionPayload) {
+    validateGeminiPayload(payload);
+    if (payload.status && payload.status !== "completed") throw new Error(`Gemini 图片生成未完成（${payload.status}）`);
+    function* sources() {
+        for (const step of payload.steps ?? []) {
+            if (step.type !== "model_output") continue;
+            for (const part of step.content ?? []) {
+                if (part.type === "image") yield part.data ? `data:${part.mime_type || "image/png"};base64,${part.data}` : part.uri;
+            }
+        }
+    }
+    return imagesFrom(sources(), "Gemini 接口没有返回图片");
+}
+
 export function parseGeminiImagePayload(payload: GeminiPayload) {
     validateGeminiPayload(payload);
     function* sources() {
@@ -111,6 +137,7 @@ export function validateResponsePayload(payload: ResponseApiPayload) {
 export function validateGeminiPayload(payload: GeminiPayload) {
     const failure = payload.error?.message || (payload.promptFeedback?.blockReason ? `Gemini 拒绝了本次请求：${payload.promptFeedback.blockReason}` : "");
     if (failure) throw new Error(failure);
+    assertEnvelope(payload as { code?: number; msg?: string });
 }
 
 export function readStatusError(status: number | undefined, fallback: string) {

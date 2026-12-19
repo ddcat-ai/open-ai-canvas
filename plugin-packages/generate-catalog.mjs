@@ -8,6 +8,7 @@ import { klingV4Spec } from "./kling-v4-official/protocol.mjs";
 import { manchuangSeedanceSpec } from "./manchuang-seedance/protocol.mjs";
 import { videoOrderSpec } from "./video-order-v1/protocol.mjs";
 import { naonaoVideoSpec } from "./naonao/protocol.mjs";
+import { seedanceV2GatewaySpec } from "./seedance-v2-gateway/protocol.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const scopes = ["admin.system-channel", "user.custom-channel", "canvas", "creation", "agent"];
@@ -103,8 +104,7 @@ add(dashscopeHappywanVideoSpec({ ref, omit, coalesce, map, filter, eq, ne, gt, g
 add(manchuangSeedanceSpec({ ref, omit, coalesce, map, filter, eq, gt, len, trim, sorted, bearer, jsonCreate, asyncResponse }));
 add(videoOrderSpec({ ref, omit, coalesce, map, filter, eq, gt, gte, lte, and, len, trim, conditional, sorted, bearer, jsonCreate }));
 add(naonaoVideoSpec({ ref, omit, coalesce, map, filter, eq, gt, lte, len, conditional, sorted, bearer, jsonCreate, asyncResponse }));
-
-const geminiLayeredGeneration = eq(ref("request.operation"), "layered_generation");
+add(seedanceV2GatewaySpec({ ref, omit, coalesce, map, filter, eq, gt, gte, lte, and, len, trim, lower, conditional, sorted, bearer, jsonCreate }));
 
 add({
   id: "openai-images", providerId: "openai-image", name: "OpenAI Images", vendor: "OpenAI", capability: "image",
@@ -415,36 +415,53 @@ add({
   response: arkSeedanceResponse
 });
 
-// Gemini imageConfig.imageSize 只接受 1K/2K/4K；画布统一层用 1k/2k/4k 或 low/medium/high。
-const geminiImageSize = omit({
-  $coalesce: [
-    {
-      $switch: {
-        cases: [
-          { when: { $in: [lower(ref("request.quality")), ["1k", "low"]] }, then: "1K" },
-          { when: { $in: [lower(ref("request.quality")), ["2k", "medium"]] }, then: "2K" },
-          { when: { $in: [lower(ref("request.quality")), ["4k", "high"]] }, then: "4K" }
-        ],
-        default: null
-      }
-    },
-    {
-      $switch: {
-        cases: [
-          { when: { $in: [lower(ref("request.resolution")), ["1k", "low"]] }, then: "1K" },
-          { when: { $in: [lower(ref("request.resolution")), ["2k", "medium"]] }, then: "2K" },
-          { when: { $in: [lower(ref("request.resolution")), ["4k", "high"]] }, then: "4K" }
-        ],
-        default: null
-      }
-    }
-  ]
+const geminiLayeredGeneration = eq(ref("request.operation"), "layered_generation");
+const geminiInteractions = eq(ref("request.extra.imageInteractions"), true);
+const geminiGeneratePath = "/v1beta/models/{{model}}:generateContent";
+const geminiSizeTier = (value) => ({
+  $switch: {
+    cases: [
+      { when: { $in: [lower(value), ["1k", "low"]] }, then: "1K" },
+      { when: { $in: [lower(value), ["2k", "medium"]] }, then: "2K" },
+      { when: { $in: [lower(value), ["4k", "high"]] }, then: "4K" }
+    ],
+    default: null
+  }
 });
+const geminiImageSize = omit(coalesce(geminiSizeTier(ref("request.quality")), geminiSizeTier(ref("request.resolution"))));
+const geminiInteractionsBody = {
+  model: ref("request.model"),
+  input: { $concatArrays: [
+    map(ref("request.images"), "media", conditional(ref("media.dataUrl"),
+      { type: "image", mime_type: { $dataMime: ref("media.dataUrl") }, data: { $dataPayload: ref("media.dataUrl") } },
+      { type: "image", mime_type: omit(ref("media.mimeType")), uri: ref("media.url") }
+    )),
+    [{ type: "text", text: ref("request.prompt") }]
+  ] },
+  system_instruction: omit(ref("request.instructions")),
+  generation_config: omit({
+    thinking_level: conditional(geminiLayeredGeneration, "high"),
+    temperature: omit(ref("request.providerOptions.gemini-image.temperature")),
+    seed: omit(ref("request.providerOptions.gemini-image.seed"))
+  }),
+  response_format: {
+    type: "image", aspect_ratio: omit(conditional(ne(ref("request.aspectRatio"), "auto"), ref("request.aspectRatio"))),
+    image_size: geminiImageSize, mime_type: "image/png"
+  }
+};
+const geminiOutputParts = {
+  $flatMap: {
+    from: filter(ref("response.steps"), "step", eq(ref("step.type"), "model_output")),
+    as: "step", in: ref("step.content")
+  }
+};
+const geminiPartsOfType = (type) => filter(geminiOutputParts, "part", eq(ref("part.type"), type));
 
 add({
   id: "google-gemini-image", providerId: "gemini-image", name: "Google Gemini Image", vendor: "Google", capability: "image",
-  version: "2.1.1",
-  baseUrl: "https://generativelanguage.googleapis.com", auth: { type: "google-api-key", field: "apiKey" }, params: imageParams,
+  version: "2.2.0",
+  baseUrl: "https://generativelanguage.googleapis.com", auth: { type: "google-api-key", field: "apiKey" },
+  params: [...imageParams, ["extra.imageInteractions", "boolean", false, "POST /v1beta/interactions", "由渠道模型的 image.interactions.supported 决定，默认关闭。"]],
   imageParameters: [
     { name: "size", label: "画幅比例", type: "string", binding: "aspectRatio", encoding: "ratio", values: ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"], default: "1:1" },
     { name: "imageResolution", label: "分辨率", type: "string", binding: "resolution", values: ["1k", "2k", "4k"], default: "1k", pricing: true },
@@ -452,8 +469,8 @@ add({
     { name: "seed", label: "随机种子", type: "integer", binding: "providerOptions.gemini-image.seed", enabled: false },
     { name: "temperature", label: "随机程度", type: "number", binding: "providerOptions.gemini-image.temperature", min: 0, max: 2, enabled: false }
   ],
-  notes: "imageSize 只映射 1K/2K/4K；未知质量值（如视频清晰度 720）必须省略。多图输出由宿主按次创建，不映射 candidateCount。",
-  create: jsonCreate("/v1beta/models/{{model}}:generateContent", {
+  notes: "开启渠道模型的 Interactions 协议后，插件将模型 ID 原样写入 POST /v1beta/interactions 的 model 字段，按顺序读取 steps 中所有 model_output 的图片和文字。关闭时使用 generateContent。分层生成独立开启，一次请求返回多张 PNG。分辨率优先使用可识别的质量档位，再读取分辨率设置，仅映射 1K/2K/4K。",
+  create: jsonCreate(geminiGeneratePath, conditional(geminiInteractions, geminiInteractionsBody, {
     contents: [{ role: "user", parts: { $concatArrays: [
       [{ text: ref("request.prompt") }],
       map(ref("request.images"), "media", conditional(ref("media.dataUrl"), { inlineData: { mimeType: { $dataMime: ref("media.dataUrl") }, data: { $dataPayload: ref("media.dataUrl") } } }, { fileData: { mimeType: omit(ref("media.mimeType")), fileUri: ref("media.url") } }))
@@ -470,14 +487,24 @@ add({
     },
     safetySettings: omit(ref("request.providerOptions.gemini-image.safetySettings")),
     systemInstruction: omit(coalesce(ref("request.providerOptions.gemini-image.systemInstruction"), conditional(ref("request.instructions"), { parts: [{ text: ref("request.instructions") }] }, null)))
+  }), {
+    pathTemplate: conditional(geminiInteractions, "/v1beta/interactions", geminiGeneratePath),
+    headers: { "Api-Revision": conditional(geminiInteractions, "2026-05-20") }
   }),
   response: {
-    status: "succeeded",
-    images: map(filter(ref("response.candidates.0.content.parts"), "part", and({ $or: [ref("part.inlineData"), ref("part.inline_data")] }, ne(ref("part.thought"), true))), "part", {
-      dataUrl: { $concat: ["data:", coalesce(ref("part.inlineData.mimeType"), ref("part.inline_data.mime_type"), "image/png"), ";base64,", coalesce(ref("part.inlineData.data"), ref("part.inline_data.data"))] }
-    }),
-    text: map(filter(ref("response.candidates.0.content.parts"), "part", and(ref("part.text"), ne(ref("part.thought"), true))), "part", ref("part.text")),
-    usage: ref("response.usageMetadata"), errorPaths: ["error.code"], messagePaths: ["error.message"]
+    status: conditional(geminiInteractions, ref("response.status"), "succeeded"),
+    images: conditional(geminiInteractions,
+      map(geminiPartsOfType("image"), "part", { dataUrl: ref("part.data"), mimeType: ref("part.mime_type"), url: ref("part.uri") }),
+      map(filter(ref("response.candidates.0.content.parts"), "part", and({ $or: [ref("part.inlineData"), ref("part.inline_data")] }, ne(ref("part.thought"), true))), "part", {
+        dataUrl: { $concat: ["data:", coalesce(ref("part.inlineData.mimeType"), ref("part.inline_data.mime_type"), "image/png"), ";base64,", coalesce(ref("part.inlineData.data"), ref("part.inline_data.data"))] }
+      })
+    ),
+    text: conditional(geminiInteractions,
+      map(geminiPartsOfType("text"), "part", ref("part.text")),
+      map(filter(ref("response.candidates.0.content.parts"), "part", and(ref("part.text"), ne(ref("part.thought"), true))), "part", ref("part.text"))
+    ),
+    usage: conditional(geminiInteractions, ref("response.usage"), ref("response.usageMetadata")),
+    errorPaths: ["error.code"], messagePaths: ["error.message"]
   }
 });
 

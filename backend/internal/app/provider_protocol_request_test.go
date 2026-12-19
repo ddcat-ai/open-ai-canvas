@@ -1,9 +1,15 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
 )
 
 func TestProtocolRequestReferenceDurations(t *testing.T) {
@@ -88,5 +94,47 @@ func TestProtocolRequestFromInputKeepsURLForUnsupportedOpenAIImageFormat(t *test
 
 	if _, ok := request.ProviderOptions[string(model.ChannelInterfaceOpenAIImage)]["response_format"]; ok {
 		t.Fatal("response_format should be omitted when the capability is unsupported")
+	}
+}
+
+func TestGeminiImageInteractionsUsesChannelCapability(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	const alias = "gateway/image-alias"
+	registry, err := protocol.NewRegistry(imageParameterTestAdapter(t, "google-gemini-image", "gemini-image"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := DefaultModelCapabilityConfigForModel("gemini-image", alias)
+	profile.Image.Interactions.Supported = true
+	profile, err = NormalizeModelCapabilityConfigForModel("image", "gemini-image", alias, profile, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		if r.URL.Path != "/v1beta/interactions" || r.Header.Get("Api-Revision") != "2026-05-20" || body["model"] != alias || body["generation_config"] != nil {
+			t.Errorf("unexpected request: path=%s, body=%#v", r.URL.Path, body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"completed","steps":[{"type":"model_output","content":[{"type":"image","mime_type":"image/png","data":"` + strings.TrimPrefix(testReferenceImageDataURL, "data:image/png;base64,") + `"}]}]}`))
+	}))
+	defer server.Close()
+	input := canvasGenerationInput{Mode: "image", Prompt: "poster", Config: providerConfig{
+		Model: alias, InterfaceType: "gemini-image", BaseURL: server.URL, CapabilityConfig: profile,
+	}}
+	if err := validateResolvedImageCapability(&input); err != nil {
+		t.Fatal(err)
+	}
+	result, err := runImageTask(withProtocolRegistry(context.Background(), registry), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	images := result["images"].([]any)
+	if len(images) != 1 || images[0].(map[string]any)["dataUrl"] != testReferenceImageDataURL {
+		t.Fatalf("unexpected images: %#v", images)
 	}
 }

@@ -15,6 +15,7 @@ export type ModelProtocolRelease = {
     current: boolean;
     create: string;
     poll?: string;
+    parameters?: ModelProtocolParameter[];
     imageParameters?: import("./image-parameters").ImageParameter[] | null;
     workflows?: ModelProtocolWorkflow[];
     videoModes?: VideoModelModes;
@@ -48,7 +49,17 @@ export function definitionForRelease(definition: ModelProtocolDefinition | undef
     const release = definition?.releases?.find((item) => item.sha256 === digest);
     if (!definition || !digest) return definition;
     if (!release) return undefined;
-    return { ...definition, version: release.version, create: release.create, poll: release.poll, imageParameters: release.imageParameters ?? undefined, workflows: release.workflows, videoModes: release.videoModes, videoOutputs: release.videoOutputs };
+    return {
+        ...definition,
+        version: release.version,
+        create: release.create,
+        poll: release.poll,
+        parameters: release.parameters,
+        imageParameters: release.imageParameters ?? undefined,
+        workflows: release.workflows,
+        videoModes: release.videoModes,
+        videoOutputs: release.videoOutputs,
+    };
 }
 
 export function isTextWire(value: unknown): value is TextWire {

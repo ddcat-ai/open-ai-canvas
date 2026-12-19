@@ -95,33 +95,64 @@ func TestCustomRelayReturnsVideoContent(t *testing.T) {
 func TestCustomRelayConvertsGeminiAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	const apiKey = "gemini-secret-key"
-	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("x-goog-api-key") != apiKey {
-			t.Errorf("x-goog-api-key = %q", r.Header.Get("x-goog-api-key"))
-		}
-		if r.Header.Get("Authorization") != "" {
-			t.Errorf("Authorization should not be forwarded, got %q", r.Header.Get("Authorization"))
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"candidates":[]}`)
-	}))
-	defer upstream.Close()
-	useCustomRelayTestClient(t, upstream.Client())
-	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
+	for _, tc := range []struct {
+		name         string
+		path         string
+		body         string
+		wantRevision string
+		response     string
+	}{
+		{
+			name:         "generateContent",
+			path:         "/v1beta/models/gemini-test:generateContent",
+			body:         `{"contents":[]}`,
+			wantRevision: "",
+			response:     `{"candidates":[]}`,
+		},
+		{
+			name:         "interactions",
+			path:         "/v1beta/interactions",
+			body:         `{"model":"gateway-image-alias","input":[]}`,
+			wantRevision: "2026-05-20",
+			response:     `{"status":"completed","steps":[]}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != tc.path {
+					t.Errorf("path = %q, want %q", r.URL.Path, tc.path)
+				}
+				if r.Header.Get("x-goog-api-key") != apiKey {
+					t.Errorf("x-goog-api-key = %q", r.Header.Get("x-goog-api-key"))
+				}
+				if r.Header.Get("Api-Revision") != tc.wantRevision {
+					t.Errorf("Api-Revision = %q, want %q", r.Header.Get("Api-Revision"), tc.wantRevision)
+				}
+				if r.Header.Get("Authorization") != "" {
+					t.Errorf("Authorization should not be forwarded, got %q", r.Header.Get("Authorization"))
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, tc.response)
+			}))
+			defer upstream.Close()
+			useCustomRelayTestClient(t, upstream.Client())
+			t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
 
-	request := httptest.NewRequest(http.MethodPost, "/api/ai/custom", strings.NewReader(`{"contents":[]}`))
-	request.Header.Set("Authorization", "Bearer "+apiKey)
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("X-Canvas-Upstream-URL", upstream.URL+"/v1beta/models/gemini-test:generateContent")
-	request.Header.Set("X-Canvas-Upstream-Format", "gemini")
-	prepareRelayTestRequest(t, request)
-	response := httptest.NewRecorder()
-	context, _ := gin.CreateTestContext(response)
-	context.Request = request
+			request := httptest.NewRequest(http.MethodPost, "/api/ai/custom", strings.NewReader(tc.body))
+			request.Header.Set("Authorization", "Bearer "+apiKey)
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("X-Canvas-Upstream-URL", upstream.URL+tc.path)
+			request.Header.Set("X-Canvas-Upstream-Format", "gemini")
+			prepareRelayTestRequest(t, request)
+			response := httptest.NewRecorder()
+			context, _ := gin.CreateTestContext(response)
+			context.Request = request
 
-	proxyCustomRelayRequest(context, defaultCustomRelayTestPolicy())
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+			proxyCustomRelayRequest(context, defaultCustomRelayTestPolicy())
+			if response.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+			}
+		})
 	}
 }
 

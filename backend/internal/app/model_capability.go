@@ -48,6 +48,7 @@ type ImageCapabilityConfig struct {
 	Size               ImageSizeConfig                   `json:"size"`
 	Resolution         ImageResolutionConfig             `json:"resolution"`
 	Quality            ImageQualityConfig                `json:"quality"`
+	Interactions       ParameterSupport                  `json:"interactions,omitempty"`
 	LayeredGeneration  ImageLayeringCapabilityConfig     `json:"layeredGeneration,omitempty"`
 	LayerDecomposition ImageLayeringCapabilityConfig     `json:"layerDecomposition,omitempty"`
 	// ResolutionUsesQuality is reserved for protocols whose documented quality

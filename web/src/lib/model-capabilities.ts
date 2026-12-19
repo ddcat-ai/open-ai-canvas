@@ -104,6 +104,7 @@ export type ImageCapabilityConfig = {
         values: string[];
         default: string;
     };
+    interactions?: { supported: boolean };
     /** Protocol-declared mapping where quality values select image resolution. */
     resolutionUsesQuality?: boolean;
     transparentBackground: { supported: boolean; default: boolean };

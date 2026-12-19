@@ -112,7 +112,7 @@ func authorizeCustomRelay(method string, target *url.URL, apiFormat string, cont
 	if mediaType != "application/json" {
 		return errors.New("Gemini 自定义渠道生成请求必须使用 application/json")
 	}
-	if !customGeminiRelayPath.MatchString(requestPath) {
+	if !customGeminiRelayPath.MatchString(requestPath) && !strings.HasSuffix(requestPath, "/v1beta/interactions") {
 		return errors.New("自定义渠道不允许访问该上游接口")
 	}
 	if len(query) == 0 {

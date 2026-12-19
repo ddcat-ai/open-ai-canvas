@@ -14,7 +14,7 @@ HyCanvas 的图层列表可作为结果交互参考。最前面的层排在列�
 
 ## 后台开通与请求
 
-1. **渠道模型开关。** 在模型编辑器的「能力与参数」中为支持对应操作的协议展示「分层生成」「拆分已有图」两个开关，默认关闭。启用时可配置该线路已验证的层数、默认层数和分辨率，积分规则在「积分定价」维护。一个前台模型可绑定 Google 直出线路和 fal 拆图线路，以操作分别路由。 [渠道模型编辑器](../../web/src/pages/admin/components/channel-model-editor.tsx)
+1. **渠道模型开关。** 在模型编辑器的「能力与参数」中为支持对应操作的协议展示「Interactions 协议」「分层生成」「拆分已有图」开关，默认关闭。启用时可配置该线路已验证的层数、默认层数和分辨率，积分规则在「积分定价」维护。一个前台模型可绑定 Google 直出线路和 fal 拆图线路，以操作分别路由。协议线格式由 `ImageCapabilityConfig.interactions.supported` 声明，不能从模型名称推断。 [渠道模型编辑器](../../web/src/pages/admin/components/channel-model-editor.tsx)
 2. **当前模型决定入口。** 在 `ImageCapabilityConfig` 分别声明可选的 `layeredGeneration` 和 `layerDecomposition`。前台消费现有 `capabilityProfiles`，选择当前用户可用且可报价的线路，按单条线路校验完整规格。不同线路上的层数、画幅和分辨率不能拼成一条可提交的规格。选中其他模型或关闭开关后，面板显示该模型当前可用的方式。 [模型能力声明](../../backend/internal/app/model_capability.go) · [路线能力匹配](../../backend/internal/app/model_router_capability.go)
 3. **报价与任务创建共用规格解析。** 复用 `ModelRequestIntent.Operation`，分层操作要求候选线路显式声明支持。现有空 `Operations` 表示通用匹配，因此需要为这两种操作加显式匹配。服务端校验模型访问权限、线路开关、素材归属和规格。任务创建绑定实际线路及计价快照，关闭开关后仍按原绑定处理已受理任务。 [任务创建](../../backend/internal/app/task_creation.go) · [协议绑定](../../backend/internal/app/task_protocol_binding.go)
 
@@ -46,7 +46,7 @@ HyCanvas 的图层列表可作为结果交互参考。最前面的层排在列�
 
 ### 渠道适配
 
-- **Google 直出。** 用 `v1beta` Interactions 适配 `gemini-nano-banana-3`。把原始创作提示词和分层要求合并，明确层数、从底到顶的顺序、同画幅及原坐标、不透明背景和透明前景。设置 `response_format` 的画幅、分辨率和 `mime_type: "image/png"`，背景省略或使用 `auto`，思考档位为 `high`。按顺序遍历 `steps`，仅取 `model_output` 步骤中的图片内容。现有 Gemini 插件使用 `generateContent`，接入前用计划上线的实际线路确认 Interactions 请求和回包。多层由同一次上游调用返回，任务执行只创建一次上游生成。 [Google AI 直出示例](https://dev.to/googleai/nano-banana-is-back-with-everything-you-asked-for-and-even-more-3d6l) · [现有 Gemini 请求模板](../../plugin-packages/google-gemini-image/manifest.json#L165)
+- **Google 直出。** 渠道模型开启 `image.interactions.supported` 后，插件通过 `POST /v1beta/interactions` 原样传递模型 ID，支持网关别名。关闭时沿用 `generateContent`。分层请求将层数、顺序、画幅、坐标和透明度要求写入提示词，在 `response_format` 指定画幅、分辨率和 PNG 格式，并将 `generation_config.thinking_level` 设为 `high`。一次调用按顺序提取所有 `model_output` 步骤中 `content` 数组的图片，忽略用户输入和思考步骤。 [Google 图片生成文档](https://ai.google.dev/gemini-api/docs/image-generation) · [Gemini 请求模板](../../plugin-packages/generate-catalog.mjs#L418)
 - **已有图片拆分。** 首个可选线路使用 fal 队列，解析当前项目素材并提交 fal 可访问的 `image_url`。自动方式发送 `num_layers`，指定方式发送有序 `layers`。按回执 `request_id` 轮询并依次读取结果 `layers`。Google 直连接入拆分时用相同的 Interactions 输出读取，输入为源图和拆分指令。复用画布已有的图层组，Nano Banana 的这条路线直接创建拆分任务。 [fal 队列规范](https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=google/nano-banana-3/layer-decomposition) · [Google 拆层示例](https://ai.google.dev/gemini-api/docs/image-generation#layer-decomposition) · [已有图层规划工具](../../web/src/pages/canvas/use-canvas-media-tools.ts#L1227)
 
 先验证四层 2K，再按实测开放 1K/2K。上游 HTTP 客户端默认 5 分钟，常规响应上限 64 MiB。试跑记录生成时长、整份 Base64 响应字节数和实际图片尺寸。画布现有上限为单层 16,777,216 像素、整组 67,108,864 像素。高分辨率多层会增加解码与合成内存，4K/8K 档位等各比例的实测结果再开放。 [HTTP 响应边界](../../backend/internal/app/provider_http_client.go#L275) · [图层像素上限](../../web/src/lib/canvas/canvas-image-layers.ts)

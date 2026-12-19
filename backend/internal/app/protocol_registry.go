@@ -39,6 +39,7 @@ type providerReleaseOption struct {
 	protocol.ProviderRelease
 	Create          string                               `json:"create"`
 	Poll            string                               `json:"poll,omitempty"`
+	Parameters      []protocol.Parameter                 `json:"parameters,omitempty"`
 	ImageParameters []protocol.ImageParameter            `json:"imageParameters"`
 	Workflows       []protocol.ManifestWorkflow          `json:"workflows,omitempty"`
 	VideoModes      protocol.VideoModelModes             `json:"videoModes,omitempty"`
@@ -96,7 +97,7 @@ func (s *Service) PluginProviderCatalog(scope, capability string, includeUnavail
 					byID[id] = index
 					items = append(items, PluginProviderCatalogItem{ID: id, Version: release.Version, Name: info.Name, Vendor: info.Vendor, Categories: info.Categories, Scopes: info.Scopes, Create: info.Create, Poll: info.Poll, ContentType: info.ContentType, Enabled: true, UpstreamKind: protocolUpstreamKind(release.PluginID, sourceByPluginID[release.PluginID])})
 				}
-				option := providerReleaseOption{ProviderRelease: release, Create: info.Create, Poll: info.Poll, ImageParameters: info.ImageParameters, Workflows: workflowsForProvider(release.Workflows, id), VideoModes: info.VideoModes, VideoOutputs: info.VideoOutputs}
+				option := providerReleaseOption{ProviderRelease: release, Create: info.Create, Poll: info.Poll, Parameters: info.Parameters, ImageParameters: info.ImageParameters, Workflows: workflowsForProvider(release.Workflows, id), VideoModes: info.VideoModes, VideoOutputs: info.VideoOutputs}
 				items[index].Releases = append(items[index].Releases, option)
 			}
 		}

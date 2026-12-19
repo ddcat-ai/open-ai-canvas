@@ -115,6 +115,9 @@ func proxyCustomRelayRequestWithService(c *gin.Context, policy service.RuntimeRe
 	service.ApplyDefaultOutboundHeaders(upstreamReq)
 	if apiFormat == "gemini" {
 		upstreamReq.Header.Set("x-goog-api-key", apiKey)
+		if strings.HasSuffix(target.Path, "/v1beta/interactions") {
+			upstreamReq.Header.Set("Api-Revision", "2026-05-20")
+		}
 	} else if apiFormat == "claude" {
 		upstreamReq.Header.Set("x-api-key", apiKey)
 		upstreamReq.Header.Set("anthropic-version", "2023-06-01")
