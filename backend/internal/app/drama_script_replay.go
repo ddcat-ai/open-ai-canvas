@@ -11,7 +11,8 @@ import (
 	"yingce/backend/internal/repository"
 )
 
-func retryDramaScriptTiming(repo *repository.Repository, userID, projectID string) ([]string, error) {
+// 已结算的分镜先重放结果，应用成功后再清除集错误。重复点击重试也必须保留原版本。
+func retryDramaScriptResults(repo *repository.Repository, userID, projectID string) ([]string, error) {
 	episodes, err := repo.FailedDramaScriptEpisodes(projectID)
 	if err != nil {
 		return nil, err
@@ -35,8 +36,20 @@ func retryDramaScriptTiming(repo *repository.Repository, userID, projectID strin
 				return nil, err
 			}
 		}
-		if !legacyTiming && !payload.TimingFailed {
-			continue
+		if legacyTiming {
+			payload.TimingFailed = true
+		}
+		if !payload.TimingFailed {
+			if job.TaskID == "" || (job.Status != model.DramaJobFailed && job.Status != model.DramaJobRunning) {
+				continue
+			}
+			status, err := repo.TaskStatus(job.TaskID)
+			if err != nil {
+				return nil, err
+			}
+			if status != model.TaskStatusSucceeded {
+				continue
+			}
 		}
 		keepEpisodes = append(keepEpisodes, episode.ID)
 		if job.Status != model.DramaJobFailed || episode.Error != truncateRunes(job.Error, 300) || job.PayloadJSON == "" || episode.Revision != payload.Revision ||
@@ -44,7 +57,7 @@ func retryDramaScriptTiming(repo *repository.Repository, userID, projectID strin
 			continue
 		}
 		err = repo.WithDramaEpisodeRevision(projectID, episode.ID, episode.Revision, func(locked *repository.Repository) error {
-			return replayDramaScriptTiming(locked, userID, job, payload)
+			return replayDramaScript(locked, userID, job, payload)
 		})
 		if err != nil && !errors.Is(err, repository.ErrDramaEpisodeRevisionConflict) && !errors.Is(err, repository.ErrDramaJobChanged) {
 			return nil, err
@@ -53,7 +66,7 @@ func retryDramaScriptTiming(repo *repository.Repository, userID, projectID strin
 	return keepEpisodes, nil
 }
 
-func replayDramaScriptTiming(repo *repository.Repository, userID string, job *model.DramaJob, payload dramaRevisionPayload) error {
+func replayDramaScript(repo *repository.Repository, userID string, job *model.DramaJob, payload dramaRevisionPayload) error {
 	var attempts []DramaJobAttempt
 	if job.AttemptsJSON == "" {
 		return nil
@@ -78,22 +91,24 @@ func replayDramaScriptTiming(repo *repository.Repository, userID string, job *mo
 	if err != nil {
 		return err
 	}
-	if !dramaScriptReplayMatches(task, job) {
+	if task.Type != "canvas_text" || task.Operation != "text" || task.Status != model.TaskStatusSucceeded || !dramaTaskMatchesJob(task, job) {
 		return nil
 	}
-	payload.TimingFailed = true
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		return err
+	if payload.TimingFailed {
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		job.PayloadJSON = string(encoded)
 	}
 	previousTask := job.TaskID
 	job.TaskID, job.Status, job.Error, job.FinishedAt = task.ID, model.DramaJobRunning, "", nil
-	job.PayloadJSON, job.CostMicrocredits = string(encoded), attempt.CostMicrocredits
+	job.CostMicrocredits = attempt.CostMicrocredits
 	return repo.BindDramaJobTask(job, model.DramaJobFailed, previousTask)
 }
 
-func dramaScriptReplayMatches(task *model.Task, job *model.DramaJob) bool {
-	if task.ProjectID != job.ProjectID || task.Type != "canvas_text" || task.Operation != "text" || task.Status != model.TaskStatusSucceeded {
+func dramaTaskMatchesJob(task *model.Task, job *model.DramaJob) bool {
+	if task.ProjectID != job.ProjectID {
 		return false
 	}
 	var input struct {
@@ -101,9 +116,11 @@ func dramaScriptReplayMatches(task *model.Task, job *model.DramaJob) bool {
 			Source     string `json:"source"`
 			ProjectID  string `json:"domainProjectId"`
 			EpisodeID  string `json:"episodeId"`
+			ShotID     string `json:"shotId"`
 			DramaJobID string `json:"dramaJobId"`
 		} `json:"metadata"`
 	}
 	return json.Unmarshal([]byte(task.InputJSON), &input) == nil && input.Metadata.Source == "drama_production" &&
-		input.Metadata.ProjectID == job.ProjectID && input.Metadata.EpisodeID == job.EpisodeID && input.Metadata.DramaJobID == job.ID
+		input.Metadata.ProjectID == job.ProjectID && input.Metadata.EpisodeID == job.EpisodeID &&
+		input.Metadata.ShotID == job.ShotID && input.Metadata.DramaJobID == job.ID
 }

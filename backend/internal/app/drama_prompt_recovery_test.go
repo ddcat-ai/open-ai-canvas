@@ -11,7 +11,7 @@ import (
 )
 
 func TestDramaPromptRecoversOnlyInvalidOutput(t *testing.T) {
-	for _, scenario := range []string{"empty then valid", "short twice", "edited while running", "upstream failed"} {
+	for _, scenario := range []string{"empty then valid", "empty after cleaning", "short requires review", "edited while running", "upstream failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			svc, fake := newDramaTestService(t)
 			project := createTestDrama(t, svc, DramaReviewAuto).Project.ID
@@ -36,10 +36,13 @@ func TestDramaPromptRecoversOnlyInvalidOutput(t *testing.T) {
 				calls++
 				if scenario == "upstream failed" {
 					task.Status, task.Error = model.TaskStatusFailed, "上游拒绝"
-				} else if calls == 1 || scenario == "short twice" {
-					task.ResultJSON = `{"text":"短"}`
-					if scenario == "empty then valid" {
+				} else if calls == 1 || scenario == "short requires review" {
+					task.ResultJSON = `{"text":"纳兰嫣然抬手：“我今日来，是要退婚。”"}`
+					switch scenario {
+					case "empty then valid":
 						task.ResultJSON = `{"text":""}`
+					case "empty after cleaning":
+						task.ResultJSON = `{"text":"第一行："}`
 					}
 				}
 				return task, fake.db.Save(task).Error
@@ -99,21 +102,21 @@ func TestDramaPromptRecoversOnlyInvalidOutput(t *testing.T) {
 				t.Fatalf("original task history: %+v", history)
 			}
 			switch scenario {
-			case "empty then valid":
+			case "empty then valid", "empty after cleaning":
 				if calls != 2 || rewrites != 1 || job.Status != model.DramaJobSucceeded || summary.Workflow.PrimaryAction.Action != DramaNextActionEditFinal {
 					t.Fatalf("recovery: calls=%d history=%+v status=%s", calls, history, summary.Production.Status)
 				}
-			case "short twice":
-				if calls != 2 || rewrites != 1 || updated.PromptStatus != model.DramaMediaFailed || !strings.Contains(updated.PromptError, "自动重写后仍未通过") || summary.Workflow.Steps[1].State != "blocked" {
-					t.Fatalf("retry limit: calls=%d history=%+v error=%s", calls, history, updated.PromptError)
+			case "short requires review":
+				if calls != 1 || rewrites != 0 || updated.PromptStatus != model.DramaPromptReview || !strings.Contains(updated.PromptError, "较短") || summary.Workflow.PrimaryAction.Action != DramaNextActionReview {
+					t.Fatalf("short prompt should wait for review: calls=%d history=%+v status=%s error=%s", calls, history, updated.PromptStatus, updated.PromptError)
 				}
 				if _, err := svc.RetryFailedDrama("usr-drama", project, "all"); err != nil {
 					t.Fatal(err)
 				}
 				runDramaTicks(t, svc, project, 25)
 				final, err := svc.DramaSummary("usr-drama", project)
-				if err != nil || calls != 2 || final.Workflow.PrimaryAction.Action != DramaNextActionEditFinal {
-					t.Fatalf("manual retry replayed invalid output: %s, %v", final.Production.Status, err)
+				if err != nil || calls != 1 || final.Workflow.PrimaryAction.Action != DramaNextActionReview {
+					t.Fatalf("warning prompt should not be retried as a failure: %s, %v", final.Production.Status, err)
 				}
 			case "edited while running":
 				if calls != 1 || rewrites != 0 || updated.VideoPromptOverride != manual || !dramaPromptReady(*updated) {

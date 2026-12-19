@@ -115,7 +115,7 @@ function fallbackWorkflow(summary: DramaSummaryResponse, action: DramaNextAction
         runningJobs,
         queuedJobs,
         reviewItems: inbox.filter((item) => item.kind === "review").length,
-        failedItems: action.failedCount,
+        failedItems: summary.inboxFailureCount,
         awaitingMediaCount: action.awaitingMediaCount,
     };
 }
@@ -161,5 +161,15 @@ export function normalizeDramaSummary(raw: DramaSummaryResponse): DramaSummary {
         snapshot.steps.length === stepKeys.length &&
         snapshot.steps.every((step, index) => step?.key === stepKeys[index] && step.label && step.detail && ["active", "blocked", "todo", "done"].includes(step.state) && count(step.done) && count(step.total));
     const workflow = completeSnapshot ? { ...(snapshot as DramaWorkflowSnapshot), primaryAction: nextAction } : fallbackWorkflow(summary, nextAction);
+    if (!count(workflow.warningItems)) workflow.warningItems = raw.episodes.filter((episode) => episode.warning).length;
+    if (!workflow.outcome) {
+        if (summary.inboxFailureCount > 0 || nextAction.action === "retry_failed") {
+            workflow.outcome = workflow.steps.some((step) => step.done > 0) ? "partial" : "failed";
+        } else if (nextAction.action === "complete" && workflow.totalEpisodes > 0 && workflow.completedEpisodes === workflow.totalEpisodes) {
+            workflow.outcome = workflow.warningItems ? "success_with_warning" : "succeeded";
+        } else {
+            workflow.outcome = "in_progress";
+        }
+    }
     return { ...summary, production: { ...raw.production, nextAction }, workflow };
 }

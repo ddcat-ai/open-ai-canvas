@@ -296,8 +296,8 @@ export function useResourceMediaUrl(resourceId: string | undefined, variant: Res
         setUrl("");
         if (!resourceId) return;
         let active = true;
-        void getResourceAccess(`resource:${resourceId}`, "display", variant)
-            .catch(() => getResourceAccess(`resource:${resourceId}`, "display", "original"))
+        const access = getResourceAccess(`resource:${resourceId}`, "display", variant);
+        void (variant === "original" ? access : access.catch(() => getResourceAccess(`resource:${resourceId}`, "display", "original")))
             .then((access) => {
                 if (active) setUrl(resolveResourceAccessURL(access.url));
             })

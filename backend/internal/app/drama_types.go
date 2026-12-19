@@ -561,12 +561,14 @@ type DramaWorkflowStep struct {
 type DramaWorkflowSnapshot struct {
 	Phase              string              `json:"phase"`
 	PhaseLabel         string              `json:"phaseLabel"`
+	Outcome            string              `json:"outcome"`
 	Progress           int                 `json:"progress"`
 	CompletedEpisodes  int                 `json:"completedEpisodes"`
 	TotalEpisodes      int                 `json:"totalEpisodes"`
 	RunningJobs        int64               `json:"runningJobs"`
 	QueuedJobs         int64               `json:"queuedJobs"`
 	FailedItems        int                 `json:"failedItems"`
+	WarningItems       int                 `json:"warningItems"`
 	ReviewItems        int                 `json:"reviewItems"`
 	AwaitingMediaCount int                 `json:"awaitingMediaCount"`
 	Steps              []DramaWorkflowStep `json:"steps"`
@@ -592,6 +594,7 @@ type DramaEpisodeRow struct {
 	Stage                 string            `json:"stage"`
 	SourceFormat          string            `json:"sourceFormat"`
 	Error                 string            `json:"error"`
+	Warning               string            `json:"warning,omitempty"`
 	ShotCount             int               `json:"shotCount"`
 	DurationMs            int64             `json:"durationMs"`
 	Approved              bool              `json:"approved"`

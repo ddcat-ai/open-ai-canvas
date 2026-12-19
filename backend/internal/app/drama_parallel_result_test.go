@@ -2,10 +2,162 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 
 	"yingce/backend/internal/model"
 )
+
+func TestDramaMediaResultsRequireOwnedReadyResources(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	project := createTestDrama(t, svc, DramaReviewAuto).Project
+	run := dramaRun{s: svc, project: &project}
+	for _, kind := range []string{"image", "video"} {
+		job := model.DramaJob{ID: newID(), ProjectID: project.ID, PayloadJSON: encodeDramaRevision(1)}
+		ownerID, historyKind, mime := newID(), "video", "video/mp4"
+		var row any
+		if kind == "image" {
+			job.Kind, job.CastID = model.DramaJobCastImage, ownerID
+			historyKind, mime = "cast", "image/png"
+			row = &model.DramaCast{ID: ownerID, ProjectID: project.ID, Revision: 2, Kind: "character", ImageStatus: model.DramaMediaQueued}
+		} else {
+			job.Kind, job.ShotID = model.DramaJobSegmentVideo, ownerID
+			row = &model.DramaSegment{ID: ownerID, ProjectID: project.ID, EpisodeID: newID(), Revision: 2, VideoStatus: model.DramaMediaQueued}
+		}
+		if err := fake.db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+		var issue *dramaResultIssue
+		if err := run.applyJob(&job, &model.Task{ID: newID(), ResultJSON: "{"}); !errors.As(err, &issue) || !strings.Contains(issue.message, "格式错误") {
+			t.Fatalf("malformed %s result lost its cause: %v", kind, err)
+		}
+		apply := func(id string) error {
+			task := model.Task{ID: newID(), Type: "canvas_" + kind, ResultJSON: `{"resourceId":"` + id + `"}`}
+			return run.applyJob(&job, &task)
+		}
+		pending := fake.resource(project.UserID, kind, mime)
+		if err := fake.db.Model(&model.Resource{}).Where("id = ?", pending).Update("status", "pending").Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"", "missing", pending, fake.resource("other", kind, mime), fake.resource(project.UserID, "audio", "audio/mpeg")} {
+			if err := apply(id); !errors.As(err, &issue) {
+				t.Fatalf("%s invalid resource %q: %v", kind, id, err)
+			}
+		}
+		late := fake.resource(project.UserID, kind, mime)
+		if err := apply(late); err != nil {
+			t.Fatal(err)
+		}
+		if kind == "image" {
+			cast, err := svc.repo.DramaCast(project.ID, ownerID)
+			if err != nil || cast.ImageResourceID != "" || cast.ImageStatus != model.DramaMediaQueued {
+				t.Fatalf("late image replaced a new request: %+v, %v", cast, err)
+			}
+			job.AutoRetry = 1
+			if task, skip, err := run.submitCastImage(&job); err != nil || !skip || task != nil || fake.byKind["image"] != 0 {
+				t.Fatalf("retried a superseded image request: %+v, %v, %v", task, skip, err)
+			}
+		} else {
+			segment, err := svc.repo.DramaSegment(project.ID, ownerID)
+			if err != nil || segment.VideoResourceID != "" || segment.VideoStatus != model.DramaMediaQueued {
+				t.Fatalf("late video replaced a new request: %+v, %v", segment, err)
+			}
+		}
+		if err := fake.db.Delete(row).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := apply(fake.resource(project.UserID, kind, mime)); err != nil {
+			t.Fatal(err)
+		}
+		history, err := svc.repo.DramaTakes(project.ID, ownerID, historyKind, 10)
+		if err != nil || len(history) != 1 || history[0].ResourceID != late {
+			t.Fatalf("%s should retain only the valid late version: %+v, %v", kind, history, err)
+		}
+	}
+}
+
+func TestDramaFailedMediaTaskWithResourceIsAppliedWithoutRegeneration(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	project := createTestDrama(t, svc, DramaReviewAuto).Project
+	cast := model.DramaCast{ID: newID(), ProjectID: project.ID, Revision: 1, Kind: "character", ImageStatus: model.DramaMediaFailed}
+	if err := fake.db.Create(&cast).Error; err != nil {
+		t.Fatal(err)
+	}
+	resourceID := fake.resource("usr-drama", "image", "image/png")
+	task := model.Task{
+		ID:         newID(),
+		UserID:     project.UserID,
+		ProjectID:  project.ID,
+		Type:       "canvas_image",
+		Status:     model.TaskStatusFailed,
+		ResultJSON: `{"images":[{"resourceId":"` + resourceID + `"}]}`,
+		Error:      "保存阶段失败",
+	}
+	job := model.DramaJob{
+		ID:          newID(),
+		ProjectID:   project.ID,
+		Kind:        model.DramaJobCastImage,
+		CastID:      cast.ID,
+		TaskID:      task.ID,
+		Status:      model.DramaJobFailed,
+		PayloadJSON: encodeDramaRevision(1),
+	}
+	inputJSON, err := json.Marshal(map[string]any{"metadata": map[string]any{"source": "drama_production", "domainProjectId": project.ID, "dramaJobId": job.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.InputJSON = string(inputJSON)
+	if err := fake.db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fake.db.Create(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+	result, err := svc.RetryFailedDrama(project.UserID, project.ID, "images")
+	if err != nil || result["casts"] != 1 || len(fake.requests) != 0 {
+		t.Fatalf("manual retry regenerated or skipped the saved result: result=%v err=%v requests=%d", result, err, len(fake.requests))
+	}
+	currentJob, err := svc.repo.DramaJob(project.ID, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := dramaRun{s: svc, project: &project, production: &model.DramaProduction{ProjectID: project.ID}}
+	job = *currentJob
+	if err := run.syncRunningJob(&job); err != nil {
+		t.Fatal(err)
+	}
+	current, err := svc.repo.DramaCast(project.ID, cast.ID)
+	if err != nil || current.ImageResourceID != resourceID || current.ImageStatus != model.DramaMediaReady {
+		t.Fatalf("failed task result was not applied: %+v, %v", current, err)
+	}
+	if job.Status != model.DramaJobSucceeded || len(fake.requests) != 0 {
+		t.Fatalf("paid result was regenerated or job stayed failed: status=%s requests=%d", job.Status, len(fake.requests))
+	}
+}
+
+func TestDramaCastVoiceEditPreservesInFlightImage(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	project := createTestDrama(t, svc, DramaReviewAuto).Project.ID
+	cast := model.DramaCast{ID: newID(), ProjectID: project, Revision: 1, Kind: "character", ImageStatus: model.DramaMediaRunning}
+	if err := fake.db.Create(&cast).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.repo.UpdateDramaCastFields(cast.ID, map[string]any{"voice_instructions": "轻声"}); err != nil {
+		t.Fatal(err)
+	}
+	current, err := svc.repo.DramaCast(project, cast.ID)
+	if err != nil || current.Revision != cast.Revision || current.ImageStatus != model.DramaMediaRunning {
+		t.Fatalf("voice change invalidated image: %+v, %v", current, err)
+	}
+	if err := svc.repo.UpdateDramaCastFields(cast.ID, map[string]any{"appearance": "灰衣"}); err != nil {
+		t.Fatal(err)
+	}
+	current, err = svc.repo.DramaCast(project, cast.ID)
+	if err != nil || current.Revision == cast.Revision || current.ImageStatus != model.DramaMediaStale {
+		t.Fatalf("appearance change left image running: %+v, %v", current, err)
+	}
+}
 
 func TestDramaRegeneratedVideoAfterEarlierShotDeletion(t *testing.T) {
 	for _, tc := range []struct {

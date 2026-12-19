@@ -2,7 +2,7 @@ package app
 
 import (
 	"encoding/json"
-	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -35,7 +35,8 @@ func TestDramaSourceExcerptAcrossPlanningWritingAndReview(t *testing.T) {
 		return &model.Task{ResultJSON: string(encoded)}
 	}
 	const plan = `{"episodes":[{"chapters":[1],"synopsis":"等候","sourceWindows":{"1":{"startQuote":"她把门关上。","endQuote":"窗边安静了。"}}},{"chapters":[1],"synopsis":"启程","sourceWindows":{"1":{"startQuote":"汽笛响了。","endQuote":"渡船离岸。"}}},{"chapters":[1],"synopsis":"回望","sourceWindows":{"1":{"startQuote":"她把门关上。","endQuote":"窗边安静了。","revisitReason":"从等船者视角回看关门。"}}}]}`
-	if err := run.applyPlan(&model.DramaJob{PayloadJSON: `{"start":0,"end":1}`}, result(plan)); err != nil {
+	withInvalidHook := strings.Replace(plan, `"synopsis":"启程"`, `"synopsis":"启程","hook":5`, 1)
+	if err := run.applyPlan(&model.DramaJob{PayloadJSON: `{"start":0,"end":1}`}, result(withInvalidHook)); err != nil {
 		t.Fatal(err)
 	}
 	episodes, err := service.repo.DramaEpisodes(project.ID)
@@ -75,12 +76,47 @@ func TestDramaSourceExcerptAcrossPlanningWritingAndReview(t *testing.T) {
 		t.Fatalf("episode prompt/snapshot failed, skip = %v, error = %v", skip, err)
 	}
 	const script = `{"shots":[{"scene":"室内","speaker":"她","dialogue":"关好了。","action":"贴门听动静","durationSeconds":5,"sourceQuote":"出处"}]}`
-	var issue *dramaTextOutputIssue
-	if err := run.applyScript(job, result(strings.Replace(script, "出处", "渡船离岸。", 1))); !errors.As(err, &issue) || !strings.Contains(issue.Error(), "sourceQuote") {
-		t.Fatalf("another episode's quote was not rejected: %v", err)
-	}
 	if err := run.applyScript(job, result(strings.Replace(script, "出处", "她把门关上。", 1))); err != nil {
 		t.Fatal(err)
+	}
+	// 出处问题只影响追溯状态，不再阻止可用脚本落库。
+	warningEpisode := episodes[1]
+	if !strings.Contains(warningEpisode.Warning, "hook") {
+		t.Fatalf("missing plan warning: %q", warningEpisode.Warning)
+	}
+	if err := service.repo.UpdateDramaEpisodeUser(warningEpisode.ID, map[string]any{"stage": model.DramaEpisodeScript, "novel_dialogue_mode": production.NovelDialogueAdapted, "synopsis": "", "hook": "已有钩子"}); err != nil {
+		t.Fatal(err)
+	}
+	refreshedWarningEpisode, err := service.repo.DramaEpisode(project.ID, warningEpisode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warningJob := &model.DramaJob{ID: newID(), ProjectID: project.ID, Kind: model.DramaJobScript, EpisodeID: warningEpisode.ID, PayloadJSON: fmt.Sprintf(`{"revision":%d,"novelDialogueMode":"adapted"}`, refreshedWarningEpisode.Revision)}
+	const partial = `{"episode":{"synopsis":"乘船离开","hook":"替换钩子","cliffhanger":"谁在岸上"},"shots":[null,{"camera":5,"action":"望向岸边","dialogue":"走吧。","durationSeconds":"3.5秒","sourceQuote":"她把门关上。"}]}`
+	if err := run.applyScript(warningJob, result(partial)); err != nil {
+		t.Fatalf("missing source quote should not block script application: %v", err)
+	}
+	storedWarning, err := service.repo.DramaEpisode(project.ID, warningEpisode.ID)
+	if err != nil || !strings.Contains(storedWarning.Warning, "出处待复核") || !strings.Contains(storedWarning.Warning, "camera") || !strings.Contains(storedWarning.Warning, "hook") || storedWarning.ShotCount != 1 || storedWarning.Synopsis != "乘船离开" || storedWarning.Hook != "已有钩子" || storedWarning.Cliffhanger != "谁在岸上" {
+		t.Fatalf("source warning should be persisted with usable script: %+v, %v", storedWarning, err)
+	}
+	warningSummary, err := service.DramaSummary(owner, project.ID)
+	if err != nil || warningSummary.Workflow.Outcome != "in_progress" || warningSummary.Workflow.WarningItems == 0 {
+		t.Fatalf("warning should be visible in project outcome: %+v, %v", warningSummary.Workflow, err)
+	}
+	var warningItem *DramaInboxItem
+	for index := range warningSummary.Inbox {
+		if warningSummary.Inbox[index].Kind == "episode_warning" {
+			warningItem = &warningSummary.Inbox[index]
+			break
+		}
+	}
+	if warningItem == nil || warningItem.Severity != "warning" {
+		t.Fatalf("episode warning should be listed in inbox: %+v", warningSummary.Inbox)
+	}
+	reset, err := service.RescriptDramaEpisode(owner, project.ID, warningEpisode.ID)
+	if err != nil || reset.Episode.Warning != "" || reset.Episode.DurationMs != 0 || len(reset.Shots) != 0 {
+		t.Fatalf("old script state survived rescript: %+v, %v", reset.Episode, err)
 	}
 	extract := extractJob(t, run, episode.ID)
 	if extract == nil {
@@ -104,6 +140,35 @@ func TestDramaSourceExcerptAcrossPlanningWritingAndReview(t *testing.T) {
 	detail, err = service.DramaEpisodeDetail(owner, project.ID, episode.ID)
 	if err != nil || detail.SourceIssue == "" || detail.DialogueCheck == nil || detail.DialogueCheck.Issue != detail.SourceIssue || len(detail.Shots) != 1 {
 		t.Fatalf("edited chapter should expose stale source while preserving the board: %q, %v", detail.SourceIssue, err)
+	}
+}
+
+func TestDramaPlanAdvancesOnlyAfterValidResultCommits(t *testing.T) {
+	service, upstream := newDramaTestService(t)
+	summary := createTestDramaWithMedia(t, service, DramaReviewAuto, DramaMediaManual)
+	project := summary.Project
+	row, err := service.repo.DramaProduction(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := lateAssetRun(service, &project, row)
+	for _, text := range []string{"", "{}", `{"episodes":[]}`} {
+		job := &model.DramaJob{PayloadJSON: `{"start":0,"end":1}`}
+		result, _ := json.Marshal(map[string]string{"text": text})
+		if err := run.applyPlan(job, &model.Task{ResultJSON: string(result)}); err == nil || !strings.Contains(job.PayloadJSON, "invalidOutput") {
+			t.Fatalf("invalid plan should wait for a corrected result: %v, %s", err, job.PayloadJSON)
+		}
+	}
+	if err := upstream.db.Exec("CREATE TRIGGER reject_new_episode BEFORE INSERT ON drama_episodes BEGIN SELECT RAISE(ABORT, 'plan write interrupted'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	err = run.applyPlan(&model.DramaJob{PayloadJSON: `{"start":0,"end":1}`}, &model.Task{ResultJSON: `{"text":"{\"episodes\":[{\"title\":\"启程\",\"chapters\":[1]}]}"}`})
+	if err == nil || !strings.Contains(err.Error(), "plan write interrupted") {
+		t.Fatalf("missing write failure: %v", err)
+	}
+	stored := mustDramaProduction(t, service, project.ID)
+	if row.PlanCursor != 0 || row.PlanDone || stored.PlanCursor != 0 || stored.PlanDone {
+		t.Fatal("failed transaction advanced the plan")
 	}
 }
 

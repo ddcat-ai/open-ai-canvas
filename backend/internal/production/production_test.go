@@ -120,10 +120,11 @@ func TestParseBibleDoesNotDuplicateBaseLook(t *testing.T) {
 
 func TestParseScriptDropsEmptyShotsAndClearsSpeaker(t *testing.T) {
 	raw := `{"shots":[{"action":"他抬头","speaker":"萧炎","dialogue":""},{"speaker":"x"}]}`
-	shots, err := ParseScript(raw)
+	result, err := ParseScriptWithDiagnostics(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
+	shots := result.Shots
 	if len(shots) != 1 || shots[0].Speaker != "" || shots[0].ImagePrompt != "他抬头" {
 		t.Fatalf("unexpected shots: %+v", shots)
 	}

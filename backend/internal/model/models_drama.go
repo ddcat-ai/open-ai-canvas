@@ -155,6 +155,7 @@ type DramaEpisode struct {
 	NovelDialogueMode string `json:"novelDialogueMode,omitempty" gorm:"size:16"`
 	Stage             string `json:"stage" gorm:"index;size:16"`
 	Error             string `json:"error" gorm:"type:text"`
+	Warning           string `json:"warning,omitempty" gorm:"type:text"`
 	ShotCount         int    `json:"shotCount"`
 	DurationMs        int64  `json:"durationMs"`
 	// Approved 表示用户已确认本集视频提示词（逐集确认模式下的审阅关口）。

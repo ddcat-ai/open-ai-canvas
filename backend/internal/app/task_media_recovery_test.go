@@ -319,6 +319,9 @@ func TestMediaRecoveryTerminalStagesLimitsAndPublicList(t *testing.T) {
 			if !strings.Contains(saved.Error, "作品已生成") {
 				t.Fatalf("wrong user message: %s", saved.Error)
 			}
+			if s.dramaTaskMediaRecoveryRetryable(saved) {
+				t.Fatal("drama dispatcher must respect the worker's terminal recovery decision")
+			}
 			listed, err := s.repo.Tasks(task.UserID, 100, "", false)
 			if err != nil {
 				t.Fatal(err)

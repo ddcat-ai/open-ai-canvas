@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -59,11 +60,14 @@ func TestDramaInboxCapsFailedSegmentsAndReportsTotal(t *testing.T) {
 	if err := fake.db.Create(&segments).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := svc.repo.UpdateDramaEpisodeUser(episodes[0].ID, map[string]any{"warning": "台词出处待核对"}); err != nil {
+		t.Fatal(err)
+	}
 	view, err := svc.DramaSummary("usr-drama", summary.Project.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.InboxCount != 121 || view.InboxFailureCount != 121 {
+	if view.InboxCount != 122 || view.InboxFailureCount != 121 || view.Workflow.WarningItems != 1 {
 		t.Fatalf("true totals must include every failed item: count=%d failures=%d", view.InboxCount, view.InboxFailureCount)
 	}
 	if len(view.Inbox) != 99 {
@@ -107,13 +111,22 @@ func TestDramaScopedRetryPreservesOtherFailuresAndPaidResults(t *testing.T) {
 	}
 	jobs := map[string]string{}
 	for _, kind := range []string{model.DramaJobCastImage, model.DramaJobSegmentVideo, model.DramaJobSegmentPrompt} {
-		task := model.Task{ID: newID(), ProjectID: project, UserID: "usr-drama", Status: model.TaskStatusSucceeded}
-		job := model.DramaJob{ID: newID(), ProjectID: project, Kind: kind, Status: model.DramaJobFailed, TaskID: task.ID, EpisodeID: episode.ID}
+		task := model.Task{ID: newID(), ProjectID: project, UserID: "usr-drama", Status: model.TaskStatusSucceeded, Type: "canvas_text"}
+		job := model.DramaJob{ID: newID(), ProjectID: project, Kind: kind, Status: model.DramaJobFailed, TaskID: task.ID, EpisodeID: episode.ID, PayloadJSON: encodeDramaRevision(segment.Revision)}
 		if kind == model.DramaJobCastImage {
-			job.CastID = cast.ID
+			job.CastID, job.PayloadJSON, task.Type = cast.ID, encodeDramaRevision(cast.Revision), "canvas_image"
 		} else {
 			job.ShotID = segment.ID
+			if kind == model.DramaJobSegmentVideo {
+				task.Type = "canvas_video"
+			}
 		}
+		run := dramaRun{project: &model.Project{ID: project}}
+		input, err := json.Marshal(map[string]any{"metadata": run.metadata(&job)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		task.InputJSON = string(input)
 		for _, row := range []any{&task, &job} {
 			if err := fake.db.Create(row).Error; err != nil {
 				t.Fatal(err)

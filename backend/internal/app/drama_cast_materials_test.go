@@ -464,7 +464,7 @@ func TestDramaCastImportBibleMergePreservesManualDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	shots := []production.ScriptShot{{Characters: []string{"林逸", "手动角色"}, Looks: production.LookChoices{"林逸": "本季正装"}, Scene: "本季地点", Props: []string{"本季道具"}, Action: "走进车站"}}
-	if err := run.applyScriptShots(&episode, shots, nil, production.ScriptEpisode{}, false, nil); err != nil {
+	if err := run.applyScriptShots(&episode, production.ScriptParseResult{Shots: shots}, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	saved, _ := svc.repo.DramaShots(episode.ID)

@@ -139,7 +139,8 @@ func TestDramaSegmentEditInvalidatesDescendantsAndRejectsLateResult(t *testing.T
 		t.Fatalf("must invalidate own media and downstream tail consumers: %+v", rows)
 	}
 	payload, _ := json.Marshal(dramaRevisionPayload{Revision: old.Revision, Seconds: 5})
-	task := &model.Task{ID: "late-video", ResultJSON: `{"mode":"video","video":{"resourceId":"late-output"}}`, Prompt: "old prompt"}
+	lateID := fake.resource("usr-drama", "video", "video/mp4")
+	task := &model.Task{ID: "late-video", ResultJSON: `{"mode":"video","video":{"resourceId":"` + lateID + `"}}`, Prompt: "old prompt"}
 	run := &dramaRun{s: svc, project: &summary.Project}
 	if err := run.applySegmentVideo(&model.DramaJob{ShotID: old.ID, PayloadJSON: string(payload)}, task); err != nil {
 		t.Fatal(err)
@@ -147,6 +148,10 @@ func TestDramaSegmentEditInvalidatesDescendantsAndRejectsLateResult(t *testing.T
 	rows, _ = svc.repo.DramaSegments(episode)
 	if rows[0].VideoResourceID != old.VideoResourceID {
 		t.Fatal("late result overwrote new intent")
+	}
+	history, err := svc.repo.DramaTakes(project, old.ID, "video", 10)
+	if err != nil || len(history) != 2 || history[0].ResourceID != lateID {
+		t.Fatalf("late video missing from history: %+v, %v", history, err)
 	}
 	before := fake.byKind["video"]
 	runDramaTicks(t, svc, project, 4)

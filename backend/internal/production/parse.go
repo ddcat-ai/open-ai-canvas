@@ -159,6 +159,7 @@ type Bible struct {
 }
 
 type PlannedEpisode struct {
+	Warnings      []string             `json:"-"`
 	SourceWindows map[int]SourceWindow `json:"sourceWindows,omitempty"`
 	Title         string               `json:"title"`
 	Chapters      []int                `json:"chapters"`
@@ -330,30 +331,40 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 	var payload struct {
 		Episodes []struct {
 			SourceWindows map[int]SourceWindow `json:"sourceWindows"`
-			Title         string               `json:"title"`
+			Title         json.RawMessage      `json:"title"`
 			Chapters      []any                `json:"chapters"`
-			Synopsis      string               `json:"synopsis"`
-			Hook          string               `json:"hook"`
-			Cliffhanger   string               `json:"cliffhanger"`
+			Synopsis      json.RawMessage      `json:"synopsis"`
+			Hook          json.RawMessage      `json:"hook"`
+			Cliffhanger   json.RawMessage      `json:"cliffhanger"`
 		} `json:"episodes"`
 	}
 	if err := json.Unmarshal([]byte(text), &payload); err != nil {
 		return nil, err
 	}
-	allowed := make(map[int]bool, len(batch))
+	allowed := make(map[int]Chapter, len(batch))
 	for _, chapter := range batch {
-		allowed[chapter.Index] = true
+		allowed[chapter.Index] = chapter
 	}
 	covered := map[int]bool{}
 	episodes := make([]PlannedEpisode, 0, len(payload.Episodes))
 	for _, item := range payload.Episodes {
-		episode := PlannedEpisode{Title: strings.TrimSpace(item.Title), Synopsis: strings.TrimSpace(item.Synopsis), Hook: strings.TrimSpace(item.Hook), Cliffhanger: strings.TrimSpace(item.Cliffhanger), SourceWindows: item.SourceWindows}
-		if episode.Synopsis == "" {
+		var invalid []string
+		episode := PlannedEpisode{
+			Title:         modelTextField(item.Title, "title", &invalid),
+			Synopsis:      modelTextField(item.Synopsis, "synopsis", &invalid),
+			Hook:          modelTextField(item.Hook, "hook", &invalid),
+			Cliffhanger:   modelTextField(item.Cliffhanger, "cliffhanger", &invalid),
+			SourceWindows: item.SourceWindows,
+		}
+		if episode.Synopsis == "" && episode.Title == "" && episode.Hook == "" && episode.Cliffhanger == "" && len(episode.SourceWindows) == 0 {
 			continue
+		}
+		if len(invalid) > 0 {
+			episode.Warnings = append(episode.Warnings, "分集规划的 "+strings.Join(invalid, "、")+" 格式异常，请核对")
 		}
 		for _, value := range item.Chapters {
 			index, ok := anyInt(value)
-			if ok && allowed[index] && !slices.Contains(episode.Chapters, index) {
+			if _, inBatch := allowed[index]; ok && inBatch && !slices.Contains(episode.Chapters, index) {
 				episode.Chapters = append(episode.Chapters, index)
 				covered[index] = true
 			}
@@ -363,9 +374,12 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 		}
 		slices.Sort(episode.Chapters)
 		if episode.Title == "" {
-			episode.Title = truncateRunes(episode.Synopsis, 10)
+			episode.Title = firstNonEmpty(truncateRunes(episode.Synopsis, 10), allowed[episode.Chapters[0]].Title)
 		}
 		episodes = append(episodes, episode)
+	}
+	if len(episodes) == 0 {
+		return nil, errors.New("分集规划没有可用章节")
 	}
 	for _, chapter := range batch {
 		if covered[chapter.Index] {
@@ -378,12 +392,13 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 			chapters := episodes[span].Chapters
 			position, _ := slices.BinarySearch(chapters, chapter.Index)
 			episodes[span].Chapters = slices.Insert(chapters, position, chapter.Index)
+			episodes[span].Warnings = append(episodes[span].Warnings, fmt.Sprintf("已按原文顺序补入第 %d 章", chapter.Index))
 			continue
 		}
-		episodes = append(episodes, PlannedEpisode{Title: chapter.Title, Chapters: []int{chapter.Index}, Synopsis: truncateRunes(strings.TrimSpace(chapter.Text), 120)})
-	}
-	if len(episodes) == 0 {
-		return nil, errors.New("分集规划为空")
+		episodes = append(episodes, PlannedEpisode{
+			Title: chapter.Title, Chapters: []int{chapter.Index}, Synopsis: truncateRunes(strings.TrimSpace(chapter.Text), 120),
+			Warnings: []string{fmt.Sprintf("分集规划漏掉第 %d 章，已按原文补回", chapter.Index)},
+		})
 	}
 	slices.SortStableFunc(episodes, func(left, right PlannedEpisode) int {
 		return cmp.Compare(left.Chapters[0], right.Chapters[0])
@@ -394,39 +409,223 @@ func ParsePlan(raw string, batch []Chapter) ([]PlannedEpisode, error) {
 	return episodes, nil
 }
 
-func ParseScript(raw string) ([]ScriptShot, error) {
-	text, err := ExtractJSONObject(raw)
-	if err != nil {
-		return nil, err
-	}
-	var payload struct {
-		Shots []ScriptShot `json:"shots"`
-	}
-	if err := json.Unmarshal([]byte(text), &payload); err != nil {
-		return nil, err
-	}
-	return normalizeScriptShots(payload.Shots)
+// ScriptParseResult 保留可以安全应用的镜头以及无法应用的元素诊断。
+// 解析结果仍由调用方一次事务写入，避免数据库出现半截脚本。
+type ScriptParseResult struct {
+	Shots    []ScriptShot
+	Warnings []string
+	Episode  ScriptEpisode
+	Cast     []ScriptCast
 }
 
-// normalizeScriptShots 清理镜头字段。只有台词的镜头必须保留，否则台词会被静默丢掉。
+// ParseScriptWithDiagnostics 对模型逐镜结果做容错解析。顶层 JSON 仍必须完整，
+// 单个镜头的字段结构异常时保留其他可用镜头并返回诊断。
+func ParseScriptWithDiagnostics(raw string) (ScriptParseResult, error) {
+	var payload struct {
+		Shots   []json.RawMessage `json:"shots"`
+		Episode json.RawMessage   `json:"episode"`
+		Cast    json.RawMessage   `json:"cast"`
+	}
+	// 只识别最外层的裸数组，避免把对象内部的 cast 等数组误当作分镜。
+	start, objectStart := strings.Index(raw, "["), strings.Index(raw, "{")
+	if start >= 0 && (objectStart < 0 || start < objectStart) {
+		var shots []json.RawMessage
+		decoder := json.NewDecoder(strings.NewReader(raw[start:]))
+		if err := decoder.Decode(&shots); err == nil && objectStart < start+int(decoder.InputOffset()) {
+			payload.Shots = shots
+		}
+	}
+	if payload.Shots == nil {
+		object, err := ExtractJSONObject(raw)
+		if err != nil {
+			return ScriptParseResult{}, err
+		}
+		if err := json.Unmarshal([]byte(object), &payload); err != nil {
+			return ScriptParseResult{}, err
+		}
+	}
+	result := ScriptParseResult{Shots: make([]ScriptShot, 0, min(len(payload.Shots), MaxScriptShots))}
+	for index, rawShot := range payload.Shots {
+		shot, invalid := parseScriptShot(rawShot)
+		if !normalizeScriptShot(&shot) {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("第 %d 镜没有可用内容，已跳过", index+1))
+			continue
+		}
+		if len(result.Shots) == MaxScriptShots {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("第 %d 镜起超过单集上限 %d，后续镜头未应用", index+1, MaxScriptShots))
+			break
+		}
+		if len(invalid) > 0 {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("第 %d 镜的 %s 格式异常，已保留可用内容", index+1, strings.Join(invalid, "、")))
+		}
+		result.Shots = append(result.Shots, shot)
+	}
+	if len(result.Shots) == 0 {
+		return result, errors.New("分镜脚本没有可用镜头")
+	}
+	if payload.Episode != nil {
+		var invalid []string
+		result.Episode, invalid = parseScriptEpisode(payload.Episode)
+		if len(invalid) > 0 {
+			result.Warnings = append(result.Warnings, "本集"+strings.Join(invalid, "、")+"格式异常，请核对")
+		}
+	}
+	if payload.Cast != nil {
+		var items []json.RawMessage
+		if err := json.Unmarshal(payload.Cast, &items); err != nil {
+			result.Warnings = append(result.Warnings, "新增设定列表格式异常，未应用")
+		} else {
+			result.Cast = parseScriptCastItems(items, &result.Warnings)
+			if skipped := len(items) - len(result.Cast); skipped > 0 {
+				result.Warnings = append(result.Warnings, fmt.Sprintf("%d 条新增设定缺少可用信息，未应用", skipped))
+			}
+		}
+	}
+	return result, nil
+}
+
+// 可选文案逐项读取，章节号、取材边界等关联字段仍由各自的协议校验。
+func modelTextField(value json.RawMessage, key string, invalid *[]string) string {
+	var text string
+	if value != nil && json.Unmarshal(value, &text) != nil {
+		*invalid = append(*invalid, key)
+	}
+	return strings.TrimSpace(text)
+}
+
+func parseScriptEpisode(raw json.RawMessage) (ScriptEpisode, []string) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return ScriptEpisode{}, []string{"梗概、钩子或悬念"}
+	}
+	var invalid []string
+	episode := ScriptEpisode{
+		Synopsis:    modelTextField(fields["synopsis"], "synopsis", &invalid),
+		Hook:        modelTextField(fields["hook"], "hook", &invalid),
+		Cliffhanger: modelTextField(fields["cliffhanger"], "cliffhanger", &invalid),
+	}
+	return episode, invalid
+}
+
+// 模型的字段独立解码，避免一个运镜或时长的类型错误带走已写好的对白。
+func parseScriptShot(raw json.RawMessage) (ScriptShot, []string) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return ScriptShot{}, nil
+	}
+	var invalid []string
+	readString := func(key string) string {
+		return modelTextField(fields[key], key, &invalid)
+	}
+	readNames := func(key string) []string {
+		var items []json.RawMessage
+		if value := fields[key]; value != nil {
+			if err := json.Unmarshal(value, &items); err != nil {
+				invalid = append(invalid, key)
+			}
+		}
+		names := make([]string, 0, len(items))
+		for _, item := range items {
+			var name string
+			if json.Unmarshal(item, &name) != nil {
+				if !slices.Contains(invalid, key) {
+					invalid = append(invalid, key)
+				}
+			} else if strings.TrimSpace(name) != "" {
+				names = append(names, strings.TrimSpace(name))
+			}
+		}
+		return names
+	}
+	shot := ScriptShot{
+		SourceNumber: readString("sourceNumber"), SourceSegment: readString("segment"),
+		Scene: readString("scene"), Characters: readNames("characters"), Props: readNames("props"),
+		Speaker: readString("speaker"), Dialogue: readString("dialogue"), Action: readString("action"),
+		ShotSize: readString("shotSize"), Camera: readString("camera"), Transition: readString("transition"),
+		ImagePrompt: readString("imagePrompt"), VideoPrompt: readString("videoPrompt"), SourceQuote: readString("sourceQuote"),
+	}
+	if value := fields["looks"]; value != nil && json.Unmarshal(value, &shot.Looks) != nil {
+		invalid = append(invalid, "looks")
+	}
+	if value := fields["durationSeconds"]; value != nil {
+		seconds, err := parseShotDuration(value)
+		if err != nil {
+			invalid = append(invalid, "durationSeconds")
+		} else {
+			shot.DurationSeconds = seconds
+		}
+	}
+	return shot, invalid
+}
+
+func parseShotDuration(raw json.RawMessage) (float64, error) {
+	var seconds float64
+	if err := json.Unmarshal(raw, &seconds); err == nil && seconds >= 0 {
+		return seconds, nil
+	}
+	var label string
+	if err := json.Unmarshal(raw, &label); err != nil {
+		return 0, err
+	}
+	match := durationNumber.FindStringSubmatch(strings.TrimSpace(label))
+	if match == nil {
+		return 0, errors.New("无法识别镜头秒数")
+	}
+	return strconv.ParseFloat(match[1], 64)
+}
+
+func parseScriptCastItems(items []json.RawMessage, warnings *[]string) []ScriptCast {
+	result := make([]ScriptCast, 0, len(items))
+	for index, raw := range items {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw, &fields) != nil {
+			continue
+		}
+		var invalid []string
+		item := ScriptCast{
+			Kind:       modelTextField(fields["kind"], "kind", &invalid),
+			Name:       modelTextField(fields["name"], "name", &invalid),
+			Look:       modelTextField(fields["look"], "look", &invalid),
+			Appearance: modelTextField(fields["appearance"], "appearance", &invalid),
+			Voice:      modelTextField(fields["voice"], "voice", &invalid),
+		}
+		if item.Name == "" || (item.Kind != "character" && item.Kind != "prop" && item.Kind != "scene" && item.Kind != "look") {
+			continue
+		}
+		if item.Kind == "look" && (item.Look == "" || IsBaseLookName(item.Look) || item.Appearance == "") {
+			continue
+		}
+		if len(invalid) > 0 {
+			*warnings = append(*warnings, fmt.Sprintf("第 %d 条新增设定的 %s 格式异常，已保留可用内容", index+1, strings.Join(invalid, "、")))
+		}
+		result = append(result, item)
+	}
+	return result
+}
+
+func normalizeScriptShot(shot *ScriptShot) bool {
+	shot.ImagePrompt = strings.TrimSpace(shot.ImagePrompt)
+	shot.VideoPrompt = strings.TrimSpace(shot.VideoPrompt)
+	shot.Action = strings.TrimSpace(shot.Action)
+	shot.Dialogue = strings.TrimSpace(shot.Dialogue)
+	shot.Speaker = strings.TrimSpace(shot.Speaker)
+	if shot.ImagePrompt == "" && shot.Action == "" && shot.Dialogue == "" && shot.VideoPrompt == "" {
+		return false
+	}
+	if shot.ImagePrompt == "" {
+		shot.ImagePrompt = shot.Action
+	}
+	if shot.Dialogue == "" {
+		shot.Speaker = ""
+	}
+	return true
+}
+
 func normalizeScriptShots(items []ScriptShot) ([]ScriptShot, error) {
 	shots := make([]ScriptShot, 0, len(items))
 	for _, shot := range items {
-		shot.ImagePrompt = strings.TrimSpace(shot.ImagePrompt)
-		shot.Action = strings.TrimSpace(shot.Action)
-		shot.Dialogue = strings.TrimSpace(shot.Dialogue)
-		shot.Speaker = strings.TrimSpace(shot.Speaker)
-		if shot.ImagePrompt == "" && shot.Action == "" && shot.Dialogue == "" {
+		if !normalizeScriptShot(&shot) {
 			continue
-		}
-		if shot.Action == "" && shot.ImagePrompt == "" {
-			shot.Action = firstNonEmpty(shot.Speaker, "人物") + "说话"
-		}
-		if shot.ImagePrompt == "" {
-			shot.ImagePrompt = shot.Action
-		}
-		if shot.Dialogue == "" {
-			shot.Speaker = ""
 		}
 		if len(shots) == MaxScriptShots {
 			return nil, fmt.Errorf("单集最多 %d 个镜头，请从第 %d 镜起拆到下一集", MaxScriptShots, MaxScriptShots+1)
@@ -456,51 +655,10 @@ type ScriptEpisode struct {
 	Cliffhanger string `json:"cliffhanger"`
 }
 
-// ParseScriptEpisode 读取剧本返回的本集梗概；没有时返回零值。
-func ParseScriptEpisode(raw string) ScriptEpisode {
-	text, err := ExtractJSONObject(raw)
-	if err != nil {
-		return ScriptEpisode{}
-	}
-	var payload struct {
-		Episode ScriptEpisode `json:"episode"`
-	}
-	_ = json.Unmarshal([]byte(text), &payload)
-	return ScriptEpisode{Synopsis: strings.TrimSpace(payload.Episode.Synopsis), Hook: strings.TrimSpace(payload.Episode.Hook), Cliffhanger: strings.TrimSpace(payload.Episode.Cliffhanger)}
-}
-
-// ParseScriptCast 读取剧本返回的新设定；字段缺失或格式不对时返回空，不影响镜头解析。
-func ParseScriptCast(raw string) []ScriptCast {
-	text, err := ExtractJSONObject(raw)
-	if err != nil {
-		return nil
-	}
-	var payload struct {
-		Cast []ScriptCast `json:"cast"`
-	}
-	if json.Unmarshal([]byte(text), &payload) != nil {
-		return nil
-	}
-	result := make([]ScriptCast, 0, len(payload.Cast))
-	for _, item := range payload.Cast {
-		item.Kind, item.Name, item.Look = strings.TrimSpace(item.Kind), strings.TrimSpace(item.Name), strings.TrimSpace(item.Look)
-		if item.Name == "" || (item.Kind != "character" && item.Kind != "prop" && item.Kind != "scene" && item.Kind != "look") {
-			continue
-		}
-		item.Appearance, item.Voice = strings.TrimSpace(item.Appearance), strings.TrimSpace(item.Voice)
-		// 新造型必须有造型名与外观，否则建出来的参考图没有依据。
-		if item.Kind == "look" && (item.Look == "" || IsBaseLookName(item.Look) || item.Appearance == "") {
-			continue
-		}
-		result = append(result, item)
-	}
-	return result
-}
-
 func anyInt(value any) (int, bool) {
 	switch v := value.(type) {
 	case float64:
-		return int(v), true
+		return int(v), float64(int(v)) == v
 	case string:
 		n, err := strconv.Atoi(strings.TrimSpace(v))
 		return n, err == nil

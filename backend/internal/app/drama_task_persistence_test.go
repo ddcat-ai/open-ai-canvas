@@ -97,9 +97,26 @@ func TestPersistDramaTaskHonorsPauseAfterQueueRead(t *testing.T) {
 	if err != nil || stored.Status != model.DramaJobQueued || stored.TaskID != "" {
 		t.Fatalf("ordinary job after pause: %+v, %v", stored, err)
 	}
-	selected := model.DramaJob{ID: newID(), ProjectID: projectID, Status: model.DramaJobQueued, Kind: model.DramaJobSegmentVideo, ShotID: newID(), RunWhilePaused: true}
+	segment := model.DramaSegment{ID: newID(), ProjectID: projectID, EpisodeID: newID(), Revision: 2, VideoStatus: model.DramaMediaQueued}
+	if err := fake.db.Create(&segment).Error; err != nil {
+		t.Fatal(err)
+	}
+	selected := model.DramaJob{ID: newID(), ProjectID: projectID, Status: model.DramaJobQueued, Kind: model.DramaJobSegmentVideo, ShotID: segment.ID, RunWhilePaused: true, PayloadJSON: encodeDramaRevision(segment.Revision)}
 	if err := svc.repo.CreateDramaJobs([]model.DramaJob{selected}); err != nil {
 		t.Fatal(err)
+	}
+	for _, payload := range []string{encodeDramaRevision(segment.Revision - 1), "{"} {
+		stale := selected
+		stale.PayloadJSON = payload
+		if _, err := svc.persistDramaTask(&stale, task, order); err == nil {
+			t.Fatalf("accepted invalid segment version %s", payload)
+		}
+		if _, err := svc.repo.Task(task.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
+			t.Fatalf("stale dispatch retained task: %v", err)
+		}
+		if _, err := svc.repo.BillingOrder(order.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
+			t.Fatalf("stale dispatch retained billing reservation: %v", err)
+		}
 	}
 	if _, err := svc.persistDramaTask(&selected, task, order); err != nil {
 		t.Fatalf("persist selected task while paused: %v", err)
@@ -111,6 +128,57 @@ func TestPersistDramaTaskHonorsPauseAfterQueueRead(t *testing.T) {
 	bill, err := svc.repo.BillingOrder(order.ID)
 	if err != nil || bill.TaskID != task.ID || bill.ReservedAmountMicrocredits != order.AmountMicrocredits {
 		t.Fatalf("selected reservation: %+v, %v", bill, err)
+	}
+}
+
+func TestDramaJobFailureRollsBackWhenEpisodeWriteFails(t *testing.T) {
+	svc, db, episode, job, _ := seedFailedDramaScriptTiming(t, "首次写入中断", true)
+	if _, err := svc.RetryFailedDrama(rewriteTestOwner, episode.ProjectID, "all"); err != nil {
+		t.Fatal(err)
+	}
+	running, err := svc.repo.DramaJob(episode.ProjectID, job.ID)
+	if err != nil || running.Status != model.DramaJobRunning {
+		t.Fatalf("replay: %+v, %v", running, err)
+	}
+	if err := db.db.Exec("CREATE TRIGGER reject_episode_error BEFORE UPDATE OF error ON drama_episodes BEGIN SELECT RAISE(ABORT, 'episode write interrupted'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	run := &dramaRun{s: svc, project: &model.Project{ID: episode.ProjectID}}
+	if err := run.failJob(running, "应用失败"); err == nil || !strings.Contains(err.Error(), "episode write interrupted") {
+		t.Fatalf("episode write error lost: %v", err)
+	}
+	stored, err := svc.repo.DramaJob(episode.ProjectID, job.ID)
+	if err != nil || running.Status != model.DramaJobRunning || stored.Status != model.DramaJobRunning || stored.Error != "" {
+		t.Fatalf("job failure committed without episode error: %+v, %v", stored, err)
+	}
+}
+
+func TestDramaJobFailureSettlesMalformedPayload(t *testing.T) {
+	svc, fake := newDramaTestService(t)
+	projectID := createTestDrama(t, svc, DramaReviewAuto).Project.ID
+	task := model.Task{ID: newID(), UserID: "usr-drama", ProjectID: projectID, Type: "canvas_text", Status: model.TaskStatusSucceeded}
+	if err := fake.db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	job := model.DramaJob{ID: newID(), ProjectID: projectID, Kind: model.DramaJobScript, Status: model.DramaJobRunning, TaskID: task.ID, PayloadJSON: `{"skillReading":`}
+	if err := svc.repo.CreateDramaJobs([]model.DramaJob{job}); err != nil {
+		t.Fatal(err)
+	}
+	run := &dramaRun{s: svc, project: &model.Project{ID: projectID, UserID: task.UserID}, production: &model.DramaProduction{ProjectID: projectID}}
+	if err := run.syncRunningJob(&job); err != nil {
+		t.Fatalf("malformed payload should settle the job: %v", err)
+	}
+	stored, err := svc.repo.DramaJob(projectID, job.ID)
+	if err != nil || stored.Status != model.DramaJobFailed || !strings.Contains(stored.Error, "读取作业写作技能失败") {
+		t.Fatalf("malformed payload job state: %+v, %v", stored, err)
+	}
+	var errored []model.DramaEpisode
+	if err := fake.db.Where("project_id = ? AND error <> ''", projectID).Find(&errored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(errored) != 0 {
+		// 没有可定位的版本时不应伪造一条分集错误。
+		t.Fatalf("malformed payload created an episode error: %+v", errored)
 	}
 }
 

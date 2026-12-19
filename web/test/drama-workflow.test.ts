@@ -33,6 +33,7 @@ test("incomplete snapshot preserves review, including a finished sample", () => 
     expect(workflow.primaryAction).toMatchObject({ action: "review", nextEpisodeNumber: 1, requiresConfirmation: true });
     expect(workflow.steps.find((step) => step.state === "active")?.key).toBe("final");
     expect(workflow.completedEpisodes).toBe(1);
+    expect(workflow.outcome).toBe("in_progress");
 });
 
 test("ready videos open the right episode for local editing before it counts as finished", () => {
@@ -72,6 +73,53 @@ test("both readers and commands use the same server action", () => {
     const result = normalizeDramaSummary(raw);
     expect(result.workflow.primaryAction).toBe(result.production.nextAction);
     expect(result.production.nextAction.action).toBe("review");
+});
+
+test("episode warnings remain visible without becoming workflow failures", () => {
+    const raw = response();
+    raw.inbox = [{ ...raw.inbox[0], id: "episode-warning:episode", kind: "episode_warning", severity: "warning" }];
+    raw.episodes[0].warning = "待复核";
+    const { workflow } = normalizeDramaSummary(raw);
+    expect(workflow.outcome).toBe("in_progress");
+    expect(workflow.warningItems).toBe(1);
+    expect(workflow.primaryAction.action).toBe("release_media");
+    raw.production.status = "completed";
+    Object.assign(raw.episodes[0], { stage: "done", awaitingMedia: false });
+    expect(normalizeDramaSummary(raw).workflow.outcome).toBe("success_with_warning");
+});
+
+test("intermediate episode work keeps a failed workflow visibly partial", () => {
+    const raw = response();
+    raw.episodes = [{ ...raw.episodes[0], stage: "prompts", awaitingMedia: false, stats: { ...raw.episodes[0].stats, videoReady: 0 } }];
+    raw.inbox = [{ ...raw.inbox[0], id: "segment-failed:episode", kind: "segment_failed", severity: "error", media: "video" }];
+    raw.inboxCount = 1;
+    raw.inboxFailureCount = 1;
+    const { workflow } = normalizeDramaSummary(raw);
+    expect(workflow.outcome).toBe("partial");
+});
+
+test("the server phase and details survive missing optional outcome fields", () => {
+    const raw = response();
+    const complete = normalizeDramaSummary(raw).workflow;
+    raw.workflow = { ...complete, phaseLabel: "正在整理分镜", progress: 42, outcome: undefined, warningItems: undefined };
+    raw.workflow.steps![0].detail = "已应用第 2 集";
+    const { workflow } = normalizeDramaSummary(raw);
+    expect(workflow.phaseLabel).toBe("正在整理分镜");
+    expect(workflow.progress).toBe(42);
+    expect(workflow.steps[0].detail).toBe("已应用第 2 集");
+    expect(workflow.outcome).toBe("in_progress");
+    expect(workflow.warningItems).toBe(0);
+});
+
+test("a capped inbox still reports failures and partial work below one percent", () => {
+    const raw = response();
+    raw.inboxFailureCount = 1;
+    raw.inbox = [];
+    const queued = { ...raw.episodes[0], stage: "queued" as const, awaitingMedia: false, stats: { ...raw.episodes[0].stats, segments: 0, promptReady: 0 } };
+    raw.episodes = Array.from({ length: 26 }, (_, index) => ({ ...queued, id: String(index) }));
+    expect(normalizeDramaSummary(raw).workflow.outcome).toBe("failed");
+    raw.episodes[0].stage = "prompts";
+    expect(normalizeDramaSummary(raw).workflow).toMatchObject({ outcome: "partial", progress: 0, failedItems: 1 });
 });
 
 test("a missing episode list fails at the boundary, not at render time", () => {

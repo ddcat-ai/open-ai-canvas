@@ -486,6 +486,7 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 	settings := summary.Production.Settings
 	awaiting := 0
 	failedSegmentTotal := 0
+	warningItems := make([]DramaInboxItem, 0)
 	for _, episode := range episodes {
 		stat := stats[episode.ID]
 		failedSegmentTotal += int(stat.Failed)
@@ -495,7 +496,7 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 			awaiting++
 		}
 		summary.Episodes = append(summary.Episodes, DramaEpisodeRow{
-			ID: episode.ID, Number: episode.Number, Title: episode.Title, Synopsis: truncateRunes(episode.Synopsis, 120), Stage: episode.Stage, SourceFormat: production.NormalizeSourceFormat(episode.SourceFormat), Passthrough: episode.Passthrough, Error: episode.Error,
+			ID: episode.ID, Number: episode.Number, Title: episode.Title, Synopsis: truncateRunes(episode.Synopsis, 120), Stage: episode.Stage, SourceFormat: production.NormalizeSourceFormat(episode.SourceFormat), Passthrough: episode.Passthrough, Error: episode.Error, Warning: episode.Warning,
 			ShotCount: episode.ShotCount, DurationMs: episode.DurationMs, Approved: episode.Approved, MediaReleased: episode.MediaReleased, RewriteReviewRequired: episode.RewriteReviewRequired, AwaitingMedia: held,
 			FinalResourceID: episode.FinalResourceID, FinalStale: episode.FinalStale,
 			Stats:    DramaEpisodeStats{Segments: stat.Total, PromptReady: stat.PromptReady, VideoReady: stat.VideoReady, VideoGenerated: stat.VideoGenerated, Failed: stat.Failed},
@@ -508,6 +509,9 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 		}
 		if episode.Error != "" {
 			summary.Inbox = append(summary.Inbox, DramaInboxItem{ID: "episode:" + episode.ID, Kind: "episode_error", Severity: "error", Title: "第 " + itoa(episode.Number) + " 集：" + episode.Title, Detail: episode.Error, EpisodeID: episode.ID})
+		}
+		if episode.Warning != "" {
+			warningItems = append(warningItems, DramaInboxItem{ID: "episode-warning:" + episode.ID, Kind: "episode_warning", Severity: "warning", Title: "第 " + itoa(episode.Number) + " 集：" + episode.Title, Detail: episode.Warning, EpisodeID: episode.ID, EpisodeNumber: episode.Number})
 		}
 	}
 	if awaiting > 0 {
@@ -564,7 +568,9 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 		}
 	}
 	summary.InboxFailureCount = failures + failedSegmentTotal
-	summary.InboxCount = len(summary.Inbox) - len(failedSegments) + failedSegmentTotal
+	summary.InboxCount = len(summary.Inbox) - len(failedSegments) + failedSegmentTotal + len(warningItems)
+	shownWarnings := min(len(warningItems), max(0, dramaInboxItemLimit-len(summary.Inbox)))
+	summary.Inbox = append(summary.Inbox, warningItems[:shownWarnings]...)
 	summary.Production.NextAction = dramaNextAction(summary)
 	summary.Workflow = dramaWorkflowSnapshot(summary)
 

@@ -132,6 +132,9 @@ func TestDramaBatchMediaRetriesThroughDispatcher(t *testing.T) {
 		case strings.Contains(req.Prompt, "等船"):
 			key = "hold"
 			status, code = 400, "content_policy"
+		case strings.Contains(req.Prompt, "登船"):
+			key = "outage"
+			status, code = 503, "service_unavailable"
 		default:
 			key = "other"
 		}
@@ -144,9 +147,12 @@ func TestDramaBatchMediaRetriesThroughDispatcher(t *testing.T) {
 			t.Fatal(err)
 		}
 		log := model.ApiCallLog{ID: newID(), TaskID: task.ID, Status: model.ApiCallStatusFailed, RequestKind: "create", StatusCode: status, ErrorCode: code}
+		if key == "hold" {
+			log.ProviderStatus = "failed"
+		}
 		return task, upstream.db.Create(&log).Error
 	}
-	summary := createBatchStoryboard(t, svc, "镜号,时长,动作\n01,4.5,候雨\n02,4,等船\n03,3,到站", DramaMediaAuto)
+	summary := createBatchStoryboard(t, svc, "镜号,时长,动作\n01,4.5,候雨\n02,4,等船\n03,3,到站\n04,4,登船", DramaMediaAuto)
 	projectID := summary.Project.ID
 	for i, delay := range dramaMediaBackoff {
 		runDramaTicks(t, svc, projectID, 5)
@@ -154,7 +160,7 @@ func TestDramaBatchMediaRetriesThroughDispatcher(t *testing.T) {
 		if err := upstream.db.Where("project_id=? AND status=? AND next_retry_at IS NOT NULL", projectID, model.DramaJobQueued).Find(&jobs).Error; err != nil {
 			t.Fatal(err)
 		}
-		if len(jobs) != 2 || attempts["recover"] != i+1 || attempts["hold"] != i+1 || attempts["other"] != 1 {
+		if len(jobs) != 2 || attempts["recover"] != i+1 || attempts["outage"] != i+1 || attempts["hold"] != 1 || attempts["other"] != 1 {
 			t.Fatalf("round=%d queued=%d attempts=%v", i, len(jobs), attempts)
 		}
 		for _, job := range jobs {
@@ -175,7 +181,7 @@ func TestDramaBatchMediaRetriesThroughDispatcher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row.Status == model.DramaStatusPaused || attempts["recover"] != 4 || attempts["hold"] != 4 || detail.Segments[0].VideoStatus != "ready" || detail.Segments[1].VideoStatus != "failed" || detail.Segments[2].VideoStatus != "ready" {
+	if row.Status == model.DramaStatusPaused || attempts["recover"] != 4 || attempts["outage"] != 4 || attempts["hold"] != 1 || detail.Segments[0].VideoStatus != "ready" || detail.Segments[1].VideoStatus != "failed" || detail.Segments[2].VideoStatus != "ready" || detail.Segments[3].VideoStatus != "failed" {
 		t.Fatalf("status=%s attempts=%v segments=%+v", row.Status, attempts, detail.Segments)
 	}
 	segments, err := svc.repo.DramaSegments(detail.Episode.ID)

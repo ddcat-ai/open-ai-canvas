@@ -726,28 +726,34 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 }
 
 func (r *dramaRun) applySegmentVideo(job *model.DramaJob, task *model.Task) error {
-	resourceID := dramaTaskResource(task)
-	if resourceID == "" {
-		return errors.New("视频任务未返回资源")
-	}
 	var payload dramaRevisionPayload
 	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+		return err
+	}
+	segment, err := r.s.repo.DramaSegment(r.project.ID, job.ShotID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		// 重新拆镜已删除原段。付费结果留在任务中，不给已不存在的段创建版本。
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	resourceID, err := dramaTaskResource(task)
+	if err != nil {
+		return err
+	}
+	resource, err := r.outputResource(resourceID, "video")
+	if err != nil {
 		return err
 	}
 	// 入库时优先记素材实长，探测不到时保留请求时长。
 	durationMs := int64(payload.Seconds) * 1000
 	seconds := payload.Seconds
-	if resource, resErr := r.s.repo.ResourceForUser(r.project.UserID, resourceID); resErr == nil && resource != nil && resource.DurationMs > 0 {
+	if resource.DurationMs > 0 {
 		durationMs = resource.DurationMs
-		if calibrated := int((resource.DurationMs + 999) / 1000); calibrated > 0 {
-			seconds = calibrated
-		}
+		seconds = int((durationMs + 999) / 1000)
 	}
-	segment, err := r.s.repo.DramaSegment(r.project.ID, job.ShotID)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
-	}
-	current := err == nil && segment.Revision == payload.Revision
+	current := segment.Revision == payload.Revision
 	sameOutput := current && segment.VideoResourceID == resourceID && segment.VideoContentDurationMs == payload.ContentDurationMs
 	if !sameOutput {
 		if err := r.s.repo.CreateDramaTake(&model.DramaTake{ID: newID(), ProjectID: r.project.ID, OwnerID: job.ShotID, Kind: "video", ResourceID: resourceID, TaskID: task.ID, Prompt: task.Prompt, DurationMs: durationMs, ContentDurationMs: payload.ContentDurationMs, CreatedAt: time.Now()}); err != nil {
@@ -758,11 +764,11 @@ func (r *dramaRun) applySegmentVideo(job *model.DramaJob, task *model.Task) erro
 		// A paid task can finish after the user edits this segment. Keep the result
 		// visible when the newer revision has no video yet, while marking it stale
 		// so it cannot be used as the current continuity source.
-		if segment.VideoResourceID == "" {
+		if segment.VideoResourceID == "" && (segment.VideoStatus == "" || segment.VideoStatus == model.DramaMediaStale) {
 			_, err := r.s.repo.UpdateDramaSegmentRevision(segment.ID, segment.Revision, map[string]any{
 				"video_resource_id": resourceID, "video_seconds": seconds,
 				"video_content_duration_ms": payload.ContentDurationMs, "video_status": model.DramaMediaStale,
-				"video_error": "",
+				"video_error": "", "tail_frame_resource_id": "",
 			})
 			return err
 		}
@@ -771,7 +777,7 @@ func (r *dramaRun) applySegmentVideo(job *model.DramaJob, task *model.Task) erro
 	if !sameOutput {
 		// Persist the paid output before local post-processing. Retrying only reopens this task's result.
 		// 换成新视频时清掉旧尾帧，旧尾帧不能当作新视频的最后一帧。
-		if _, err := r.s.repo.UpdateDramaSegmentRevision(segment.ID, payload.Revision, map[string]any{"video_resource_id": resourceID, "video_seconds": seconds, "video_content_duration_ms": payload.ContentDurationMs, "tail_frame_resource_id": ""}); err != nil {
+		if applied, err := r.s.repo.UpdateDramaSegmentRevision(segment.ID, payload.Revision, map[string]any{"video_resource_id": resourceID, "video_seconds": seconds, "video_content_duration_ms": payload.ContentDurationMs, "tail_frame_resource_id": ""}); err != nil || !applied {
 			return err
 		}
 		segment.VideoResourceID, segment.VideoContentDurationMs, segment.TailFrameResourceID = resourceID, payload.ContentDurationMs, ""

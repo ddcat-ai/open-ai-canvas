@@ -104,7 +104,7 @@ func TestPlanRecoversGapsInSourceOrder(t *testing.T) {
 			t.Fatalf("episode %d: %+v", index, episodes[index])
 		}
 	}
-	if episodes[0].Synopsis != batch[0].Text || episodes[1].Synopsis != batch[1].Text {
+	if episodes[0].Synopsis != batch[0].Text || episodes[1].Synopsis != batch[1].Text || len(episodes[0].Warnings) != 1 || len(episodes[1].Warnings) != 1 {
 		t.Fatalf("gap must use its own source: %+v", episodes)
 	}
 	middle := `{"episodes":[{"chapters":[2],"synopsis":"开场"},{"chapters":[5,6],"synopsis":"结尾"}]}`
@@ -113,7 +113,7 @@ func TestPlanRecoversGapsInSourceOrder(t *testing.T) {
 		t.Fatalf("middle gap: %+v, %v", episodes, err)
 	}
 	episodes, err = ParsePlan(`{"episodes":[{"chapters":[2,5],"synopsis":"合并集"}]}`, batch)
-	if err != nil || len(episodes) != 2 || !slices.Equal(episodes[0].Chapters, []int{2, 4, 5}) {
+	if err != nil || len(episodes) != 2 || !slices.Equal(episodes[0].Chapters, []int{2, 4, 5}) || len(episodes[0].Warnings) != 1 {
 		t.Fatalf("gap inside one episode: %+v, %v", episodes, err)
 	}
 }
@@ -145,8 +145,89 @@ func TestStoryboardImportRejectsPartialResults(t *testing.T) {
 			t.Fatalf("over-limit import: %d shots, %v", len(parsed), err)
 		}
 	}
-	if parsed, err := ParseScript(string(tooMany)); parsed != nil || err == nil {
-		t.Fatalf("over-limit generated script: %d shots, %v", len(parsed), err)
+	if parsed, err := ParseScriptWithDiagnostics(string(tooMany)); err != nil || len(parsed.Shots) != MaxScriptShots || len(parsed.Warnings) != 1 {
+		t.Fatalf("over-limit generated script: %d shots, %v, %v", len(parsed.Shots), parsed.Warnings, err)
+	}
+}
+
+func TestParseScriptWithDiagnosticsKeepsUsableShots(t *testing.T) {
+	raw := `{"shots":[{"scene":"室内","action":"推门"},{"scene":3},{"dialogue":"等等。","speaker":"甲"}]}`
+	result, err := ParseScriptWithDiagnostics(raw)
+	if err != nil || len(result.Shots) != 2 || len(result.Warnings) != 1 {
+		t.Fatalf("diagnostic parse = %+v, %v", result, err)
+	}
+	if !strings.Contains(result.Warnings[0], "第 2 镜") {
+		t.Fatalf("warning should identify the invalid shot: %v", result.Warnings)
+	}
+	if _, err := ParseStoryboardSource(raw); err == nil {
+		t.Fatal("strict import must reject malformed user-authored shots")
+	}
+}
+
+func TestParseScriptWithDiagnosticsAcceptsAnnotatedArray(t *testing.T) {
+	for _, raw := range []string{
+		`以下是结果：[ {"action":"推门"} ]`,
+		`[{"dialogue":"回来。"}] 完毕`,
+		`[1] 剧本 {"shots":[{"action":"推门"}]}`,
+		"```json\n[{\"dialogue\":\"等等。\"}]\n```",
+	} {
+		result, err := ParseScriptWithDiagnostics(raw)
+		if err != nil || len(result.Shots) != 1 {
+			t.Fatalf("annotated array = %+v, %v", result, err)
+		}
+	}
+}
+
+func TestParsePlanRequiresMappedContentAndKeepsSplitWithoutSynopsis(t *testing.T) {
+	batch := []Chapter{{Index: 1, Title: "渡口", Text: "上船。离岸。"}}
+	for _, raw := range []string{`{}`, `{"episodes":[]}`, `{"episodes":[{"title":"甲","chapters":[1.9]}]}`, `{"episodes":[{"title":"乙","chapters":[9]}]}`} {
+		if result, err := ParsePlan(raw, batch); err == nil || len(result) != 0 {
+			t.Fatalf("empty plan advanced: %s, %+v", raw, result)
+		}
+	}
+	raw := `{"episodes":[{"chapters":["1"],"sourceWindows":{"1":{"startQuote":"上船。","endQuote":"上船。"}}},{"chapters":[1],"title":"启程","sourceWindows":{"1":{"startQuote":"离岸。","endQuote":"离岸。"}}}]}`
+	got, err := ParsePlan(raw, batch)
+	if err != nil || len(got) != 2 || got[0].Title != "渡口" || got[0].Synopsis != "" || got[1].SourceWindows[1].StartQuote != "离岸。" {
+		t.Fatalf("split without synopsis: %+v, %v", got, err)
+	}
+	if _, err := ParsePlan(strings.ReplaceAll(raw, "离岸。", "上船。"), batch); err == nil || !strings.Contains(err.Error(), "重叠") {
+		t.Fatalf("overlap must still fail: %v", err)
+	}
+	badTitle := strings.Replace(raw, `"title":"启程"`, `"title":7,"synopsis":{}`, 1)
+	got, err = ParsePlan(badTitle, batch)
+	if err != nil || len(got) != 2 || got[1].SourceWindows[1].StartQuote != "离岸。" || len(got[1].Warnings) != 1 || !strings.Contains(got[1].Warnings[0], "synopsis") {
+		t.Fatalf("bad optional fields lost a mapped episode: %+v, %v", got, err)
+	}
+	if _, err := ParsePlan(strings.Replace(badTitle, `"startQuote":"离岸。"`, `"startQuote":7`, 1), batch); err == nil {
+		t.Fatal("invalid source binding must still fail")
+	}
+}
+
+func TestParseScriptOptionalFieldsDoNotDiscardDialogueOrCast(t *testing.T) {
+	raw := `以下是结果 {"episode":{"hook":5,"synopsis":" 城门 "},"cast":[42,{"kind":"character","name":"甲","appearance":"灰衣","voice":5}],
+		"shots":[{"camera":3,"extra":"忽略","characters":["甲",5,"乙"],"durationSeconds":"3.5秒","dialogue":"回来。","action":"推门"},
+		{"videoPrompt":"镜头移向门外"},{"dialogue":"等等。"}]} 完毕`
+	got, err := ParseScriptWithDiagnostics(raw)
+	if err != nil || len(got.Shots) != 3 || len(got.Cast) != 1 || got.Cast[0].Name != "甲" || got.Episode.Synopsis != "城门" {
+		t.Fatalf("usable fields lost: %+v, %v", got, err)
+	}
+	shot := got.Shots[0]
+	if shot.DurationSeconds != 3.5 || shot.Dialogue != "回来。" || shot.Action != "推门" || !slices.Equal(shot.Characters, []string{"甲", "乙"}) || got.Shots[2].Action != "" {
+		t.Fatalf("shot contents changed: %+v", got.Shots)
+	}
+	if got.Cast[0].Appearance != "灰衣" || got.Cast[0].Voice != "" || len(got.Warnings) != 4 || !strings.Contains(got.Warnings[0], "camera") || !strings.Contains(got.Warnings[0], "characters") || !strings.Contains(strings.Join(got.Warnings, " "), "voice") {
+		t.Fatalf("missing field and cast diagnostics: %v", got.Warnings)
+	}
+}
+
+func TestParseScriptCountsOnlyUsableShots(t *testing.T) {
+	raw := `[null,` + strings.Repeat(`{"action":"推门"},`, MaxScriptShots-1) + `{"dialogue":"最后一句。"}]`
+	got, err := ParseScriptWithDiagnostics(raw)
+	if err != nil || len(got.Shots) != MaxScriptShots || got.Shots[MaxScriptShots-1].Dialogue != "最后一句。" || len(got.Warnings) != 1 {
+		t.Fatalf("lost last usable shot: %d, %v, %v", len(got.Shots), got.Warnings, err)
+	}
+	if _, err := ParseScriptWithDiagnostics(`{"shots":[null,{"scene":3}]}`); err == nil {
+		t.Fatal("empty result must fail")
 	}
 }
 

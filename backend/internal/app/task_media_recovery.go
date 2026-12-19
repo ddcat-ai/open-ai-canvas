@@ -381,45 +381,7 @@ func (s *Service) RecoverTaskMedia(userID, id string) (*model.Task, error) {
 	if _, err := s.mediaTaskProject(task); err != nil {
 		return nil, err
 	}
-	if err := s.taskBilling().CheckRetryEligibility(task.BillingOrderID); err != nil && !errors.Is(err, errTaskBillingReview) {
-		return nil, err
-	}
-	// Never silently restore a refunded order (the old video recovery does that).
-	if task.BillingOrderID != "" {
-		order, err := s.repo.BillingOrder(task.BillingOrderID)
-		if err != nil {
-			return nil, err
-		}
-		if order.UserID != task.UserID || order.TaskID != task.ID {
-			return nil, BadAuthRequest("任务与计费订单归属不一致")
-		}
-		if order.Status == model.BillingStatusRefunded {
-			return nil, BadAuthRequest("原任务已退款，请联系管理员处理作品，不会自动重新扣费")
-		}
-	}
-	checkpoint, err := s.decodeMediaCheckpoint(task)
-	if err != nil {
-		return nil, err
-	}
-	if checkpoint.ManualAttempts >= 3 {
-		return nil, BadAuthRequest("已达到重试保存上限，请联系管理员核对渠道结果")
-	}
-	if time.Since(checkpoint.LastManualAt) < time.Minute {
-		return nil, BadAuthRequest("请稍后再试，重试保存间隔至少一分钟")
-	}
-	checkpoint.ManualAttempts++
-	checkpoint.LastManualAt = time.Now()
-	// Manual recovery is one attempt, not another full automatic retry budget.
-	checkpoint.Attempts = len(mediaRecoveryDelays)
-	data, err := json.Marshal(checkpoint)
-	if err != nil {
-		return nil, err
-	}
-	encrypted, err := s.encryptSettingSecret(string(data))
-	if err != nil {
-		return nil, err
-	}
-	if err := s.repo.RequeueTaskMediaRecovery(task, encrypted); err != nil {
+	if err := s.requeueManualTaskMedia(s.repo, task); err != nil {
 		if errors.Is(err, repository.ErrTaskStateConflict) {
 			if latest, readErr := s.repo.TaskForUser(userID, task.ID); readErr == nil && (latest.Status == model.TaskStatusQueued || latest.Status == model.TaskStatusRunning || latest.Status == model.TaskStatusSucceeded) {
 				return taskForOutput(*latest), nil
@@ -427,11 +389,52 @@ func (s *Service) RecoverTaskMedia(userID, id string) (*model.Task, error) {
 		}
 		return nil, err
 	}
+	s.wakeTaskDispatcher()
 	next, err := s.repo.TaskForUser(userID, task.ID)
 	if err != nil {
 		return nil, err
 	}
 	return taskForOutput(*next), nil
+}
+
+// 任务中心和短剧共用人工保存额度。短剧在同一事务内恢复作业与媒体槽位。
+func (s *Service) requeueManualTaskMedia(repo *repository.Repository, task *model.Task) error {
+	// Never silently restore a refunded order (the old video recovery does that).
+	if task.BillingOrderID != "" {
+		order, err := repo.BillingOrder(task.BillingOrderID)
+		if err != nil {
+			return err
+		}
+		if order.UserID != task.UserID || order.TaskID != task.ID {
+			return BadAuthRequest("任务与计费订单归属不一致")
+		}
+		if order.Status == model.BillingStatusRefunded {
+			return BadAuthRequest("原任务已退款，请联系管理员处理作品，不会自动重新扣费")
+		}
+	}
+	checkpoint, err := s.decodeMediaCheckpoint(task)
+	if err != nil {
+		return err
+	}
+	if checkpoint.ManualAttempts >= 3 {
+		return BadAuthRequest("已达到重试保存上限，请联系管理员核对渠道结果")
+	}
+	if time.Since(checkpoint.LastManualAt) < time.Minute {
+		return BadAuthRequest("请稍后再试，重试保存间隔至少一分钟")
+	}
+	checkpoint.ManualAttempts++
+	checkpoint.LastManualAt = time.Now()
+	// Manual recovery is one attempt, not another full automatic retry budget.
+	checkpoint.Attempts = len(mediaRecoveryDelays)
+	data, err := json.Marshal(checkpoint)
+	if err != nil {
+		return err
+	}
+	encrypted, err := s.encryptSettingSecret(string(data))
+	if err != nil {
+		return err
+	}
+	return repo.RequeueTaskMediaRecovery(task, encrypted)
 }
 
 // AdminRecoverTaskMedia 由管理员把“作品已生成但保存失败”的任务重新排队保存。

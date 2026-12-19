@@ -335,13 +335,13 @@ func queueEpisodeRewritePrompts(repo *repository.Repository, episode *model.Dram
 	return repo.CreateDramaJobs(jobs)
 }
 
-func retryEpisodeRewriteJobs(repo *repository.Repository, projectID string, timingEpisodes []string) error {
+func retryEpisodeRewriteJobs(repo *repository.Repository, projectID string, replayEpisodes []string) error {
 	jobs, err := repo.FailedDramaRewriteTextJobs(projectID)
 	if err != nil {
 		return err
 	}
 	for _, job := range jobs {
-		if job.Kind == model.DramaJobScript && slices.Contains(timingEpisodes, job.EpisodeID) {
+		if job.Kind == model.DramaJobScript && slices.Contains(replayEpisodes, job.EpisodeID) {
 			continue
 		}
 		if job.PayloadJSON == "" {

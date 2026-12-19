@@ -29,10 +29,10 @@ var dramaWorkflowStageRank = map[string]int{
 // 它不改变调度策略，只统一页面对当前工作流的解释。
 func dramaWorkflowSnapshot(summary DramaSummary) DramaWorkflowSnapshot {
 	total := len(summary.Episodes)
-	completed := 0
+	warningItems := 0
 	for _, episode := range summary.Episodes {
-		if episode.Stage == model.DramaEpisodeDone && !episode.FinalStale {
-			completed++
+		if episode.Warning != "" {
+			warningItems++
 		}
 	}
 
@@ -60,15 +60,31 @@ func dramaWorkflowSnapshot(summary DramaSummary) DramaWorkflowSnapshot {
 		}),
 	}
 
+	completed := steps[len(steps)-1].Done
+	progressUnits := 0
+	for _, step := range steps {
+		progressUnits += step.Done
+	}
 	progress := 0
 	if total > 0 {
-		for _, step := range steps {
-			progress += step.Done
-		}
-		progress = progress * 100 / (total * len(steps))
+		progress = progressUnits * 100 / (total * len(steps))
 	}
 
-	phase, phaseLabel := dramaWorkflowPhase(summary.Production.NextAction.Action, runningJobs+queuedJobs)
+	action := summary.Production.NextAction.Action
+	outcome := "in_progress"
+	switch {
+	case summary.InboxFailureCount > 0 || action == DramaNextActionRetryFailed:
+		outcome = "failed"
+		if progressUnits > 0 {
+			outcome = "partial"
+		}
+	case action == DramaNextActionComplete && total > 0 && completed == total:
+		outcome = "succeeded"
+		if warningItems > 0 {
+			outcome = "success_with_warning"
+		}
+	}
+	phase, phaseLabel := dramaWorkflowPhase(action, runningJobs+queuedJobs)
 	if phase == dramaWorkflowWriting || phase == dramaWorkflowReview || phase == dramaWorkflowMedia {
 		preferred := map[string]string{dramaWorkflowMedia: "media", dramaWorkflowReview: "prompts"}[phase]
 		if phase == dramaWorkflowReview && summary.Production.Settings.ReviewMode == DramaReviewSample && summary.Production.NextAction.NextSegmentIndex == nil {
@@ -85,12 +101,14 @@ func dramaWorkflowSnapshot(summary DramaSummary) DramaWorkflowSnapshot {
 	return DramaWorkflowSnapshot{
 		Phase:              phase,
 		PhaseLabel:         phaseLabel,
+		Outcome:            outcome,
 		Progress:           progress,
 		CompletedEpisodes:  completed,
 		TotalEpisodes:      total,
 		RunningJobs:        runningJobs,
 		QueuedJobs:         queuedJobs,
 		FailedItems:        summary.InboxFailureCount,
+		WarningItems:       warningItems,
 		ReviewItems:        reviewItems,
 		AwaitingMediaCount: summary.Production.NextAction.AwaitingMediaCount,
 		Steps:              steps,

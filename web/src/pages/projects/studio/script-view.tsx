@@ -130,6 +130,12 @@ export function ScriptView({
                             · 实际 {shots.length} 镜 · {(shots.reduce((sum, shot) => sum + shot.durationMs, 0) / 1000).toFixed(0)} 秒
                         </span>
                     </div>
+                    {episode.warning && (
+                        <aside className="drama-cfg-note" role="status">
+                            <strong>分镜应用提示</strong>
+                            <p>{episode.warning}</p>
+                        </aside>
+                    )}
                     {detail.dialogueCheck ? <DialogueCheckNotice check={detail.dialogueCheck} busy={busy} onRescript={onRescript} /> : null}
                 </section>
 

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Button } from "antd";
-import { ArrowRight, CheckCheck, Film, Image, Inbox, PackageCheck, PauseCircle, Play, RotateCcw, ScrollText } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCheck, Film, Image, Inbox, PackageCheck, PauseCircle, Play, RotateCcw, ScrollText } from "lucide-react";
 
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import type { DramaInboxItem, DramaRetryScope, DramaSummary } from "@/services/api/drama";
@@ -12,8 +12,9 @@ const ROW_TYPES = {
     videos: { label: "分镜视频失败", icon: Film, action: "查看分镜", order: 2 },
     prompt: { label: "提示词失败", icon: ScrollText, action: "查看提示词", order: 3 },
     episode_error: { label: "剧集异常", icon: ScrollText, action: "查看剧集", order: 4 },
-    review: { label: "待审阅", icon: CheckCheck, action: "去审阅", order: 5 },
-    media_ready: { label: "待放行", icon: PackageCheck, action: "全部开始生成", order: 6 },
+    episode_warning: { label: "剧集提示", icon: AlertTriangle, action: "查看剧集", order: 5 },
+    review: { label: "待审阅", icon: CheckCheck, action: "去审阅", order: 6 },
+    media_ready: { label: "待放行", icon: PackageCheck, action: "全部开始生成", order: 7 },
 };
 
 function rowType(item: DramaInboxItem): keyof typeof ROW_TYPES {
