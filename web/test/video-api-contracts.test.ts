@@ -1,8 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import axios from "axios";
 
 import { defaultConfig } from "../src/stores/use-config-store";
 import { createSeedanceTask } from "../src/services/api/video-provider-seedance";
 import { createMiniMaxVideoTask } from "../src/services/api/video-provider-minimax";
+import { pollVideoGenerationsTask } from "../src/services/api/video-provider-newapi";
 import type { VideoProviderDeps } from "../src/services/api/video-provider-deps";
 import { unwrapEnvelope, videoResponseTools, videoTaskId } from "../src/services/api/video-response";
 import { isPublicMediaUrl, normalizeVideoResolution, normalizeVideoSeconds, normalizeVideoSize } from "../src/services/api/video-validation";
@@ -17,6 +19,45 @@ describe("video API response contracts", () => {
     test("业务失败和空数据不会被静默转换为成功", () => {
         expect(() => unwrapEnvelope({ code: 401, data: null, msg: "未授权" }, "缺少任务")).toThrow("未授权");
         expect(() => unwrapEnvelope({ code: 0, data: null, msg: "ok" }, "缺少任务")).toThrow("缺少任务");
+    });
+
+    test("轮询完成后仍须取得有效的视频文件", async () => {
+        const state = { status: "SUCCESS", result_url: "https://cdn.example.com/movie.mp4" };
+        let response: unknown = { code: 403, msg: "任务拒绝", data: state };
+        const deps = {
+            transport: { apiUrl: (path: string) => path, get: async () => response },
+            response: videoResponseTools,
+        } as unknown as VideoProviderDeps;
+        const poll = () => pollVideoGenerationsTask(deps, { provider: "video-generations", id: "movie", model: "test" });
+        const download = spyOn(axios, "get");
+        try {
+            await expect(poll()).rejects.toThrow("任务拒绝");
+            expect(download).not.toHaveBeenCalled();
+            response = { data: state };
+            download.mockRejectedValueOnce(new Error("HTTP 404"));
+            await expect(poll()).rejects.toThrow("HTTP 404");
+            for (const [type, body, message] of [
+                ["application/json", '{"code":403,"msg":"链接失效"}', "链接失效"],
+                ["application/json", '{"code":0}', "缺少视频文件"],
+                ["application/json", "{", "无法解析"],
+                ["text/html", "<html>login</html>", "网页"],
+                ["application/octet-stream", '{"code":403,"msg":"链接失效"}', "链接失效"],
+                ["application/octet-stream", "<html>login</html>", "网页"],
+                ["application/xml", '<?xml version="1.0"?><Error><Code>AccessDenied</Code></Error>', "XML 错误"],
+                ["application/octet-stream", "<Error><Code>ExpiredToken</Code></Error>", "XML 错误"],
+                ["text/plain", "Unauthorized", "文本"],
+                ["video/mp4", "", "返回为空"],
+            ]) {
+                download.mockResolvedValueOnce({ data: new Blob([body], { type }) });
+                await expect(poll()).rejects.toThrow(message);
+            }
+            response = { code: 0, data: state };
+            const blob = new Blob(["movie"], { type: "application/octet-stream" });
+            download.mockResolvedValueOnce({ data: blob });
+            expect(await poll()).toEqual({ status: "completed", result: { blob } });
+        } finally {
+            download.mockRestore();
+        }
     });
 });
 

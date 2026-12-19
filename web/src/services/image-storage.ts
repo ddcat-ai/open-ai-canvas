@@ -47,7 +47,7 @@ export async function uploadImage(input: string | Blob, onProgress?: (uploadedBy
             // Keep the browser-side path as a fallback for CORS-enabled HTTPS images.
         }
     }
-    const blob = typeof input === "string" ? await (await fetch(input)).blob() : input;
+    const blob = typeof input === "string" ? await fetchImageBlob(input) : await normalizeImageBlob(input);
     assertLocalMediaSession(session);
     const previewUrl = URL.createObjectURL(blob);
     let retained = false;
@@ -118,14 +118,13 @@ export async function setImageBlob(storageKey: string, blob: Blob) {
 export async function imageToDataUrl(image: { url?: string; dataUrl?: string; storageKey?: string; name?: string; type?: string; mimeType?: string }) {
     if (image.storageKey) {
         const blob = await getImageBlob(image.storageKey);
-        if (blob) return blobToDataUrl(await normalizeImageBlob(blob, image.name || image.url));
+        if (blob) return blobToDataUrl(await normalizeImageBlob(blob));
     }
     const url = image.dataUrl || (await resolveImageUrl(image.storageKey, image.url || ""));
     if (!url) return url;
-    if (url.startsWith("data:image/")) return url;
-    if (url.startsWith("data:")) return blobToDataUrl(await normalizeImageBlob(await (await fetch(url)).blob(), image.name));
-    const blob = await (await fetch(url, { credentials: isResourceUrl(url) ? "include" : "same-origin" })).blob();
-    return blobToDataUrl(await normalizeImageBlob(blob, image.name || url));
+    if (url.startsWith("data:")) return blobToDataUrl(await fetchImageBlob(url));
+    const blob = await fetchImageBlob(url, { credentials: isResourceUrl(url) ? "include" : "same-origin" });
+    return blobToDataUrl(blob);
 }
 
 export async function deleteStoredImages(keys: Iterable<string>) {
@@ -164,12 +163,28 @@ function blobToDataUrl(blob: Blob) {
     });
 }
 
-async function normalizeImageBlob(blob: Blob, sourceName = "") {
-    if (blob.type.startsWith("image/")) return blob;
-    const bytes = new Uint8Array(await blob.slice(0, 32).arrayBuffer());
-    const mimeType = detectImageMimeType(bytes) || imageMimeTypeFromName(sourceName);
-    if (!mimeType) throw new Error("无法识别参考图片格式，请重新上传 PNG、JPEG、WebP 或 GIF 图片");
-    return blob.slice(0, blob.size, mimeType);
+async function fetchImageBlob(input: string, init?: RequestInit) {
+    const response = await fetch(input, init);
+    if (!response.ok) throw new Error(`读取图片失败（HTTP ${response.status}）`);
+    return normalizeImageBlob(await response.blob());
+}
+
+async function normalizeImageBlob(blob: Blob) {
+    if (blob.size === 0) throw new Error("图片响应为空");
+    const mimeType = blob.type.toLowerCase();
+    const bytes = new Uint8Array(await blob.slice(0, 128).arrayBuffer());
+    const prefix = new TextDecoder().decode(bytes).trimStart().toLowerCase();
+    if (mimeType.includes("json") || mimeType.startsWith("text/") || prefix.startsWith("<!doctype html") || prefix.startsWith("<html") || prefix.startsWith("{") || prefix.startsWith("[")) {
+        throw new Error("图片响应返回了网页或 JSON，而不是图片");
+    }
+    const isSvg = mimeType === "image/svg+xml" || prefix.startsWith("<svg") || (prefix.startsWith("<?xml") && prefix.includes("<svg"));
+    if (!isSvg && (mimeType.includes("xml") || prefix.startsWith("<?xml") || prefix.startsWith("<error"))) {
+        throw new Error("图片响应返回了 XML 错误，而不是图片");
+    }
+    if (mimeType.startsWith("image/")) return blob;
+    const detectedMimeType = detectImageMimeType(bytes);
+    if (!detectedMimeType) throw new Error("无法识别参考图片格式，请重新上传 PNG、JPEG、WebP 或 GIF 图片");
+    return blob.slice(0, blob.size, detectedMimeType);
 }
 
 function detectImageMimeType(bytes: Uint8Array) {
@@ -178,15 +193,5 @@ function detectImageMimeType(bytes: Uint8Array) {
     if (bytes.length >= 6 && String.fromCharCode(...bytes.slice(0, 6)).startsWith("GIF8")) return "image/gif";
     if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "image/webp";
     if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) return "image/bmp";
-    return "";
-}
-
-function imageMimeTypeFromName(value: string) {
-    const path = value.toLowerCase().split(/[?#]/)[0];
-    if (path.endsWith(".png")) return "image/png";
-    if (path.endsWith(".jpg") || path.endsWith(".jpeg")) return "image/jpeg";
-    if (path.endsWith(".webp")) return "image/webp";
-    if (path.endsWith(".gif")) return "image/gif";
-    if (path.endsWith(".bmp")) return "image/bmp";
     return "";
 }

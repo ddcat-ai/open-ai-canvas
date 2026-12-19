@@ -95,12 +95,12 @@ async function requestEvoLinkAudio(config: AiConfig, model: string, prompt: stri
         for (let attempt = 0; attempt < 120; attempt += 1) {
             await waitForAudioPoll(options?.signal);
             const state = await audioTransport(config).get<Record<string, unknown>>(aiApiUrl(config, `/tasks/${encodeURIComponent(taskId)}`), options);
+            if (["failed", "cancelled", "canceled", "expired", "error"].includes(String(state.status || "").toLowerCase())) {
+                throw new Error(asyncAudioError(state));
+            }
             if (asyncAudioSucceeded(state)) {
                 if (!asyncAudioResultUrl(state)) throw new Error("EvoLink 已完成任务，但未返回音频地址");
                 return downloadAsyncAudio(config, taskId, state, format, options);
-            }
-            if (["failed", "cancelled", "canceled", "expired", "error"].includes(String(state.status || "").toLowerCase())) {
-                throw new Error(asyncAudioError(state));
             }
         }
         throw new Error(`EvoLink 音频生成超时（任务 ${taskId}）`);
@@ -115,11 +115,11 @@ async function requestAsyncAudioGeneration(config: AiConfig, payload: Record<str
     const taskId = asyncAudioTaskId(state);
     if (!taskId) throw new Error("异步音频接口没有返回任务 ID");
     for (let attempt = 0; attempt < 120; attempt += 1) {
-        if (asyncAudioSucceeded(state)) return downloadAsyncAudio(config, taskId, state, format, options);
         const status = String(state.status || "").toLowerCase();
         if (["failed", "cancelled", "canceled", "expired", "error"].includes(status)) {
             throw new Error(asyncAudioError(state));
         }
+        if (asyncAudioSucceeded(state)) return downloadAsyncAudio(config, taskId, state, format, options);
         await waitForAudioPoll(options?.signal);
         const polled = await audioTransport(config).get<Record<string, unknown>>(aiApiUrl(config, `/audio/tasks/${encodeURIComponent(taskId)}`), options);
         state = asyncAudioPayload(polled);
@@ -178,7 +178,9 @@ async function downloadAsyncAudio(config: AiConfig, taskId: string, state: Recor
     const resultUrl = asyncAudioResultUrl(state);
     let blob: Blob;
     if (resultUrl.startsWith("data:audio/")) {
-        blob = await (await fetch(resultUrl, { signal: options?.signal })).blob();
+        const response = await fetch(resultUrl, { signal: options?.signal });
+        if (!response.ok) throw new Error(`音频下载失败（HTTP ${response.status}）`);
+        blob = await response.blob();
     } else if (/^https?:\/\//i.test(resultUrl)) {
         blob = await audioTransport(config).getExternalBlob(resultUrl, undefined, options);
     } else {
@@ -217,6 +219,7 @@ function waitForAudioPoll(signal?: AbortSignal) {
 }
 
 export async function storeGeneratedAudio(blob: Blob, format = "mp3"): Promise<UploadedFile> {
+    await assertAudioBlob(blob);
     const audio = blob.type.startsWith("audio/") ? blob : new Blob([blob], { type: audioMimeType(format) });
     return uploadMediaFile(audio, "audio");
 }
@@ -230,16 +233,25 @@ function assertAudioConfig(config: AiConfig, model: string) {
 
 async function assertAudioBlob(blob: Blob) {
     const mimeType = blob.type.toLowerCase();
+    if (blob.size === 0) throw new Error("音频响应为空");
     if (mimeType.startsWith("image/") || mimeType.startsWith("video/") || mimeType.startsWith("text/")) throw new Error(`上游返回了非音频内容：${mimeType}`);
-    if (!mimeType.includes("json")) return;
-    let payload: { code?: number; msg?: string; error?: { message?: string } };
+    const prefix = new TextDecoder()
+        .decode(await blob.slice(0, 128).arrayBuffer())
+        .trimStart()
+        .toLowerCase();
+    if (prefix.startsWith("<!doctype html") || prefix.startsWith("<html")) throw new Error("上游返回了网页，而不是音频文件");
+    if (mimeType.includes("xml") || prefix.startsWith("<?xml") || prefix.startsWith("<error")) throw new Error("上游返回了 XML 错误响应，而不是音频文件");
+    if (!mimeType.includes("json") && !prefix.startsWith("{") && !prefix.startsWith("[")) return;
+    let payload: { code?: number; msg?: string; error?: { message?: string } } | null;
     try {
         payload = JSON.parse(await blob.text()) as { code?: number; msg?: string; error?: { message?: string } };
-    } catch {
-        return;
+    } catch (cause) {
+        throw new Error("音频错误响应格式无效", { cause });
     }
+    if (!payload || typeof payload !== "object") throw new Error("音频响应只返回了 JSON，缺少音频文件");
     if (typeof payload.code === "number" && payload.code !== 0) throw new Error(payload.msg || "音频生成失败");
     if (payload.error?.message) throw new Error(payload.error.message);
+    throw new Error(payload.msg || "音频响应只返回了 JSON，缺少音频文件");
 }
 
 function readAxiosError(error: unknown, fallback: string) {

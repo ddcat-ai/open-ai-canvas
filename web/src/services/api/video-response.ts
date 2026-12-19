@@ -42,15 +42,23 @@ export function statusMessage(status: number | undefined, fallback: string) {
 }
 
 export async function assertVideoBlob(blob: Blob) {
-    if (!blob.type.includes("json")) return;
-    let payload: { code?: number; msg?: string; error?: { message?: string } };
+    if (blob.size === 0) throw new Error("视频下载返回为空");
+    const mimeType = blob.type.toLowerCase();
+    const prefix = new TextDecoder()
+        .decode(await blob.slice(0, 128).arrayBuffer())
+        .trimStart()
+        .toLowerCase();
+    if (mimeType.startsWith("text/html") || prefix.startsWith("<!doctype html") || prefix.startsWith("<html")) throw new Error("视频下载返回了网页，请核对下载地址和访问权限");
+    if (mimeType.includes("xml") || prefix.startsWith("<?xml") || prefix.startsWith("<error")) throw new Error("视频下载返回了 XML 错误响应，请核对下载地址和访问权限");
+    if (mimeType.startsWith("text/")) throw new Error("视频下载返回了文本，而不是视频文件");
+    if (!mimeType.includes("json") && !prefix.startsWith("{") && !prefix.startsWith("[")) return;
+    let payload: { msg?: string; error?: { message?: string } } | null;
     try {
-        payload = JSON.parse(await blob.text()) as { code?: number; msg?: string; error?: { message?: string } };
-    } catch {
-        return;
+        payload = JSON.parse(await blob.text());
+    } catch (cause) {
+        throw new Error("视频下载返回了无法解析的错误响应", { cause });
     }
-    if (typeof payload.code === "number" && payload.code !== 0) throw new Error(payload.msg || "视频下载失败");
-    if (payload.error?.message) throw new Error(payload.error.message);
+    throw new Error(payload?.error?.message || payload?.msg || "视频下载只返回了 JSON，缺少视频文件");
 }
 
 export function delay(ms: number, signal?: AbortSignal) {
@@ -81,14 +89,9 @@ export async function blobToDataUrl(blob: Blob) {
 }
 
 export async function videoResultFromUrl(url: string, options?: RequestOptions): Promise<VideoGenerationResult> {
-    try {
-        const response = await axios.get<Blob>(url, { responseType: "blob", signal: options?.signal });
-        await assertVideoBlob(response.data);
-        return { blob: response.data };
-    } catch (error) {
-        if (axios.isCancel(error) || options?.signal?.aborted) throw error;
-        return { url, mimeType: "video/mp4" };
-    }
+    const response = await axios.get<Blob>(url, { responseType: "blob", signal: options?.signal });
+    await assertVideoBlob(response.data);
+    return { blob: response.data };
 }
 
 export type VideoResponseTools = {
@@ -105,8 +108,9 @@ export type VideoResponseTools = {
 };
 
 function unwrapEnvelopeRecord(value: ApiEnvelope<Record<string, unknown>>): Record<string, unknown> {
-    if (value && typeof value === "object" && "data" in value && value.data && typeof value.data === "object") return value.data as Record<string, unknown>;
-    return value as Record<string, unknown>;
+    const state = unwrapEnvelope<Record<string, unknown>>(value, "接口没有返回任务状态");
+    if (typeof value.code !== "number" && state.data && typeof state.data === "object") return state.data as Record<string, unknown>;
+    return state;
 }
 
 export const videoResponseTools: VideoResponseTools = {
