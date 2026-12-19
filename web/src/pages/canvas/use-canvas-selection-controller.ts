@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react";
 
-import { applyCanvasLiveViewport, applyCanvasNodeDragPreview, applyCanvasNodeSelectionPreview, applyCanvasSelectionPreview } from "@/lib/canvas/canvas-live-viewport";
+import { applyCanvasNodeDragPreview, applyCanvasNodeSelectionPreview, applyCanvasSelectionPreview } from "@/lib/canvas/canvas-live-viewport";
+import { useCanvasEdgePan } from "./use-canvas-edge-pan";
 import { calculateNodeAlignment, createNodeAlignmentContext, sameStringSet, type NodeAlignmentContext } from "@/lib/canvas/canvas-project-domain";
 import { applyFrameDrop, buildCanvasFrameDropIndex, findFrameDropTargetFromIndex, getFrameChildIds, isFrameNode } from "@/lib/canvas/canvas-frame";
 import {
@@ -97,9 +98,7 @@ export function useCanvasSelectionController({
     const pendingSelectionPointRef = useRef<Position | null>(null);
     const selectionGestureRef = useRef<SelectionGestureState>({ phase: "idle" });
     const nodeDraggingRef = useRef(false);
-    const edgePanFrameRef = useRef<number | null>(null);
     const lastDragPointerRef = useRef<Position | null>(null);
-    const edgePannedRef = useRef(false);
     const dragRef = useRef<DragState>({ ...EMPTY_DRAG_STATE });
     const dragPointerIdRef = useRef<number | null>(null);
     const frameDropIndexRef = useRef(buildCanvasFrameDropIndex([]));
@@ -270,40 +269,17 @@ export function useCanvasSelectionController({
 
     // 拖动节点时指针进入视口边缘区，画布朝该方向自动平移（越靠边越快），
     // 节点世界坐标随视口移动同步增长，松手落点与预览一致；多选拖动同样适用。
-    const stopEdgePan = useCallback(() => {
-        if (edgePanFrameRef.current) cancelAnimationFrame(edgePanFrameRef.current);
-        edgePanFrameRef.current = null;
-    }, []);
-
-    const startEdgePan = useCallback(() => {
-        if (edgePanFrameRef.current) return;
-        const EDGE_THRESHOLD = 48;
-        const MAX_EDGE_SPEED = 16;
-        const tick = () => {
-            edgePanFrameRef.current = null;
-            const pointer = lastDragPointerRef.current;
-            const container = containerRef.current;
-            if (!dragRef.current.isDraggingNode || !dragRef.current.hasMoved || !pointer || !container) return;
-            const rect = container.getBoundingClientRect();
-            if (rect.width <= EDGE_THRESHOLD * 2 || rect.height <= EDGE_THRESHOLD * 2) return;
-            const localX = pointer.x - rect.left;
-            const localY = pointer.y - rect.top;
-            const axisSpeed = (distanceToEdge: number) => Math.min(Math.max((EDGE_THRESHOLD - distanceToEdge) / EDGE_THRESHOLD, 0), 1.5) * MAX_EDGE_SPEED;
-            const panX = axisSpeed(localX) - axisSpeed(rect.width - localX);
-            const panY = axisSpeed(localY) - axisSpeed(rect.height - localY);
-            if (panX === 0 && panY === 0) return;
-            const current = viewportRef.current;
-            const next = { x: current.x + panX, y: current.y + panY, k: current.k };
-            viewportRef.current = next;
-            edgePannedRef.current = true;
-            applyCanvasLiveViewport(container, next);
+    const { startEdgePan, stopEdgePan, takeEdgePanned } = useCanvasEdgePan({
+        containerRef,
+        viewportRef,
+        isActive: () => dragRef.current.isDraggingNode && dragRef.current.hasMoved,
+        getPointer: () => lastDragPointerRef.current,
+        onPan: (pointer) => {
             const world = screenToCanvas(pointer.x, pointer.y);
             pendingNodeDragRef.current = { x: world.x - dragRef.current.startWorld.x, y: world.y - dragRef.current.startWorld.y };
             renderDragPreview();
-            edgePanFrameRef.current = requestAnimationFrame(tick);
-        };
-        edgePanFrameRef.current = requestAnimationFrame(tick);
-    }, [containerRef, renderDragPreview, screenToCanvas, viewportRef]);
+        },
+    });
 
     const finishNodeDrag = useCallback(
         (clientX?: number, clientY?: number) => {
@@ -313,10 +289,7 @@ export function useCanvasSelectionController({
             }
             stopEdgePan();
             lastDragPointerRef.current = null;
-            if (edgePannedRef.current) {
-                edgePannedRef.current = false;
-                onViewportChange?.({ ...viewportRef.current });
-            }
+            if (takeEdgePanned()) onViewportChange?.({ ...viewportRef.current });
             if (!dragRef.current.isDraggingNode) return;
             dragPointerIdRef.current = null;
             const shouldOpenPanelOnClick = dragRef.current.openPanelOnClick;
@@ -364,7 +337,7 @@ export function useCanvasSelectionController({
                 if (clickedNode) onNodeClick(clickedNode);
             }
         },
-        [historyPausedRef, nodesRef, onLinkedFolderDrop, onNodeClick, onNodeDragEnd, onViewportChange, screenToCanvas, setNodes, stopEdgePan, viewportRef],
+        [historyPausedRef, nodesRef, onLinkedFolderDrop, onNodeClick, onNodeDragEnd, onViewportChange, screenToCanvas, setNodes, stopEdgePan, takeEdgePanned, viewportRef],
     );
 
     const handleNodeDragMove = useCallback(
@@ -496,7 +469,6 @@ export function useCanvasSelectionController({
         window.addEventListener("blur", cancel);
         return () => {
             if (dragFrameRef.current) cancelAnimationFrame(dragFrameRef.current);
-            if (edgePanFrameRef.current) cancelAnimationFrame(edgePanFrameRef.current);
             if (selectionFrameRef.current) cancelAnimationFrame(selectionFrameRef.current);
             applyCanvasNodeDragPreview(containerRef.current, null);
             window.removeEventListener("mousemove", onMouseMove);

@@ -68,6 +68,7 @@ async function mount() {
             defaultDrawingEngine: "excalidraw",
             nodesRef,
             connectionsRef,
+            containerRef,
             viewportRef,
             scriptScrollTopById: {},
             screenToCanvas: (x, y) => ({ x, y }),
