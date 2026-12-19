@@ -43,21 +43,17 @@ describe("canvas floating overlay layout", () => {
         updateCanvasNodePanelBounds(container, panel, null);
     });
 
-    test("bottom-edge image editor stays above the dock and outside the workspace rail", () => {
+    test("bottom-edge image editor stays fixed below the node and may overflow the viewport", () => {
         const bounds = canvasOverlayBounds({ width: 1024, height: 720 }, { left: 76, top: 64, bottom: 626 });
         const position = placeCanvasNodePanel(image, { x: 0, y: 0, k: 1 }, bounds, { width: 680, height: 238 });
-        expect(position.placement).toBe("above");
-        expect(position.left).toBeGreaterThanOrEqual(76);
-        expect(position.left + 680).toBeLessThanOrEqual(1012);
-        expect(position.top).toBeGreaterThanOrEqual(64);
-        expect(position.top + 238).toBeLessThanOrEqual(626);
+        expect(position).toEqual({ left: -230, top: 670, placement: "below" });
     });
 
-    test("oversized editor is anchored to the usable area in a narrow short viewport", () => {
+    test("oversized editor stays anchored below the node in a narrow short viewport", () => {
         const bounds = canvasOverlayBounds({ width: 320, height: 320 }, { left: 76, top: 64, bottom: 244 });
         const position = placeCanvasNodePanel(image, { x: -200, y: 100, k: 2 }, bounds, { width: 680, height: 540 });
-        expect(position.left).toBe(76);
-        expect(position.top).toBe(64);
+        expect(position.left).toBe(-320);
+        expect(position.top).toBe(1430);
         expect(bounds.right - bounds.left).toBe(232);
         expect(bounds.bottom - bounds.top).toBe(180);
     });

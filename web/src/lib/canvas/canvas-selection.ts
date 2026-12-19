@@ -70,8 +70,9 @@ export function resolveCanvasSelectionStrategy(modifiers: SelectionModifiers): C
     return "replace";
 }
 
-export function resolveCanvasSelectionHitMode(startWorldX: number, currentWorldX: number): CanvasSelectionHitMode {
-    return currentWorldX >= startWorldX ? "contain" : "intersect";
+/** 框选统一为碰到即选中，不再按拖动方向区分完全框住 / 碰到。 */
+export function resolveCanvasSelectionHitMode(_startWorldX: number, _currentWorldX: number): CanvasSelectionHitMode {
+    return "intersect";
 }
 
 export function createCanvasSelectionBounds(startWorldX: number, startWorldY: number, currentWorldX: number, currentWorldY: number): CanvasSpatialBounds {

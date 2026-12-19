@@ -114,7 +114,9 @@ export function CanvasPresetPicker({
             open={actualOpen}
             onOpenChange={setOpen}
             trigger="click"
-            placement="topLeft"
+            placement="bottomLeft"
+            autoAdjustOverflow={false}
+            align={{ overflow: { adjustX: false, adjustY: false, shiftX: false, shiftY: false } }}
             arrow={false}
             content={content}
             classNames={{ root: "canvas-preset-picker-popover", container: "canvas-composer-popover-surface", content: "canvas-composer-popover-content" }}

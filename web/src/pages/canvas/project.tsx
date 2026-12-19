@@ -81,6 +81,7 @@ import { useCanvasCreateCommands } from "@/components/canvas/use-canvas-create-c
 import { AssetPickerModal, assetPickerSelectionToInsertPayloads, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { getProject, listCharacters, type ProjectAsset } from "@/services/api/projects";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
+import { CanvasEmptyViewportNotice } from "@/components/canvas/canvas-empty-viewport-notice";
 import { persistCanvasAgentCameraFollow, readCanvasAgentCameraFollow } from "@/lib/canvas/canvas-agent-camera-follow";
 import { CanvasShareModal } from "@/components/canvas/canvas-share-modal";
 import { CanvasScriptEditor, CanvasScriptNodeContent } from "@/components/canvas/canvas-script-node";
@@ -196,6 +197,8 @@ import { useCanvasStoryboard } from "./use-canvas-storyboard";
 import { useCanvasUpload } from "./use-canvas-upload";
 import { useCanvasProjectAssetPicker } from "./use-canvas-project-asset-picker";
 import { useCanvasViewportController } from "./use-canvas-viewport-controller";
+import { useCanvasEmptyViewportNotice } from "./use-canvas-empty-viewport-notice";
+import { isNodeHiddenByCollapsedFrame } from "@/lib/canvas/canvas-frame";
 import "./canvas-agent-focus.css";
 import {
     CanvasNodeType,
@@ -737,6 +740,7 @@ function CanvasViewportPage() {
         handleViewportChange,
         handleViewportPreviewChange,
         previewViewport,
+        returnToCanvasNode,
         screenToCanvas,
         setZoomScale,
         zoomCanvasIn,
@@ -757,6 +761,30 @@ function CanvasViewportPage() {
         setDialogNodeId,
         setToolbarNodeId,
     });
+
+    const emptyViewportNotice = useCanvasEmptyViewportNotice({
+        enabled: projectLoaded && canvasView === "canvas",
+        nodes: nodes.filter((node) => !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes)),
+        viewport,
+        size,
+        onReturnToNode: returnToCanvasNode,
+    });
+
+    // 记录鼠标在画布容器内的位置，键盘粘贴时整组节点落在鼠标处；移出容器后清空回退中心。
+    const pastePointerRef = useRef<{ clientX: number; clientY: number } | null>(null);
+    useEffect(() => {
+        const onPointerMove = (event: PointerEvent) => {
+            const rect = containerRef.current?.getBoundingClientRect();
+            const inside = rect && event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
+            pastePointerRef.current = inside ? { clientX: event.clientX, clientY: event.clientY } : null;
+        };
+        window.addEventListener("pointermove", onPointerMove, true);
+        return () => window.removeEventListener("pointermove", onPointerMove, true);
+    }, []);
+    const getPasteAnchor = useCallback(() => {
+        const pointer = pastePointerRef.current;
+        return pointer ? screenToCanvas(pointer.clientX, pointer.clientY) : null;
+    }, [screenToCanvas]);
 
     // 关联短剧的精修画布：投送、过期提示与采用弹窗。定位节点要用到后面才定义的视图切换，经 ref 转发。
     const dramaFocusRef = useRef<(nodeIds: string[]) => void>(() => {});
@@ -1107,6 +1135,7 @@ function CanvasViewportPage() {
         connectionsRef,
         selectedNodeIdsRef,
         getCanvasCenter,
+        getPasteAnchor,
         setNodes,
         setConnections,
         setSelectedNodeIds,
@@ -1211,7 +1240,9 @@ function CanvasViewportPage() {
         defaultDrawingEngine,
         nodesRef,
         connectionsRef,
+        containerRef,
         viewportRef,
+        onViewportChange: setViewport,
         scriptScrollTopById,
         batchScrollById,
         onBatchCellConnect: batchReferences.connectCell,
@@ -1338,6 +1369,7 @@ function CanvasViewportPage() {
         onBatchConnectionTarget: handleBatchConnectionTargetClick,
         onLinkedFolderDrop: archiveNodesToLinkedFolder,
         onDeselect: handleCanvasDeselect,
+        onViewportChange: setViewport,
     });
 
     const keepNodeToolbar = useCallback(
@@ -3329,6 +3361,7 @@ function CanvasViewportPage() {
                                                             selectionBoundsElementRef={selectionBoundsElementRef}
                                                             renderCanvasNodeContent={renderCanvasNodeContent}
                                                             onConnectionSelect={handleConnectionSelect}
+                                                            onConnectionDelete={deleteConnection}
                                                             onConnectionContextMenu={handleConnectionContextMenu}
                                                             onNodeMouseDown={handleNodeMouseDown}
                                                             onNodeHoverStart={handleCanvasNodeHoverStart}
@@ -3650,6 +3683,8 @@ function CanvasViewportPage() {
                                 onToggleLocked={(node) => toggleNodeLocked(node.id)}
                                 onDelete={(node) => deleteNodes(new Set([node.id]))}
                             />
+
+                            {emptyViewportNotice.visible ? <CanvasEmptyViewportNotice onReturnToNearestNode={emptyViewportNotice.returnToNearestNode} onDismiss={emptyViewportNotice.dismiss} /> : null}
 
                             {isMiniMapOpen && !focusMode ? <Minimap nodes={nodes} viewport={viewport} viewportSize={size} canvasContainerRef={containerRef} onViewportPreviewChange={previewViewport} onViewportChange={handleViewportChange} /> : null}
 

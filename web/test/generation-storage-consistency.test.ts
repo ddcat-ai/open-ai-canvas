@@ -51,7 +51,7 @@ test("局部重绘并发完成时根节点复用主图资源和素材，重载�
         expect(root.position).toEqual({ x: -400, y: 0 });
         expect(root.width).toBe(primary.width);
         expect(root.height).toBe(primary.height);
-        expect(root.width / root.height).toBeCloseTo(640 / 360);
+        expect(root.width / root.height).toBeCloseTo(4 / 3); // 保持占位框比例，不按成片比例重算
         expect(nodes.find((node) => node.id === "node-1")?.position).toEqual({ x: 400, y: 0 });
         expect(nodes.find((node) => node.id === "node-0")).toMatchObject({ title: "用户改名", position: { x: 700, y: 500 }, metadata: { assetId: "asset-0" } });
         expect(nodes.find((node) => node.id === "node-1")?.metadata?.assetId).toBe("asset-1");
