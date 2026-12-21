@@ -158,7 +158,7 @@ unzip database-backup.zip -d database-backup
 
 | 表 | 归属与约束 |
 | --- | --- |
-| `teams`、`team_memberships`、`team_invitations` | 有效成员和待处理邀请分别按团队、用户唯一。离队保留历史成员关系；再加入生成新关系，不能继承旧账户。 |
+| `teams`、`team_memberships`、`team_invitations` | `teams.status` 支持 `active` 和 `deleted`（软解散，无新增表或迁移；解散时保留画布、素材、订单、流水与成员历史供审计，结束全部活跃成员关系并撤回待处理邀请）。有效成员和待处理邀请分别按团队、用户唯一。离队保留历史成员关系；再加入生成新关系，不能继承旧账户。 |
 | `credit_accounts`、`credit_transfers` | 账户主键为 `id`。`personal` 按用户、`team_pool` 按团队、`team_member` 按成员关系建账。划拨关联转出、转入账户和两条相反的流水，同一操作者在同一团队的幂等键唯一。 |
 | `credit_ledger_entries`、`billing_orders` | 流水增加 `account_id`，订单增加 `billing_account_id`。历史个人记录补上 `personal:` 加用户 ID。团队订单记录成员关系、收费上限、真实用量、封顶前应收 `uncapped_amount_microcredits` 和实收。历史订单该新增金额默认为 0，不反推旧账。 |
 | `canvas_projects`、`creation_conversations`、`tasks` | 个人内容归属键是账号 ID；团队使用 `t:` 加空间 ID。它不是登录身份或付款人。任务 `submission_hash` 识别同一次提交。 |

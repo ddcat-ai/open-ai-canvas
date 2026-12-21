@@ -158,6 +158,14 @@ paths:
   /teams/{teamId}:
     parameters: [{ $ref: '#/components/parameters/TeamID' }]
     get: { tags: [teams], summary: 获取自己有权访问的团队, responses: { '200': { description: 团队摘要 } } }
+    delete: { tags: [teams], summary: 所有者解散公司、独立团队或小组（软删除，级联解散下属小组并退回可用积分）, responses: { '200': { description: data 含 deleted、disbandedTeamIds 和 refundedMicrocredits }, '403': { $ref: '#/components/responses/Error' }, '409': { $ref: '#/components/responses/Error' } } }
+  /teams/{teamId}/transfer-ownership:
+    parameters: [{ $ref: '#/components/parameters/TeamID' }]
+    post:
+      tags: [teams]
+      summary: 公司或独立团队所有者将所有权转让给其他活跃普通成员（同步转移下属小组所有权，原所有者降为普通成员）
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [membershipId], properties: { membershipId: { type: string, minLength: 1, maxLength: 36 } } } } } }
+      responses: { '200': { description: data 为原所有者降级后的团队摘要 }, '403': { $ref: '#/components/responses/Error' }, '409': { $ref: '#/components/responses/Error' } }
   /teams/{teamId}/members:
     parameters: [{ $ref: '#/components/parameters/TeamID' }]
     get: { tags: [teams], summary: 读取团队成员的公开标识与角色, responses: { '200': { description: 活跃成员清单 } } }

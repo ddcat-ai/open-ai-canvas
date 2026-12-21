@@ -11,7 +11,16 @@ import { useUserStore } from "@/stores/use-user-store";
 
 const actions = { fund: "转入团队", withdraw: "转回个人", allocate: "划拨额度", reclaim: "回收额度" };
 type TransferAction = keyof typeof actions;
-const transferDescriptions: Record<string, string> = { ...actions, group_fund: "公司划入小组", group_withdraw: "小组退回公司", member_leave: "离队回收", billing_release: "离队后退回余额" };
+const transferDescriptions: Record<string, string> = {
+    ...actions,
+    group_fund: "公司划入小组",
+    group_withdraw: "小组退回公司",
+    member_leave: "离队回收",
+    billing_release: "离队后退回余额",
+    team_disband_reclaim: "解散回收",
+    group_disband_withdraw: "解散退回公司",
+    team_disband_withdraw: "解散退回个人钱包",
+};
 const billingDescriptions = { reserve: "任务冻结", consume: "任务结算", refund: "任务退回" };
 
 export function TeamWalletPane() {
