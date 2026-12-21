@@ -6368,3 +6368,11 @@ URL 使用归属校验后的资源访问地址，本地存储也可签发厂商�
 - [ ] 待重启本地后端验证：需重启当前运行中的 `go run ./cmd/server`，使 Schema 129、M2 路由、SQLite 锁重试与 WSS 日志生效。
 - [ ] 待批授权放行联动确认：如需对命中 `bridge_session_grants` 的短剧批处理任务免除单次网页审批弹窗，需将 `MatchAndConsumeBridgeSessionGrant` 接入 `cloudAgentBridgeCallApproved` 并补齐越界/额度耗尽回归测试。
 - [ ] 待双机真机联调：在 Windows GPU 算力机（ComfyUI / RAGFlow / Qdrant）与 macOS 剪映机之间完成完整链路验证（算力出图/出视频 → 产物中转 → 剪映生成并打开竖屏草稿）；另待商业 Apple Developer ID 公证与 Windows NSIS `-setup.exe` CI 打包验收。
+
+## 画布视频节点回退 RunningHub 工作流
+
+- 已实现：普通视频节点在渠道没有可用视频模型、而 RunningHub 工作流四要素（启用、baseUrl、积分 API Key、工作流 ID）就绪时，「生成」按钮回退到 RunningHub 工作流通道，与 Config 节点共用同一条提交链路；不再因配置门禁死路跳转设置页。渠道已有可用视频模型时行为不变，仍走渠道模型。
+- 已实现：工作流通道下的视频节点不再要求首尾帧连接投影，参考图按工作流图槽消费。
+- [x] 专项验证：`bun run typecheck` 通过；`canvas-video-remake`、`canvas-video-reference-mode`、`canvas-model-policy`、`model-picker-groups`、`model-switch-auto-adapt`、`canvas-reference-image-size`、`generation-task-ark-asset`、`generation-task-audio-mode`、`canvas-generation-submission`、`canvas-batch-regeneration`、`canvas-character-generation`、`canvas-image-regeneration`、`canvas-node-generation-state`、`creation-generation-config`、`drama-workflow`、`canvas-workflow-builder` 共 154 项测试通过。
+- [ ] 在部署实例上点普通视频节点「生成」，确认不再跳转设置页且任务真实提交到 RunningHub 并回挂成片。
+- [ ] 核对渠道视频模型存在时仍走渠道模型（回退不抢占）；RunningHub 未启用或四要素不全时仍按原逻辑跳转设置页。
