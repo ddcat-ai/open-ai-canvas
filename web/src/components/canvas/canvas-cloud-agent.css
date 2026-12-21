@@ -1006,6 +1006,202 @@
     }
 }
 
+/* ---- 批量生成结果卡（时间线） ---- */
+
+.agent-media-result {
+    min-width: 0;
+    border-radius: var(--r-lg);
+}
+
+/* 封面与网格缩进到折叠行标题下方；右侧多留一格给叠层，不让它顶出滚动区。 */
+.agent-media-result-deck,
+.agent-media-result-grid {
+    --agent-media-result-inset: calc(var(--space-1) + var(--space-4) + var(--space-2));
+    margin: var(--space-1) calc(var(--space-3) + var(--space-2)) var(--space-2) var(--agent-media-result-inset);
+}
+
+/* 收起时的一叠封面：后面两层提示还有结果没展开，角标写明张数。
+   封面和叠层都脱离文档流，这一叠的大小只由宽度 × 4:3 决定，不会被大图撑高。 */
+.agent-media-result-deck {
+    position: relative;
+    display: block;
+    width: 50%;
+    min-width: 132px;
+    aspect-ratio: 4 / 3;
+    border: 0;
+    border-radius: var(--r-2xl);
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.agent-media-result-deck:focus-visible,
+.agent-media-result-open:focus-visible,
+.agent-media-result-locate:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: -2px;
+}
+
+/* 叠层用实色，不做毛玻璃：面板里任何 backdrop-filter 都会在画布变化时反复重模糊。 */
+.agent-media-result-deck-layer {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--agent-surface-raised);
+    transform-origin: left bottom;
+}
+
+.agent-media-result-deck-layer[data-layer="near"] {
+    transform: translateX(5px) rotate(2deg);
+}
+
+.agent-media-result-deck-layer[data-layer="far"] {
+    transform: translateX(10px) rotate(4deg);
+    opacity: 0.6;
+}
+
+.agent-media-result-cover {
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    object-fit: cover;
+}
+
+.agent-media-result-blank {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+    place-items: center;
+    color: var(--agent-caption);
+}
+
+/* 封面铺满所在的那一格；在收起的叠里它排在叠层之后，所以盖在最上面。 */
+.agent-media-result-deck > :is(.agent-media-result-cover, .agent-media-result-blank),
+.agent-media-result-tile > :is(.agent-media-result-cover, .agent-media-result-blank),
+.agent-media-result-video {
+    position: absolute;
+    inset: 0;
+}
+
+.agent-media-result-deck > :is(.agent-media-result-cover, .agent-media-result-blank) {
+    border-radius: inherit;
+    box-shadow: var(--shadow-md);
+}
+
+/* 压在画面上的角标、标题和定位按钮共用节点媒体标签的深色底与浅色字，不依赖毛玻璃也能读清。 */
+.agent-media-result-more {
+    position: absolute;
+    right: var(--space-2);
+    bottom: var(--space-2);
+    padding: 0 6px;
+    border-radius: var(--r-full);
+    background: var(--canvas-node-media-label-bg);
+    color: var(--canvas-node-media-label-ink);
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+}
+
+.agent-media-result-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--space-3);
+}
+
+.agent-media-result-tile {
+    position: relative;
+    overflow: hidden;
+    min-width: 0;
+    border-radius: var(--r-lg);
+    background: var(--agent-surface-hover);
+    box-shadow: var(--shadow-xs);
+}
+
+.agent-media-result-video {
+    object-fit: cover;
+}
+
+.agent-media-result-open {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    border-radius: inherit;
+    padding: 0;
+    background: transparent;
+    color: var(--canvas-node-media-label-ink);
+    cursor: pointer;
+}
+
+.agent-media-result-open:disabled,
+.agent-media-result-locate:disabled {
+    cursor: default;
+}
+
+/* 标题压在画面底部的渐变上；没有封面的图块一直显示，其余悬停或键盘聚焦时才出现。 */
+.agent-media-result-label {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    overflow: hidden;
+    padding: 20px var(--space-2) var(--space-1);
+    background: linear-gradient(to top, var(--canvas-node-media-label-bg), transparent);
+    font-size: var(--fs-ui);
+    line-height: 18px;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 150ms ease;
+}
+
+.agent-media-result-tile[data-cover] .agent-media-result-label,
+.agent-media-result-tile:is(:hover, :focus-within) .agent-media-result-label {
+    opacity: 1;
+}
+
+.agent-media-result-locate {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+    display: grid;
+    width: 24px;
+    height: 24px;
+    place-items: center;
+    border: 1px solid color-mix(in srgb, var(--canvas-node-media-label-ink) 28%, transparent);
+    border-radius: var(--r-md);
+    padding: 0;
+    background: var(--canvas-node-media-label-bg);
+    color: var(--canvas-node-media-label-ink);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 150ms ease;
+}
+
+.agent-media-result-tile:is(:hover, :focus-within) .agent-media-result-locate {
+    opacity: 1;
+}
+
+.agent-media-result-locate svg {
+    width: 14px;
+    height: 14px;
+}
+
+/* 触屏没有悬停：标题和定位按钮常显。 */
+@media (hover: none) {
+    .agent-media-result-label,
+    .agent-media-result-locate {
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-media-result-label,
+    .agent-media-result-locate {
+        transition: none;
+    }
+}
+
 .agent-plan-bar {
     border: 0;
     background: var(--agent-surface-soft, color-mix(in srgb, var(--foreground) 4%, transparent));
@@ -1021,17 +1217,13 @@
     background: var(--agent-surface-raised, var(--background));
 }
 
-/* 可点击的回复选项：Agent 回复末尾的编号选项与 ask_user 单选共用。 */
+/* 可点击的回复选项：Agent 回复末尾的编号选项。ask_user 的单选另有一张提问卡。 */
 .agent-reply-options {
     display: grid;
     margin-top: var(--space-3);
     overflow: hidden;
     border-radius: var(--r-lg);
     background: var(--agent-surface-soft);
-}
-
-.agent-question-choices .agent-reply-options {
-    margin-top: 0;
 }
 
 .agent-reply-option {
@@ -1294,6 +1486,193 @@
         display: block;
         width: auto;
         line-height: 20px;
+    }
+}
+
+/* ---- ask_user 单选提问卡 ---- */
+
+.agent-choice-question {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    max-height: 60%;
+    margin: 0 var(--space-3) var(--space-2);
+    overflow: hidden;
+    border: 1px solid var(--user-border);
+    border-radius: var(--agent-radius-surface);
+    background: var(--agent-surface-base);
+    box-shadow: var(--elevation-card);
+}
+
+.agent-choice-question-heading {
+    margin: 0;
+    padding: var(--space-4) var(--space-3) var(--space-3) var(--space-5);
+    color: var(--agent-ink);
+    font-size: var(--fs-body);
+    font-weight: 500;
+    line-height: var(--lh-body);
+    overflow-wrap: anywhere;
+}
+
+.agent-choice-question-options {
+    display: grid;
+    min-height: 0;
+    max-height: 350px;
+    gap: 2px;
+    padding-inline: var(--space-3);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.agent-choice-question-option {
+    display: flex;
+    min-width: 0;
+    min-height: 36px;
+    align-items: center;
+    gap: var(--space-2);
+    border: 0;
+    border-radius: var(--r-md);
+    padding: var(--space-2);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 150ms ease;
+}
+
+/* 悬停、键盘焦点落在这一行、以及当前选中的那一行共用同一层底色；选中与否由角标反白区分。 */
+.agent-choice-question-option:is(:hover, :focus-within, [aria-pressed="true"], [data-active]) {
+    background: var(--agent-surface-hover);
+}
+
+.agent-choice-question-option:is(:disabled, [data-disabled]) {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.agent-choice-question-badge {
+    display: grid;
+    width: 20px;
+    height: 20px;
+    flex: none;
+    place-items: center;
+    border-radius: var(--r-xs);
+    background: var(--agent-surface-hover);
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    font-weight: 500;
+    line-height: 16px;
+}
+
+.agent-choice-question-badge svg {
+    width: 12px;
+    height: 12px;
+}
+
+.agent-choice-question-option:is([aria-pressed="true"], [data-active]) .agent-choice-question-badge {
+    background: var(--agent-ink);
+    color: var(--agent-material-solid);
+}
+
+.agent-choice-question-option-copy {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 2px;
+}
+
+.agent-choice-question-option-text {
+    font-size: var(--fs-ui);
+    line-height: 20px;
+    overflow-wrap: anywhere;
+}
+
+.agent-choice-question-option-detail {
+    color: var(--agent-caption);
+    font-size: var(--fs-caption);
+    line-height: 18px;
+    overflow-wrap: anywhere;
+}
+
+/* 「其它」输入框不自带边框：聚焦时整行给内描边，只有里面真有内容才算选中。 */
+.agent-choice-question-free {
+    cursor: text;
+}
+
+.agent-choice-question-free:focus-within {
+    box-shadow: inset 0 0 0 1px var(--agent-focus-ring);
+}
+
+.agent-choice-question-input {
+    min-width: 0;
+    flex: 1;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: var(--fs-ui);
+    line-height: 20px;
+    outline: none;
+}
+
+.agent-choice-question-input::placeholder {
+    color: var(--agent-caption);
+}
+
+.agent-choice-question-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-1);
+    padding: var(--space-3);
+}
+
+.agent-choice-question-skip,
+.agent-choice-question-submit {
+    min-height: 32px;
+    border: 0;
+    border-radius: var(--r-md);
+    padding: 0 10px;
+    font-size: var(--fs-ui);
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+        background-color 150ms ease,
+        opacity 150ms ease;
+}
+
+.agent-choice-question-skip {
+    background: var(--agent-surface-hover);
+    color: var(--agent-ink);
+}
+
+.agent-choice-question-skip:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--agent-ink) 12%, transparent);
+}
+
+.agent-choice-question-submit:hover:not(:disabled) {
+    opacity: 0.88;
+}
+
+.agent-choice-question-option:focus-visible,
+.agent-choice-question-skip:focus-visible,
+.agent-choice-question-submit:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: -2px;
+}
+
+.agent-choice-question-skip:disabled,
+.agent-choice-question-submit:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-choice-question-option,
+    .agent-choice-question-skip,
+    .agent-choice-question-submit {
+        transition: none;
     }
 }
 
@@ -1923,6 +2302,7 @@
 }
 
 .agent-activity.is-open > .agent-activity-row .agent-activity-chevron,
+.agent-media-result[data-open] > .agent-activity-row .agent-activity-chevron,
 .agent-tool-retry[open] > summary .agent-activity-chevron {
     transform: rotate(90deg);
 }

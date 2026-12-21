@@ -1,10 +1,11 @@
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import type { ComponentProps, ReactNode } from "react";
-import type { CloudAgentChatMessage } from "@/components/canvas/canvas-cloud-agent-chat-ui";
+import type { CloudAgentChatMessage, CloudAgentUserQuestion } from "@/components/canvas/canvas-cloud-agent-chat-ui";
 import type { CloudAgentConversation } from "@/services/cloud-agent-conversations";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import type { SkillPreset } from "@/services/api/skills";
+import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
 // 子进程隔离 DOM 全局与真实 Zustand store，不替换组件、布局 hook、AntD 或动画库。
 const dom = new Window({ url: "http://localhost/", settings: { device: { prefersReducedMotion: "reduce" } } });
@@ -47,7 +48,8 @@ const { MotionConfig } = await import("motion/react");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { MemoryRouter } = await import("react-router");
 const { AgentConversation, AgentHeader, AgentHistory, ComposerControls } = await import("@/components/canvas/canvas-cloud-agent-panel-parts");
-const { AgentChatComposer, AgentQuestionBar, AgentSceneCapsules } = await import("@/components/canvas/canvas-cloud-agent-chat-ui");
+const { AgentChatComposer, AgentSceneCapsules } = await import("@/components/canvas/canvas-cloud-agent-chat-ui");
+const { AgentChoiceQuestionCard } = await import("@/components/canvas/canvas-agent-choice-question-card");
 const { CanvasAgentSkillLibraryModal } = await import("@/components/canvas/canvas-agent-skill-library-modal");
 const { useAgentPanelDock } = await import("@/components/canvas/use-agent-panel-dock");
 const { useGlobalAgentStore } = await import("@/stores/use-global-agent-store");
@@ -634,17 +636,138 @@ test("正文、节点引用、错误重试与展开后的撤销操作仍可访�
 
 test("结构化提问保留选择和回答动作，不被无正文载体处理吞掉", async () => {
     const answers: string[] = [];
-    const question = { questionId: "question-1", question: "选择创作方向", options: [{ label: "制作短片" }, { label: "制作预告" }] };
+    const question: CloudAgentUserQuestion = { kind: "choice", questionId: "question-1", question: "选择创作方向", options: [{ label: "制作短片" }, { label: "制作预告", recommended: true }] };
     await render(
         <>
             {conversation({ messages: [{ id: "question-1", role: "tool", text: "", question }] })}
-            <AgentQuestionBar question={question} theme={theme} onAnswer={(value) => answers.push(value)} />
+            <AgentChoiceQuestionCard question={question} theme={theme} onAnswer={(value) => answers.push(value)} onIgnore={noop} />
         </>,
     );
     expect(host.textContent).toContain("选择创作方向");
     expect(host.querySelector(".agent-working-indicator")).toBeNull();
-    const choice = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.includes("制作短片"));
-    expect(choice).toBeDefined();
+    // 模型推荐的那一项已预选；点另一项只是改选，点「继续」才发送。
+    const choice = Array.from(host.querySelectorAll<HTMLButtonElement>(".agent-choice-question-option")).find((item) => item.textContent?.includes("制作短片"))!;
+    expect(choice?.getAttribute("aria-pressed")).toBe("false");
     await act(async () => choice!.click());
+    expect(answers).toEqual([]);
+    expect(choice!.getAttribute("aria-pressed")).toBe("true");
+    const submit = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent === "继续");
+    await act(async () => submit!.click());
     expect(answers).toEqual(["制作短片"]);
+});
+
+// 「其它」一栏的输入只能在这种独立进程的 harness 里模拟：React DOM 是否为原生 input 事件派发 onChange，
+// 取决于它第一次被求值时有没有 window.document，同进程里会被别的测试文件抢先定死。
+const choiceOptions = [{ label: "直接开始" }, { label: "先出分镜", recommended: true }, { label: "先定风格" }];
+async function choiceQuestion(question: Partial<CloudAgentUserQuestion> = {}) {
+    const answers: string[] = [];
+    let ignored = 0;
+    await render(
+        <AgentChoiceQuestionCard
+            question={{ kind: "choice", questionId: "first-step", question: "先做哪一步？", options: choiceOptions, allowFreeform: true, ...question }}
+            theme={theme}
+            onAnswer={(value) => answers.push(value)}
+            onIgnore={() => (ignored += 1)}
+        />,
+    );
+    const optionButtons = () => Array.from(host.querySelectorAll<HTMLButtonElement>(".agent-choice-question-option:not(.agent-choice-question-free)"));
+    const labelOf = (button: Element) => button.querySelector(".agent-choice-question-option-text")!.textContent;
+    const freeInput = () => host.querySelector<HTMLInputElement>(".agent-choice-question-input")!;
+    return {
+        answers,
+        ignored: () => ignored,
+        option: (label: string) => optionButtons().find((item) => labelOf(item) === label)!,
+        pressed: () =>
+            optionButtons()
+                .filter((item) => item.getAttribute("aria-pressed") === "true")
+                .map(labelOf),
+        freeInput,
+        freeIsActive: () => host.querySelector(".agent-choice-question-free")?.hasAttribute("data-active") === true,
+        submit: () => Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent === "继续")!,
+        type: (value: string) =>
+            act(async () => {
+                // 绕过 React 的值跟踪，让它把这次改动当成真实输入。
+                const input = freeInput();
+                Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+            }),
+    };
+}
+
+test("提问卡「其它」一栏输入的内容就是答案，不再高亮任何选项", async () => {
+    const view = await choiceQuestion();
+    expect(view.pressed()).toEqual(["先出分镜"]);
+    await view.type("先写大纲再定");
+    expect(view.pressed()).toEqual([]);
+    expect(view.freeIsActive()).toBe(true);
+    await act(async () => view.submit().click());
+    expect(view.answers).toEqual(["先写大纲再定"]);
+});
+
+test("点选项后输入框里留下的旧文字不再算数；键盘只是路过输入框也不算改选", async () => {
+    const view = await choiceQuestion();
+    await view.type("第一版");
+    await act(async () => view.option("先定风格").click());
+    expect(view.freeIsActive()).toBe(false);
+    await act(async () => view.freeInput().dispatchEvent(new dom.FocusEvent("focusin", { bubbles: true })));
+    expect(view.freeInput().value).toBe("第一版");
+    expect(view.pressed()).toEqual(["先定风格"]);
+    await act(async () => view.submit().click());
+    expect(view.answers).toEqual(["先定风格"]);
+});
+
+test("点选项之后重新在「其它」里输入，答案切回输入的内容", async () => {
+    const view = await choiceQuestion();
+    await view.type("第一版");
+    await act(async () => view.option("先定风格").click());
+    await view.type("第二版");
+    expect(view.pressed()).toEqual([]);
+    expect(view.freeIsActive()).toBe(true);
+    await act(async () => view.submit().click());
+    expect(view.answers).toEqual(["第二版"]);
+});
+
+test("「其它」里只有空格时不算答案，「继续」发送的仍是预选项", async () => {
+    const view = await choiceQuestion();
+    await view.type("   ");
+    expect(view.freeIsActive()).toBe(false);
+    await act(async () => view.submit().click());
+    expect(view.answers).toEqual(["先出分镜"]);
+});
+
+test("换一道题后，选中状态和「其它」里的输入都从头开始", async () => {
+    const view = await choiceQuestion();
+    await view.type("写到一半的输入");
+    await act(async () => view.option("先定风格").click());
+    const next = await choiceQuestion({ questionId: "second-step", question: "现在出片吗？", options: [{ label: "直接出片", recommended: true }, { label: "再确认一次" }] });
+    expect(host.textContent).toContain("现在出片吗？");
+    expect(next.pressed()).toEqual(["直接出片"]);
+    expect(next.freeInput().value).toBe("");
+});
+
+test("批量结果卡在时间线里展开后可在卡内播放：真实播放模块按需加载，静音循环，地址取自节点", async () => {
+    // 没有 storageKey 的视频节点：可播放地址就是内容地址本身，不请求访问接口。
+    const videoNode: CanvasNodeData = { id: "video-123", type: CanvasNodeType.Video, title: "片头镜头", position: { x: 0, y: 0 }, width: 1920, height: 1080, metadata: { content: "https://cdn.example.com/video-123.mp4" } };
+    await render(
+        conversation({
+            messages: [{ id: "media-batch-run-1:3", role: "tool", text: "", mediaBatch: { batchId: "batch-1", mode: "video", phase: "done", concurrency: 1, total: 1, items: [{ index: 0, nodeId: "video-123", status: "succeeded" }] } }],
+            mediaResults: [{ id: "media-batch-run-1:3", title: "视频已生成 ×1", items: [{ nodeId: "video-123", title: "片头镜头", kind: "video", coverUrl: "https://cdn.example.com/video-123-cover.jpg", aspectRatio: 16 / 9, node: videoNode }] }],
+        }),
+    );
+    expect(host.textContent).toContain("视频已生成 ×1");
+    expect(host.querySelector(".agent-media-result video")).toBeNull();
+    await act(async () => host.querySelector<HTMLButtonElement>(".agent-media-result .agent-activity-row")!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>(".agent-media-result-open")!.click());
+    await eventually(() => {
+        if (!host.querySelector(".agent-media-result video")) throw new Error("播放模块还没有挂载");
+    });
+    const video = host.querySelector<HTMLVideoElement>(".agent-media-result video")!;
+    expect(video.getAttribute("src")).toBe("https://cdn.example.com/video-123.mp4");
+    expect(video.getAttribute("poster")).toBe("https://cdn.example.com/video-123-cover.jpg");
+    expect(video.muted && video.loop && video.autoplay).toBe(true);
+    expect(video.hasAttribute("playsinline")).toBe(true);
+    expect(video.hasAttribute("controls")).toBe(false);
+    // 再点一次收回播放，收起后网格卸载。
+    await act(async () => host.querySelector<HTMLButtonElement>(".agent-media-result-open")!.click());
+    expect(host.querySelector(".agent-media-result video")).toBeNull();
 });

@@ -124,6 +124,33 @@ func TestCloudAgentAskUserRequiresChoices(t *testing.T) {
 	}
 }
 
+func TestCloudAgentAskUserMarksRecommendedChoice(t *testing.T) {
+	call := cloudAgentCall{ID: "ask-recommended"}
+	call.Function.Name = "ask_user"
+	call.Function.Arguments = `{"question":"先做哪一步？","options":[{"label":"直接开始"},{"label":"先出分镜","recommended":true},{"label":"先定风格"}]}`
+	result, err := cloudAgentAskUser(call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := result.(map[string]any)
+	options, ok := body["options"].([]map[string]any)
+	if !ok || len(options) != 3 {
+		t.Fatalf("options = %#v", body["options"])
+	}
+	if options[1]["recommended"] != true {
+		t.Fatalf("推荐标记丢失: %+v", options[1])
+	}
+	if _, has := options[0]["recommended"]; has {
+		t.Fatalf("未推荐的选项不应带 recommended 字段: %+v", options[0])
+	}
+	// 推荐标记不参与确认点指纹：同一组选项换个推荐项不算重复确认。
+	plain := []map[string]any{{"label": "A"}, {"label": "B"}}
+	marked := []map[string]any{{"label": "A"}, {"label": "B", "recommended": true}}
+	if cloudAgentConfirmationPointFingerprint("先做哪一步", plain, nil) != cloudAgentConfirmationPointFingerprint("先做哪一步", marked, nil) {
+		t.Fatal("recommended 标记不应改变确认点指纹")
+	}
+}
+
 func TestCloudAgentAskUserAcceptsDynamicForm(t *testing.T) {
 	call := cloudAgentCall{ID: "ask-form-1"}
 	call.Function.Name = "ask_user"
