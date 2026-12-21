@@ -189,7 +189,27 @@ function localAssetToInsertPayload(asset: InsertableAsset): InsertAssetPayload {
             mimeType: asset.data.mimeType,
             assetId: asset.id,
         };
-    return { kind: "image", dataUrl: asset.data.dataUrl, storageKey: asset.data.storageKey, title: asset.title, width: asset.data.width, height: asset.data.height, bytes: asset.data.bytes, mimeType: asset.data.mimeType, assetId: asset.id };
+    return {
+        kind: "image",
+        ...imageAssetInsertSource(asset.data),
+        title: asset.title,
+        width: asset.data.width,
+        height: asset.data.height,
+        bytes: asset.data.bytes,
+        mimeType: asset.data.mimeType,
+        assetId: asset.id,
+    };
+}
+
+/**
+ * 导入素材的 media 可能只是外部 URL（例如 LibTV 导入）。把它当 dataUrl 走上传，
+ * 会在插入时生成一份新资源，但素材记录仍引用旧图片来源，画布媒体与 assetId 随即
+ * 不一致，服务端会反复判为「媒体尚未进入素材库」。外部 URL 直接作为节点内容插入，
+ * 与画布导入和素材托盘拖入保持一致；资源键和内嵌 data URL 仍按原流程处理。
+ */
+export function imageAssetInsertSource(data: { storageKey?: string; dataUrl: string }) {
+    const externalUrl = !data.storageKey && /^https?:\/\//i.test(data.dataUrl) ? data.dataUrl : undefined;
+    return externalUrl ? { dataUrl: "", url: externalUrl, storageKey: data.storageKey } : { dataUrl: data.dataUrl, url: undefined, storageKey: data.storageKey };
 }
 
 export function externalAssetToInsertPayload(reference: ExternalAssetPickerReference): InsertAssetPayload {

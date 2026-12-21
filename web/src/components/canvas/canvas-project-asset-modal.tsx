@@ -2,7 +2,7 @@ import { useMemo } from "react";
 
 import { AssetLibraryPickerModal, type AssetLibraryPickerItem, type AssetPickerMediaKind } from "@/components/assets/asset-library-picker-modal";
 import { useExternalAssetSources } from "@/hooks/use-external-asset-sources";
-import { externalAssetToInsertPayload, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
+import { externalAssetToInsertPayload, imageAssetInsertSource, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { compileCharacterReferencePrompt } from "@/lib/canvas/canvas-character-reference";
 import { ASSET_CATEGORY_LABELS, normalizeAssetCategory } from "@/lib/asset-category";
 import { resourceFileUrl, resourceIdFromStorageKey } from "@/services/api/resources";
@@ -196,7 +196,7 @@ export function toInsertPayload(item: ProjectPickerItem): InsertAssetPayload {
             mimeType: asset.data.mimeType,
             assetId: asset.id,
         };
-    if (asset.kind === "image") return { kind: "image", dataUrl: projectAssetMediaUrl(asset.data.storageKey, asset.data.dataUrl), storageKey: asset.data.storageKey, title: asset.title, assetId: asset.id };
+    if (asset.kind === "image") return { kind: "image", ...imageAssetInsertSource({ storageKey: asset.data.storageKey, dataUrl: projectAssetMediaUrl(asset.data.storageKey, asset.data.dataUrl) }), title: asset.title, assetId: asset.id };
     throw new Error("当前项目资产不能直接插入画布");
 }
 

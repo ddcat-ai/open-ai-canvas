@@ -4,7 +4,7 @@ import { translate } from "@/i18n";
 import { markAgentCanvasEntrance } from "@/lib/canvas/agent-canvas-entrance";
 import { agentCanvasFocusTargets, type AgentCanvasFocus } from "@/lib/canvas/agent-canvas-focus";
 import { mergeAgentCanvasEditor } from "@/lib/canvas/agent-canvas-patch";
-import { rebaseCanvasLocalEdits } from "@/lib/canvas/canvas-sync-rebase";
+import { adoptServerMediaAssetBindings, rebaseCanvasLocalEdits } from "@/lib/canvas/canvas-sync-rebase";
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { App } from "antd";
 import { useLocation, useNavigate } from "react-router";
@@ -273,9 +273,12 @@ export function useCanvasProjectLifecycle({
                         showImageInfo,
                     };
                     const merged = previous ? rebaseCanvasLocalEdits(previous, project, editor) : project;
+                    // 素材绑定的修复由同步服务改写，编辑器不感知；媒体未变时直接采纳，
+                    // 避免旧 assetId 在下次本地持久化时又写回云端。
+                    const mergedNodes = adoptServerMediaAssetBindings(project, merged.nodes);
                     const appearance = merged.appearance ? normalizeCanvasAppearance(merged.appearance, fallbackTheme) : canvasAppearanceForTheme(fallbackTheme);
                     const snapshot: CanvasHistorySnapshot = {
-                        nodes: merged.nodes,
+                        nodes: mergedNodes,
                         connections: merged.connections,
                         chatSessions: merged.chatSessions || [],
                         activeChatId: merged.activeChatId || null,

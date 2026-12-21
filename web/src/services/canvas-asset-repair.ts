@@ -165,15 +165,17 @@ export async function repairMissingCanvasVideoPreviews(projectIds?: Set<string>,
     const invalidIds = new Set<string>();
     const ids = [...previewResourceIds];
     for (let offset = 0; offset < ids.length; offset += 8) {
-        await Promise.all(ids.slice(offset, offset + 8).map(async (id) => {
-            try {
-                const resource = await lookup(id);
-                if (resource.status !== "ready") invalidIds.add(id);
-            } catch (error) {
-                if (error instanceof ApiError && error.status === 404) invalidIds.add(id);
-                else throw error;
-            }
-        }));
+        await Promise.all(
+            ids.slice(offset, offset + 8).map(async (id) => {
+                try {
+                    const resource = await lookup(id);
+                    if (resource.status !== "ready") invalidIds.add(id);
+                } catch (error) {
+                    if (error instanceof ApiError && error.status === 404) invalidIds.add(id);
+                    else throw error;
+                }
+            }),
+        );
     }
     if (getActiveUserScope() !== scope) throw new Error("账号已切换，已停止修复视频封面");
     if (!invalidIds.size) return { clearedPreviews: 0, updatedProjects: 0 };
@@ -234,7 +236,13 @@ export function rebindInconsistentCanvasAssets(records: Asset[], projectIds?: Se
             if (!assetIdByIdentity.has(identity)) assetIdByIdentity.set(identity, asset.id);
         }
     };
+    // 拒绝恢复路径只按当前画布声明的 assetId 拉取记录；修复过程中新建的素材不在
+    // 这份清单里，下一轮会再次新建，形成每次重试都多一份重复素材的死循环。
+    // 已在本机内存中的素材同样能通过服务端不变式，因此先一并登记，只补缺失的素材。
     for (const asset of records) registerAsset(asset);
+    for (const asset of useAssetStore.getState().assets) {
+        if (!identitiesByAssetId.has(asset.id)) registerAsset(asset);
+    }
 
     let reboundNodes = 0;
     let createdAssets = 0;
