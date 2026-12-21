@@ -82,7 +82,7 @@ func TestMediaRecoveryDownloadFailureResumesSameTaskAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.WithValue(withProviderAnalytics(context.Background(), s, *task), mediaExecutionTaskKey{}, *task)
-	_, handled, failure := recoverProtocolMedia(ctx, config, "image", []protocol.MediaReference{{URL: "/result?token=private-test-token"}})
+	_, handled, failure := recoverProtocolMedia(ctx, config, "image", nil, []protocol.MediaReference{{URL: "/result?token=private-test-token"}})
 	if !handled || failure == nil {
 		t.Fatalf("handled=%v failure=%v", handled, failure)
 	}
@@ -154,6 +154,103 @@ func TestMediaRecoveryDownloadFailureResumesSameTaskAfterRestart(t *testing.T) {
 	files, err := os.ReadDir(filepath.Join(s.dataDir, "media-staging"))
 	if err != nil || len(files) != 0 {
 		t.Fatalf("staging not cleaned: %v %v", files, err)
+	}
+}
+
+func TestMediaRecoveryVideoSecondsAfterRestart(t *testing.T) {
+	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
+	for _, tc := range []struct {
+		name        string
+		duration    any
+		wantOutput  float64
+		wantSeconds int64
+	}{
+		{"actual", json.Number("3.6"), 3.6, 4},
+		{"numeric", 2.2, 2.2, 3},
+		{"total only", nil, 0, 5},
+		{"invalid", "3.6", 0, 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, db := newMediaRecoveryTestService(t)
+			var downloads atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if downloads.Add(1) == 1 {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				w.Header().Set("Content-Type", "video/mp4")
+				_, _ = w.Write([]byte("\x00\x00\x00\x14ftypisom\x00\x00\x00\x00isom"))
+			}))
+			defer server.Close()
+			config := providerConfig{BaseURL: server.URL}
+			input, err := json.Marshal(canvasGenerationInput{Mode: "video", Config: config, Prompt: "test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			expires := time.Now().Add(time.Hour)
+			task := model.Task{ID: "task", UserID: "media-user", BillingOrderID: "order", Type: "canvas_video", InputJSON: string(input),
+				Status: model.TaskStatusRunning, LeaseOwner: "worker-a", LeaseExpiresAt: &expires, RouteRun: 1, CreatedAt: time.Now()}
+			if err := db.Create(&task).Error; err != nil {
+				t.Fatal(err)
+			}
+			seedVideoSettlement(t, db, model.BillingOrder{ID: task.BillingOrderID, TaskID: task.ID, UserID: task.UserID, Status: model.BillingStatusRunning,
+				Capability: "video", BillingMode: "per_second", MultiplierBasisPoints: 10000, Quantity: 15, AmountMicrocredits: 990,
+				VideoInputSeconds: 10, VideoInputUnitPriceMicrocredits: 54, UnitPriceMicrocredits: 90, ReferenceVideoCount: 1, ReferenceVideoBilled: true,
+				BillingCostSnapshot: model.BillingCostSnapshot{CostBillingMode: "per_second", CostQuantity: 5, CostVideoInputSeconds: 10,
+					CostPricing: model.CreditCostPricing{Configured: true, ReferenceVideoUnitPriceMicrocredits: 30, UnitPriceMicrocredits: 60}}})
+			ctx := context.WithValue(withProviderAnalytics(context.Background(), s, task), mediaExecutionTaskKey{}, task)
+			usage := map[string]any{"duration": 13.6, "debug": "do-not-persist"}
+			if tc.duration != nil {
+				usage["output_video_duration"] = tc.duration
+			}
+			reply := protocol.Result{Videos: []protocol.MediaReference{{URL: "/clip.mp4"}}, Usage: usage}
+			_, failure := finishProtocolResult(ctx, config, "video", task.ID, &reply, videoPollPolicy{})
+			if failure == nil {
+				t.Fatal("expected interrupted download")
+			}
+			if err := s.handleMediaRecoveryFailure(&task, failure); err != nil {
+				t.Fatal(err)
+			}
+			plain, err := s.decryptSettingSecret(task.MediaRecoveryJSON)
+			if err != nil || strings.Contains(plain, "do-not-persist") || strings.Contains(plain, `"duration"`) {
+				t.Fatalf("unexpected checkpoint usage: %v", err)
+			}
+			if err := db.Model(&task).Update("next_poll_at", time.Now().Add(-time.Second)).Error; err != nil {
+				t.Fatal(err)
+			}
+			restarted := &Service{repo: s.repo, dataDir: s.dataDir, activeCancels: make(map[string]context.CancelFunc)}
+			claimed, err := restarted.repo.ClaimNextTask("worker-b", time.Minute)
+			if err != nil || claimed == nil {
+				t.Fatalf("claim: %v", err)
+			}
+			if err := restarted.taskWorker().processClaimedTask(claimed, nil); err != nil {
+				t.Fatal(err)
+			}
+			completed, err := s.repo.Task(task.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var saved struct {
+				Usage map[string]any `json:"usage"`
+			}
+			if err := json.Unmarshal([]byte(completed.ResultJSON), &saved); err != nil {
+				t.Fatal(err)
+			}
+			if (tc.wantOutput > 0 && saved.Usage["output_video_duration"] != tc.wantOutput) || (tc.wantOutput == 0 && len(saved.Usage) != 0) {
+				t.Fatalf("unexpected recovered usage: %v", saved.Usage)
+			}
+			got, err := s.repo.BillingOrder(task.BillingOrderID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cost, err := billingCreditCost(*got)
+			if err != nil || cost == nil || downloads.Load() != 2 {
+				t.Fatalf("status=%s downloads=%d cost err=%v", got.Status, downloads.Load(), err)
+			}
+			if got.ActualAmountMicrocredits != 540+90*tc.wantSeconds || *cost != 300+60*tc.wantSeconds || got.CostQuantity != tc.wantSeconds {
+				t.Fatalf("recovered charge=%d cost=%d output seconds=%d want %d", got.ActualAmountMicrocredits, *cost, got.CostQuantity, tc.wantSeconds)
+			}
+		})
 	}
 }
 
@@ -448,7 +545,7 @@ func TestMediaRecoveryAudioKeepsAllReturnedResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.WithValue(withProviderAnalytics(context.Background(), s, *task), mediaExecutionTaskKey{}, *task)
-	result, handled, recoveryErr := recoverProtocolMedia(ctx, providerConfig{BaseURL: server.URL}, "audio", []protocol.MediaReference{
+	result, handled, recoveryErr := recoverProtocolMedia(ctx, providerConfig{BaseURL: server.URL}, "audio", nil, []protocol.MediaReference{
 		{URL: server.URL + "/voice.wav", MIMEType: "audio/mpeg"},
 		{URL: server.URL + "/emotion.wav", MIMEType: "audio/mpeg"},
 	})

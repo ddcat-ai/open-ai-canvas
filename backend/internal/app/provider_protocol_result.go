@@ -84,7 +84,7 @@ func finishProtocolResult(ctx context.Context, config providerConfig, mode strin
 	if len(references) == 0 {
 		return nil, errors.New("声明式协议已完成但没有返回媒体地址")
 	}
-	if output, handled, err := recoverProtocolMedia(ctx, config, mode, references); handled {
+	if output, handled, err := recoverProtocolMedia(ctx, config, mode, result.Usage, references); handled {
 		if err == nil {
 			attachProtocolUsage(output, mode, result)
 		}

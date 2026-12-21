@@ -246,6 +246,18 @@ func videoTokenUsage(payload map[string]any, arkProtocol bool) (int64, int64, st
 		if completion, ok := usage["completion_tokens"]; ok {
 			rawTotal, hasTotal = completion, true
 		}
+	} else if hasTotal {
+		// 通用回执混有文本、缓存等用量时，total_tokens 无法用来推算视频分项。
+		for key := range usage {
+			switch key {
+			case "total_tokens", "input_video_tokens", "output_video_tokens":
+				continue
+			}
+			if strings.Contains(strings.ToLower(key), "tokens") {
+				hasTotal = false
+				break
+			}
+		}
 	}
 	if !hasTotal {
 		if hasOutput && output > 0 {

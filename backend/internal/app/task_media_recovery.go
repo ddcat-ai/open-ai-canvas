@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -19,12 +20,13 @@ import (
 
 // Recovery is keyed by the task, not a second generation or billing order.
 type mediaCheckpoint struct {
-	Mode           string                `json:"mode"`
-	Items          []mediaCheckpointItem `json:"items"`
-	StartedAt      time.Time             `json:"startedAt"`
-	Attempts       int                   `json:"attempts"`
-	ManualAttempts int                   `json:"manualAttempts"`
-	LastManualAt   time.Time             `json:"lastManualAt"`
+	Mode                string                `json:"mode"`
+	OutputVideoDuration float64               `json:"outputVideoDuration,omitempty"`
+	Items               []mediaCheckpointItem `json:"items"`
+	StartedAt           time.Time             `json:"startedAt"`
+	Attempts            int                   `json:"attempts"`
+	ManualAttempts      int                   `json:"manualAttempts"`
+	LastManualAt        time.Time             `json:"lastManualAt"`
 	// RefundedBilling 是管理员恢复已退款订单时的计费决定：charge 补扣，waive 免除。
 	// 为空时，已退款订单交付成功后也不会自动补扣。
 	RefundedBilling string `json:"refundedBilling,omitempty"`
@@ -110,7 +112,7 @@ func (s *Service) saveMediaCheckpoint(task *model.Task, checkpoint *mediaCheckpo
 	return s.repo.SaveTaskMediaCheckpoint(task, encoded, stage)
 }
 
-func recoverProtocolMedia(ctx context.Context, config providerConfig, mode string, references []protocol.MediaReference) (map[string]interface{}, bool, error) {
+func recoverProtocolMedia(ctx context.Context, config providerConfig, mode string, usage map[string]any, references []protocol.MediaReference) (map[string]interface{}, bool, error) {
 	metadata, ok := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
 	if !ok || metadata.Service == nil || metadata.TaskID == "" {
 		return nil, false, nil
@@ -134,6 +136,16 @@ func recoverProtocolMedia(ctx context.Context, config providerConfig, mode strin
 		return result, true, err
 	}
 	checkpoint := &mediaCheckpoint{Mode: mode, StartedAt: time.Now()}
+	// 重启后没有原始回执。只保存结算需要的数值，duration 可能包含参考视频时长。
+	if mode == "video" {
+		raw := usage["output_video_duration"]
+		switch raw.(type) {
+		case float64, float32, json.Number, int, int64:
+			if seconds, ok := numericScalar(raw); ok && seconds > 0 && seconds < float64(math.MaxInt64)/1000 {
+				checkpoint.OutputVideoDuration = seconds
+			}
+		}
+	}
 	for _, reference := range references {
 		if len(reference.URL) > 16_384 {
 			return nil, true, &mediaRecoveryError{stage: "checkpoint", cause: errors.New("上游媒体地址过长")}
@@ -291,6 +303,9 @@ func (s *Service) materializeTaskMedia(ctx context.Context, task *model.Task, co
 		result["audio"] = items[0]
 	} else {
 		result[checkpoint.Mode] = items[0]
+		if checkpoint.OutputVideoDuration > 0 {
+			result["usage"] = map[string]any{"output_video_duration": checkpoint.OutputVideoDuration}
+		}
 	}
 	return result, nil
 }

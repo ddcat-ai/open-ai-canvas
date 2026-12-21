@@ -15,6 +15,12 @@ func videoSettlementFixture(t *testing.T, order model.BillingOrder) (*Service, *
 	if err := db.AutoMigrate(&model.Task{}, &model.CreditAccount{}, &model.BillingOrder{}, &model.ApiCallLog{}, &model.CreditLedgerEntry{}, &model.AdminAuditEvent{}); err != nil {
 		t.Fatal(err)
 	}
+	seedVideoSettlement(t, db, order)
+	return &Service{repo: repository.New(db)}, db
+}
+
+func seedVideoSettlement(t *testing.T, db *gorm.DB, order model.BillingOrder) {
+	t.Helper()
 	order.IdempotencyKey = order.ID
 	order.ReservedAmountMicrocredits = order.AmountMicrocredits
 	account := model.CreditAccount{UserID: order.UserID, AvailableMicrocredits: 20_000_000}
@@ -30,7 +36,6 @@ func videoSettlementFixture(t *testing.T, order model.BillingOrder) (*Service, *
 	if err := db.Create(&order).Error; err != nil {
 		t.Fatal(err)
 	}
-	return &Service{repo: repository.New(db)}, db
 }
 
 func TestVideoSecondsSettlementPaths(t *testing.T) {
@@ -131,6 +136,15 @@ func TestVideoUsageSettlementFromResponse(t *testing.T) {
 		{"invalid total", `{"input_video_tokens":0,"total_tokens":100.1}`, 50, 50, "video_formula"},
 		{"ark invalid completion", `{"input_video_tokens":0,"completion_tokens":-1,"total_tokens":100}`, 50, 50, "video_formula"},
 		{"generic output with text", `{"input_tokens":900,"output_tokens":100,"total_tokens":1000}`, 50, 100, "video_output"},
+		{"video output with text", `{"input_tokens":900,"output_video_tokens":100,"total_tokens":1000}`, 50, 100, "video_output"},
+		{"video output with cache", `{"cache_read_input_tokens":900,"output_video_tokens":100,"total_tokens":1000}`, 50, 100, "video_output"},
+		{"unrelated usage metadata", `{"duration":5,"output_video_tokens":35,"total_tokens":100}`, 65, 35, "provider"},
+		{"video output with prompt", `{"prompt_tokens":900,"completion_tokens":100,"output_video_tokens":100,"total_tokens":1000}`, 50, 100, "video_output"},
+		{"video input with text", `{"input_video_tokens":35,"input_tokens":900,"total_tokens":1000}`, 50, 50, "video_formula"},
+		{"mixed total alone", `{"prompt_tokens_details":{"cached_tokens":125},"total_tokens":1000}`, 50, 50, "video_formula"},
+		{"mixed total with zero output", `{"input_tokens":900,"output_video_tokens":0,"total_tokens":900}`, 50, 50, "video_formula"},
+		{"video detail with text", `{"input_video_tokens":35,"output_video_tokens":100,"input_tokens":900,"total_tokens":1000}`, 35, 100, "provider"},
+		{"ark explicit completion with text", `{"output_video_tokens":35,"completion_tokens":100,"input_tokens":900,"total_tokens":1000}`, 65, 35, "provider"},
 		{"output only", `{"output_tokens":100,"input_tokens":900}`, 50, 100, "video_output"},
 		{"video output only", `{"output_video_tokens":100}`, 50, 100, "video_output"},
 		{"generic completion", `{"completion_tokens":100}`, 50, 100, "video_output"},
@@ -142,6 +156,8 @@ func TestVideoUsageSettlementFromResponse(t *testing.T) {
 			order := model.BillingOrder{ID: "order", UserID: "user", Status: model.BillingStatusRunning, Capability: "video", BillingMode: "token",
 				VideoFormulaTokens: 100, VideoInputFormulaTokens: 50, ReferenceVideoBilled: true, ReferenceVideoCount: 1, MultiplierBasisPoints: 10_000,
 				AmountMicrocredits: 1650, InputTokenPriceMicrocredits: 10_000_000, OutputTokenPriceMicrocredits: 20_000_000}
+			order.CostBillingMode, order.CostVideoFormulaTokens, order.CostVideoInputFormulaTokens = "token", 100, 50
+			order.CostPricing = model.CreditCostPricing{Configured: true, ReferenceVideoOutputTokenPriceMicrocredits: 4_000_000, OutputTokenPriceMicrocredits: 9_000_000}
 			s, db := videoSettlementFixture(t, order)
 			log := model.ApiCallLog{ID: "log", TaskID: "task", RequestKind: "create", BillingOrderID: order.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
 			if err := db.Create(&log).Error; err != nil {
@@ -164,6 +180,10 @@ func TestVideoUsageSettlementFromResponse(t *testing.T) {
 			}
 			if got.InputTokens != tc.wantInput || got.OutputTokens != tc.wantOutput || got.UsageSource != tc.source || got.ActualAmountMicrocredits != tc.wantInput*10+tc.wantOutput*20 {
 				t.Fatalf("input=%d output=%d source=%q charge=%d", got.InputTokens, got.OutputTokens, got.UsageSource, got.ActualAmountMicrocredits)
+			}
+			cost, err := billingCreditCost(*got)
+			if err != nil || cost == nil || *cost != tc.wantInput*4+tc.wantOutput*9 || got.CostVideoUsageSource != tc.source {
+				t.Fatalf("cost input=%d output=%d source=%q err=%v", got.CostVideoInputTokens, got.CostVideoOutputTokens, got.CostVideoUsageSource, err)
 			}
 		})
 	}

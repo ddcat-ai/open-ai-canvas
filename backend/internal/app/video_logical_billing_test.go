@@ -75,23 +75,33 @@ func TestUnifiedVideoQuoteAndTaskUseResolvedProviderGeneration(t *testing.T) {
 
 func TestUnifiedVideoTokenQuoteAndSettlement(t *testing.T) {
 	s, db, logical, route := newUnifiedVideoFixture(t)
+	probes := setupUnifiedVideoReference(t, db, "5.000")
 	intent := ModelRequestIntent{Capability: "video", Inputs: map[string]int{"video": 1}, ReferenceVideoDurationsMs: []int64{5000}}
 	quote, err := s.QuoteLogicalModel("quote-user", logical.ID, intent)
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := map[string]any{"mode": "video", "config": map[string]any{}, "referenceVideos": []any{map[string]any{"durationMs": 5000}}}
+	probes(0)
+	input := map[string]any{"mode": "video", "config": map[string]any{}, "referenceVideos": []any{map[string]any{"storageKey": "resource:ref", "mimeType": "video/mp4"}}}
 	_, input, err = s.resolveTaskModelSelection("quote-user", input, logical.ID, "canvas_video", "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	order, err := s.taskBillingOrder("quote-user", &model.Task{
+	task := &model.Task{
 		ID: "task", Type: "canvas_video", LogicalModelID: logical.ID, LogicalModelRevisionID: logical.ActiveRevisionID, RouteID: route.ID, ChannelModelID: route.ChannelModelID,
-	}, input)
+	}
+	t.Run("probe required without cost", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		if _, err := s.taskBillingOrder("quote-user", task, input); err == nil {
+			t.Fatal("accepted unmeasurable video without cost configuration")
+		}
+	})
+	order, err := s.taskBillingOrder("quote-user", task, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if quote.VideoTokenEstimate == nil || quote.VideoTokenEstimate.InputFormulaTokens <= 0 || quote.Quantity != order.Quantity || quote.AmountMicrocredits != order.AmountMicrocredits || order.AmountMicrocredits != order.Quantity*16 {
+	probes(1)
+	if quote.VideoTokenEstimate == nil || quote.VideoTokenEstimate.InputFormulaTokens <= 0 || quote.Quantity != order.Quantity || quote.AmountMicrocredits != order.AmountMicrocredits || order.AmountMicrocredits != order.Quantity*16 || order.ReferenceVideoMillis != 5000 {
 		t.Fatalf("quote=%+v order=%+v", quote, order)
 	}
 	assertVideoQuoteHasNoFinancialWrites(t, db)
@@ -134,22 +144,43 @@ func TestUnifiedVideoTokenQuoteAndSettlement(t *testing.T) {
 	}
 }
 
-func TestUnifiedVideoCostMeasuresReferences(t *testing.T) {
+func setupUnifiedVideoReference(t *testing.T, db *gorm.DB, duration string) func(int) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("ffprobe fixture uses a POSIX shell")
 	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "ffprobe"), []byte("#!/bin/sh\necho '{\"format\":{\"duration\":\"10.000\"}}'\n"), 0755); err != nil {
+	calls := filepath.Join(bin, "calls")
+	t.Setenv("PROBE_CALLS", calls)
+	script := "#!/bin/sh\necho >> \"$PROBE_CALLS\"\necho '{\"format\":{\"duration\":\"" + duration + "\"}}'\n"
+	if err := os.WriteFile(filepath.Join(bin, "ffprobe"), []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
+	if err := db.AutoMigrate(&model.Resource{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.Resource{ID: "ref", UserID: "quote-user", Provider: "local", ObjectKey: "test.mp4", MimeType: "video/mp4", Status: model.ResourceStatusReady}).Error; err != nil {
+		t.Fatal(err)
+	}
+	return func(want int) {
+		t.Helper()
+		data, err := os.ReadFile(calls)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if len(data) != want {
+			t.Errorf("ffprobe calls=%d want=%d", len(data), want)
+		}
+	}
+}
+
+func TestUnifiedVideoCostMeasuresReferences(t *testing.T) {
 	for _, mode := range []string{"per_second", "token"} {
 		t.Run(mode, func(t *testing.T) {
 			s, db, logical, route := newUnifiedVideoFixture(t)
-			if err := db.AutoMigrate(&model.Resource{}, &model.Task{}, &model.TaskResourceReference{}, &model.RouteAttempt{}, &model.IDSequence{}); err != nil {
-				t.Fatal(err)
-			}
-			if err := db.Create(&model.Resource{ID: "ref", UserID: "quote-user", Provider: "local", ObjectKey: "test.mp4", MimeType: "video/mp4", Status: model.ResourceStatusReady}).Error; err != nil {
+			probes := setupUnifiedVideoReference(t, db, "10.000")
+			if err := db.AutoMigrate(&model.Task{}, &model.TaskResourceReference{}, &model.RouteAttempt{}, &model.IDSequence{}); err != nil {
 				t.Fatal(err)
 			}
 			if err := db.Model(&model.ChannelModelPriceTier{}).Where("channel_model_id = ?", route.ChannelModelID).Updates(map[string]any{
@@ -171,6 +202,9 @@ func TestUnifiedVideoCostMeasuresReferences(t *testing.T) {
 			}
 			check := func(stage string, got *model.BillingOrder) {
 				t.Helper()
+				if got.ReferenceVideoMillis != 10000 || got.VideoInputFormulaTokens != 96_075 || got.VideoFormulaTokens != 144_113 || got.Quantity != 158_525 || got.ReservedAmountMicrocredits != 2_536_400 {
+					t.Errorf("%s: sale used %dms input=%d total=%d quantity=%d reserved=%d", stage, got.ReferenceVideoMillis, got.VideoInputFormulaTokens, got.VideoFormulaTokens, got.Quantity, got.ReservedAmountMicrocredits)
+				}
 				if got.CostBillingMode != mode || !got.CostPricing.Configured {
 					t.Fatalf("%s: missing cost tier", stage)
 				}
@@ -183,6 +217,7 @@ func TestUnifiedVideoCostMeasuresReferences(t *testing.T) {
 				}
 			}
 			check("initial", order)
+			probes(1)
 			task.BillingOrderID, task.RouteID = order.ID, "previous"
 			order.Status = model.BillingStatusRunning
 			order.CostVideoInputSeconds, order.CostVideoInputFormulaTokens = 0, 0
@@ -229,6 +264,7 @@ func TestUnifiedVideoCostMeasuresReferences(t *testing.T) {
 				t.Fatal(err)
 			}
 			check("switch", got)
+			probes(2)
 			if got.AmountMicrocredits != order.AmountMicrocredits || got.VideoFormulaTokens != order.VideoFormulaTokens || got.VideoInputFormulaTokens != order.VideoInputFormulaTokens {
 				t.Fatal("route switch repriced the unified sale")
 			}

@@ -155,7 +155,7 @@ func TestAudioSettlementFromStagedDelivery(t *testing.T) {
 		}
 	}
 	ctx := context.WithValue(withProviderAnalytics(context.Background(), s, task), mediaExecutionTaskKey{}, task)
-	result, handled, err := recoverProtocolMedia(ctx, providerConfig{}, "audio", []protocol.MediaReference{{DataURL: dataURL("audio/wav", audio), MIMEType: "audio/wav"}})
+	result, handled, err := recoverProtocolMedia(ctx, providerConfig{}, "audio", nil, []protocol.MediaReference{{DataURL: dataURL("audio/wav", audio), MIMEType: "audio/wav"}})
 	if !handled || err != nil {
 		t.Fatalf("media delivery: handled=%t err=%v", handled, err)
 	}

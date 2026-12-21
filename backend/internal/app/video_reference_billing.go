@@ -14,13 +14,12 @@ import (
 // 估算的上限口径一致。真实任务按秒计费时不使用它，必须由后端实测。
 const referenceVideoQuoteFallbackMillis int64 = 15_000
 
-// referenceVideoUsage 描述一次视频请求挂载的参考视频。RecordedMillis 来自任务输入中资源库
-// 记录的 durationMs（客户端上传时提供）。按秒计费和差异化视频 Token 分摊都要由后端实测。
+// RecordedMillis 初始值来自请求的 durationMs，实测后改用资源库中全部参考视频的总时长。
 type referenceVideoUsage struct {
 	Count          int
 	RecordedMillis int64
 	RecordedKnown  bool
-	// Measure 在后端用 ffprobe 实测全部参考视频的总毫秒数。报价没有实际资源，为 nil。
+	// Measure 在后端用 ffprobe 测量总毫秒数。报价或已完成实测时为 nil。
 	Measure func() (int64, error)
 }
 
@@ -49,7 +48,7 @@ func referenceVideoUsageFromInput(input map[string]any) referenceVideoUsage {
 }
 
 // perSecondMillis 返回按秒计费计入的参考视频总毫秒数。真实任务只接受后端实测结果；
-// 报价（Measure 为 nil）使用记录时长，未知时按上限预估并标记 estimated。
+// 报价使用记录时长，未知时按上限预估并标记 estimated。
 func (u referenceVideoUsage) perSecondMillis() (int64, bool, error) {
 	if u.Count == 0 {
 		return 0, false, nil
@@ -97,7 +96,7 @@ func (s *Service) measureReferenceVideoMillis(userID string, raw any) (int64, er
 		// probeStoredResourceMedia 自带 ffprobe 超时和远程读取看门狗。
 		info, probeErr := s.probeStoredResourceMedia(context.Background(), resource)
 		if probeErr != nil || info.DurationMs <= 0 {
-			return 0, BadAuthRequest(fmt.Sprintf("第 %d 个参考视频时长无法测量，暂不能按秒计费提交，请重新上传后再试", index+1))
+			return 0, BadAuthRequest(fmt.Sprintf("第 %d 个参考视频时长无法测量，暂时无法计算费用，请重新上传后再试", index+1))
 		}
 		if info.DurationMs > math.MaxInt64-total {
 			return 0, BadAuthRequest("参考视频总时长超出计费范围")
@@ -173,7 +172,7 @@ func referenceVideoBillingEstimate(item *model.ChannelModel, capability string, 
 	return estimate
 }
 
-// 有差价时参考时长会改变上游总 Token 的分配，不能依赖客户端提供的时长。
+// 统一定价的预授权、缺少回执时的结算和差价分摊都依赖参考时长。
 func measureSplitVideoTokens(estimate tokenBillingEstimate) (tokenBillingEstimate, error) {
 	detail := estimate.Video
 	if detail == nil || estimate.ReferenceVideos.Measure == nil {
@@ -193,5 +192,7 @@ func measureSplitVideoTokens(estimate tokenBillingEstimate) (tokenBillingEstimat
 	estimate.OutputTokens = estimate.Video.ReservedTokens
 	estimate.ReferenceVideos.RecordedMillis = millis
 	estimate.ReferenceVideos.RecordedKnown = true
+	// 同一次下单的成本快照直接复用实测结果。换线时会为新线路重新构造估算。
+	estimate.ReferenceVideos.Measure = nil
 	return estimate, nil
 }
