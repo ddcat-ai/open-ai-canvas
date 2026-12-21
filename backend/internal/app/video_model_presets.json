@@ -121,7 +121,18 @@
     }
   },
   {
-    "provider": "haryai-happywan", "models": ["", "happywan"],
+    "provider": "haryai-kling-preview", "models": ["kling-4.5-preview-cn", "kling-4.5-preview"],
+    "video": {
+      "references":{"minImages":0,"maxImages":2,"maxVideos":0,"maxAudios":0},
+      "duration":{"selection":"range","min":3,"max":45,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"16:9",
+      "resolutions":["480p","1080p"],"defaultResolution":"1080p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":true,"default":false},
+      "operations":["text_to_video","image_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "haryai-happywan", "models": ["", "happywan", "happywan-unlock"],
     "video": {
       "references":{"promptMaxChars":25000,"minImages":0,"maxImages":50,"maxImageBytes":0,"maxVideos":10,"maxVideoBytes":0,"maxTotalVideoDurationSeconds":45,"maxAudios":10,"maxAudioBytes":0,"maxTotalAudioDurationSeconds":45},
       "duration":{"selection":"range","min":2,"max":45,"step":1,"default":5},

@@ -5,6 +5,7 @@ package protocol
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 const haryaiPackage = "haryai.yingce-plugin"
 const haryaiProvider = "haryai-video"
 const haryaiHappyWan = "haryai-happywan"
+const haryaiKling = "haryai-kling-preview"
 
 func TestHaryAIPackageIdentity(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", haryaiPackage))
@@ -24,10 +26,10 @@ func TestHaryAIPackageIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pkg.Manifest.Metadata.ID != "haryai" || len(pkg.Manifest.Contributes.Providers) != 2 {
+	if pkg.Manifest.Metadata.ID != "haryai" || len(pkg.Manifest.Contributes.Providers) != 3 {
 		t.Fatalf("manifest = %#v", pkg.Manifest.Metadata)
 	}
-	for i, id := range []string{haryaiProvider, haryaiHappyWan} {
+	for i, id := range []string{haryaiProvider, haryaiHappyWan, haryaiKling} {
 		provider := pkg.Manifest.Contributes.Providers[i]
 		if provider.ID != id || provider.BaseURL != "https://api.haryai.com" || provider.Auth.Type != "bearer" || provider.Auth.Field != "apiKey" {
 			t.Fatalf("provider = %#v", provider)
@@ -35,6 +37,103 @@ func TestHaryAIPackageIdentity(t *testing.T) {
 		if provider.RequiresPublicMediaURLs {
 			t.Fatalf("%s: references must be allowed inline", id)
 		}
+	}
+}
+
+// Images without a frame role (none, or reference_image) go as frames by
+// order: the gateway refuses reference_image on Kling.
+func TestHaryAIKlingFramesByOrder(t *testing.T) {
+	adapter := officialPackageAdapter(t, haryaiPackage, haryaiKling)
+	for _, tc := range []struct {
+		images []MediaReference
+		roles  []string
+	}{
+		{[]MediaReference{{URL: "https://cdn.example.org/a.png", Order: 1}, {URL: "https://cdn.example.org/b.png", Order: 2}}, []string{"first_frame", "last_frame"}},
+		{[]MediaReference{{URL: "https://cdn.example.org/a.png", Role: "reference_image", Order: 1}}, []string{"first_frame"}},
+	} {
+		request := GenerationRequest{Model: "kling-4.5-preview", Prompt: "A paper boat.", Resolution: "480p", Duration: 3, Images: tc.images}
+		create, err := adapter.BuildCreate(t.Context(), RequestContext{Request: request})
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := manifestTestBody(t, create)["content"].([]any)
+		if len(content) != 1+len(tc.roles) {
+			t.Fatalf("content = %#v", content)
+		}
+		for i, role := range tc.roles {
+			if got := content[i+1].(map[string]any)["role"]; got != role {
+				t.Fatalf("image %d role = %v, want %s (%#v)", i, got, role, content)
+			}
+		}
+	}
+	three := GenerationRequest{Model: "kling-4.5-preview-cn", Prompt: "A paper boat.", Resolution: "480p", Duration: 3, Images: []MediaReference{
+		{URL: "https://cdn.example.org/a.png", Order: 1}, {URL: "https://cdn.example.org/b.png", Order: 2}, {URL: "https://cdn.example.org/c.png", Order: 3},
+	}}
+	if _, err := adapter.BuildCreate(t.Context(), RequestContext{Request: three}); err == nil {
+		t.Fatal("three images were accepted")
+	}
+}
+
+func TestHaryAIKlingRequests(t *testing.T) {
+	adapter := officialPackageAdapter(t, haryaiPackage, haryaiKling)
+	const firstFrame = "data:image/png;base64,iVBORw0KGgo="
+	const lastFrame = "https://cdn.example.org/last.png"
+	for _, model := range []string{"kling-4.5-preview-cn", "kling-4.5-preview"} {
+		for _, tc := range []struct {
+			resolution string
+			images     []MediaReference
+		}{
+			{"480p", nil},
+			{"1080p", []MediaReference{
+				{URL: lastFrame, Role: "last_frame", Order: 2},
+				{DataURL: firstFrame, Role: "first_frame", Order: 1},
+			}},
+		} {
+			request := GenerationRequest{
+				Model: model, Prompt: "A paper boat sails on a pond.",
+				Resolution: tc.resolution, Duration: 3, AspectRatio: "16:9", Images: tc.images,
+			}
+			create, err := adapter.BuildCreate(t.Context(), RequestContext{Request: request})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if create.Method != "POST" || create.Path != "/api/v3/contents/generations/tasks" {
+				t.Fatalf("create = %#v", create)
+			}
+			body := manifestTestBody(t, create)
+			captured, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("Kling request %s", captured)
+			if body["model"] != model || body["resolution"] != tc.resolution || body["duration"] != float64(3) {
+				t.Fatalf("body = %#v", body)
+			}
+			if _, present := body["generate_audio"]; present {
+				t.Fatalf("unexpected audio switch: %#v", body)
+			}
+			content := body["content"].([]any)
+			if len(content) != 1+len(tc.images) || content[0].(map[string]any)["text"] != request.Prompt {
+				t.Fatalf("content = %#v", content)
+			}
+			for index, frame := range []struct{ role, url string }{{"first_frame", firstFrame}, {"last_frame", lastFrame}} {
+				if len(tc.images) == 0 {
+					break
+				}
+				part := content[index+1].(map[string]any)
+				if part["role"] != frame.role || part["image_url"].(map[string]any)["url"] != frame.url {
+					t.Fatalf("frame = %#v", part)
+				}
+			}
+		}
+	}
+	created, err := adapter.ParseCreate(t.Context(), []byte(`{"id":"task_kling"}`))
+	if err != nil || created.TaskID != "task_kling" {
+		t.Fatalf("created = %#v, err = %v", created, err)
+	}
+	state, err := adapter.ParsePoll(t.Context(), PollContext{TaskID: created.TaskID}, []byte(`{"id":"task_kling","status":"succeeded","content":{"video_url":"https://api.haryai.com/v1/tasks/task_kling/artifacts/video/content"},"usage":{"output_duration":3}}`))
+	if err != nil || state.Status != StatusSucceeded || state.Result == nil || len(state.Result.Videos) != 1 {
+		t.Fatalf("state = %#v, err = %v", state, err)
 	}
 }
 
@@ -113,6 +212,13 @@ func haryaiHappyWanBody(t *testing.T, request GenerationRequest) (RequestSpec, m
 		t.Fatal(err)
 	}
 	return create, manifestTestBody(t, create)
+}
+
+func TestHaryAIHappyWanUnlock(t *testing.T) {
+	_, body := haryaiHappyWanBody(t, GenerationRequest{Model: "happywan-unlock", Prompt: "a cat", Duration: 5, Resolution: "720p"})
+	if body["model"] != "happywan-unlock" {
+		t.Fatalf("body = %#v", body)
+	}
 }
 
 func TestHaryAIHappyWanReferencesInline(t *testing.T) {

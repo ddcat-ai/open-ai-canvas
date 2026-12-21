@@ -1,6 +1,6 @@
 # HaryAI 接口字段
 
-插件 ID：`haryai`。模型列表：`GET /v1/models`。两个视频协议，Seedance 用火山方舟的格式，HappyWan 用阿里云百炼（DashScope）的格式。
+插件 ID：`haryai`。模型列表：`GET /v1/models`。Seedance 和 Kling 用方舟格式，HappyWan 用阿里云百炼（DashScope）的格式。
 
 ## HaryAI 视频（Seedance）
 
@@ -107,7 +107,7 @@
 请求和响应沿用阿里云百炼 HappyWan 官方插件（`dashscope-happywan-video`），区别如下：
 
 - 参考素材不要求公网 URL，影策本地的素材随请求内嵌发送。
-- 模型名只有 `happywan`。
+- 模型名只有 `happywan`、`happywan-unlock`。
 - 提示词必填，带参考素材时也一样。
 - 没有指定 `reference_task_type` 时，按影策的视频编辑模式选择：视频续写是 `extend`；局部修改、元素替换、运镜调整和风格迁移是 `edit`；其他是 `auto`。`edit` 和 `extend` 的画幅固定为 `adaptive`，`edit` 的时长固定为 `-1`（跟随输入视频）。
 
@@ -131,6 +131,17 @@
 
 以下字段位于 `providerOptions.haryai-happywan` 命名空间：`reference_task_type`（`auto`、`reference`、`edit` 或 `extend`）、`audio`、`return_last_frame`、`output_format`（`mp4` 或 `mov`）。
 
+## HaryAI 视频（Kling）
+
+- Provider ID：`haryai-kling-preview`（影策里显示为「HaryAI 视频（Kling）」）。
+- 能力：`video`。
+- 默认 Base URL：`https://api.haryai.com`。
+- 鉴权：`Authorization: Bearer <HaryAI API Key>`。
+- 创建：`POST /api/v3/contents/generations/tasks`。
+- 查询：`GET /api/v3/contents/generations/tasks/{{taskId}}`。
+
+模型名为 kling-4.5-preview-cn、kling-4.5-preview。提供提示词，可加首帧和尾帧。生成 480P 或 1080P 视频，时长 3 到 45 秒，两版都生成声音。
+
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
 
@@ -141,9 +152,9 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "haryai",
   "name": "HaryAI",
-  "version": "1.1.0",
+  "version": "1.2.2",
   "author": "HaryAI",
-  "description": "通过 HaryAI 网关生成 Seedance 和 HappyWan 视频。参考素材以内嵌数据发送，不需要影策服务器能被公网访问。同一渠道里的对话和图片模型使用影策自带的 OpenAI 协议。",
+  "description": "通过 HaryAI 网关生成 Seedance、HappyWan 和 Kling 视频。参考素材以内嵌数据发送，不需要影策服务器能被公网访问。同一渠道里的对话和图片模型使用影策自带的 OpenAI 协议。",
   "permissions": [
     "generation.run",
     "media.read"
@@ -1407,11 +1418,12 @@
                   }
                 },
                 [
-                  "happywan"
+                  "happywan",
+                  "happywan-unlock"
                 ]
               ]
             },
-            "message": "HappyWan · 模型名应为 happywan"
+            "message": "HappyWan · 模型名应为 happywan、happywan-unlock"
           },
           {
             "assert": {
@@ -3876,6 +3888,350 @@
             "message",
             "output.message"
           ]
+        }
+      },
+      {
+        "id": "haryai-kling-preview",
+        "label": "HaryAI 视频（Kling）",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "videoReferences": {
+          "layout": "content",
+          "token": "参考图{n}",
+          "models": {
+            "kling-4.5-preview-cn": 2,
+            "kling-4.5-preview": 2
+          }
+        },
+        "baseUrl": "https://api.haryai.com",
+        "detachedPolling": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "HaryAI 的视频模型名，以渠道拉取的模型列表为准。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": false,
+            "mapping": "content[type=text].text",
+            "description": "视频提示词，纯音频或纯素材任务可以省略。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "content[type=image_url]",
+            "description": "首帧，可再提供尾帧。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "ratio",
+            "description": "输出画幅，缺省使用 adaptive。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "480p、1080p"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "required": false,
+            "mapping": "duration",
+            "description": "3 到 45 秒。"
+          },
+          {
+            "name": "watermark",
+            "type": "boolean",
+            "required": false,
+            "mapping": "watermark",
+            "description": "是否添加 AI 生成水印。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$ref": "request.model"
+                },
+                [
+                  "kling-4.5-preview-cn",
+                  "kling-4.5-preview"
+                ]
+              ]
+            },
+            "message": "Kling 模型名应为 kling-4.5-preview-cn、kling-4.5-preview。"
+          },
+          {
+            "assert": {
+              "$and": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.audios"
+                      }
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "Kling 的参考素材是首帧和尾帧图片。"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.images"
+                  }
+                },
+                2
+              ]
+            },
+            "message": "Kling 最多两张图：首帧和尾帧。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/api/v3/contents/generations/tasks",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "content": {
+              "$concatArrays": [
+                {
+                  "$if": {
+                    "condition": {
+                      "$gt": [
+                        {
+                          "$len": {
+                            "$ref": "request.prompt"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    "then": [
+                      {
+                        "type": "text",
+                        "text": {
+                          "$ref": "request.prompt"
+                        }
+                      }
+                    ],
+                    "else": []
+                  }
+                },
+                {
+                  "$map": {
+                    "from": {
+                      "$sortByOrder": {
+                        "$ref": "request.images"
+                      }
+                    },
+                    "as": "media",
+                    "in": {
+                      "type": "image_url",
+                      "image_url": {
+                        "url": {
+                          "$coalesce": [
+                            {
+                              "$ref": "media.dataUrl"
+                            },
+                            {
+                              "$ref": "media.value"
+                            }
+                          ]
+                        }
+                      },
+                      "role": {
+                        "$if": {
+                          "condition": {
+                            "$in": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              [
+                                "first_frame",
+                                "last_frame"
+                              ]
+                            ]
+                          },
+                          "then": {
+                            "$ref": "media.role"
+                          },
+                          "else": {
+                            "$if": {
+                              "condition": {
+                                "$eq": [
+                                  {
+                                    "$ref": "mediaIndex"
+                                  },
+                                  0
+                                ]
+                              },
+                              "then": "first_frame",
+                              "else": "last_frame"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "ratio": {
+              "$ref": "request.aspectRatio"
+            },
+            "resolution": {
+              "$coalesce": [
+                {
+                  "$ref": "request.resolution"
+                },
+                "1080p"
+              ]
+            },
+            "duration": {
+              "$if": {
+                "condition": {
+                  "$gt": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    0
+                  ]
+                },
+                "then": {
+                  "$ref": "request.duration"
+                },
+                "else": -1
+              }
+            },
+            "watermark": {
+              "$ref": "request.watermark"
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/api/v3/contents/generations/tasks/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.data.id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              {
+                "$ref": "response.data.status"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.fail_reason"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$ref": "response.content.video_url"
+              },
+              {
+                "$ref": "response.content.file_url"
+              },
+              {
+                "$ref": "response.video_url"
+              },
+              {
+                "$ref": "response.output.video_url"
+              },
+              {
+                "$ref": "response.data.video_url"
+              },
+              {
+                "$ref": "response.url"
+              }
+            ]
+          },
+          "images": {
+            "$coalesce": [
+              {
+                "$ref": "response.content.last_frame_url"
+              },
+              {
+                "$ref": "response.last_frame_url"
+              }
+            ]
+          },
+          "usage": {
+            "$ref": "response.usage"
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "resultEphemeral": true
         }
       }
     ]
