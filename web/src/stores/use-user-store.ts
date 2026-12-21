@@ -48,6 +48,7 @@ export type FeatureAvailability = {
     videoWorkbenchEnabled: boolean;
     ecommerceEnabled: boolean;
     ecommerceVideoEnabled: boolean;
+    localBridgeEnabled: boolean;
     homeHallMode: HomeHallMode;
     configured?: boolean;
     updatedBy?: string;
@@ -69,6 +70,7 @@ export const defaultFeatureAvailability: FeatureAvailability = {
     videoWorkbenchEnabled: false,
     ecommerceEnabled: false,
     ecommerceVideoEnabled: false,
+    localBridgeEnabled: false,
     homeHallMode: "inspirations",
 };
 

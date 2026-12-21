@@ -81,6 +81,8 @@ const SkillsPage = workspaceRoutePages.skills;
 const SkillWorkbenchPage = workspaceRoutePages.skillWorkbench;
 const PluginsPage = workspaceRoutePages.plugins;
 const EagleLibraryPage = workspaceRoutePages.eagleLibrary;
+const BridgePage = workspaceRoutePages.bridge;
+const BridgePairPage = workspaceRoutePages.bridgePair;
 const TasksPage = workspaceRoutePages.tasks;
 const ProjectsPage = workspaceRoutePages.projects;
 const ProjectDetailPage = workspaceRoutePages.projectDetail;
@@ -232,6 +234,22 @@ const routes: RouteObject[] = [
                 element: (
                     <RequireAuth>
                         <RequireFeature feature="pluginCenterEnabled">{deferred(<EagleLibraryPage />)}</RequireFeature>
+                    </RequireAuth>
+                ),
+            },
+            {
+                path: "/bridge",
+                element: (
+                    <RequireAuth>
+                        <RequireFeature feature="localBridgeEnabled">{deferred(<BridgePage />)}</RequireFeature>
+                    </RequireAuth>
+                ),
+            },
+            {
+                path: "/bridge/pair",
+                element: (
+                    <RequireAuth>
+                        <RequireFeature feature="localBridgeEnabled">{deferred(<BridgePairPage />)}</RequireFeature>
                     </RequireAuth>
                 ),
             },

@@ -1,6 +1,6 @@
 # yingce-bridge 多设备本地执行架构设计
 
-> 状态：架构提案，未实施。本文定义目标结构和验收合同，不代表已有设备端能力。
+> 状态：2.0 MVP 已落地（默认关闭 `localBridgeEnabled=false`），覆盖 `backend/` 7 表迁移 v128 与 WSS 网关、`yingce-bridge/` 单 Go 核心（受控 Shell + 本地 stdio MCP Host + 双向 `yingce-bridge mcp`）、`yingce-bridge-desktop/` 薄 Tauri 2 壳与打包矩阵、以及 Web `/bridge` 快速接入页与 `/bridge/pair` 配对页。详见 `docs/content/docs/progress/pending-test.mdx`；M2+（资产分块同步、ComfyUI/Ollama/Premiere 深度适配与强隔离沙箱）仍属后续规划。
 > 日期：2026-11-12。
 > 产品原则：影策 Web 仍是工作区、Agent、任务、资产与权限的主产品；yingce-bridge 是用户安装的本地执行代理，只补足浏览器不能安全访问的本机能力。
 

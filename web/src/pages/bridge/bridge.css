@@ -1,0 +1,1957 @@
+/* ==========================================================================
+   yingce-bridge Web 工作台页面 (/bridge & /bridge/pair)
+   对齐影策工作台双栏布局与语义 Token（var(--user-*)），消除大面积左右留白。
+   ========================================================================== */
+
+.bridge-page {
+    color: var(--user-ink, var(--foreground));
+    background: var(--user-page-bg, var(--background));
+    scroll-behavior: smooth;
+}
+
+.bridge-layout {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    align-items: start;
+    gap: 28px;
+    width: min(var(--product-content-max, 1480px), calc(100% - 48px));
+    margin: 0 auto;
+    padding: 24px 0 88px;
+}
+
+/* ---------------- 左侧粘性快速目录 ---------------- */
+.bridge-sidebar {
+    position: sticky;
+    top: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    min-width: 0;
+    max-height: calc(100dvh - 88px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+
+.bridge-sidebar-head {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 6px;
+}
+
+.bridge-sidebar-kicker {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-sidebar-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.bridge-sidebar-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-sidebar-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: fit-content;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-sidebar-status.is-online {
+    color: var(--palette-status-success, #16a34a);
+    border-color: color-mix(in srgb, var(--palette-status-success, #16a34a) 28%, var(--user-border, var(--border)));
+    background: color-mix(in srgb, var(--palette-status-success, #16a34a) 8%, var(--user-surface, var(--card)));
+}
+
+.bridge-toc {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.bridge-toc-group-label {
+    margin: 0 0 6px;
+    padding: 0 10px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: color-mix(in srgb, var(--user-ink, var(--foreground)) 46%, transparent);
+}
+
+.bridge-toc-link {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: var(--user-radius-control, var(--r-md, 8px));
+    background: transparent;
+    color: var(--user-ink-muted, var(--muted-foreground));
+    font-size: 13px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition:
+        background-color 0.14s ease,
+        color 0.14s ease;
+}
+
+.bridge-toc-link:hover {
+    background: var(--user-surface-hover, var(--muted));
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-toc-link.is-active {
+    background: var(--user-surface-muted, var(--muted));
+    color: var(--user-ink, var(--foreground));
+    font-weight: 600;
+}
+
+.bridge-toc-link-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.bridge-toc-link-main span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bridge-toc-count {
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--user-ink, var(--foreground)) 7%, transparent);
+    color: var(--user-ink-muted, var(--muted-foreground));
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+.bridge-toc-sub {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: 2px 0 6px 17px;
+    padding-left: 11px;
+    border-left: 1px solid var(--user-border, var(--border));
+}
+
+.bridge-toc-sublink {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: color-mix(in srgb, var(--user-ink, var(--foreground)) 58%, transparent);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    transition:
+        background-color 0.14s ease,
+        color 0.14s ease;
+}
+
+.bridge-toc-sublink:hover {
+    background: var(--user-surface-hover, var(--muted));
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-toc-sublink.is-active {
+    color: var(--user-ink, var(--foreground));
+    font-weight: 600;
+    background: color-mix(in srgb, var(--user-ink, var(--foreground)) 5%, transparent);
+}
+
+.bridge-sidebar-divider {
+    height: 1px;
+    background: var(--user-border, var(--border));
+    margin: 0 6px;
+}
+
+.bridge-sidebar-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 4px;
+}
+
+.bridge-sidebar-action-btn {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid var(--user-border, var(--border));
+    border-radius: var(--user-radius-control, var(--r-md, 8px));
+    background: var(--user-surface, var(--card));
+    color: var(--user-ink, var(--foreground));
+    font-size: 12.5px;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+        background-color 0.14s ease,
+        border-color 0.14s ease;
+}
+
+.bridge-sidebar-action-btn:hover {
+    background: var(--user-surface-hover, var(--muted));
+    border-color: color-mix(in srgb, var(--user-ink, var(--foreground)) 22%, var(--user-border, var(--border)));
+}
+
+/* ---------------- 主内容区 ---------------- */
+.bridge-content {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+}
+
+.bridge-anchor {
+    scroll-margin-top: 20px;
+}
+
+.bridge-hero {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--user-border, var(--border));
+}
+
+.bridge-hero-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    min-width: 0;
+}
+
+.bridge-hero-icon {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--r-md, 10px);
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+    color: var(--user-ink, var(--foreground));
+    flex-shrink: 0;
+}
+
+.bridge-hero-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.bridge-hero-title {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-hero-desc {
+    margin: 6px 0 0;
+    max-width: 72ch;
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+
+/* 统一语义徽章（规避 AntD 6 default Tag 在特定主题下的黑底黑字） */
+.bridge-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface-muted, var(--muted));
+    color: var(--user-ink-muted, var(--muted-foreground));
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.bridge-chip.is-mono {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 11px;
+}
+
+.bridge-chip.is-ok {
+    border-color: color-mix(in srgb, var(--palette-status-success, #16a34a) 30%, transparent);
+    background: color-mix(in srgb, var(--palette-status-success, #16a34a) 11%, transparent);
+    color: #15803d;
+}
+
+.dark .bridge-chip.is-ok {
+    color: #4ade80;
+}
+
+.bridge-chip.is-warn {
+    border-color: color-mix(in srgb, var(--palette-status-warning, #d97706) 34%, transparent);
+    background: color-mix(in srgb, var(--palette-status-warning, #d97706) 11%, transparent);
+    color: #b45309;
+}
+
+.dark .bridge-chip.is-warn {
+    color: #fbbf24;
+}
+
+.bridge-chip.is-danger {
+    border-color: color-mix(in srgb, var(--palette-status-error, #dc2626) 30%, transparent);
+    background: color-mix(in srgb, var(--palette-status-error, #dc2626) 10%, transparent);
+    color: #b91c1c;
+}
+
+.dark .bridge-chip.is-danger {
+    color: #f87171;
+}
+
+.bridge-chip.is-info {
+    border-color: color-mix(in srgb, var(--palette-status-loading, #2563eb) 28%, transparent);
+    background: color-mix(in srgb, var(--palette-status-loading, #2563eb) 10%, transparent);
+    color: #1d4ed8;
+}
+
+.dark .bridge-chip.is-info {
+    color: #93c5fd;
+}
+
+/* 顶部 KPI 概览条 */
+.bridge-stats-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.bridge-stat-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 16px;
+    border-radius: var(--user-radius-card, var(--r-lg, 12px));
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+}
+
+.bridge-stat-label {
+    font-size: 12px;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-stat-value {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-stat-hint {
+    font-size: 11.5px;
+    color: color-mix(in srgb, var(--user-ink, var(--foreground)) 48%, transparent);
+}
+
+/* 轻量签名提示条 */
+.bridge-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: var(--user-radius-card, var(--r-lg, 12px));
+    border: 1px solid color-mix(in srgb, var(--palette-status-warning, #d97706) 28%, var(--user-border, var(--border)));
+    background: color-mix(in srgb, var(--palette-status-warning, #d97706) 7%, var(--user-surface, var(--card)));
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-notice-icon {
+    color: #b45309;
+    margin-top: 2px;
+    flex-shrink: 0;
+}
+
+.dark .bridge-notice-icon {
+    color: #fbbf24;
+}
+
+.bridge-notice strong {
+    font-weight: 600;
+    margin-right: 6px;
+}
+
+.bridge-notice span {
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+/* 区块标题 */
+.bridge-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.bridge-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.bridge-section-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--user-ink, var(--foreground));
+}
+
+/* ---------------- 完整使用指南卡片 ---------------- */
+.bridge-guide-card {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 22px 24px;
+    border-radius: var(--user-radius-card, var(--r-lg, 12px));
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+}
+
+.bridge-guide-card.is-embedded {
+    border: 0;
+    padding: 4px 0 0;
+    background: transparent;
+}
+
+.bridge-guide-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.bridge-guide-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.bridge-guide-heading h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-guide-subtitle {
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-guide-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+/* 柔和分段切换器（替换刺眼全黑按钮块） */
+.bridge-segmented {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface-muted, var(--muted));
+    width: fit-content;
+    max-width: 100%;
+}
+
+.bridge-segmented.is-wide {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+}
+
+.bridge-seg-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--user-ink-muted, var(--muted-foreground));
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.3;
+    cursor: pointer;
+    transition:
+        background-color 0.15s ease,
+        color 0.15s ease,
+        border-color 0.15s ease,
+        box-shadow 0.15s ease;
+}
+
+.bridge-seg-btn:hover:not(.is-active) {
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-seg-btn.is-active {
+    background: var(--user-surface, var(--card));
+    border-color: var(--user-border, var(--border));
+    color: var(--user-ink, var(--foreground));
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.dark .bridge-seg-btn.is-active {
+    background: color-mix(in srgb, var(--user-ink, var(--foreground)) 11%, var(--user-surface, var(--card)));
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+}
+
+.bridge-seg-btn.is-sm {
+    padding: 5px 11px;
+    font-size: 12px;
+}
+
+.bridge-seg-badge {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--palette-status-success, #16a34a) 13%, transparent);
+    color: #15803d;
+    font-size: 10.5px;
+    font-weight: 600;
+}
+
+.dark .bridge-seg-badge {
+    color: #4ade80;
+}
+
+.bridge-seg-btn:focus-visible,
+.bridge-guide-copy-btn:focus-visible,
+.bridge-toc-link:focus-visible,
+.bridge-toc-sublink:focus-visible,
+.bridge-sidebar-action-btn:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--user-ink, var(--foreground)) 36%, transparent);
+    outline-offset: 2px;
+}
+
+/* 竖向步骤时间轴 */
+.bridge-guide-stepper {
+    display: flex;
+    flex-direction: column;
+    margin-top: 2px;
+}
+
+.bridge-guide-step {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    gap: 14px;
+    scroll-margin-top: 20px;
+}
+
+.bridge-guide-step-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.bridge-guide-step-num {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--user-ink, var(--foreground)) 18%, var(--user-border, var(--border)));
+    background: var(--user-surface-muted, var(--muted));
+    color: var(--user-ink, var(--foreground));
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+.bridge-guide-step-line {
+    width: 1px;
+    flex: 1;
+    min-height: 24px;
+    margin: 6px 0;
+    background: var(--user-border, var(--border));
+}
+
+.bridge-guide-step-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-bottom: 24px;
+    min-width: 0;
+}
+
+.bridge-guide-step.is-last .bridge-guide-step-body {
+    padding-bottom: 4px;
+}
+
+.bridge-guide-step-title {
+    margin: 2px 0 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-guide-step-desc {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-guide-step-desc code,
+.bridge-scenario-desc code,
+.bridge-faq-list code {
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface-muted, var(--muted));
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 11.5px;
+    color: var(--user-ink, var(--foreground));
+}
+
+/* 带头部的复制代码卡 */
+.bridge-guide-code-card {
+    overflow: hidden;
+    border-radius: var(--r-md, 10px);
+    border: 1px solid var(--user-border, var(--border));
+    background: color-mix(in srgb, var(--user-surface-muted, var(--muted)) 55%, var(--user-page-bg, var(--background)));
+}
+
+.bridge-guide-code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+}
+
+.bridge-guide-code-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-guide-code-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--user-ink, var(--foreground)) 24%, transparent);
+}
+
+.bridge-guide-copy-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--user-ink-muted, var(--muted-foreground));
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+        background-color 0.14s ease,
+        color 0.14s ease;
+}
+
+.bridge-guide-copy-btn:hover {
+    color: var(--user-ink, var(--foreground));
+    background: var(--user-surface-hover, var(--muted));
+}
+
+.bridge-guide-copy-btn.is-copied {
+    color: #15803d;
+}
+
+.dark .bridge-guide-copy-btn.is-copied {
+    color: #4ade80;
+}
+
+.bridge-guide-code-body {
+    margin: 0;
+    padding: 13px 16px;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--user-ink, var(--foreground));
+    overflow-x: auto;
+    white-space: pre;
+}
+
+/* ---------------- 设备卡片与任务表 ---------------- */
+.bridge-device-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.bridge-device-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 18px;
+    border-radius: var(--user-radius-card, var(--r-lg, 12px));
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+}
+
+.bridge-device-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.bridge-device-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-device-meta {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.bridge-device-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--user-border, var(--border));
+}
+
+.bridge-empty-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 20px;
+    border-radius: var(--user-radius-card, var(--r-lg, 12px));
+    border: 1px dashed color-mix(in srgb, var(--user-ink, var(--foreground)) 18%, var(--user-border, var(--border)));
+    background: var(--user-surface, var(--card));
+}
+
+.bridge-empty-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-empty-desc {
+    margin: 3px 0 0;
+    font-size: 12.5px;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-table-wrap {
+    overflow-x: auto;
+    border-radius: var(--user-radius-card, var(--r-lg, 12px));
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+}
+
+.bridge-table {
+    width: 100%;
+    min-width: 720px;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 12.5px;
+}
+
+.bridge-table thead tr {
+    border-bottom: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface-muted, var(--muted));
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-table th {
+    padding: 10px 14px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.bridge-table td {
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--user-border, var(--border));
+    vertical-align: top;
+}
+
+.bridge-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+/* ---------------- 场景卡片与安全说明 ---------------- */
+.bridge-scenarios {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.bridge-scenario-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+    border-radius: var(--user-radius-card, var(--r-lg, 12px));
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+}
+
+.bridge-scenario-icon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--user-surface-muted, var(--muted));
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-scenario-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-scenario-desc {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-faq-card {
+    padding: 18px 22px;
+    border-radius: var(--user-radius-card, var(--r-lg, 12px));
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+}
+
+.bridge-faq-list {
+    margin: 12px 0 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-faq-list strong {
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-log-pre {
+    max-height: 280px;
+    overflow: auto;
+    padding: 12px 14px;
+    border-radius: var(--r-md, 8px);
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface-muted, var(--muted));
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--user-ink, var(--foreground));
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.bridge-status-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--user-ink, var(--foreground)) 30%, transparent);
+    flex-shrink: 0;
+}
+
+.bridge-status-dot.is-online {
+    background: var(--palette-status-success, #16a34a);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--palette-status-success, #16a34a) 18%, transparent);
+}
+
+.bridge-status-dot.is-suspect {
+    background: var(--palette-status-warning, #d97706);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--palette-status-warning, #d97706) 18%, transparent);
+}
+
+/* ---------------- 详情弹窗卡片列表（彩色图标 + 中文说明） ---------------- */
+.bridge-modal-body {
+    max-height: min(78vh, 760px);
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.bridge-drawer-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.bridge-drawer-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.bridge-drawer-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.bridge-drawer-section-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-drawer-muted-box {
+    padding: 12px 14px;
+    border-radius: var(--r-md, 10px);
+    border: 1px dashed var(--user-border, var(--border));
+    background: var(--user-surface-muted, var(--muted));
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-job-summary-card {
+    padding: 14px 16px;
+    border-radius: var(--user-radius-card, var(--r-lg, 12px));
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface-muted, var(--muted));
+}
+
+.bridge-sys-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.bridge-sys-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 13px 14px;
+    border-radius: var(--user-radius-card, var(--r-lg, 12px));
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+}
+
+.bridge-sys-k {
+    font-size: 11.5px;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-sys-v {
+    margin-top: 2px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-sys-sub {
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: color-mix(in srgb, var(--user-ink, var(--foreground)) 50%, transparent);
+}
+
+.bridge-tool-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.bridge-trust-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.bridge-span-full {
+    grid-column: 1 / -1;
+}
+
+.bridge-tool-list,
+.bridge-kv-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.bridge-tool-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 13px;
+    border-radius: var(--user-radius-card, var(--r-lg, 12px));
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+}
+
+.bridge-tool-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.bridge-tool-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-tool-desc {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-tool-ok {
+    color: #16a34a;
+}
+
+.dark .bridge-tool-ok {
+    color: #4ade80;
+}
+
+/* 彩色圆角图标方块 */
+.bridge-icon-tile {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    flex-shrink: 0;
+    border: 1px solid transparent;
+}
+
+.bridge-icon-tile.is-lg {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+}
+
+.bridge-icon-tile.is-blue {
+    background: rgba(37, 99, 235, 0.1);
+    color: #2563eb;
+    border-color: rgba(37, 99, 235, 0.16);
+}
+.dark .bridge-icon-tile.is-blue {
+    background: rgba(96, 165, 250, 0.16);
+    color: #93c5fd;
+    border-color: rgba(96, 165, 250, 0.24);
+}
+
+.bridge-icon-tile.is-green {
+    background: rgba(22, 163, 74, 0.1);
+    color: #16a34a;
+    border-color: rgba(22, 163, 74, 0.16);
+}
+.dark .bridge-icon-tile.is-green {
+    background: rgba(74, 222, 128, 0.14);
+    color: #4ade80;
+    border-color: rgba(74, 222, 128, 0.22);
+}
+
+.bridge-icon-tile.is-orange {
+    background: rgba(234, 88, 12, 0.1);
+    color: #ea580c;
+    border-color: rgba(234, 88, 12, 0.16);
+}
+.dark .bridge-icon-tile.is-orange {
+    background: rgba(251, 146, 60, 0.15);
+    color: #fdba74;
+    border-color: rgba(251, 146, 60, 0.24);
+}
+
+.bridge-icon-tile.is-amber {
+    background: rgba(217, 119, 6, 0.11);
+    color: #b45309;
+    border-color: rgba(217, 119, 6, 0.18);
+}
+.dark .bridge-icon-tile.is-amber {
+    background: rgba(251, 191, 36, 0.14);
+    color: #fcd34d;
+    border-color: rgba(251, 191, 36, 0.22);
+}
+
+.bridge-icon-tile.is-violet {
+    background: rgba(124, 58, 237, 0.1);
+    color: #7c3aed;
+    border-color: rgba(124, 58, 237, 0.16);
+}
+.dark .bridge-icon-tile.is-violet {
+    background: rgba(196, 181, 253, 0.14);
+    color: #c4b5fd;
+    border-color: rgba(196, 181, 253, 0.22);
+}
+
+.bridge-icon-tile.is-cyan {
+    background: rgba(8, 145, 178, 0.1);
+    color: #0891b2;
+    border-color: rgba(8, 145, 178, 0.16);
+}
+.dark .bridge-icon-tile.is-cyan {
+    background: rgba(34, 211, 238, 0.14);
+    color: #67e8f9;
+    border-color: rgba(34, 211, 238, 0.22);
+}
+
+.bridge-icon-tile.is-rose {
+    background: rgba(225, 29, 72, 0.1);
+    color: #e11d48;
+    border-color: rgba(225, 29, 72, 0.16);
+}
+.dark .bridge-icon-tile.is-rose {
+    background: rgba(251, 113, 133, 0.14);
+    color: #fda4af;
+    border-color: rgba(251, 113, 133, 0.22);
+}
+
+.bridge-icon-tile.is-neutral {
+    background: var(--user-surface-muted, var(--muted));
+    color: var(--user-ink-muted, var(--muted-foreground));
+    border-color: var(--user-border, var(--border));
+}
+
+.bridge-mcp-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 13px 14px;
+    border-radius: var(--user-radius-card, var(--r-lg, 12px));
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+}
+
+.bridge-mcp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.bridge-mcp-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--user-border, var(--border));
+}
+
+.bridge-mcp-tool-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 9px;
+    border-radius: 8px;
+    background: var(--user-surface-muted, var(--muted));
+}
+
+.bridge-mcp-tool-name {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-kv-card {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+}
+
+.bridge-kv-k {
+    font-size: 12px;
+    color: var(--user-ink-muted, var(--muted-foreground));
+    flex-shrink: 0;
+}
+
+.bridge-kv-v {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 12px;
+    color: var(--user-ink, var(--foreground));
+    word-break: break-all;
+    text-align: right;
+}
+
+.bridge-raw-wrap {
+    border-top: 1px solid var(--user-border, var(--border));
+    padding-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.bridge-raw-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.bridge-raw-toggle {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 0;
+    background: transparent;
+    padding: 2px 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--user-ink-muted, var(--muted-foreground));
+    cursor: pointer;
+}
+
+.bridge-raw-toggle:hover {
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-raw-pre {
+    max-height: 260px;
+}
+
+.bridge-progress-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--user-surface-muted, var(--muted));
+    overflow: hidden;
+}
+
+.bridge-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2563eb, #16a34a);
+    transition: width 0.25s ease;
+}
+
+@media (max-width: 860px) {
+    .bridge-tool-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 560px) {
+    .bridge-sys-grid,
+    .bridge-tool-grid,
+    .bridge-trust-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ---------------- 现代配对确认弹窗 ---------------- */
+.bp-shell {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: var(--r-2xl, 16px);
+    background: var(--user-surface, var(--card));
+    color: var(--user-ink, var(--foreground));
+}
+
+.bp-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 20px 22px 16px;
+    border-bottom: 1px solid var(--user-border, var(--border));
+}
+
+.bp-header-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.bp-header-icon {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    background: color-mix(in srgb, #2563eb 11%, var(--user-surface, var(--card)));
+    color: #2563eb;
+}
+
+.bp-header-icon.is-ok {
+    background: color-mix(in srgb, var(--palette-status-success, #16a34a) 13%, var(--user-surface, var(--card)));
+    color: var(--palette-status-success, #16a34a);
+}
+
+.bp-header-icon.is-muted {
+    background: var(--user-surface-muted, var(--muted));
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bp-title {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bp-subtitle {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bp-close-btn {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--user-ink-muted, var(--muted-foreground));
+    cursor: pointer;
+    transition:
+        background-color 0.14s ease,
+        color 0.14s ease;
+}
+
+.bp-close-btn:hover {
+    background: var(--user-surface-hover, var(--muted));
+    color: var(--user-ink, var(--foreground));
+}
+
+.bp-close-btn:focus {
+    outline: none;
+}
+
+.bp-close-btn:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--user-ink, var(--foreground)) 40%, transparent);
+    outline-offset: 1px;
+}
+
+.bp-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px 22px;
+}
+
+/* 8 位分段配对码输入 */
+.bp-entry {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0 6px;
+}
+
+.bp-otp-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+}
+
+.bp-otp-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.bp-otp-dash {
+    font-size: 15px;
+    color: var(--user-ink-muted, var(--muted-foreground));
+    user-select: none;
+}
+
+.bp-otp-slot {
+    width: 42px;
+    height: 48px;
+    border-radius: 10px;
+    border: 1.5px solid var(--user-border, var(--border));
+    background: var(--user-page-bg, var(--background));
+    color: var(--user-ink, var(--foreground));
+    text-align: center;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 20px;
+    font-weight: 600;
+    text-transform: uppercase;
+    outline: none;
+    transition:
+        border-color 0.14s ease,
+        background-color 0.14s ease,
+        box-shadow 0.14s ease;
+}
+
+.bp-otp-slot.is-filled {
+    background: var(--user-surface, var(--card));
+    border-color: color-mix(in srgb, var(--user-ink, var(--foreground)) 32%, var(--user-border, var(--border)));
+}
+
+.bp-otp-slot:focus {
+    background: var(--user-surface, var(--card));
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px color-mix(in srgb, #2563eb 16%, transparent);
+}
+
+.bp-entry-hint {
+    margin: 0;
+    font-size: 12px;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bp-status-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: #2563eb;
+}
+
+.bp-error-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--palette-status-error, #dc2626) 28%, transparent);
+    background: color-mix(in srgb, var(--palette-status-error, #dc2626) 8%, var(--user-surface, var(--card)));
+    color: var(--palette-status-error, #dc2626);
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+
+/* 可视化连接卡 */
+.bp-bridge-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-page-bg, var(--background));
+}
+
+.bp-endpoint {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.bp-endpoint.is-right {
+    justify-content: flex-end;
+    text-align: right;
+    flex-direction: row-reverse;
+}
+
+.bp-endpoint-icon,
+.bp-avatar {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.bp-endpoint-icon.is-device {
+    background: color-mix(in srgb, #2563eb 12%, var(--user-surface, var(--card)));
+    color: #2563eb;
+}
+
+.bp-avatar {
+    border-radius: 999px;
+    background: color-mix(in srgb, #7c3aed 14%, var(--user-surface, var(--card)));
+    color: #7c3aed;
+}
+
+.bp-endpoint-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--user-ink, var(--foreground));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bp-endpoint-sub {
+    margin-top: 1px;
+    font-size: 11.5px;
+    color: var(--user-ink-muted, var(--muted-foreground));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bp-link-mid {
+    display: flex;
+    align-items: center;
+    gap: 0;
+}
+
+.bp-link-line {
+    flex: 1;
+    height: 1px;
+    border-top: 1.5px dashed color-mix(in srgb, var(--user-ink, var(--foreground)) 22%, transparent);
+}
+
+.bp-link-dot {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--palette-status-success, #16a34a) 32%, transparent);
+    background: color-mix(in srgb, var(--palette-status-success, #16a34a) 10%, var(--user-surface, var(--card)));
+    color: var(--palette-status-success, #16a34a);
+}
+
+/* 状态与配对码条 */
+.bp-meta-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.bp-meta-text {
+    font-size: 12px;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bp-code-reset {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border: 1px solid var(--user-border, var(--border));
+    border-radius: 999px;
+    background: var(--user-surface-muted, var(--muted));
+    color: var(--user-ink-muted, var(--muted-foreground));
+    font-size: 11.5px;
+    cursor: pointer;
+    transition:
+        border-color 0.14s ease,
+        color 0.14s ease;
+}
+
+.bp-code-reset:hover {
+    border-color: color-mix(in srgb, var(--user-ink, var(--foreground)) 28%, var(--user-border, var(--border)));
+    color: var(--user-ink, var(--foreground));
+}
+
+.bp-meta-sep {
+    opacity: 0.5;
+}
+
+/* 字段与权限清单 */
+.bp-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.bp-field-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bp-perm-card {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--user-ink, var(--foreground)) 3%, var(--user-surface, var(--card)));
+    border: 1px solid var(--user-border, var(--border));
+}
+
+.bp-perm-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    font-size: 12.5px;
+    line-height: 1.48;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bp-perm-icon {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    flex-shrink: 0;
+    border-radius: 999px;
+}
+
+.bp-perm-icon.is-ok {
+    background: color-mix(in srgb, var(--palette-status-success, #16a34a) 14%, transparent);
+    color: var(--palette-status-success, #16a34a);
+}
+
+.bp-perm-icon.is-lock {
+    background: color-mix(in srgb, #2563eb 12%, transparent);
+    color: #2563eb;
+}
+
+/* 折叠安全校验信息 */
+.bp-sec-wrap {
+    border-radius: 10px;
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+    overflow: hidden;
+}
+
+.bp-sec-toggle {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 9px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--user-ink-muted, var(--muted-foreground));
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+}
+
+.bp-sec-toggle:hover {
+    background: var(--user-surface-hover, var(--muted));
+    color: var(--user-ink, var(--foreground));
+}
+
+.bp-sec-hint {
+    margin-left: auto;
+    font-size: 11px;
+    opacity: 0.8;
+}
+
+.bp-sec-grid {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 7px 10px;
+    padding: 0 12px 12px;
+    border-top: 1px solid var(--user-border, var(--border));
+    padding-top: 10px;
+    font-size: 12px;
+}
+
+.bp-sec-k {
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bp-sec-v {
+    color: var(--user-ink, var(--foreground));
+    word-break: break-all;
+}
+
+.bp-copy-inline {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    border: 1px solid var(--user-border, var(--border));
+    border-radius: 6px;
+    background: var(--user-surface, var(--card));
+    color: var(--user-ink-muted, var(--muted-foreground));
+    cursor: pointer;
+}
+
+.bp-copy-inline:hover {
+    color: var(--user-ink, var(--foreground));
+    background: var(--user-surface-hover, var(--muted));
+}
+
+/* 完成态 */
+.bp-done {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 16px 8px 8px;
+    gap: 10px;
+}
+
+.bp-done-badge {
+    display: grid;
+    place-items: center;
+    width: 54px;
+    height: 54px;
+    border-radius: 999px;
+}
+
+.bp-done-badge.is-ok {
+    background: color-mix(in srgb, var(--palette-status-success, #16a34a) 13%, var(--user-surface, var(--card)));
+    color: var(--palette-status-success, #16a34a);
+}
+
+.bp-done-badge.is-muted {
+    background: var(--user-surface-muted, var(--muted));
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bp-done-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bp-done-desc {
+    margin: 0;
+    max-width: 380px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+/* 底栏 */
+.bp-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 22px;
+    border-top: 1px solid var(--user-border, var(--border));
+    background: color-mix(in srgb, var(--user-ink, var(--foreground)) 2%, var(--user-surface, var(--card)));
+}
+
+.bp-primary-grow {
+    flex: 1;
+}
+
+.bp-text-link {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font-size: 12.5px;
+    color: var(--user-ink-muted, var(--muted-foreground));
+    cursor: pointer;
+}
+
+.bp-text-link:hover {
+    color: var(--user-ink, var(--foreground));
+    text-decoration: underline;
+}
+
+@media (max-width: 480px) {
+    .bp-otp-slot {
+        width: 34px;
+        height: 42px;
+        font-size: 17px;
+    }
+
+    .bp-bridge-card {
+        grid-template-columns: 1fr;
+    }
+
+    .bp-endpoint.is-right {
+        flex-direction: row;
+        justify-content: flex-start;
+        text-align: left;
+    }
+
+    .bp-link-mid {
+        display: none;
+    }
+}
+
+/* ---------------- 响应式断点 ---------------- */
+@media (max-width: 1200px) {
+    .bridge-stats-row,
+    .bridge-scenarios {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 1024px) {
+    .bridge-layout {
+        grid-template-columns: 1fr;
+        gap: 16px;
+        width: calc(100% - 32px);
+        padding-top: 16px;
+    }
+
+    .bridge-sidebar {
+        position: static;
+        max-height: none;
+        gap: 10px;
+    }
+
+    .bridge-toc {
+        flex-direction: row;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 2px;
+    }
+
+    .bridge-sidebar-head,
+    .bridge-toc-group-label,
+    .bridge-toc-sub,
+    .bridge-sidebar-divider,
+    .bridge-sidebar-actions {
+        display: none;
+    }
+
+    .bridge-toc-link {
+        width: auto;
+        flex-shrink: 0;
+        border: 1px solid var(--user-border, var(--border));
+        background: var(--user-surface, var(--card));
+    }
+
+    .bridge-guide-header {
+        flex-direction: column;
+    }
+}
+
+@media (max-width: 760px) {
+    .bridge-hero {
+        flex-direction: column;
+    }
+
+    .bridge-stats-row,
+    .bridge-scenarios,
+    .bridge-device-grid,
+    .bridge-segmented.is-wide {
+        grid-template-columns: 1fr;
+    }
+
+    .bridge-guide-card {
+        padding: 16px;
+    }
+
+    .bridge-empty-card {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bridge-page {
+        scroll-behavior: auto;
+    }
+
+    .bridge-toc-link,
+    .bridge-toc-sublink,
+    .bridge-sidebar-action-btn,
+    .bridge-seg-btn,
+    .bridge-guide-copy-btn {
+        transition: none;
+    }
+}

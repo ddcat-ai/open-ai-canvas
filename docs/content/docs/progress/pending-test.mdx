@@ -6312,3 +6312,30 @@ URL 使用归属校验后的资源访问地址，本地存储也可签发厂商�
 - [x] 隔离环境专项验证通过：前端媒体契约 22 项，后端生产域、数据库、短剧应用测试，前端类型检查、Lint、生产构建及后端全包构建均通过。
 - [ ] 使用真实 OpenAI 音频、EvoLink 异步音频和视频渠道确认供应商错误页、签名链接过期、权限失败及正常二进制下载；自动化契约测试未调用付费上游。
 - [ ] 在登录态短剧项目制造“资源已生成但保存失败”的分集与镜头，确认手动重试恢复原任务、原账单不变，并能看到失败、恢复中和已应用的真实状态。
+
+## 影策 2.0 yingce-bridge 本地执行桥接与快速接入
+
+- 已实现（默认关闭 `localBridgeEnabled=false`，后台「功能开放」可开启）：
+  - **后端域与迁移**：新增 `internal/bridge` 协议/状态机/脱敏校验包、`model/models_bridge.go` 与迁移 v128（7 张 `bridge_*` 表，与 `tasks` 隔离）、Ed25519 设备配对与 refresh token 复用撤销、WSS 网关 `/api/bridge/v1/connect`、Redis 唤醒 + DB Outbox 投递、越界提权超时与断连待核对扫描。
+  - **云端 Agent 工具**：新增 `bridge_list_devices`、`bridge_list_capabilities`、`bridge_submit_job`、`bridge_get_job`、`bridge_cancel_job`（仅当 `localBridgeEnabled` 且账号存在活跃设备时暴露，写调用强制审批）。
+  - **双向 MCP 接口**：新增 `/api/bridge/v1/mcp/{canvases,assets,tasks}` 与 `yingce-bridge mcp` stdio 服务，供本机 Codex / Claude Code / Cursor 使用同一设备身份读写在线画布。
+  - **Go 核心客户端 (`yingce-bridge/`)**：纯 Go SQLite WAL（`synchronous=FULL`）、单实例锁、macOS Keychain / Windows DPAPI / Linux Secret Service（无头降级 `0600` 文件）、`LocalTrustProfile` 信任包络与越界提权门、`probe` / `mcphost`（go-sdk）/ `shell`（Unix 进程组强杀 + Windows Job Object + `pwsh`/`powershell` UTF-8 + `CREATE_NO_WINDOW`）、本地控制 IPC 与 `install.sh` / `install.ps1`（SHA256 校验）。
+  - **薄 Tauri 2 桌面壳 (`yingce-bridge-desktop/`)**：4 视图控制界面 + 系统托盘保活 + 原生选目录 + 越界提权置顶确认卡 + 开机自启；严格限制 WebView 无通用 shell/fs 权限；GitHub Actions 矩阵 `.github/workflows/bridge-release.yml` 打包 macOS `.dmg`、Windows NSIS `-setup.exe` 与 Linux 无头 `.tar.gz`。
+  - **前端页面**：侧栏「工具」组新增「本地连接」`/bridge` 与配对确认页 `/bridge/pair`，Agent 连接器栏新增在线状态胶囊。
+  - **网关配置**：`nginx.conf` 新增精确匹配的 `/api/bridge/v1/connect` WSS Upgrade 转发规则。
+- [ ] 待真机/联调验收：在干净 Windows 10/11 与 macOS 上运行 `.github/workflows/bridge-release.yml` 产出的安装包，验证双击安装、SmartScreen/Gatekeeper 签名流程、Job Object 杀掉子进程树、`pwsh`/PowerShell 5.1 中文 UTF-8、`.cmd` shim 拒绝提示、DPAPI/Keychain、越界提权弹窗以及关闭窗口托盘保活。
+- [ ] 待端到端联调：开启 `localBridgeEnabled`，用真实在线账号完成配对 → 挂载本地 stdio MCP（Filesystem/FFmpeg/Blender）→ Agent 审批调用 → 断网后回执对账；验证 `yingce-bridge mcp` 被 Codex / Claude Code 调用读写线上画布。
+- [ ] 待 UI 人工确认：桌面端与移动端、明暗主题下核对 `/bridge` 与 `/bridge/pair` 视觉细节；若后续补充参考图可再对齐排版。
+
+## 影策 2.0 yingce-bridge M2 跨设备资源协同与垂类能力
+
+- 已实现（Schema 129，`yingce_bridge_m2_orchestration`）：
+  - **设备角色、标签与并发队列**：`BridgeDevice` 新增 `RolesJSON`、`TagsJSON`、`Description`、`MaxConcurrency`；新增 `PATCH /api/bridge/devices/:id`；`BridgeJob` 新增 `ProgressPct`、`ProgressMessage`、`InputArtifactsJSON`、`OutputArtifactsJSON` 及 `PhaseQueued` 并发排队，5 秒巡检自动出队。
+  - **跨设备产物中转**：新增 `bridge_artifacts` 表与 `bridge_artifacts.go`（`<dataDir>/bridge-artifacts/<userId>/<id>`，单文件 256MB 上限、SHA-256 校验、上传令牌哈希与 HMAC 多设备下载令牌）；提供 `/api/bridge/artifacts*`、`PUT /api/bridge/v1/artifacts/:id/upload`、`GET /api/bridge/v1/artifacts/:id/download`。
+  - **会话批授权（CRUD / UI / 原子扣减 helper）**：新增 `bridge_session_grants` 表、`bridge_session_grants.go`（`MatchAndConsumeBridgeSessionGrant`）、`/api/bridge/session-grants*` 与 `/bridge` 页面「会话批授权」分区；当前云端 Agent `cloudAgentBridgeCallApproved` 仍保守走单次网页审批，尚未接入批授权自动放行。
+  - **Go 核心客户端与垂类适配器 (`yingce-bridge/`)**：新增 `~/.yingce-bridge/adapters.json` 自动探测（剪映/CapCut、ComfyUI:8188、Ollama:11434、vLLM:8000、SGLang:30000、Qdrant:6333、RAGFlow:9380、Eagle:41595），新增 5 个命令执行器（`jianying.create_draft`、`rag.search`、`rag.ingest`、`comfyui.run_workflow`、`media.inspect`），`probe` 上报 RAM/剩余磁盘/GPU/VRAM/剪映草稿数（不上传本机路径）。
+  - **桌面端与 Web 控制台**：桌面客户端新增「垂类能力」侧栏页（剪映草稿引擎、本地 RAG 知识库、ComfyUI 算力桥接，零 JSON 卡片配置）；Web `/bridge` 升级为 `980px` 宽 `AppModal` 详情弹窗，新增角色/并发配置、会话批授权、跨设备产物与实时进度条；云端 Agent `bridge_submit_job` 支持 `inputArtifactIds`/`outputFilename`/`waitSec<=45`。
+  - **稳定性修复**：修复桌面端关闭 sidecar `stdout` 导致的 `SIGPIPE (-13)` 配对连接拒绝；修复 `gate.HandleOffer` 重投递被 `RecordInboxMessage` 阻塞；`WithBridgeTx` 新增 SQLite `SQLITE_BUSY` 5 次退避重试；WSS 处理器与客户端补充错误告警日志。
+- [ ] 待重启本地后端验证：需重启当前运行中的 `go run ./cmd/server`，使 Schema 129、M2 路由、SQLite 锁重试与 WSS 日志生效。
+- [ ] 待批授权放行联动确认：如需对命中 `bridge_session_grants` 的短剧批处理任务免除单次网页审批弹窗，需将 `MatchAndConsumeBridgeSessionGrant` 接入 `cloudAgentBridgeCallApproved` 并补齐越界/额度耗尽回归测试。
+- [ ] 待双机真机联调：在 Windows GPU 算力机（ComfyUI / RAGFlow / Qdrant）与 macOS 剪映机之间完成完整链路验证（算力出图/出视频 → 产物中转 → 剪映生成并打开竖屏草稿）；另待商业 Apple Developer ID 公证与 Windows NSIS `-setup.exe` CI 打包验收。

@@ -944,3 +944,24 @@ Schema 32 为 `channel_models` 新增 `tags`（TEXT、NOT NULL、默认 `'[]'`�
 ### 参考素材发送策略
 
 渠道默认策略保存于 `system_settings` 的 `channel_media_transport:<channelId>`，与渠道编辑在同一事务提交；未提交字段保持已有值。模型覆盖保存在已有 `capability_config_json.mediaTransport`。字段 `image`、`audio`、`video` 分别支持 `inherit`、`protocol`、`url`、`base64`；不新增数据表、列或迁移版本。渠道复制、导入导出保留策略，不包含素材签名或凭证。执行时由后端重新读取管理员配置，客户端任务不能覆盖系统渠道策略。
+
+## yingce-bridge 本地执行桥接（Schema 128）
+
+迁移 128 `yingce_bridge_local_execution` 新增 7 张核心表，与既有账务 `tasks` 表物理隔离（防止云端 Worker 误领本地执行任务）。默认功能开关 `localBridgeEnabled` 为 `false`。
+
+- `bridge_devices`：账号绑定设备。保存不可变 Ed25519 公钥、指纹、平台/架构、客户端版本、`connection_epoch`、能力/信任版本及 SHA-256 哈希后的短期 access/refresh token。刷新令牌复用或异常立即撤销设备。
+- `bridge_pairing_sessions`：RFC 8628 风格短期设备配对会话。只保存 `device_code_hash`、`user_code_hash`，一次性消费并按 IP 哈希限速。
+- `bridge_capability_snapshots`：设备上报的脱敏能力与本地 MCP 工具快照。严禁保存绝对路径、环境变量或密钥。
+- `bridge_jobs`：本地执行任务，按 `(user_id, operation_id)` 唯一幂等，分离存储 `execution_phase`、`reconcile_state`、`cancel_intent`、`effect_state` 及越界提权原因（`awaiting_local_elevation`）。
+- `bridge_job_attempts`：单次执行尝试、准备 nonce、启动许可 window（`start_not_after`）、不可变回执摘要与人工核对记录。
+- `bridge_control_outbox`：与状态变更同事务提交的至少一次 WSS 控制投递记录（`job.offer`、`job.start_permit`、`job.cancel`）。
+- `bridge_job_events`：append-only 游标事件流，保存状态迁移、提权、核对与冲突隔离记录，不保存密钥与绝对路径。
+
+## yingce-bridge M2 跨设备协同扩展（Schema 129）
+
+迁移 129 `yingce_bridge_m2_orchestration` 扩展设备角色/并发上限、任务进度/产物引用，并新增 2 张表：
+
+- `bridge_devices` 新增 `roles_json`（`compute` / `rag` / `editor` / `general`）、`tags_json`、`description`、`max_concurrency`（默认 `2`，算力机可设 `1` 防爆显存）。
+- `bridge_jobs` 新增 `progress_pct`、`progress_message`、`input_artifacts_json`、`output_artifacts_json`。
+- `bridge_artifacts`：跨设备文件与媒体产物中转元数据（二进制存于 `<dataDir>/bridge-artifacts/<userId>/<id>`，上传使用短期 token 哈希，下载使用 HMAC 签名 URL，校验 SHA-256，上限 256MB）。
+- `bridge_session_grants`：剧目/会话级批授权令牌，限定允许角色/设备、命令集合、最大任务数与到期时间，支持随时撤销。
