@@ -13349,8 +13349,31 @@
         z-index: 1;
     }
 
+    /* 拖拽排序：其他项平滑让位，拖拽项跟随指针且不做过渡，落位时再动画吸附。 */
+    .canvas-node-composer-references-track[data-reordering="true"] .canvas-node-reference-chip {
+        transition: transform 180ms ease;
+    }
+
     .canvas-node-reference-chip[data-dragging="true"] {
-        opacity: 0.58;
+        z-index: 3;
+        transition: none;
+        filter: drop-shadow(0 8px 16px rgb(0 0 0 / 0.35));
+        cursor: grabbing;
+    }
+
+    .canvas-node-reference-chip.canvas-node-reference-chip[data-dragging="true"] :is(.canvas-node-reference-drag-handle, .canvas-node-reference-remove, .canvas-node-reference-preview-hint) {
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .canvas-node-reference-chip[data-reorder-settling="true"] {
+        transition: transform 180ms ease;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .canvas-node-composer-references-track[data-reordering="true"] .canvas-node-reference-chip {
+            transition: none;
+        }
     }
 
     .canvas-node-reference-drag-handle {
@@ -13358,8 +13381,8 @@
         inset: var(--space-half) auto auto var(--space-half);
         z-index: 2;
         display: grid;
-        width: var(--space-5);
-        height: var(--space-5);
+        width: calc(var(--space-5) + 6px);
+        height: calc(var(--space-5) + 6px);
         place-items: center;
         border: 0;
         border-radius: var(--r-xs);
@@ -13369,6 +13392,7 @@
         opacity: 0;
         pointer-events: none;
         cursor: grab;
+        touch-action: none;
         transition: opacity var(--motion-instant) ease-out;
     }
 
