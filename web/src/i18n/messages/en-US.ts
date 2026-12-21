@@ -297,6 +297,7 @@ export const enUS: Messages = {
         sections: {
             profile: { label: "Profile", description: "Avatar, password and email" },
             channels: { label: "My channels", description: "Model services and personal workflows" },
+            developer: { label: "Developer API", description: "Manage public API keys" },
             runninghub: { label: "RunningHub workflows", description: "Cloud workflows for your channels" },
             models: { label: "Models", description: "Default models by category" },
             preferences: { label: "Preferences", description: "Appearance, language, alerts and defaults" },

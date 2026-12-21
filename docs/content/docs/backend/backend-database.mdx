@@ -625,6 +625,8 @@ Schema 45 新增 `upload_reservations`：`id`、`user_id`、`size`、`day`、`ex
 
 ## 结构迁移与版本
 
+版本 130 `public_api_keys` 新增平台 API Key（`public_api_keys`）与公共生成幂等记录（`public_generation_requests`），Key 只保存哈希，生成记录绑定用户、Key、幂等键和内部任务。
+
 版本 52 `user_avatar_presets` 为 `users` 新增 `avatar_preset`，保存系统头像的稳定标识：`person`、`director`、`camera`、`cat`、`rabbit`、`robot`、`rocket`、`sparkles`。系统头像由前端共享组件渲染；选择时原子更新 default 模式、预设标识并清除上传图片。上传个人头像保留上次系统头像偏好，后续可以再次选择；未知标识被拒绝，不保存客户端提供的任意图片地址。
 
 版本 51 `personal_profile_security` 增加个人信息与身份重新核验结构：`users.avatar_mode`（空字符串沿用第三方头像、`custom` 为个人上传、`default` 为系统头像）、`users.avatar_version`（仅用于头像地址，不作为用户 JSON 字段返回）；新增 `user_avatars`（主键 `user_id`、标准化 PNG `data`、`updated_at`）。头像图片与用户选择在同一事务保存或清除，独立于创作素材资源；数据库备份同时包含头像。上传最大 5 MiB、1600 万像素，服务端居中裁剪并缩小到不超过 512×512。
@@ -757,6 +759,15 @@ docker compose -f docker-compose.deploy.yml up -d backend web
 密码重置在单个数据库事务中条件消费 `password_reset` 验证码、更新 `users.password_hash` 并删除 `auth_sessions`。任一步失败都会回滚，不能出现密码已修改但旧会话仍有效，或验证码已消耗但密码未更新的部分状态。
 
 邮件系统设置还保存电子邮件域名白名单。新配置默认填入 Gmail、163、126、QQ、Outlook、Hotmail、iCloud、Yahoo 和 Foxmail；管理员可按行编辑完整域名。白名单为空时不限制邮箱域名，非空时只有精确匹配的域名可注册。该规则只作用于新用户注册和注册验证码，不限制 SMTP 发件邮箱，也不影响已有账号找回密码。
+
+## 平台公共 API 表
+
+| 表 | 用途 | 关键边界 |
+| --- | --- | --- |
+| `public_api_keys` | 保存平台向用户签发的第三方调用 Key、状态、过期时间和模型授权范围 | 只保存 SHA-256 哈希；明文只在创建响应返回一次；撤销或账号停用后立即拒绝；上游渠道 Token 不写入此表 |
+| `public_generation_requests` | 将公共 API 的幂等键绑定到内部任务 | `(api_key_id, endpoint, idempotency_hash)` 唯一；记录绑定用户和任务，查询时同时校验 Key、用户和任务归属 |
+
+公共任务复用 `tasks`、逻辑模型路由、账单和资源表；删除或撤销平台 Key 不删除历史任务及其资源。
 
 ## 技能包与版本
 

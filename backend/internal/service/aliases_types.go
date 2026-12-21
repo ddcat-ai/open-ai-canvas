@@ -12,6 +12,15 @@ const (
 )
 
 type (
+	PublicAPIKeyView                       = app.PublicAPIKeyView
+	PublicAPIKeyCreated                    = app.PublicAPIKeyCreated
+	PublicAPIKeyCreateRequest              = app.PublicAPIKeyCreateRequest
+	PublicGenerationInput                  = app.PublicGenerationInput
+	PublicGenerationModel                  = app.PublicGenerationModel
+	PublicGenerationMedia                  = app.PublicGenerationMedia
+	PublicGenerationResult                 = app.PublicGenerationResult
+	PublicGenerationView                   = app.PublicGenerationView
+	PublicGenerationError                  = app.PublicGenerationError
 	SaveEcommerceProjectRequest            = app.SaveEcommerceProjectRequest
 	EcommerceCreativeDirectionsRequest     = app.EcommerceCreativeDirectionsRequest
 	EcommerceStyleChoice                   = app.EcommerceStyleChoice

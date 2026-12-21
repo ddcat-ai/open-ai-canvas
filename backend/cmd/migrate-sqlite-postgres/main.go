@@ -393,6 +393,8 @@ func migrations() []tableMigration {
 		migrateTable[model.EmailVerificationCode]("email_verification_codes"),
 		migrateTable[model.EmailLog]("email_logs"),
 		migrateTable[model.UserNotificationSetting]("user_notification_settings"),
+		migrateTable[model.PublicAPIKey]("public_api_keys"),
+		migrateTable[model.PublicGenerationRequest]("public_generation_requests"),
 		migrateTable[model.AuthVerification]("auth_verifications"),
 		migrateTable[model.NotificationQuota]("notification_quota"),
 		migrateTable[model.SMSChannel]("sms_channels"),

@@ -298,6 +298,7 @@ export const zhCN = {
         sections: {
             profile: { label: "个人信息", description: "头像、密码与邮箱" },
             channels: { label: "个人渠道", description: "模型服务与个人工作流" },
+            developer: { label: "开发者 API", description: "管理第三方调用 Key" },
             runninghub: { label: "RunningHub 工作流", description: "个人渠道的云端工作流配置" },
             models: { label: "模型选择", description: "按领域选择默认模型" },
             preferences: { label: "偏好设置", description: "外观、语言、通知与生成默认值" },

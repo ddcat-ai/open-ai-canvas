@@ -135,7 +135,7 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		}
 	} else {
 		// 工作流是独立执行器；普通模型仍严格使用主线的目录和路由校验。
-		frontendEnabled, err = s.FeatureEnabled(FeatureFrontendModels)
+		frontendEnabled, err = s.frontendModelRoutingEnabled(req)
 		if err != nil {
 			return nil, err
 		}
@@ -212,6 +212,9 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		task.AgentRunID = req.admission.AgentRunID
 		task.GenerationID = req.admission.GenerationID
 		task.ApprovalID = req.admission.ApprovalID
+	}
+	if submissionID := strings.TrimSpace(req.CreationSubmissionID); submissionID != "" {
+		task.CreationSubmissionID = &submissionID
 	}
 	if routed != nil {
 		task.LogicalModelID = routed.LogicalModel.ID
@@ -306,6 +309,17 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		s.supersedeCloudAgentApprovalsForNodeTask(userID, &task, normalizedInput)
 	}
 	return taskForOutput(task), nil
+}
+
+func (s *Service) frontendModelRoutingEnabled(req CreateTaskRequest) (bool, error) {
+	if req.publicAPI {
+		// The public generation API has already authenticated the API key,
+		// resolved the public logical model, and checked its allowlist. It must
+		// still use the same logical-model routing and billing path, but it is
+		// independent from the frontend canvas model rollout switch.
+		return true, nil
+	}
+	return s.FeatureEnabled(FeatureFrontendModels)
 }
 
 // Admission uses server-owned workbench identity and an owned ecommerce project.

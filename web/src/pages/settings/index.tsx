@@ -1,5 +1,5 @@
 import { App, Button } from "antd";
-import { ArrowLeft, Boxes, Bug, Cloud, Inbox, MessageSquareText, RadioTower, ShieldCheck, SlidersHorizontal, UserRound, Workflow, BookMarked } from "lucide-react";
+import { ArrowLeft, Boxes, Bug, Cloud, Inbox, KeyRound, MessageSquareText, RadioTower, ShieldCheck, SlidersHorizontal, UserRound, Workflow, BookMarked } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -18,6 +18,7 @@ import AgentMemoryPane from "./agent-memory-pane";
 const RunningHubSettingsPane = lazy(() => import("./runninghub-settings-pane").then((module) => ({ default: module.RunningHubSettingsPane })));
 import { RUNNINGHUB_PLUGIN_ID } from "@/lib/plugins/builtin/workflows";
 import { usePluginStore } from "@/stores/use-plugin-store";
+import { PublicAPIKeysPane } from "./public-api-keys-pane";
 import { ProfilePane } from "./profile-pane";
 import { FeedbackInboxPane } from "./feedback-inbox-pane";
 import { ArkAssetsPane } from "./ark-assets-pane";
@@ -26,7 +27,7 @@ import { arkPortraitOverviewQueryKey, getArkPortraitOverview } from "@/services/
 import { getUserOSSSetting, type UserOSSSetting } from "@/services/api/resources";
 import "./settings-page.css";
 
-type ConfigSectionKey = "profile" | "channels" | "models" | "runninghub" | "preferences" | "prompts" | "agent-memory" | "storage" | "ark-assets" | "diagnostics" | "feedbacks";
+type ConfigSectionKey = "profile" | "channels" | "developer" | "models" | "runninghub" | "preferences" | "prompts" | "agent-memory" | "storage" | "ark-assets" | "diagnostics" | "feedbacks";
 type ConfigSectionGroup = "general" | "creation" | "integrations" | "support";
 
 const configSectionGroups: ConfigSectionGroup[] = ["general", "creation", "integrations", "support"];
@@ -42,6 +43,7 @@ const configSections: Array<{ key: ConfigSectionKey; group: ConfigSectionGroup; 
     { key: "prompts", group: "creation", icon: <MessageSquareText className="size-4" /> },
     { key: "agent-memory", group: "creation", icon: <BookMarked className="size-4" /> },
     { key: "channels", group: "integrations", icon: <RadioTower className="size-4" /> },
+    { key: "developer", group: "integrations", icon: <KeyRound className="size-4" /> },
     { key: "runninghub", group: "integrations", icon: <Workflow className="size-4" /> },
     { key: "storage", group: "integrations", icon: <Cloud className="size-4" /> },
     { key: "ark-assets", group: "integrations", icon: <ShieldCheck className="size-4" /> },
@@ -172,6 +174,11 @@ export default function SettingsPage() {
         channels: (
             <SettingsPane>
                 <ChannelSettingsPane onOpenModels={() => selectSection("models")} onOpenRunningHub={runningHubPluginEnabled ? () => selectSection("runninghub") : undefined} />
+            </SettingsPane>
+        ),
+        developer: (
+            <SettingsPane>
+                <PublicAPIKeysPane />
             </SettingsPane>
         ),
         models: (

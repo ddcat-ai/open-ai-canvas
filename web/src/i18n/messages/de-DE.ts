@@ -298,6 +298,7 @@ export const deDE: Messages = {
         sections: {
             profile: { label: "Profil", description: "Avatar, Passwort und E-Mail" },
             channels: { label: "Meine Kanäle", description: "Modelldienste und persönliche Workflows" },
+            developer: { label: "Entwickler-API", description: "Öffentliche API-Schlüssel verwalten" },
             runninghub: { label: "RunningHub-Workflows", description: "Cloud-Workflows deiner Kanäle" },
             models: { label: "Modelle", description: "Standardmodelle nach Kategorie" },
             preferences: { label: "Präferenzen", description: "Darstellung, Sprache, Hinweise und Standards" },

@@ -298,6 +298,7 @@ export const frFR: Messages = {
         sections: {
             profile: { label: "Profil", description: "Avatar, mot de passe et e-mail" },
             channels: { label: "Mes canaux", description: "Services de modèles et flux personnels" },
+            developer: { label: "API développeur", description: "Gérer les clés API publiques" },
             runninghub: { label: "Flux RunningHub", description: "Flux cloud de vos canaux" },
             models: { label: "Modèles", description: "Modèles par défaut par catégorie" },
             preferences: { label: "Préférences", description: "Apparence, langue, alertes et valeurs par défaut" },

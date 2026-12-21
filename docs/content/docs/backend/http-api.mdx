@@ -5,6 +5,24 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 公共图片与视频生成 API
+
+平台 API Key 由登录用户在设置中的“开发者 API”创建。明文只在创建响应中返回一次，服务端只保存哈希；撤销后立即失效。第三方请求使用 `Authorization: Bearer sk_live_...`，不会接触系统渠道的上游密钥。
+
+公共媒体接口当前只支持文生图和文生视频，统一采用异步任务：
+
+```text
+GET  /api/v1/models
+POST /api/v1/generations
+GET  /api/v1/generations/:id
+```
+
+创建请求必须携带 `Idempotency-Key`。请求体的 `type` 为 `image` 或 `video`，`operation` 只能是 `text_to_image` 或 `text_to_video`；`model` 可以使用 `/v1/models` 返回的逻辑模型 `code` 或 `id`。API Key 的模型授权也同时匹配这两种标识。图片和视频都返回 `202`，终态通过查询接口读取，结果中的 URL 是平台资源的短期签名地址。相同幂等键的重试会直接读取原任务，不重复占用创建限流额度；相同幂等键提交不同请求返回 `409`。首版不接受上游 URL、Provider Header、Base64 媒体、参考素材或 Webhook。
+
+公共接口成功响应直接返回模型对象，不使用工作台的 `{ code, data, msg, reason }` 信封；失败响应统一为 `{ error: { code, type, message } }`。终态 `failed` 和 `cancelled` 都带稳定的 `error.code`，分别为 `generation_failed`、`generation_cancelled`。如果任务已成功但结果资源损坏或不可用，查询接口返回 `result_unavailable` 错误，而不会伪装成空结果成功。
+
+平台会复用现有任务准入、逻辑模型路由、Provider 轮询、资源落盘、积分预留/结算和调用日志。相同 Key、端点和幂等键重复提交相同请求返回原任务；请求内容不同返回 `409`。
+
 ## 画布双模式迁移
 
 个人接口位于 `/api/canvas-transfers`，团队接口位于 `/api/teams/:teamId/workspace/canvas-transfers`。均要求登录；团队仅拥有者可操作，普通成员、非成员及离队用户不可操作，平台管理员身份不替代团队权限。业务响应沿用统一信封，下载接口直接返回 ZIP。

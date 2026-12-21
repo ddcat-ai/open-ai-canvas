@@ -55,6 +55,12 @@ func TestRegisterCanvasAPIExposesOpenAPIAndProjects(t *testing.T) {
 		"POST /api/tasks":                                                   false,
 		"POST /api/tasks/:id/recover-media":                                 false,
 		"GET /api/resources":                                                false,
+		"POST /api/developer/api-keys":                                      false,
+		"GET /api/developer/api-keys":                                       false,
+		"DELETE /api/developer/api-keys/:id":                                false,
+		"GET /api/v1/models":                                                false,
+		"POST /api/v1/generations":                                          false,
+		"GET /api/v1/generations/:id":                                       false,
 		"GET /api/skills/presets":                                           false,
 		"GET /api/agent/skills/usage":                                       false,
 		"GET /api/admin/request-protocols":                                  false,
@@ -83,5 +89,20 @@ func TestRegisterCanvasAPIExposesOpenAPIAndProjects(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/skills/presets", nil))
 	if recorder.Code != http.StatusUnauthorized || strings.Contains(recorder.Body.String(), `"presets"`) {
 		t.Fatalf("skills presets status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestPublicAPIReturnsBearerErrorShape(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	RegisterPublicAPIRoutes(router.Group("/api"), &service.Service{})
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/models", nil))
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), `"error"`) || strings.Contains(recorder.Body.String(), `"code":0`) {
+		t.Fatalf("unexpected public API error body: %s", recorder.Body.String())
 	}
 }

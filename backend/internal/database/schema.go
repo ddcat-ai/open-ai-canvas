@@ -52,6 +52,8 @@ func Models() []any {
 		&model.EmailVerificationCode{},
 		&model.EmailLog{},
 		&model.UserNotificationSetting{},
+		&model.PublicAPIKey{},
+		&model.PublicGenerationRequest{},
 		&model.AuthVerification{},
 		&model.NotificationQuota{},
 		&model.SMSChannel{},
