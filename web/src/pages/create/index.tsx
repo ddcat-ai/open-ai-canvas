@@ -27,6 +27,7 @@ import { LEGACY_TEXT_THINKING_CONFIG, isThinkingLevel, resolveThinkingLevel, thi
 import { modelCapabilityConfigFor, videoDurationAllowed, videoDurationOptions } from "@/lib/model-capabilities";
 import { preserveImageSettings as normalizeImageValue, mediaSettingIssues } from "@/lib/media-settings";
 import { inferVideoOperation, modelGroupReferenceLimits, resolveCompatibleModel, mergedImageCapabilityConfig, type ModelRequirements } from "@/lib/model-selection";
+import { videoReferenceInput } from "@/lib/model-pricing";
 import type { BackendGenerationResult } from "@/services/api/generation-task";
 import type { Skill } from "@/services/api/skills";
 import type { GenerationTask } from "@/services/api/task-center";
@@ -84,7 +85,6 @@ import {
     creationShotRail,
     creationVideoShotOrdinal,
     isImageAttachment,
-    isVideoAttachment,
     materializeCreationTaskResults,
     newConversation,
     newMessage,
@@ -282,14 +282,15 @@ export default function CreatePage() {
     );
     const preferredModel = mode === "text" ? config.textModel : mode === "image" ? config.imageModel : config.videoModel;
     const hasPrompt = Boolean(prompt.trim());
-    const modelRequirements = useMemo<ModelRequirements>(
-        () => ({
+    const modelRequirements = useMemo<ModelRequirements>(() => {
+        const { referenceImages, referenceVideos, referenceAudios } = splitCreationAttachments(attachments);
+        return {
             capability: mode,
             input: {
                 textCount: hasPrompt ? 1 : 0,
-                imageCount: attachments.filter(isImageAttachment).length,
-                videoCount: attachments.filter(isVideoAttachment).length,
-                audioCount: attachments.filter((attachment) => creationAttachmentKind(attachment) === "audio").length,
+                imageCount: referenceImages.length,
+                ...videoReferenceInput(referenceVideos),
+                audioCount: referenceAudios.length,
                 characterCount: 0,
             },
             videoSeconds: mode === "video" ? seconds : undefined,
@@ -306,9 +307,8 @@ export default function CreatePage() {
                     : mode === "video"
                       ? { size: ratio, videoSeconds: Number(seconds), vquality: videoQuality }
                       : {},
-        }),
-        [attachments, config, preferredModel, count, hasPrompt, imageResolution, imageParameters, mode, quality, ratio, seconds, videoQuality],
-    );
+        };
+    }, [attachments, config, preferredModel, count, hasPrompt, imageResolution, imageParameters, mode, quality, ratio, seconds, videoQuality]);
     const selectedModel = resolveCompatibleModel(config, preferredModel, modelRequirements) || preferredModel;
     const generationConfig = useMemo(
         () =>

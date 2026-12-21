@@ -185,6 +185,9 @@ func (s *Service) ResolveTask(userID string, req TaskInput) (*TaskResolution, er
 	snapshotReferences := make([]map[string]any, 0, len(refs))
 	for _, ref := range refs {
 		reference := map[string]any{"resourceId": ref.ResourceID, "kind": ref.Kind}
+		if ref.Kind == "video" && ref.durationMs > 0 {
+			reference["durationMs"] = ref.durationMs
+		}
 		if ref.Role != "" {
 			reference["role"] = ref.Role
 		}

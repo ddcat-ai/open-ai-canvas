@@ -555,6 +555,11 @@ func publicWorkbenchReferences(snapshotReferences any, input map[string]any) []m
 			return
 		}
 		item := map[string]any{"resourceId": resourceID, "kind": kind}
+		if kind == "video" {
+			if ms, ok := workbenchInteger(value["durationMs"], 3_600_000); ok {
+				item["durationMs"] = ms
+			}
+		}
 		role := strings.TrimSpace(stringValue(value["role"]))
 		if role == "reference" || role == "first_frame" || role == "last_frame" {
 			item["role"] = role

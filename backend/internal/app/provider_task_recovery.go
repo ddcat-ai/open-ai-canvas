@@ -294,7 +294,7 @@ func (s *Service) settleRecoveredBilling(task *model.Task, providerRequestID str
 		return nil
 	}
 	if order.Status == model.BillingStatusRefunded {
-		if order.Capability == "video" && order.BillingMode == "per_second" {
+		if order.NeedsVideoProcessingDuration() {
 			if durationMs, processing, err := s.VideoProcessingOutputDurationMs(*task); processing || err != nil {
 				if err != nil {
 					return err

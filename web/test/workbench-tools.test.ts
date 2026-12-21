@@ -36,6 +36,16 @@ describe("workbenchTaskSnapshot", () => {
         });
     });
 
+    test("retains only valid video durations for quotes on restore", () => {
+        const references = [
+            { resourceId: "a", kind: "video", durationMs: 6300 },
+            { resourceId: "b", kind: "video", durationMs: -1 },
+            { resourceId: "c", kind: "image", durationMs: 5000 },
+        ];
+        const task = { inputJson: JSON.stringify({ workbench: { kind: "video", references } }) } as GenerationTask;
+        expect(workbenchTaskSnapshot(task)?.references).toEqual([references[0], { resourceId: "b", kind: "video" }, { resourceId: "c", kind: "image" }]);
+    });
+
     test("does not treat a task-list summary as loaded restore data", () => {
         expect(workbenchTaskSnapshot({ id: "summary" } as GenerationTask)).toBeNull();
     });

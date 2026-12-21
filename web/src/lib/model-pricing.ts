@@ -13,13 +13,20 @@ type ModelCreditCost = {
     pricePolicy?: "channel" | "unified";
     billingMode: "fixed_request" | "per_second" | "token" | "image_usage";
     unitPriceMicrocredits: number;
+    referenceVideoBilling?: boolean;
     logicalPriceTiers?: ModelPriceTier[];
 };
+
+export function videoReferenceInput(videos: readonly { durationMs?: number }[]) {
+    return { videoCount: videos.length, videoDurationsMs: videos.map((video) => video.durationMs ?? 0) };
+}
 
 export function requestCreditCost(options: { channelMode: string; modelCosts?: ModelCreditCost[]; model: string; count?: string | number; seconds?: string | number; capability?: ModelCapability; config?: AiConfig; requirements?: ModelRequirements }) {
     if (options.channelMode !== "remote") return null;
     const cost = options.modelCosts?.find((item) => item.model === options.model) || null;
     if (!cost) return null;
+    const input = options.requirements?.input;
+    const needsInputPrice = options.capability === "video" && input?.videoCount && cost.referenceVideoBilling !== false;
     if (cost.pricePolicy === "channel") {
         if (!options.config) return null;
         const tiers = priceTiersForCurrentSelection(cost.logicalPriceTiers || [], options.capability, options.config, options.requirements);
@@ -28,10 +35,22 @@ export function requestCreditCost(options: { channelMode: string; modelCosts?: M
         if (!first || first.billingMode === "token" || first.billingMode === "image_usage") return null;
         // 同一精确规格可能来自多个逻辑路由；只有价格一致时才可在客户端安全展示。
         if (tiers.some((tier) => tier.billingMode !== first.billingMode || tier.unitPriceMicrocredits !== first.unitPriceMicrocredits)) return null;
+        if (first.billingMode === "per_second" && needsInputPrice) {
+            const rate = first.referenceVideoUnitPriceMicrocredits;
+            const seconds = Number(options.seconds);
+            if (!cost.referenceVideoBilling || rate === undefined || !Number.isSafeInteger(rate) || rate < 0 || !Number.isSafeInteger(seconds) || seconds <= 0 || tiers.some((tier) => tier.referenceVideoUnitPriceMicrocredits !== rate)) return null;
+            const durations = referenceVideoQuoteDurations(input);
+            if (!durations && rate > 0) return null;
+            // 与服务端一致，先累计所有参考视频毫秒数，再向上取整一次。
+            const inputSeconds = Math.ceil((durations?.reduce((total, ms) => total + ms, 0) ?? 0) / 1000);
+            const amount = seconds * first.unitPriceMicrocredits + inputSeconds * rate;
+            return Number.isSafeInteger(amount) && amount >= 0 ? amount / 1_000_000 : null;
+        }
         return creditAmount(first.billingMode, first.unitPriceMicrocredits, options.count, options.seconds);
     }
     // Token 订单由服务端按请求体预授权并在 usage 返回后结算，前端不展示无依据的固定价格。
     if (cost.billingMode === "token" || cost.billingMode === "image_usage") return null;
+    if (needsInputPrice && cost.billingMode === "per_second" && cost.pricePolicy !== "unified") return null;
     return creditAmount(cost.billingMode, cost.unitPriceMicrocredits, options.count, options.seconds);
 }
 

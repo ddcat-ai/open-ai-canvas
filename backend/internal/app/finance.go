@@ -123,8 +123,9 @@ type tokenBillingEstimate struct {
 	OutputTokens int64
 	Video        *VideoTokenEstimate
 	// ReferenceVideos 与计费方式无关地描述参考视频，按秒和 Token 都据此决定是否计入参考视频。
-	ReferenceVideos referenceVideoUsage
-	Err             error
+	ReferenceVideos      referenceVideoUsage
+	unverifiedProxyVideo bool
+	Err                  error
 }
 
 func (s *Service) Wallet(user *model.User, entryType string, page int, limit int) (*WalletHistorySummary, error) {
@@ -443,7 +444,7 @@ func (s *Service) resolveBillingOrder(actor *model.User, id string, action strin
 			return s.repo.BillingOrder(id)
 		}
 		handled := false
-		if order.Capability == "video" && order.BillingMode == "per_second" && order.TaskID != "" && order.ReferenceVideoCount == 0 {
+		if order.NeedsVideoProcessingDuration() && order.TaskID != "" && order.ReferenceVideoCount == 0 {
 			owner := order.UserID
 			if order.TeamID != "" {
 				owner = model.TeamContentKey(order.TeamID)
@@ -702,7 +703,13 @@ func (s *Service) ReserveProxyBillingWithBody(userID string, channelID string, m
 		}
 		intents = append(intents, intent)
 	}
-	order, err := s.newBillingOrderWithPriceTier(userID, "", "proxy:"+idempotencyKey, channelID, modelKey, capability, firstNonEmpty(strings.TrimSpace(scene), "system_proxy"), quantity, estimateProxyTokens(requestBody), "", intents...)
+	var estimate tokenBillingEstimate
+	if capability == "video" {
+		estimate = proxyVideoBillingEstimate(requestBody)
+	} else {
+		estimate = estimateProxyTokens(requestBody)
+	}
+	order, err := s.newBillingOrderWithPriceTier(userID, "", "proxy:"+idempotencyKey, channelID, modelKey, capability, firstNonEmpty(strings.TrimSpace(scene), "system_proxy"), quantity, estimate, "", intents...)
 	if err != nil {
 		return nil, err
 	}
@@ -780,6 +787,9 @@ func (s *Service) newBillingOrderWithPriceTierAt(pricedAt time.Time, userID stri
 			return nil, BadAuthRequest("生成时长无效，无法按秒计费")
 		}
 		quantity = requestedQuantity
+		if tokenEstimate.unverifiedProxyVideo && (item.ReferenceVideoBilling || (tier.CostPricing.Configured && tier.CostPricing.ReferenceVideoUnitPriceMicrocredits > 0)) {
+			return nil, BadAuthRequest("系统代理无法核验参考视频时长，请通过视频生成任务提交")
+		}
 		if referenceBilled || (references.Count > 0 && tier.CostPricing.Configured && tier.CostPricing.ReferenceVideoUnitPriceMicrocredits > 0) {
 			millis, _, measureErr := references.perSecondMillis()
 			if measureErr != nil {

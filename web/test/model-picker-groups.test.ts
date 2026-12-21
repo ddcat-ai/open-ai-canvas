@@ -27,6 +27,18 @@ function model(label = "", price = 300000, modelKey = "seedance-2.0", displayNam
     };
 }
 
+test("视频目录保留明确的零价，缺少参考单价或计费开关时保持未知", () => {
+    const unknown = model();
+    const free = model("free", 300000, "free-input");
+    free.referenceVideoBilling = true;
+    free.priceTiers[0].referenceVideoUnitPriceMicrocredits = 0;
+    const [first, second] = systemChannelModelChannels([{ id: "test", name: "test", displayName: "test", models: [unknown, free] }])[0].modelCosts!;
+    expect(first.referenceVideoBilling).toBeUndefined();
+    expect(first.logicalPriceTiers![0].referenceVideoUnitPriceMicrocredits).toBeUndefined();
+    expect(second.referenceVideoBilling).toBeTrue();
+    expect(second.logicalPriceTiers![0].referenceVideoUnitPriceMicrocredits).toBe(0);
+});
+
 function fixture() {
     const channels: PublicChannelCatalog[] = [
         { id: "a", name: "正常渠道", displayName: "正常渠道", models: [model()] },

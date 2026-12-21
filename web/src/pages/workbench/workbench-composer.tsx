@@ -15,6 +15,7 @@ export type WorkbenchReference = {
     name: string;
     kind: "image" | "video" | "audio";
     resourceId?: string;
+    durationMs?: number;
     previewUrl: string;
     progress: number;
     uploading: boolean;

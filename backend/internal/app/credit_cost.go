@@ -31,8 +31,7 @@ func validateCreditCostPricing(capability, billingMode string, cost model.Credit
 
 // 统一售价与渠道计费方式可以不同。已有实测时长时直接复用，换线只重算成本。
 func snapshotUnifiedCost(order *model.BillingOrder, tier *model.ChannelModelPriceTier, quantity int64, estimate tokenBillingEstimate) error {
-	if order.Capability == "video" && (order.BillingMode == "token" || order.BillingMode == "per_second") &&
-		tier != nil && tier.CostPricing.Configured && estimate.ReferenceVideos.Count > 0 {
+	if order.Capability == "video" && tier != nil && tier.CostPricing.Configured && estimate.ReferenceVideos.Count > 0 {
 		switch tier.BillingMode {
 		case "per_second":
 			millis, _, err := estimate.ReferenceVideos.perSecondMillis()

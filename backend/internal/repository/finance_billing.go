@@ -311,10 +311,9 @@ func (s tokenSettlement) apply(updates map[string]any, rule int) {
 }
 
 func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder) (tokenSettlement, error) {
-	// 销售按秒时也可能需要 Token 成本。只读一次回执，分别保存用户和供应商用量。
+	// 只读一次回执，分别保存用户和供应商用量。按次、按秒销售也可能需要 Token 成本。
 	sale := order.BillingMode == "token" && !zeroPricedTokenOrder(order)
-	cost := order.Capability == "video" && (order.BillingMode == "token" || order.BillingMode == "per_second") &&
-		order.CostPricing.Configured && order.CostBillingMode == "token"
+	cost := order.Capability == "video" && order.CostPricing.Configured && order.CostBillingMode == "token"
 	if !sale && !cost {
 		return tokenSettlement{}, nil
 	}
@@ -468,8 +467,17 @@ func (r *Repository) SettleBillingOrderWithAudioDuration(id string, providerRequ
 }
 
 // 按秒拆价的订单用实际时长结算售价和成本。其他售价保持原规则，只更新按秒成本。
-func videoGenerationDuration(tx *gorm.DB, order model.BillingOrder) (chargeMs *int64, costSeconds int64, err error) {
-	if order.Capability != "video" || order.TaskID == "" || (order.BillingMode != "per_second" && order.BillingMode != "token") {
+func videoSettlementDuration(tx *gorm.DB, order model.BillingOrder, measuredMs *int64) (chargeMs *int64, costSeconds int64, err error) {
+	if measuredMs != nil {
+		if !order.NeedsVideoProcessingDuration() || *measuredMs <= 0 {
+			return nil, 0, ErrBillingStateConflict
+		}
+		if order.BillingMode == "per_second" {
+			return measuredMs, 0, nil
+		}
+		return nil, 1 + (*measuredMs-1)/1000, nil
+	}
+	if order.Capability != "video" || order.TaskID == "" {
 		return nil, 0, nil
 	}
 	chargeByDuration := order.BillingMode == "per_second" && order.VideoInputSeconds > 0
@@ -567,9 +575,13 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, dur
 				return err
 			}
 		}
-		chargeMs, costSeconds, err := videoGenerationDuration(tx, order)
-		if err != nil {
-			return err
+		var costSeconds int64
+		if order.Capability == "video" {
+			var err error
+			durationMs, costSeconds, err = videoSettlementDuration(tx, order, durationMs)
+			if err != nil {
+				return err
+			}
 		}
 		tokens, err := tokenSettlementUsage(tx, order)
 		if err != nil {
@@ -648,9 +660,6 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, dur
 		}
 		refund := int64(0)
 		supplement := int64(0)
-		if durationMs == nil {
-			durationMs = chargeMs
-		}
 		// 音频始终按实测时长结算。视频有独立输出时长时按其重算，否则沿用下单预留。
 		if order.BillingMode == "per_second" && (order.Capability == "audio" || (order.Capability == "video" && durationMs != nil)) {
 			mediaLabel := "音频"
@@ -830,15 +839,16 @@ func (r *Repository) restoreRefundedBillingOrder(id string, providerRequestID st
 		}
 
 		actual := order.AmountMicrocredits
-		durationMs, costSeconds, err := videoGenerationDuration(tx, order)
-		if err != nil {
-			return err
-		}
+		var measured *int64
 		if processing != nil {
-			if order.TaskID != processing.ID || order.UserID != processing.UserID || order.Capability != "video" || order.BillingMode != "per_second" || order.VideoInputSeconds != 0 {
+			if order.TaskID != processing.ID || order.UserID != processing.UserID || order.VideoInputSeconds != 0 {
 				return ErrBillingStateConflict
 			}
-			durationMs = &processingMs
+			measured = &processingMs
+		}
+		durationMs, costSeconds, err := videoSettlementDuration(tx, order, measured)
+		if err != nil {
+			return err
 		}
 		var quantity, costQuantity int64
 		if durationMs != nil {

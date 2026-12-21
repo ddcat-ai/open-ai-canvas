@@ -233,6 +233,7 @@ export function parseWorkbenchInput(inputJson?: string) {
 
 export type WorkbenchTaskReferenceSnapshot = {
     resourceId: string;
+    durationMs?: number;
     kind: "image" | "video" | "audio";
     role?: "reference" | "first_frame" | "last_frame";
     slotKey?: string;
@@ -266,7 +267,8 @@ export function workbenchTaskSnapshot(task: GenerationTask): WorkbenchTaskSnapsh
         if (!resourceId || (referenceKind !== "image" && referenceKind !== "video" && referenceKind !== "audio")) return [];
         const role = reference.role === "first_frame" || reference.role === "last_frame" || reference.role === "reference" ? reference.role : undefined;
         const slotKey = typeof reference.slotKey === "string" ? reference.slotKey : undefined;
-        return [{ resourceId, kind: referenceKind, ...(role ? { role } : {}), ...(slotKey ? { slotKey } : {}) }];
+        const durationMs = referenceKind === "video" && typeof reference.durationMs === "number" && Number.isSafeInteger(reference.durationMs) && reference.durationMs > 0 ? reference.durationMs : undefined;
+        return [{ resourceId, kind: referenceKind, ...(durationMs ? { durationMs } : {}), ...(role ? { role } : {}), ...(slotKey ? { slotKey } : {}) }];
     });
     const rawParameters = snapshot.parameters && typeof snapshot.parameters === "object" ? snapshot.parameters : {};
     const toolName = typeof metadata.workbenchToolName === "string" ? metadata.workbenchToolName : undefined;

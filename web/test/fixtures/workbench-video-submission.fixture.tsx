@@ -51,10 +51,18 @@ mock.module("@/services/api/logical-models", () => ({
     },
 }));
 const composer = await import("../../src/pages/workbench/workbench-composer");
+const resources = await import("../../src/services/api/resources");
+mock.module("@/services/api/resources", () => ({ ...resources, uploadResourceFile: async () => ({ id: "video-reference", durationMs: 6350 }) }));
+mock.module("@/lib/media-metadata", () => ({ probeMediaDurationMs: async () => 6000 }));
+let dropFiles: undefined | ((files: File[]) => void);
 let submit: undefined | (() => void);
 let setPrompt: undefined | ((value: string) => void);
 mock.module("../../src/pages/workbench/workbench-composer", () => ({
     ...composer,
+    ReferenceSection: (props: { onDropFiles(files: File[]): void }) => {
+        dropFiles = props.onDropFiles;
+        return null;
+    },
     ComposerFooter: (props: { onSubmit(): void }) => {
         submit = props.onSubmit;
         return null;
@@ -82,6 +90,7 @@ try {
         capability.video!.defaultResolution = "720p";
         capability.video!.generateAudio = { supported: supportedAudio, default: false };
         capability.video!.watermark = { supported: false, default: false };
+        capability.video!.references.maxVideos = 1;
         config = {
             ...stores.defaultConfig,
             videoGenerateAudio: "true",
@@ -129,6 +138,11 @@ try {
             assert.equal(quote.intent.options.size, expected.ratio);
             assert.equal(quote.intent.options.vquality, expected.resolution);
             assert.equal(quote.intent.options.videoGenerateAudio, supportedAudio ? true : undefined);
+            assert.ok(dropFiles);
+            await act(async () => dropFiles!([new File(["v"], "video.mp4", { type: "video/mp4" })]));
+            const videoQuote = quotes.at(-1)!;
+            assert.equal(videoQuote.intent.inputs?.video, 1);
+            assert.deepEqual(videoQuote.intent.referenceVideoDurationsMs, [6350]);
         } finally {
             await act(async () => root.unmount());
             host.remove();

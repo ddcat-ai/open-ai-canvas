@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strconv"
@@ -13,6 +14,44 @@ import (
 // referenceVideoQuoteFallbackMillis 是报价阶段不知道参考视频时长时的预估总时长，与视频 Token
 // 估算的上限口径一致。真实任务按秒计费时不使用它，必须由后端实测。
 const referenceVideoQuoteFallbackMillis int64 = 15_000
+
+// 直连代理只等到创建响应，不能把异步受理当作最终 Token 回执。
+// 按秒档只在售价或成本确实需要实测时拒绝外链，不采信同一请求声明的资源 ID 或时长。
+func proxyVideoBillingEstimate(body []byte) tokenBillingEstimate {
+	var payload map[string]any
+	return tokenBillingEstimate{
+		Err:                  BadAuthRequest("系统代理无法获取最终视频 Token 用量，请通过视频生成任务提交"),
+		unverifiedProxyVideo: json.Unmarshal(body, &payload) != nil || payload == nil || proxyHasVideoInput(payload),
+	}
+}
+
+func proxyHasVideoInput(value any) bool {
+	switch v := value.(type) {
+	case []any:
+		for _, item := range v {
+			if proxyHasVideoInput(item) {
+				return true
+			}
+		}
+	case map[string]any:
+		for key, item := range v {
+			switch strings.ToLower(strings.ReplaceAll(key, "_", "")) {
+			case "type", "role":
+				if kind, ok := item.(string); ok && strings.Contains(strings.ToLower(kind), "video") {
+					return true
+				}
+			case "videos", "video", "videourl", "videourls", "referencevideo", "referencevideos", "referencevideourl", "referencevideourls", "inputvideo", "inputvideos", "sourcevideo", "inputvideourl", "sourcevideourl":
+				if list, ok := item.([]any); !ok || len(list) > 0 {
+					return true
+				}
+			}
+			if proxyHasVideoInput(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // RecordedMillis 初始值来自请求的 durationMs，实测后改用资源库中全部参考视频的总时长。
 type referenceVideoUsage struct {

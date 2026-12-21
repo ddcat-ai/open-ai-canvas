@@ -17,9 +17,10 @@ import { togglePromptPhrase } from "@/lib/prompt-phrases";
 import { imageQualityLabel } from "@/lib/image-quality";
 import { imageResolutionUsesQuality } from "@/lib/image-size-presets";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { probeMediaDurationMs } from "@/lib/media-metadata";
 import { preserveImageSettings as normalizeImageValue, preserveVideoSettings as normalizeVideoValue, mediaSettingIssues } from "@/lib/media-settings";
 import { MediaSettingsNotice } from "@/components/media-settings-notice";
-import { modelQuoteRequest, requestCreditCost } from "@/lib/model-pricing";
+import { modelQuoteRequest, requestCreditCost, videoReferenceInput } from "@/lib/model-pricing";
 import { creationVideoConfig } from "@/pages/create/creation-generation-config";
 import { resolveBrowserMediaDownloadHref, startBrowserDownload } from "@/services/browser-download";
 import { prepareBackendGenerationTask } from "@/services/api/generation-task";
@@ -362,7 +363,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                 textCount: prompt.trim() ? 1 : 0,
                 imageCount: references.filter((reference) => reference.kind === "image").length,
                 referenceImageCount: references.filter((reference) => reference.kind === "image" && reference.role !== "first_frame" && reference.role !== "last_frame").length,
-                videoCount: references.filter((reference) => reference.kind === "video").length,
+                ...videoReferenceInput(references.filter((reference) => reference.kind === "video")),
                 audioCount: references.filter((reference) => reference.kind === "audio").length,
                 characterCount: 0,
             },
@@ -754,7 +755,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         return slots.find(fits) || null;
     };
 
-    const appendReferences = (items: Array<{ kind: MediaKind; name: string; previewUrl: string; resourceId?: string; file?: File }>, preferredSlotKey?: string) => {
+    const appendReferences = (items: Array<{ kind: MediaKind; name: string; previewUrl: string; resourceId?: string; file?: File; durationMs?: number }>, preferredSlotKey?: string) => {
         const slots = tool?.inputContract?.slots || [];
         const accepted: Array<{ reference: WorkbenchReference; file?: File }> = [];
         const rejected = new Set<string>();
@@ -792,6 +793,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                     name: item.name,
                     kind: item.kind,
                     previewUrl: item.previewUrl,
+                    durationMs: item.durationMs,
                     ...(item.resourceId ? { resourceId: item.resourceId } : {}),
                     progress: item.file ? 0 : 100,
                     uploading: Boolean(item.file),
@@ -821,10 +823,11 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
             accepted.map(async ({ reference, file }) => {
                 if (!file) return;
                 try {
-                    const resource = await uploadResourceFile(file, reference.kind, { fileName: file.name }, (uploaded, total) => {
+                    const durationMs = reference.kind === "video" ? await probeMediaDurationMs(file) : undefined;
+                    const resource = await uploadResourceFile(file, reference.kind, { fileName: file.name, durationMs }, (uploaded, total) => {
                         setReferences((current) => current.map((item) => (item.id === reference.id ? { ...item, progress: total ? (uploaded / total) * 100 : 0 } : item)));
                     });
-                    setReferences((current) => current.map((item) => (item.id === reference.id ? { ...item, resourceId: resource.id, uploading: false, progress: 100 } : item)));
+                    setReferences((current) => current.map((item) => (item.id === reference.id ? { ...item, resourceId: resource.id, durationMs: resource.durationMs || durationMs, uploading: false, progress: 100 } : item)));
                 } catch (error) {
                     setReferences((current) => current.map((item) => (item.id === reference.id ? { ...item, uploading: false, error: errorMessage(error, "上传失败") } : item)));
                 }
@@ -833,7 +836,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
     };
 
     /** 已在服务端的资源直接作为参考；换不到展示地址通常是资源已删除或不属于当前账号，不放进面板。 */
-    const addResourceReferences = async (items: Array<{ resourceId: string; kind: MediaKind; name: string }>, preferredSlotKey?: string) => {
+    const addResourceReferences = async (items: Array<{ resourceId: string; kind: MediaKind; name: string; durationMs?: number }>, preferredSlotKey?: string) => {
         const resolved = await Promise.all(items.map(async (item) => ({ ...item, previewUrl: (await resolveWorkbenchResourceURL(item.resourceId, item.kind === "image" ? "thumbnail" : "original")) || "" })));
         const available = resolved.filter((item) => item.previewUrl);
         if (available.length < resolved.length) message.warning(`${resolved.length - available.length} 个素材已不存在或暂时无法读取，未添加`);
@@ -997,7 +1000,13 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         const batch = { id: batchId, index, count: batchPlan.length };
         const outputs = batchPlan[index] || 1;
         const parameters = request.kind === "image" ? { ...request.parameters, count: outputs } : request.parameters;
-        const referenceSnapshot = request.references.map((reference) => ({ resourceId: reference.resourceId!, kind: reference.kind, role: reference.role, ...(reference.slotKey ? { slotKey: reference.slotKey } : {}) }));
+        const referenceSnapshot = request.references.map((reference) => ({
+            resourceId: reference.resourceId!,
+            kind: reference.kind,
+            role: reference.role,
+            ...(request.route !== "workbench" && reference.kind === "video" && reference.durationMs ? { durationMs: reference.durationMs } : {}),
+            ...(reference.slotKey ? { slotKey: reference.slotKey } : {}),
+        }));
         if (request.route === "workbench") {
             const created = await createWorkbenchTask({
                 kind: request.kind,
@@ -1017,6 +1026,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
             name: reference.name,
             type,
             storageKey: resourceStorageKey(reference.resourceId!),
+            ...(reference.kind === "video" && reference.durationMs ? { durationMs: reference.durationMs } : {}),
             role: reference.role,
             ...(reference.slotKey ? { slotKey: reference.slotKey } : {}),
         });
@@ -1215,6 +1225,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                 name: `${mediaLabel(reference.kind)} ${index + 1}`,
                 kind: reference.kind,
                 resourceId: reference.resourceId,
+                durationMs: reference.durationMs,
                 previewUrl: (await resolveWorkbenchResourceURL(reference.resourceId, reference.kind === "image" ? "thumbnail" : "original")) || "",
                 progress: 100,
                 uploading: false,

@@ -144,6 +144,21 @@ func TestWorkbenchTaskRejectsForeignResourcesAndPreservesRoleAndPresetSnapshot(t
 	}
 }
 
+func TestWorkbenchVideoReferenceDurationSnapshot(t *testing.T) {
+	s, db, _ := newWorkbenchTest(t)
+	if err := db.Create(&model.Resource{ID: "v", UserID: "user", Kind: "video", Status: model.ResourceStatusReady, DurationMs: 6300}).Error; err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.ResolveTask("user", TaskInput{Kind: KindVideo, Prompt: "test", Model: "video-model", LogicalModelID: "logical", Parameters: map[string]any{"seconds": 5}, References: []TaskReference{{ResourceID: "v", Kind: "video", durationMs: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := result.Input["metadata"].(map[string]any)["workbench"].(map[string]any)
+	if snapshot["references"].([]map[string]any)[0]["durationMs"] != int64(6300) {
+		t.Fatalf("snapshot lost measured duration: %+v", snapshot)
+	}
+}
+
 func TestWorkbenchTaskRejectsUnknownParametersAndClientConfig(t *testing.T) {
 	s, db, _ := newWorkbenchTest(t)
 	tool := model.WorkbenchTool{ID: "tool", Kind: KindImage, Name: "Image", Enabled: true, CapabilityJSON: "{}"}

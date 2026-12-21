@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { modelQuoteDescription, referenceVideoQuoteBreakdown, systemModelQuoteRequest } from "../src/lib/model-pricing";
+import { modelQuoteDescription, referenceVideoQuoteBreakdown, requestCreditCost, systemModelQuoteRequest, videoReferenceInput } from "../src/lib/model-pricing";
+import { splitCreationAttachments, creationAttachmentFromVideo } from "../src/pages/create/creation-assets";
 import { connectionInputSummary } from "../src/lib/canvas/canvas-connection-policy";
 import { createModelChannel, defaultConfig, normalizeConfigSnapshot, type AiConfig } from "../src/stores/use-config-store";
 import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
@@ -72,6 +73,41 @@ describe("reference video quote durations", () => {
         });
         return normalizeConfigSnapshot({ config: { ...defaultConfig, channels: [channel], model: "system-channel::video-model", videoModel: "system-channel::video-model", vquality: "720P", videoSeconds: "5" } }).config;
     };
+
+    test("a local fallback never quotes only the generated seconds for a split price", () => {
+        const sku = { ...tier({ reference: 54_000_000 }), unitPriceMicrocredits: 90_000_000 };
+        const cost = { model: "video-model", pricePolicy: "channel" as const, ...sku, referenceVideoBilling: true, logicalPriceTiers: [sku] };
+        const options = { channelMode: "remote", model: cost.model, modelCosts: [cost], config: config(), seconds: 5, capability: "video" as const };
+        const input = { textCount: 1, characterCount: 0, imageCount: 0, audioCount: 0, videoCount: 2, videoDurationsMs: [3400, 6600] };
+        const request = { ...options, requirements: { input } };
+        expect(requestCreditCost(options)).toBe(450);
+        expect(requestCreditCost(request)).toBe(990);
+        expect(requestCreditCost({ ...options, requirements: { input: { ...input, videoDurationsMs: [3400, 6601] } } })).toBe(1044);
+        for (const durations of [undefined, [3400], [3400, 0], [0, NaN], [-1, 10000]]) {
+            expect(requestCreditCost({ ...options, requirements: { input: { ...input, videoDurationsMs: durations } } })).toBeNull();
+        }
+        expect(requestCreditCost({ ...request, modelCosts: [{ ...cost, referenceVideoBilling: false }] })).toBe(450);
+        expect(requestCreditCost({ ...request, modelCosts: [{ ...cost, referenceVideoBilling: undefined }] })).toBeNull();
+        expect(requestCreditCost({ ...request, modelCosts: [{ ...cost, logicalPriceTiers: [sku, { ...sku, referenceVideoUnitPriceMicrocredits: 1 }] }] })).toBeNull();
+        expect(requestCreditCost({ ...request, modelCosts: [{ ...cost, logicalPriceTiers: [{ ...sku, referenceVideoUnitPriceMicrocredits: 0 }] }] })).toBe(450);
+        expect(requestCreditCost({ ...request, modelCosts: [{ ...cost, logicalPriceTiers: [{ ...sku, referenceVideoUnitPriceMicrocredits: undefined }] }] })).toBeNull();
+        expect(requestCreditCost({ ...request, modelCosts: [{ ...cost, logicalPriceTiers: [{ ...sku, billingMode: "fixed_request" }] }] })).toBe(90);
+        expect(requestCreditCost({ ...request, modelCosts: [{ ...cost, logicalPriceTiers: [{ ...sku, billingMode: "token" }] }] })).toBeNull();
+        expect(requestCreditCost({ ...request, modelCosts: [{ ...cost, pricePolicy: "unified" }] })).toBe(450);
+        expect(requestCreditCost({ ...request, modelCosts: [{ ...cost, pricePolicy: undefined }] })).toBeNull();
+    });
+
+    test("creation uploads preserve reference order and withhold incomplete duration lists", () => {
+        const video = (durationMs?: number) => creationAttachmentFromVideo(new File([], "test.mp4", { type: "video/mp4" }), { storageKey: "resource:v", url: "/v", mimeType: "video/mp4", bytes: 42, durationMs });
+        const request = (ms?: number) => {
+            const videos = splitCreationAttachments([video(2750), video(ms)]).referenceVideos;
+            const input = { textCount: 1, characterCount: 0, imageCount: 0, audioCount: 0, ...videoReferenceInput(videos) };
+            return systemModelQuoteRequest(config(), "system-channel::video-model", "video", { input })?.intent;
+        };
+        expect(request(7250)?.referenceVideoDurationsMs).toEqual([2750, 7250]);
+        expect(request()?.inputs?.video).toBe(2);
+        expect(request()?.referenceVideoDurationsMs).toBeUndefined();
+    });
 
     test("sends known canvas reference durations and omits partially unknown ones", () => {
         const nodes = [

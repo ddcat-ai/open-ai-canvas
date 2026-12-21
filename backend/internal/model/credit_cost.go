@@ -27,3 +27,9 @@ type BillingCostSnapshot struct {
 	CostVideoOutputTokens       int64             `json:"-" gorm:"not null;default:0"`
 	CostVideoUsageSource        string            `json:"-" gorm:"size:32;not null;default:''"`
 }
+
+// 视频处理按实际输出时长核算按秒的售价或成本，两者的计费方式可以不同。
+func (o *BillingOrder) NeedsVideoProcessingDuration() bool {
+	return o.Capability == "video" && (o.BillingMode == "per_second" ||
+		(o.CostPricing.Configured && o.CostBillingMode == "per_second"))
+}

@@ -259,7 +259,7 @@ export function systemChannelModelChannels(channels: PublicChannelCatalog[]): Mo
                     cachedTokenPriceMicrocredits: tier.cachedTokenPriceMicrocredits || 0,
                     cacheWriteTokenPriceMicrocredits: tier.cacheWriteTokenPriceMicrocredits || 0,
                     ...(tier.tokenPriceRules?.length ? { tokenPriceRules: tier.tokenPriceRules } : {}),
-                    referenceVideoUnitPriceMicrocredits: tier.referenceVideoUnitPriceMicrocredits || 0,
+                    referenceVideoUnitPriceMicrocredits: tier.referenceVideoUnitPriceMicrocredits,
                     referenceVideoOutputTokenPriceMicrocredits: tier.referenceVideoOutputTokenPriceMicrocredits || 0,
                 }));
 
@@ -288,7 +288,7 @@ export function systemChannelModelChannels(channels: PublicChannelCatalog[]): Mo
                     logicalPriceTiers,
                     availability: model.availability,
                     available: model.available,
-                    referenceVideoBilling: model.capability === "video" && model.referenceVideoBilling === true,
+                    referenceVideoBilling: model.capability === "video" ? model.referenceVideoBilling : false,
                 };
             }),
         };

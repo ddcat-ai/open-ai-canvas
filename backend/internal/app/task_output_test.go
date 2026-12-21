@@ -74,6 +74,24 @@ func TestTaskOutputIncludesOnlySafeWorkbenchRestoreData(t *testing.T) {
 	}
 }
 
+func TestWorkbenchVideoQuoteDurationThroughPublicTask(t *testing.T) {
+	raw := `{"mode":"video","metadata":{"source":"workbench","workbenchKind":"video","workbench":{"references":[
+		{"resourceId":"one","kind":"video","durationMs":6300,"url":"private"},
+		{"resourceId":"two","kind":"video","durationMs":3600001},
+		{"resourceId":"three","kind":"image","durationMs":1000}
+	]}}}`
+	var data struct {
+		Workbench struct{ References []map[string]any }
+	}
+	if err := json.Unmarshal([]byte(publicTaskInputJSON(raw)), &data); err != nil {
+		t.Fatal(err)
+	}
+	refs := data.Workbench.References
+	if len(refs) != 3 || refs[0]["durationMs"] != float64(6300) || refs[0]["url"] != nil || refs[1]["durationMs"] != nil || refs[2]["durationMs"] != nil {
+		t.Fatalf("unsafe or incomplete restore data: %#v", refs)
+	}
+}
+
 func TestTaskOutputRestoresWorkbenchImageResolution(t *testing.T) {
 	task := model.Task{InputJSON: `{"mode":"image","metadata":{"source":"workbench","workbenchKind":"image","workbench":{"kind":"image","parameters":{"size":"1824x1024","imageResolution":"2k","quality":"auto","count":1}}},"config":{"size":"1824x1024","imageResolution":"2k","quality":"auto","count":"1"}}`}
 	var output map[string]any

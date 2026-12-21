@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
 
 const dom = new Window({ url: "http://localhost/" });
@@ -108,6 +108,46 @@ afterEach(async () => {
     document.body.innerHTML = "";
 });
 afterAll(() => dom.happyDOM.abort());
+
+test("更换参考视频时立即移除旧报价，忽略迟到的回执，失败时不复用历史金额", async () => {
+    const api = await import("../../src/services/api/logical-models");
+    const { useCurrentModelQuote } = await import("../../src/hooks/use-current-model-quote");
+    type Response = Awaited<ReturnType<typeof api.quoteModel>>;
+    const calls: Array<ReturnType<typeof Promise.withResolvers<Response>>> = [];
+    const quote = spyOn(api, "quoteModel").mockImplementation(() => {
+        const request = Promise.withResolvers<Response>();
+        calls.push(request);
+        return request.promise;
+    });
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    roots.push(root);
+    const renders: (number | undefined)[] = [];
+    function Price({ ms }: { ms: number }) {
+        const result = useCurrentModelQuote({ channelId: "a", modelKey: "video", intent: { capability: "video", inputs: { video: 1 }, referenceVideoDurationsMs: [ms] } }, true);
+        renders.push(result?.amountMicrocredits);
+        return <span>{result?.amountMicrocredits}</span>;
+    }
+    const render = (ms: number) => act(async () => root.render(<Price ms={ms} />));
+    const respond = (index: number, amount: number) => act(async () => calls[index].resolve({ quote: { amountMicrocredits: amount } } as Response));
+    try {
+        await render(10000);
+        await respond(0, 990000000);
+        expect(host.textContent).toBe("990000000");
+        renders.length = 0;
+        await render(2000);
+        expect(renders[0]).toBeUndefined();
+        await render(3000);
+        await respond(2, 612000000);
+        await respond(1, 558000000);
+        expect(host.textContent).toBe("612000000");
+        await render(4000);
+        await act(async () => calls[3].reject(new Error("quote unavailable")));
+        expect(host.textContent).toBe("");
+    } finally {
+        quote.mockRestore();
+    }
+});
 
 test("目录加载失败提供重试而不误跳配置，恢复后可选择模型", async () => {
     useConfigStore.setState({ config: defaultConfig });
