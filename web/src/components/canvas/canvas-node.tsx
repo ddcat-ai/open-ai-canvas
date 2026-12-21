@@ -67,6 +67,8 @@ type CanvasNodeProps = {
     isFocusRelated: boolean;
     isConnectionTarget: boolean;
     isConnecting?: boolean;
+    /** 多选时隐藏单个节点加号。 */
+    hideConnectionRails?: boolean;
     connectionApproach?: Position;
     forceInputMounted?: boolean;
     showImageInfo: boolean;
@@ -118,6 +120,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     isFocusRelated,
     isConnectionTarget,
     isConnecting = false,
+    hideConnectionRails = false,
     connectionApproach,
     forceInputMounted = false,
     showImageInfo,
@@ -178,7 +181,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     const dramaStale = !readOnly && Boolean(dramaStaleNodeIds?.has(data.id));
     const showStatusTrack = Boolean(resourceLabel || data.metadata?.locked || isBatchRoot || (isBatchChild && !readOnly) || (hasMediaContent && !readOnly) || showVersionBadge || dramaStale);
     const isActive = isConnectionTarget || isSelected || isFocusRelated;
-    const showConnectionRails = !isConnecting && (hovered || isSelected || isFocusRelated);
+    const showConnectionRails = !isConnecting && !hideConnectionRails && (hovered || isSelected || isFocusRelated);
     const effectiveRenderLOD: CanvasNodeRenderLOD = renderLOD === "full" || hovered || isEditingContent || isEditingTitle || mediaActive ? "full" : renderLOD;
     const showChrome = effectiveRenderLOD === "full";
     const thumbnail = data.width * scale < CANVAS_THUMBNAIL_WIDTH;
@@ -500,10 +503,10 @@ export const CanvasNode = React.memo(function CanvasNode({
                 ) : null}
             </div>
 
-            {!onPickReference && (showChrome || forceInputMounted) && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.BatchTable ? (
+            {!onPickReference && !hideConnectionRails && (showChrome || forceInputMounted) && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.BatchTable ? (
                 <ConnectionSideRail side="left" theme={theme} compact={thumbnail} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "target", undefined, anchorRatio)} />
             ) : null}
-            {!onPickReference && showChrome && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.Config && showOutputConnection ? (
+            {!onPickReference && !hideConnectionRails && showChrome && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.Config && showOutputConnection ? (
                 <ConnectionSideRail side="right" theme={theme} compact={thumbnail} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "source", undefined, anchorRatio)} />
             ) : null}
             {onPickReference && (referencePickState === "available" || referencePickState === "selected") ? (
@@ -526,6 +529,7 @@ function areCanvasNodePropsEqual(previous: CanvasNodeProps, next: CanvasNodeProp
         previous.isFocusRelated === next.isFocusRelated &&
         previous.isConnectionTarget === next.isConnectionTarget &&
         previous.isConnecting === next.isConnecting &&
+        previous.hideConnectionRails === next.hideConnectionRails &&
         previous.connectionApproach?.x === next.connectionApproach?.x &&
         previous.connectionApproach?.y === next.connectionApproach?.y &&
         previous.forceInputMounted === next.forceInputMounted &&
