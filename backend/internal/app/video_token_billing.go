@@ -59,7 +59,7 @@ func estimateArkVideoTokenUsage(input map[string]any) (*VideoTokenEstimate, erro
 	if err != nil {
 		return nil, err
 	}
-	referenceMillis, durationEstimated, err := videoReferenceMillis(input["referenceVideos"])
+	referenceMillis, durationEstimated, err := videoReferenceMillis(billingReferenceVideos(input))
 	if err != nil {
 		return nil, err
 	}

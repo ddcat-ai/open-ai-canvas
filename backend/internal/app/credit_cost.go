@@ -29,6 +29,29 @@ func validateCreditCostPricing(capability, billingMode string, cost model.Credit
 	return validateTokenPrices(capability, cost.InputTokenPriceMicrocredits, cost.OutputTokenPriceMicrocredits, cost.CachedTokenPriceMicrocredits, cost.CacheWriteTokenPriceMicrocredits)
 }
 
+// 统一售价与渠道的计费方式可以不同。首次下单和换线都只在成本副本上使用实测时长。
+func snapshotUnifiedCost(order *model.BillingOrder, tier *model.ChannelModelPriceTier, quantity int64, estimate tokenBillingEstimate) error {
+	if order.Capability == "video" && (order.BillingMode == "token" || order.BillingMode == "per_second") &&
+		tier != nil && tier.CostPricing.Configured && estimate.ReferenceVideos.Count > 0 {
+		switch tier.BillingMode {
+		case "per_second":
+			millis, _, err := estimate.ReferenceVideos.perSecondMillis()
+			if err != nil {
+				return err
+			}
+			estimate.ReferenceVideos.RecordedMillis = millis
+		case "token":
+			measured, err := measureSplitVideoTokens(estimate)
+			if err != nil {
+				return err
+			}
+			estimate = measured
+		}
+	}
+	snapshotCreditCost(order, tier, quantity, estimate)
+	return nil
+}
+
 func snapshotCreditCost(order *model.BillingOrder, tier *model.ChannelModelPriceTier, quantity int64, estimate tokenBillingEstimate) {
 	if tier == nil {
 		return
@@ -70,7 +93,7 @@ func billingCreditCost(order model.BillingOrder) (*int64, error) {
 		amount, err = creditAmount(cost.UnitPriceMicrocredits, order.CostQuantity, 10_000)
 	case "token":
 		input, output, cached, cacheWrite := order.InputTokens, order.OutputTokens, order.CachedTokens, order.CacheWriteTokens
-		if order.CostVideoInputFormulaTokens > 0 {
+		if order.CostVideoUsageSource != "" || order.CostVideoInputFormulaTokens > 0 {
 			if order.CostVideoUsageSource != "" {
 				input, output = order.CostVideoInputTokens, order.CostVideoOutputTokens
 			} else if !order.UsageAvailable || (order.VideoInputFormulaTokens == 0 && order.InputTokens == 0) {

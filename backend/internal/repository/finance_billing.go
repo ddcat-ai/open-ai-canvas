@@ -294,13 +294,15 @@ func (s tokenSettlement) videoLedgerNote() string {
 }
 
 func (s tokenSettlement) apply(updates map[string]any, rule int) {
-	updates["input_tokens"] = s.usage.InputTokens
-	updates["output_tokens"] = s.usage.OutputTokens
-	updates["cached_tokens"] = s.usage.CachedTokens
-	updates["cache_write_tokens"] = s.usage.CacheWriteTokens
-	updates["usage_available"] = providerUsageAvailable(s.source)
-	updates["usage_source"] = s.source
-	updates["token_price_rule"] = rule
+	if s.usage != nil {
+		updates["input_tokens"] = s.usage.InputTokens
+		updates["output_tokens"] = s.usage.OutputTokens
+		updates["cached_tokens"] = s.usage.CachedTokens
+		updates["cache_write_tokens"] = s.usage.CacheWriteTokens
+		updates["usage_available"] = providerUsageAvailable(s.source)
+		updates["usage_source"] = s.source
+		updates["token_price_rule"] = rule
+	}
 	if s.cost != nil {
 		updates["cost_video_input_tokens"] = s.cost.InputTokens
 		updates["cost_video_output_tokens"] = s.cost.OutputTokens
@@ -309,31 +311,37 @@ func (s tokenSettlement) apply(updates map[string]any, rule int) {
 }
 
 func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder) (tokenSettlement, error) {
+	// 销售按秒时也可能需要 Token 成本。只读一次回执，分别保存用户和供应商用量。
+	sale := order.BillingMode == "token" && !zeroPricedTokenOrder(order)
+	cost := order.Capability == "video" && (order.BillingMode == "token" || order.BillingMode == "per_second") &&
+		order.CostPricing.Configured && order.CostBillingMode == "token"
+	if !sale && !cost {
+		return tokenSettlement{}, nil
+	}
 	if order.Capability != "video" {
 		usage, err := billingUsage(db, order.ID)
 		return tokenSettlement{usage: usage, source: billingUsageSourceProvider}, err
 	}
 	// 关闭参考收费仍沿用纯输出公式。供应商成本独立使用同一条上游用量记录。
 	outputFormulaOnly := order.ReferenceVideoCount > 0 && !order.ReferenceVideoBilled && order.VideoFormulaTokens > 0
-	hasInputCost := order.CostPricing.Configured && order.CostBillingMode == "token" && order.CostVideoInputFormulaTokens > 0
 	var raw *BillingUsage
 	var err error
-	if !outputFormulaOnly || hasInputCost {
+	if (sale && !outputFormulaOnly) || cost {
 		raw, err = billingUsage(db, order.ID)
 		if err != nil && !errors.Is(err, ErrBillingUsageUnavailable) {
 			return tokenSettlement{}, err
 		}
 	}
 	var result tokenSettlement
-	if outputFormulaOnly {
+	if sale && outputFormulaOnly {
 		result.usage, result.source = &BillingUsage{OutputTokens: order.VideoFormulaTokens}, billingUsageSourceVideoFormula
-	} else {
+	} else if sale {
 		result.usage, result.source, err = videoSettlementUsage(raw, order.VideoInputFormulaTokens, order.VideoFormulaTokens)
 		if err != nil {
 			return tokenSettlement{}, err
 		}
 	}
-	if hasInputCost {
+	if cost && (raw != nil || order.CostVideoFormulaTokens > 0) {
 		result.cost, result.costSource, err = videoSettlementUsage(raw, order.CostVideoInputFormulaTokens, order.CostVideoFormulaTokens)
 		if err != nil {
 			return tokenSettlement{}, err
@@ -344,7 +352,7 @@ func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder) (tokenSettlemen
 
 func videoSettlementUsage(raw *BillingUsage, input, formula int64) (*BillingUsage, string, error) {
 	if raw != nil && raw.InputTokens >= 0 && raw.OutputTokens >= 0 && raw.CachedTokens >= 0 {
-		if raw.videoTokenKind == model.VideoTokensDetail && input > 0 {
+		if raw.videoTokenKind == model.VideoTokensDetail && (input > 0 || raw.InputTokens == 0) {
 			return &BillingUsage{InputTokens: raw.InputTokens, OutputTokens: raw.OutputTokens, videoTokenKind: model.VideoTokensDetail}, billingUsageSourceProvider, nil
 		}
 		if raw.OutputTokens > 0 {
@@ -563,11 +571,11 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, dur
 		if err != nil {
 			return err
 		}
-		if order.BillingMode == "token" && !zeroPricedTokenOrder(order) {
-			tokens, err := tokenSettlementUsage(tx, order)
-			if err != nil {
-				return err
-			}
+		tokens, err := tokenSettlementUsage(tx, order)
+		if err != nil {
+			return err
+		}
+		if tokens.usage != nil {
 			usage, usageSource := tokens.usage, tokens.source
 			observedUsage = usage
 			observedUsageSource = usageSource
@@ -672,6 +680,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, dur
 			supplement = settlement.TotalSupplemnt
 			now := time.Now()
 			orderUpdates := map[string]any{"status": model.BillingStatusSettled, "quantity": quantity, "actual_amount_microcredits": actual, "uncapped_amount_microcredits": actual, "refunded_amount_microcredits": refund, "image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video, "cost_quantity": costQuantity, "settled_at": &now, "updated_at": now}
+			tokens.apply(orderUpdates, 0)
 			if providerRequestID != "" {
 				orderUpdates["provider_request_id"] = providerRequestID
 			}
@@ -706,6 +715,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, dur
 		account := settlement.Account
 		now := time.Now()
 		orderUpdates := map[string]any{"status": model.BillingStatusSettled, "actual_amount_microcredits": order.AmountMicrocredits, "uncapped_amount_microcredits": order.AmountMicrocredits, "image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video, "settled_at": &now, "updated_at": now}
+		tokens.apply(orderUpdates, 0)
 		if costSeconds > 0 {
 			orderUpdates["cost_quantity"] = costSeconds
 		}
@@ -813,7 +823,10 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 				return err
 			}
 		}
-		var tokens tokenSettlement
+		tokens, err := tokenSettlementUsage(tx, order)
+		if err != nil {
+			return err
+		}
 		if order.BillingMode == imagebilling.Mode {
 			var err error
 			actual, err = imagebilling.Amount(order.ImagePricing, order.ImageUsage, order.MultiplierBasisPoints)
@@ -826,14 +839,9 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 		}
 		priceRule := 0
 		if order.BillingMode == "token" {
-			if zeroPricedTokenOrder(order) {
+			if tokens.usage == nil {
 				actual = 0
 			} else {
-				var err error
-				tokens, err = tokenSettlementUsage(tx, order)
-				if err != nil {
-					return err
-				}
 				actual, priceRule, err = tokenUsageAmount(order, tokens.usage)
 				if err != nil {
 					return err
@@ -875,9 +883,7 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 		} else if costSeconds > 0 {
 			orderUpdates["cost_quantity"] = costSeconds
 		}
-		if tokens.usage != nil {
-			tokens.apply(orderUpdates, priceRule)
-		}
+		tokens.apply(orderUpdates, priceRule)
 		orderUpdate := tx.Model(&model.BillingOrder{}).
 			Where("id = ? AND status = ?", order.ID, model.BillingStatusRefunded).
 			Updates(orderUpdates)

@@ -212,6 +212,102 @@ func TestVideoInputCostWithUnbilledReference(t *testing.T) {
 	}
 }
 
+func TestVideoSecondsSaleWithTokenCost(t *testing.T) {
+	for _, tc := range []struct {
+		name, usage, source         string
+		formulaInput, input, output int64
+	}{
+		{"detail", `{"input_video_tokens":200000,"output_video_tokens":200000}`, "provider", 216_000, 200_000, 200_000},
+		{"total", `{"total_tokens":300000}`, "video_allocated", 216_000, 200_000, 100_000},
+		{"output", `{"output_video_tokens":200000}`, "video_output", 216_000, 216_000, 200_000},
+		{"zero", `{"input_video_tokens":0,"output_video_tokens":0}`, "provider", 216_000, 0, 0},
+		{"missing", `{}`, "video_formula", 216_000, 216_000, 108_000},
+		{"no reference", `{"output_video_tokens":200000}`, "provider", 0, 0, 200_000},
+	} {
+		for _, status := range []model.BillingStatus{model.BillingStatusRunning, model.BillingStatusRefunded, model.BillingStatusUncertain} {
+			t.Run(tc.name+"/"+string(status), func(t *testing.T) {
+				order := model.BillingOrder{ID: "bill", UserID: "user", TaskID: "task", Status: status,
+					Capability: "video", BillingMode: "per_second", MultiplierBasisPoints: 10_000, Quantity: 5,
+					UnitPriceMicrocredits: 1_000_000, AmountMicrocredits: 5_000_000}
+				order.CostPricing = model.CreditCostPricing{Configured: true, ReferenceVideoOutputTokenPriceMicrocredits: 12_000_000, OutputTokenPriceMicrocredits: 6_000_000}
+				order.CostBillingMode, order.CostVideoInputFormulaTokens, order.CostVideoFormulaTokens = "token", tc.formulaInput, tc.formulaInput+108_000
+				s, db := videoSettlementFixture(t, order)
+				log := model.ApiCallLog{ID: "log", BillingOrderID: order.ID, UserID: order.UserID, Capability: "video", Billable: true, Status: model.ApiCallStatusSucceeded}
+				s.EnrichAPICallLog(&log, []byte(`{"status":"succeeded","usage":`+tc.usage+`}`))
+				if err := db.Create(&log).Error; err != nil {
+					t.Fatal(err)
+				}
+				if status == model.BillingStatusUncertain {
+					if _, err := s.resolveBillingOrder(&model.User{ID: "admin"}, order.ID, "settle", "核对视频"); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := s.settleRecoveredBilling(&model.Task{BillingOrderID: order.ID}, "provider"); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.SettleBilling(order.ID, "provider"); err != nil {
+					t.Fatal(err)
+				}
+				var account model.CreditAccount
+				if err := db.First(&account).Error; err != nil {
+					t.Fatal(err)
+				}
+				if account.AvailableMicrocredits != 20_000_000-order.AmountMicrocredits || account.ReservedMicrocredits != 0 {
+					t.Fatalf("repeat settlement: balance=%d reserved=%d", account.AvailableMicrocredits, account.ReservedMicrocredits)
+				}
+				got, err := s.repo.BillingOrder(order.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				records, err := s.analyticsFinancialRecords([]model.ApiCallLog{log})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var totals AnalyticsFinance
+				totals.add(records[log.ID])
+				wantCost := tc.input*12 + tc.output*6
+				if got.ActualAmountMicrocredits != order.AmountMicrocredits || got.Quantity != 5 || got.InputTokens != 0 || got.OutputTokens != 0 || got.UsageSource != "" {
+					t.Fatalf("sale changed: amount=%d quantity=%d usage=%d/%d %q", got.ActualAmountMicrocredits, got.Quantity, got.InputTokens, got.OutputTokens, got.UsageSource)
+				}
+				if got.CostVideoInputTokens != tc.input || got.CostVideoOutputTokens != tc.output || got.CostVideoUsageSource != tc.source || totals.CostMicrocredits != wantCost || totals.ProfitMicrocredits == nil || *totals.ProfitMicrocredits != order.AmountMicrocredits-wantCost {
+					t.Fatalf("supplier=%d/%d source=%q cost=%d want=%d", got.CostVideoInputTokens, got.CostVideoOutputTokens, got.CostVideoUsageSource, totals.CostMicrocredits, wantCost)
+				}
+			})
+		}
+	}
+}
+
+func TestVideoTokenZeroDetailWithoutReference(t *testing.T) {
+	for _, status := range []model.BillingStatus{model.BillingStatusRunning, model.BillingStatusRefunded} {
+		t.Run(string(status), func(t *testing.T) {
+			order := model.BillingOrder{ID: "bill", UserID: "user", Status: status, Capability: "video", BillingMode: "token",
+				VideoFormulaTokens: 108_000, AmountMicrocredits: 1_900_800, OutputTokenPriceMicrocredits: 16_000_000, MultiplierBasisPoints: 10_000}
+			order.CostBillingMode, order.CostVideoFormulaTokens = "token", 108_000
+			order.CostPricing = model.CreditCostPricing{Configured: true, OutputTokenPriceMicrocredits: 6_000_000}
+			s, db := videoSettlementFixture(t, order)
+			log := model.ApiCallLog{ID: "log", BillingOrderID: order.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
+			s.EnrichAPICallLog(&log, []byte(`{"status":"succeeded","usage":{"input_video_tokens":0,"output_video_tokens":0}}`))
+			if err := db.Create(&log).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := s.settleRecoveredBilling(&model.Task{BillingOrderID: order.ID}, "provider"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.repo.BillingOrder(order.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var account model.CreditAccount
+			if err := db.First(&account).Error; err != nil {
+				t.Fatal(err)
+			}
+			cost, err := billingCreditCost(*got)
+			if err != nil || cost == nil || *cost != 0 || got.ActualAmountMicrocredits != 0 || got.RefundedAmountMicrocredits != order.AmountMicrocredits || !got.UsageAvailable || got.UsageSource != "provider" || account.AvailableMicrocredits != 20_000_000 || account.ReservedMicrocredits != 0 {
+				t.Fatalf("charge=%d refunded=%d source=%q balance=%d err=%v", got.ActualAmountMicrocredits, got.RefundedAmountMicrocredits, got.UsageSource, account.AvailableMicrocredits, err)
+			}
+		})
+	}
+}
+
 func TestVideoSecondsSettlementRestoreLimit(t *testing.T) {
 	order := model.BillingOrder{ID: "order", UserID: "user", TaskID: "task", Status: model.BillingStatusRefunded,
 		Capability: "video", BillingMode: "per_second", MultiplierBasisPoints: 10_000, Quantity: 15, AmountMicrocredits: 990,

@@ -21,7 +21,7 @@ func TestReferenceVideoLedgerNote(t *testing.T) {
 		}
 	}
 	// 参考视频不计费的视频 Token 订单不读上游 usage（含参考视频），按生成时长公式快照结算。
-	tokens, err := tokenSettlementUsage(nil, model.BillingOrder{Capability: "video", ReferenceVideoCount: 1, VideoFormulaTokens: 108_000})
+	tokens, err := tokenSettlementUsage(nil, model.BillingOrder{Capability: "video", BillingMode: "token", OutputTokenPriceMicrocredits: 1, ReferenceVideoCount: 1, VideoFormulaTokens: 108_000})
 	if err != nil || tokens.source != billingUsageSourceVideoFormula || tokens.usage.OutputTokens != 108_000 {
 		t.Fatalf("tokenSettlementUsage() = %#v %v", tokens, err)
 	}

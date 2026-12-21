@@ -2,6 +2,9 @@ package app
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	"gorm.io/gorm"
@@ -128,6 +131,108 @@ func TestUnifiedVideoTokenQuoteAndSettlement(t *testing.T) {
 	}
 	if quote.ReferenceVideo == nil || !quote.ReferenceVideo.Billed || quote.ReferenceVideo.ReferenceSeconds != 5 || !order.ReferenceVideoBilled || order.InputTokenPriceMicrocredits != order.OutputTokenPriceMicrocredits || order.VideoInputFormulaTokens != quote.VideoTokenEstimate.InputFormulaTokens {
 		t.Errorf("reference=%+v order input=%d price=%d", quote.ReferenceVideo, order.VideoInputFormulaTokens, order.InputTokenPriceMicrocredits)
+	}
+}
+
+func TestUnifiedVideoCostMeasuresReferences(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("ffprobe fixture uses a POSIX shell")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "ffprobe"), []byte("#!/bin/sh\necho '{\"format\":{\"duration\":\"10.000\"}}'\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	for _, mode := range []string{"per_second", "token"} {
+		t.Run(mode, func(t *testing.T) {
+			s, db, logical, route := newUnifiedVideoFixture(t)
+			if err := db.AutoMigrate(&model.Resource{}, &model.Task{}, &model.TaskResourceReference{}, &model.RouteAttempt{}, &model.IDSequence{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Create(&model.Resource{ID: "ref", UserID: "quote-user", Provider: "local", ObjectKey: "test.mp4", MimeType: "video/mp4", Status: model.ResourceStatusReady}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Model(&model.ChannelModelPriceTier{}).Where("channel_model_id = ?", route.ChannelModelID).Updates(map[string]any{
+				"billing_mode": mode, "cost_configured": true, "cost_reference_video_unit_price_microcredits": 30, "cost_unit_price_microcredits": 60,
+				"cost_reference_video_output_token_price_microcredits": 12_000_000, "cost_output_token_price_microcredits": 6_000_000,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			ref := map[string]any{"storageKey": "resource:ref", "mimeType": "video/mp4", "durationMs": 1000}
+			input := map[string]any{"mode": "video", "prompt": "test", "config": map[string]any{}, "referenceVideos": []any{ref}}
+			_, input, err := s.resolveTaskModelSelection("quote-user", input, logical.ID, "canvas_video", "", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := model.Task{ID: "task", UserID: "quote-user", Type: "canvas_video", Status: model.TaskStatusRunning, LogicalModelID: logical.ID, LogicalModelRevisionID: logical.ActiveRevisionID, RouteID: route.ID, ChannelModelID: route.ChannelModelID}
+			order, err := s.taskBillingOrder(task.UserID, &task, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(stage string, got *model.BillingOrder) {
+				t.Helper()
+				if got.CostBillingMode != mode || !got.CostPricing.Configured {
+					t.Fatalf("%s: missing cost tier", stage)
+				}
+				if mode == "per_second" && got.CostVideoInputSeconds != 10 {
+					t.Errorf("%s: cost seconds = %d, want 10", stage, got.CostVideoInputSeconds)
+				}
+				// 854 × 480，24 帧。先分别向上取整总量和输出，再相减得到输入。
+				if mode == "token" && (got.CostVideoInputFormulaTokens != 96_075 || got.CostVideoFormulaTokens != 144_113) {
+					t.Errorf("%s: cost tokens=%d/%d, want 10s input and 5s output", stage, got.CostVideoInputFormulaTokens, got.CostVideoFormulaTokens)
+				}
+			}
+			check("initial", order)
+			task.BillingOrderID, task.RouteID = order.ID, "previous"
+			order.Status = model.BillingStatusRunning
+			order.CostVideoInputSeconds, order.CostVideoInputFormulaTokens = 0, 0
+			delete(input["referenceVideos"].([]any)[0].(map[string]any), "durationMs")
+			raw, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task.InputJSON = string(raw)
+			if err := db.Create(order).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Create(&task).Error; err != nil {
+				t.Fatal(err)
+			}
+			t.Run("probe failure", func(t *testing.T) {
+				t.Setenv("PATH", t.TempDir())
+				if _, err := s.taskBillingOrder(task.UserID, &model.Task{
+					ID: "unmeasurable", Type: task.Type, LogicalModelID: logical.ID, LogicalModelRevisionID: logical.ActiveRevisionID,
+					RouteID: route.ID, ChannelModelID: route.ChannelModelID,
+				}, input); err == nil {
+					t.Fatal("accepted an unmeasurable reference")
+				}
+				if _, err := s.switchTaskToNextRoute(&task, []model.RouteAttempt{{RouteID: "previous"}}); err == nil {
+					t.Fatal("switched despite failed measurement")
+				}
+				var saved model.Task
+				if err := db.First(&saved, "id = ?", task.ID).Error; err != nil {
+					t.Fatal(err)
+				}
+				unchanged, err := s.repo.BillingOrder(order.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if task.RouteID != "previous" || saved.RouteID != "previous" || unchanged.CostVideoInputSeconds != 0 || unchanged.CostVideoInputFormulaTokens != 0 || unchanged.AmountMicrocredits != order.AmountMicrocredits {
+					t.Fatal("failed measurement changed the route or billing snapshot")
+				}
+			})
+			if _, err := s.switchTaskToNextRoute(&task, []model.RouteAttempt{{RouteID: "previous"}}); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.repo.BillingOrder(order.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check("switch", got)
+			if got.AmountMicrocredits != order.AmountMicrocredits || got.VideoFormulaTokens != order.VideoFormulaTokens || got.VideoInputFormulaTokens != order.VideoInputFormulaTokens {
+				t.Fatal("route switch repriced the unified sale")
+			}
+		})
 	}
 }
 

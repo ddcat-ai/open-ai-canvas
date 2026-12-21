@@ -571,7 +571,7 @@ func (s *Service) newLogicalModelBillingOrder(userID string, task *model.Task, i
 	}
 	groupBPS := pricing.MultiplierBPS
 	quantity := int64(1)
-	tokenEstimate := estimateTaskBillingTokens(input, capability)
+	tokenEstimate := s.estimateTaskBilling(userID, input, capability)
 	amount := int64(0)
 	switch logicalModel.BillingMode {
 	case imagebilling.Mode:
@@ -638,7 +638,9 @@ func (s *Service) newLogicalModelBillingOrder(userID string, task *model.Task, i
 	if err != nil {
 		return nil, err
 	}
-	snapshotCreditCost(order, costTier, requestedBillingQuantity(capability, config), tokenEstimate)
+	if err := snapshotUnifiedCost(order, costTier, requestedBillingQuantity(capability, config), tokenEstimate); err != nil {
+		return nil, err
+	}
 	if order.CostBillingMode == imagebilling.Mode && order.BillingMode != imagebilling.Mode {
 		order.ImageInputImages, order.ImageMaxOutputImages, err = imageBillingReservation(intent)
 		if err != nil {

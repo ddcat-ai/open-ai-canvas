@@ -24,15 +24,17 @@ type referenceVideoUsage struct {
 	Measure func() (int64, error)
 }
 
-func referenceVideoUsageFromInput(input map[string]any) referenceVideoUsage {
-	// 视频处理（画质增强等）的源视频放在 referenceVideos 里，但它是处理对象、不是参考素材：
-	// 按秒价格本就按源时长计，再计一次参考视频秒数就重复收费。标记由服务端 admission 写入。
-	if metadata, _ := input["metadata"].(map[string]any); metadata != nil {
-		if processing, _ := metadata[videoProcessingMetadataKey].(bool); processing {
-			return referenceVideoUsage{}
-		}
+// 视频处理的源文件也放在 referenceVideos，按秒和 Token 的用量都要排除该文件。
+func billingReferenceVideos(input map[string]any) any {
+	metadata, _ := input["metadata"].(map[string]any)
+	if processing, _ := metadata[videoProcessingMetadataKey].(bool); processing {
+		return nil
 	}
-	references, _ := input["referenceVideos"].([]any)
+	return input["referenceVideos"]
+}
+
+func referenceVideoUsageFromInput(input map[string]any) referenceVideoUsage {
+	references, _ := billingReferenceVideos(input).([]any)
 	usage := referenceVideoUsage{Count: len(references), RecordedKnown: len(references) > 0}
 	for _, raw := range references {
 		media, _ := raw.(map[string]any)

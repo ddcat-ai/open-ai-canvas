@@ -282,13 +282,32 @@ func TestVideoInputCostAndProfit(t *testing.T) {
 // 视频处理的源视频在 referenceVideos 里，但不是参考素材：开关开启也不能按参考视频再计一次秒数。
 func TestVideoProcessingSourceIsNotReferenceVideo(t *testing.T) {
 	input := map[string]any{
+		"config":          map[string]any{"videoSeconds": 8, "size": "1280x720"},
 		"referenceVideos": []any{map[string]any{"storageKey": "resource:source", "durationMs": 8_000}},
 		"metadata":        map[string]any{videoProcessingMetadataKey: true},
 	}
 	if usage := referenceVideoUsageFromInput(input); usage.Count != 0 || usage.RecordedMillis != 0 {
 		t.Fatalf("processing source counted as reference video: %#v", usage)
 	}
+	estimate := estimateTaskBillingTokens(input, "video")
+	if estimate.Err != nil {
+		t.Fatal(estimate.Err)
+	}
+	order := model.BillingOrder{Capability: "video", BillingMode: "token", Status: model.BillingStatusSettled}
+	tier := &model.ChannelModelPriceTier{BillingMode: "token", CostPricing: model.CreditCostPricing{Configured: true, ReferenceVideoOutputTokenPriceMicrocredits: 12_000_000, OutputTokenPriceMicrocredits: 6_000_000}}
+	snapshotCreditCost(&order, tier, 8, estimate)
+	cost, err := billingCreditCost(order)
+	if err != nil || cost == nil {
+		t.Fatalf("missing cost: %v", err)
+	}
+	if order.CostVideoInputFormulaTokens != 0 || order.CostVideoFormulaTokens != 172800 || *cost != 1_036_800 || estimate.OutputTokens != 190080 {
+		t.Fatalf("processing input=%d total=%d cost=%d reserved=%d", order.CostVideoInputFormulaTokens, order.CostVideoFormulaTokens, *cost, estimate.OutputTokens)
+	}
 	delete(input, "metadata")
+	ordinary := estimateTaskBillingTokens(input, "video")
+	if ordinary.Err != nil || ordinary.Video.InputFormulaTokens != 172800 {
+		t.Fatalf("regular video estimate=%+v", ordinary)
+	}
 	if usage := referenceVideoUsageFromInput(input); usage.Count != 1 || usage.RecordedMillis != 8_000 || !usage.RecordedKnown {
 		t.Fatalf("generation reference video = %#v", usage)
 	}
