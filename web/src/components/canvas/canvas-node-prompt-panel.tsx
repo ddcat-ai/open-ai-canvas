@@ -112,6 +112,12 @@ const PROMPT_EDITOR_MODAL_DEFAULT_WIDTH = 1200;
 const PROMPT_EDITOR_MODAL_DEFAULT_HEIGHT = 420;
 const imagePresetMenuItems = getNineGridMenuItems();
 
+// 放大编辑弹窗渲染在提示词优化 Popover 的层级上下文里，实际 z-index 是 1200 而不是 AntD 默认的 1000。
+// 设置浮层固定在 --z-dialog-popover（1100），挂到 body 会被弹窗盖住；挂进弹窗才参与它的层叠上下文。
+export function expandedPromptPopupContainer(trigger: HTMLElement) {
+    return trigger.closest<HTMLElement>(".ant-modal") ?? document.body;
+}
+
 export function CanvasNodePromptPanel({
     projectId,
     node,
@@ -793,7 +799,7 @@ export function CanvasNodePromptPanel({
                             <CanvasImageSettingsPopover
                                 config={config}
                                 countLimit={batchLimit}
-                                placement={expanded ? "topRight" : "topLeft"}
+                                getPopupContainer={expanded ? expandedPromptPopupContainer : undefined}
                                 buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                                 onConfigChange={(key, value) => onConfigChange(node.id, key === "count" ? { count: Number(value) || 1 } : key === "size" ? { size: value, imageSizeSource: "user" } : { [key]: value })}
                                 onMissingConfig={() => navigateToSettings({ continueCreation: true })}
@@ -804,8 +810,7 @@ export function CanvasNodePromptPanel({
                         <CanvasVideoSettingsPopover
                             config={config}
                             operation={resolvedRequirements.videoOperation}
-                            placement={expanded ? "topRight" : "topLeft"}
-                            getPopupContainer={expanded ? (trigger) => trigger.closest<HTMLElement>(".ant-modal") ?? document.body : undefined}
+                            getPopupContainer={expanded ? expandedPromptPopupContainer : undefined}
                             buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                             onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))}
                         />
