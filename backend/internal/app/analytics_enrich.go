@@ -214,40 +214,56 @@ func videoTokenUsage(payload map[string]any, arkProtocol bool) (int64, int64, st
 	}
 	usage, _ := payload["usage"].(map[string]any)
 	// 只采信明确的视频输入字段。显式的零值与缺失值含义不同。
-	if output, exists := usage["output_video_tokens"]; exists {
-		o, valid := videoTokenCount(output)
-		if !valid {
-			return 0, 0, ""
+	rawInput, hasInput := usage["input_video_tokens"]
+	rawOutput, hasOutput := usage["output_video_tokens"]
+	input, validInput := videoTokenCount(rawInput)
+	output, validOutput := videoTokenCount(rawOutput)
+	if (hasInput && !validInput) || (hasOutput && !validOutput) {
+		return 0, 0, ""
+	}
+	// 通用协议的 completion_tokens 和 output_tokens 是输出量；Ark 的 completion_tokens 是合计。
+	if !arkProtocol && !hasOutput {
+		rawOutput, hasOutput = usage["completion_tokens"]
+		if !hasOutput {
+			rawOutput, hasOutput = usage["output_tokens"]
 		}
-		if input, exists := usage["input_video_tokens"]; exists {
-			i, valid := videoTokenCount(input)
-			if !valid {
+		if hasOutput {
+			output, validOutput = videoTokenCount(rawOutput)
+			if !validOutput || (output == 0 && !hasInput) {
 				return 0, 0, ""
 			}
-			return i, o, model.VideoTokensDetail
+			if !hasInput {
+				// 通用输出不能与可能含文本的总量相减，推算参考视频输入。
+				return 0, output, model.VideoTokensOutput
+			}
 		}
-		if o > 0 {
-			return 0, o, model.VideoTokensOutput
-		}
-		return 0, 0, ""
 	}
-	// Ark 的 completion_tokens 是视频合计。通用协议的输出量不能按合计拆分。
-	kind := model.VideoTokensOutput
+	if hasInput && hasOutput {
+		return input, output, model.VideoTokensDetail
+	}
+	rawTotal, hasTotal := usage["total_tokens"]
 	if arkProtocol {
-		kind = model.VideoTokensTotal
+		if completion, ok := usage["completion_tokens"]; ok {
+			rawTotal, hasTotal = completion, true
+		}
 	}
-	value, exists := usage["completion_tokens"]
-	if !exists && !arkProtocol {
-		value, exists = usage["output_tokens"]
-	}
-	if !exists {
-		value, kind = usage["total_tokens"], model.VideoTokensTotal
-	}
-	tokens, valid := videoTokenCount(value)
-	if !valid || tokens == 0 {
+	if !hasTotal {
+		if hasOutput && output > 0 {
+			return 0, output, model.VideoTokensOutput
+		}
 		return 0, 0, ""
 	}
-	return 0, tokens, kind
+	total, valid := videoTokenCount(rawTotal)
+	if !valid || total == 0 || input > total || output > total {
+		return 0, 0, ""
+	}
+	if hasInput {
+		return input, total - input, model.VideoTokensDetail
+	}
+	if hasOutput {
+		return total - output, output, model.VideoTokensDetail
+	}
+	return 0, total, model.VideoTokensTotal
 }
 
 func videoTokenCount(value any) (int64, bool) {

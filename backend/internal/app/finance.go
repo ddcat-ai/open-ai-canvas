@@ -612,10 +612,6 @@ func (s *Service) newLogicalModelBillingOrder(userID string, task *model.Task, i
 	if err != nil {
 		return nil, err
 	}
-	var videoFormulaTokens int64
-	if logicalModel.BillingMode == "token" && tokenEstimate.Video != nil {
-		videoFormulaTokens = tokenEstimate.Video.FormulaTokens
-	}
 	order := &model.BillingOrder{
 		ID: newID(), UserID: userID, IdempotencyKey: "task:" + task.ID + ":" + newID(), TaskID: task.ID,
 		ChannelID: channelModel.ChannelID, ChannelModelID: channelModel.ID, Model: logicalModel.Code, Capability: capability,
@@ -625,9 +621,9 @@ func (s *Service) newLogicalModelBillingOrder(userID string, task *model.Task, i
 		ReservedAmountMicrocredits: amount, InputTokenPriceMicrocredits: logicalModel.InputPriceMicrocredits,
 		OutputTokenPriceMicrocredits: logicalModel.OutputPriceMicrocredits, CachedTokenPriceMicrocredits: logicalModel.CachedPriceMicrocredits,
 		CacheWriteTokenPriceMicrocredits: logicalModel.CacheWritePriceMicrocredits,
-		VideoFormulaTokens:               videoFormulaTokens,
 		Status:                           model.BillingStatusReserved,
 	}
+	snapshotUnifiedVideoTokens(order, tokenEstimate)
 	if logicalModel.BillingMode == imagebilling.Mode {
 		order.ImagePricing = logicalModel.ImagePricing
 		order.ImageInputImages, order.ImageMaxOutputImages, err = imageBillingReservation(ModelRequestIntentFromTaskInput(input, task.Type, task.Operation))

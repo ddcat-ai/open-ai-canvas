@@ -120,6 +120,24 @@ func referenceVideoResourceID(media map[string]any) string {
 	return ""
 }
 
+// 统一定价按合计用量报价。保存同价的输入、输出快照，使明细和合计回执结算一致。
+func snapshotUnifiedVideoTokens(order *model.BillingOrder, estimate tokenBillingEstimate) {
+	if order.Capability != "video" || order.BillingMode != "token" || estimate.Video == nil {
+		return
+	}
+	order.VideoFormulaTokens = estimate.Video.FormulaTokens
+	if estimate.ReferenceVideos.Count == 0 {
+		return
+	}
+	order.ReferenceVideoCount = estimate.ReferenceVideos.Count
+	order.ReferenceVideoBilled = true
+	if estimate.ReferenceVideos.RecordedKnown {
+		order.ReferenceVideoMillis = estimate.ReferenceVideos.RecordedMillis
+	}
+	order.VideoInputFormulaTokens = estimate.Video.InputFormulaTokens
+	order.InputTokenPriceMicrocredits = order.OutputTokenPriceMicrocredits
+}
+
 // videoTokenEstimateWithoutReferences 按“只计生成时长”的口径重算视频 Token 公式，
 // 用于关闭参考视频计费的模型。尺寸、帧率和余量与原估算一致。
 func videoTokenEstimateWithoutReferences(estimate *VideoTokenEstimate) *VideoTokenEstimate {

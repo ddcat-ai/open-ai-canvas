@@ -459,10 +459,15 @@ func (r *Repository) SettleBillingOrderWithAudioDuration(id string, providerRequ
 	return r.settleBillingOrder(id, providerRequestID, &durationMs)
 }
 
-// 正常、人工和退款恢复均在订单事务内读取已交付的同一任务。duration 可能含参考时长。
-func videoGenerationDurationMs(tx *gorm.DB, order model.BillingOrder) (*int64, error) {
-	if order.Capability != "video" || order.BillingMode != "per_second" || order.VideoInputSeconds <= 0 || order.TaskID == "" {
-		return nil, nil
+// 按秒拆价的订单用实际时长结算售价和成本。其他售价保持原规则，只更新按秒成本。
+func videoGenerationDuration(tx *gorm.DB, order model.BillingOrder) (chargeMs *int64, costSeconds int64, err error) {
+	if order.Capability != "video" || order.TaskID == "" || (order.BillingMode != "per_second" && order.BillingMode != "token") {
+		return nil, 0, nil
+	}
+	chargeByDuration := order.BillingMode == "per_second" && order.VideoInputSeconds > 0
+	costByDuration := order.CostPricing.Configured && order.CostBillingMode == "per_second" && (order.ReferenceVideoCount > 0 || order.CostVideoInputSeconds > 0)
+	if !chargeByDuration && !costByDuration {
+		return nil, 0, nil
 	}
 	owner := order.UserID
 	if order.TeamID != "" {
@@ -470,18 +475,22 @@ func videoGenerationDurationMs(tx *gorm.DB, order model.BillingOrder) (*int64, e
 	}
 	var task model.Task
 	if err := tx.Select("status", "result_json").Where("id = ? AND user_id = ? AND billing_order_id = ?", order.TaskID, owner, order.ID).First(&task).Error; err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	// usage.duration 可能包含参考时长，不能作为输出时长。
 	var result struct {
 		Usage struct {
 			Seconds float64 `json:"output_video_duration"`
 		} `json:"usage"`
 	}
 	if task.Status != model.TaskStatusSucceeded || json.Unmarshal([]byte(task.ResultJSON), &result) != nil || result.Usage.Seconds <= 0 || result.Usage.Seconds >= float64(math.MaxInt64)/1000 {
-		return nil, nil
+		return nil, 0, nil
 	}
 	ms := int64(math.Ceil(result.Usage.Seconds * 1000))
-	return &ms, nil
+	if chargeByDuration {
+		return &ms, 0, nil
+	}
+	return nil, 1 + (ms-1)/1000, nil
 }
 
 func measuredMediaCharge(order model.BillingOrder, durationMs int64) (amount, quantity, costQuantity int64, err error) {
@@ -550,6 +559,10 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, dur
 				return err
 			}
 		}
+		chargeMs, costSeconds, err := videoGenerationDuration(tx, order)
+		if err != nil {
+			return err
+		}
 		if order.BillingMode == "token" && !zeroPricedTokenOrder(order) {
 			tokens, err := tokenSettlementUsage(tx, order)
 			if err != nil {
@@ -586,6 +599,9 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, dur
 				"actual_amount_microcredits": actual, "uncapped_amount_microcredits": uncappedActual, "refunded_amount_microcredits": refund,
 				"image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video}
 			tokens.apply(updates, priceRule)
+			if costSeconds > 0 {
+				updates["cost_quantity"] = costSeconds
+			}
 			if providerRequestID != "" {
 				updates["provider_request_id"] = providerRequestID
 			}
@@ -625,11 +641,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, dur
 		refund := int64(0)
 		supplement := int64(0)
 		if durationMs == nil {
-			var err error
-			durationMs, err = videoGenerationDurationMs(tx, order)
-			if err != nil {
-				return err
-			}
+			durationMs = chargeMs
 		}
 		// 音频始终按实测时长结算。视频有独立输出时长时按其重算，否则沿用下单预留。
 		if order.BillingMode == "per_second" && (order.Capability == "audio" || (order.Capability == "video" && durationMs != nil)) {
@@ -694,6 +706,9 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, dur
 		account := settlement.Account
 		now := time.Now()
 		orderUpdates := map[string]any{"status": model.BillingStatusSettled, "actual_amount_microcredits": order.AmountMicrocredits, "uncapped_amount_microcredits": order.AmountMicrocredits, "image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video, "settled_at": &now, "updated_at": now}
+		if costSeconds > 0 {
+			orderUpdates["cost_quantity"] = costSeconds
+		}
 		if providerRequestID != "" {
 			orderUpdates["provider_request_id"] = providerRequestID
 		}
@@ -787,7 +802,7 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 		}
 
 		actual := order.AmountMicrocredits
-		durationMs, err := videoGenerationDurationMs(tx, order)
+		durationMs, costSeconds, err := videoGenerationDuration(tx, order)
 		if err != nil {
 			return err
 		}
@@ -857,6 +872,8 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 		if durationMs != nil {
 			orderUpdates["quantity"] = quantity
 			orderUpdates["cost_quantity"] = costQuantity
+		} else if costSeconds > 0 {
+			orderUpdates["cost_quantity"] = costSeconds
 		}
 		if tokens.usage != nil {
 			tokens.apply(orderUpdates, priceRule)

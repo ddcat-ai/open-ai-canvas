@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"testing"
 
+	"gorm.io/gorm"
 	"yingce/backend/internal/model"
 )
 
-func TestUnifiedVideoQuoteAndTaskUseResolvedProviderGeneration(t *testing.T) {
+func newUnifiedVideoFixture(t *testing.T) (*Service, *gorm.DB, model.LogicalModel, model.LogicalModelRoute) {
+	t.Helper()
 	svc, db, _, channelModel, profile := newVideoTokenQuoteFixture(t)
 	const upstream = "doubao-seedance-2-5"
 	channelModel.ProviderModelKey = upstream
@@ -36,6 +38,11 @@ func TestUnifiedVideoQuoteAndTaskUseResolvedProviderGeneration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return svc, db, logical, route
+}
+
+func TestUnifiedVideoQuoteAndTaskUseResolvedProviderGeneration(t *testing.T) {
+	svc, db, logical, route := newUnifiedVideoFixture(t)
 	quote, err := svc.QuoteLogicalModel(testGroupUserID(svc), logical.ID, ModelRequestIntent{Capability: "video"})
 	if err != nil {
 		t.Fatal(err)
@@ -44,12 +51,12 @@ func TestUnifiedVideoQuoteAndTaskUseResolvedProviderGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if routed.PriceTier != nil || input["config"].(map[string]any)["providerModelKey"] != upstream {
+	if routed.PriceTier != nil || input["config"].(map[string]any)["providerModelKey"] != "doubao-seedance-2-5" {
 		t.Fatalf("unified route did not preserve its provider model: %#v", input)
 	}
 	order, err := svc.taskBillingOrder("quote-user", &model.Task{
 		ID: "aliased-video-task", Type: "canvas_video", LogicalModelID: logical.ID,
-		LogicalModelRevisionID: revision.ID, RouteID: route.ID, ChannelModelID: channelModel.ID,
+		LogicalModelRevisionID: logical.ActiveRevisionID, RouteID: route.ID, ChannelModelID: route.ChannelModelID,
 	}, input)
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +68,67 @@ func TestUnifiedVideoQuoteAndTaskUseResolvedProviderGeneration(t *testing.T) {
 		t.Fatalf("quote/task mismatch: quote=%#v order=%#v", quote, order)
 	}
 	assertVideoQuoteHasNoFinancialWrites(t, db)
+}
+
+func TestUnifiedVideoTokenQuoteAndSettlement(t *testing.T) {
+	s, db, logical, route := newUnifiedVideoFixture(t)
+	intent := ModelRequestIntent{Capability: "video", Inputs: map[string]int{"video": 1}, ReferenceVideoDurationsMs: []int64{5000}}
+	quote, err := s.QuoteLogicalModel("quote-user", logical.ID, intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := map[string]any{"mode": "video", "config": map[string]any{}, "referenceVideos": []any{map[string]any{"durationMs": 5000}}}
+	_, input, err = s.resolveTaskModelSelection("quote-user", input, logical.ID, "canvas_video", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := s.taskBillingOrder("quote-user", &model.Task{
+		ID: "task", Type: "canvas_video", LogicalModelID: logical.ID, LogicalModelRevisionID: logical.ActiveRevisionID, RouteID: route.ID, ChannelModelID: route.ChannelModelID,
+	}, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if quote.VideoTokenEstimate == nil || quote.VideoTokenEstimate.InputFormulaTokens <= 0 || quote.Quantity != order.Quantity || quote.AmountMicrocredits != order.AmountMicrocredits || order.AmountMicrocredits != order.Quantity*16 {
+		t.Fatalf("quote=%+v order=%+v", quote, order)
+	}
+	assertVideoQuoteHasNoFinancialWrites(t, db)
+	for _, tc := range []struct {
+		name, usage string
+		wantTokens  int64
+	}{
+		{"total", `{"total_tokens":400000}`, 400000},
+		{"detail", `{"input_video_tokens":200000,"output_video_tokens":200000}`, 400000},
+		{"partial", `{"input_video_tokens":100000,"total_tokens":400000}`, 400000},
+		{"zero output", `{"input_video_tokens":400000,"output_video_tokens":0}`, 400000},
+		{"output only", `{"output_video_tokens":200000}`, 200000 + quote.VideoTokenEstimate.InputFormulaTokens},
+		{"missing", `{}`, quote.VideoTokenEstimate.FormulaTokens},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, status := range []model.BillingStatus{model.BillingStatusRunning, model.BillingStatusRefunded} {
+				o := *order
+				o.Status = status
+				svc, db := videoSettlementFixture(t, o)
+				log := model.ApiCallLog{ID: "log", BillingOrderID: o.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
+				svc.EnrichAPICallLog(&log, []byte(`{"status":"succeeded","usage":`+tc.usage+`}`))
+				if err := db.Create(&log).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := svc.settleRecoveredBilling(&model.Task{BillingOrderID: o.ID}, "provider"); err != nil {
+					t.Fatal(err)
+				}
+				got, err := svc.repo.BillingOrder(o.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.ActualAmountMicrocredits != tc.wantTokens*16 || got.InputTokens+got.OutputTokens != tc.wantTokens {
+					t.Fatalf("status=%s charge=%d tokens=%d/%d want=%d", status, got.ActualAmountMicrocredits, got.InputTokens, got.OutputTokens, tc.wantTokens)
+				}
+			}
+		})
+	}
+	if quote.ReferenceVideo == nil || !quote.ReferenceVideo.Billed || quote.ReferenceVideo.ReferenceSeconds != 5 || !order.ReferenceVideoBilled || order.InputTokenPriceMicrocredits != order.OutputTokenPriceMicrocredits || order.VideoInputFormulaTokens != quote.VideoTokenEstimate.InputFormulaTokens {
+		t.Errorf("reference=%+v order input=%d price=%d", quote.ReferenceVideo, order.VideoInputFormulaTokens, order.InputTokenPriceMicrocredits)
+	}
 }
 
 func TestRoutedProviderSelectionFallsBackWithoutTierOverride(t *testing.T) {

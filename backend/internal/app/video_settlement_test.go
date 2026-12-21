@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"gorm.io/gorm"
@@ -33,26 +34,37 @@ func videoSettlementFixture(t *testing.T, order model.BillingOrder) (*Service, *
 }
 
 func TestVideoSecondsSettlementPaths(t *testing.T) {
-	for _, path := range []string{"normal", "restore", "manual"} {
+	for _, path := range []string{"normal", "restore", "manual", "unbilled-normal", "unbilled-restore", "unbilled-manual", "unbilled-missing"} {
 		t.Run(path, func(t *testing.T) {
 			order := model.BillingOrder{ID: "order", UserID: "user", TaskID: "task", Status: model.BillingStatusRunning,
 				Capability: "video", BillingMode: "per_second", MultiplierBasisPoints: 10_000, Quantity: 15, AmountMicrocredits: 990,
 				VideoInputSeconds: 10, VideoInputUnitPriceMicrocredits: 54, UnitPriceMicrocredits: 90, ReferenceVideoCount: 1, ReferenceVideoBilled: true}
 			order.CostPricing = model.CreditCostPricing{Configured: true, ReferenceVideoUnitPriceMicrocredits: 30, UnitPriceMicrocredits: 60}
 			order.CostBillingMode, order.CostQuantity, order.CostVideoInputSeconds = "per_second", 5, 10
-			if path == "restore" {
+			wantQuantity, wantCharge, wantRefund, wantCostSeconds := int64(14), int64(900), int64(90), int64(4)
+			if strings.HasPrefix(path, "unbilled-") {
+				order.ReferenceVideoBilled, order.VideoInputSeconds, order.VideoInputUnitPriceMicrocredits = false, 0, 0
+				order.Quantity, order.AmountMicrocredits = 5, 450
+				wantQuantity, wantCharge, wantRefund = 5, 450, 0
+			}
+			mode := strings.TrimPrefix(path, "unbilled-")
+			if mode == "restore" {
 				order.Status = model.BillingStatusRefunded
-			} else if path == "manual" {
+			} else if mode == "manual" {
 				order.Status = model.BillingStatusUncertain
 			}
 			s, db := videoSettlementFixture(t, order)
 			task := model.Task{ID: order.TaskID, UserID: order.UserID, BillingOrderID: order.ID, Type: "canvas_video", Status: model.TaskStatusSucceeded,
 				ResultJSON: `{"usage":{"output_video_duration":3.6,"duration":13.6}}`}
+			if mode == "missing" {
+				task.ResultJSON = `{"usage":{"duration":13.6}}`
+				wantCostSeconds = 5
+			}
 			if err := db.Create(&task).Error; err != nil {
 				t.Fatal(err)
 			}
 			var err error
-			switch path {
+			switch mode {
 			case "manual":
 				_, err = s.resolveBillingOrder(&model.User{ID: "admin"}, order.ID, "settle", "核对视频")
 			case "restore":
@@ -79,8 +91,17 @@ func TestVideoSecondsSettlementPaths(t *testing.T) {
 				t.Fatal(err)
 			}
 			cost, err := billingCreditCost(*got)
-			if err != nil || cost == nil || *cost != 540 || got.CostQuantity != 4 || got.Quantity != 14 || got.ActualAmountMicrocredits != 900 || got.RefundedAmountMicrocredits != 90 || account.AvailableMicrocredits != 20_000_000-900 || account.ReservedMicrocredits != 0 {
-				t.Fatalf("charged=%d quantity=%d cost quantity=%d balance=%d cost=%v err=%v", got.ActualAmountMicrocredits, got.Quantity, got.CostQuantity, account.AvailableMicrocredits, cost, err)
+			if err != nil || cost == nil {
+				t.Fatalf("cost unavailable: %v", err)
+			}
+			wantCost := 300 + wantCostSeconds*60
+			var totals AnalyticsFinance
+			totals.add(analyticsFinancialRecord{Revenue: got.ActualAmountMicrocredits, Cost: cost})
+			if *cost != wantCost || got.CostQuantity != wantCostSeconds || totals.ProfitMicrocredits == nil || *totals.ProfitMicrocredits != wantCharge-wantCost {
+				t.Fatalf("cost=%d quantity=%d, want cost=%d quantity=%d", *cost, got.CostQuantity, wantCost, wantCostSeconds)
+			}
+			if got.Quantity != wantQuantity || got.ActualAmountMicrocredits != wantCharge || got.RefundedAmountMicrocredits != wantRefund || account.AvailableMicrocredits != 20_000_000-wantCharge || account.ReservedMicrocredits != 0 {
+				t.Fatalf("charged=%d quantity=%d balance=%d", got.ActualAmountMicrocredits, got.Quantity, account.AvailableMicrocredits)
 			}
 		})
 	}
@@ -95,6 +116,21 @@ func TestVideoUsageSettlementFromResponse(t *testing.T) {
 		{"zero input", `{"input_video_tokens":0,"output_video_tokens":100,"total_tokens":100}`, 0, 100, "provider"},
 		{"zero output", `{"input_video_tokens":100,"output_video_tokens":0,"total_tokens":100}`, 100, 0, "provider"},
 		{"zero detail", `{"input_video_tokens":0,"output_video_tokens":0}`, 0, 0, "provider"},
+		{"zero input with total", `{"input_video_tokens":0,"total_tokens":100}`, 0, 100, "provider"},
+		{"zero output with total", `{"output_video_tokens":0,"total_tokens":100}`, 100, 0, "provider"},
+		{"all input with total", `{"input_video_tokens":100,"total_tokens":100}`, 100, 0, "provider"},
+		{"all output with total", `{"output_video_tokens":100,"total_tokens":100}`, 0, 100, "provider"},
+		{"input with total", `{"input_video_tokens":35,"total_tokens":100}`, 35, 65, "provider"},
+		{"output with total", `{"output_video_tokens":35,"total_tokens":100}`, 65, 35, "provider"},
+		{"ark input with completion", `{"input_video_tokens":35,"completion_tokens":100,"total_tokens":110}`, 35, 65, "provider"},
+		{"ark output with completion", `{"output_video_tokens":35,"completion_tokens":100}`, 65, 35, "provider"},
+		{"explicit input with generic output", `{"input_video_tokens":35,"output_tokens":100}`, 35, 100, "provider"},
+		{"input exceeds total", `{"input_video_tokens":110,"total_tokens":100}`, 50, 50, "video_formula"},
+		{"output exceeds total", `{"output_video_tokens":110,"total_tokens":100}`, 50, 50, "video_formula"},
+		{"invalid partial", `{"input_video_tokens":-1,"total_tokens":100}`, 50, 50, "video_formula"},
+		{"invalid total", `{"input_video_tokens":0,"total_tokens":100.1}`, 50, 50, "video_formula"},
+		{"ark invalid completion", `{"input_video_tokens":0,"completion_tokens":-1,"total_tokens":100}`, 50, 50, "video_formula"},
+		{"generic output with text", `{"input_tokens":900,"output_tokens":100,"total_tokens":1000}`, 50, 100, "video_output"},
 		{"output only", `{"output_tokens":100,"input_tokens":900}`, 50, 100, "video_output"},
 		{"video output only", `{"output_video_tokens":100}`, 50, 100, "video_output"},
 		{"generic completion", `{"completion_tokens":100}`, 50, 100, "video_output"},
@@ -112,7 +148,7 @@ func TestVideoUsageSettlementFromResponse(t *testing.T) {
 				t.Fatal(err)
 			}
 			poll := model.ApiCallLog{TaskID: log.TaskID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded}
-			if tc.name == "ark completion" {
+			if strings.HasPrefix(tc.name, "ark ") {
 				poll.Path = "/api/v3/contents/generations/tasks/task"
 			}
 			s.EnrichAPICallLog(&poll, []byte(`{"status":"succeeded","usage":`+tc.usage+`}`))
@@ -196,5 +232,43 @@ func TestVideoSecondsSettlementRestoreLimit(t *testing.T) {
 	var count int64
 	if err := db.Model(&model.CreditLedgerEntry{}).Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("ledger count=%d err=%v", count, err)
+	}
+}
+
+func TestUnifiedVideoTokenRouteSwitchKeepsSalesAndUsesDeliveredCost(t *testing.T) {
+	order := model.BillingOrder{ID: "order", UserID: "user", TaskID: "task", Status: model.BillingStatusRunning,
+		Capability: "video", BillingMode: "token", AmountMicrocredits: 1100, MultiplierBasisPoints: 10_000,
+		VideoFormulaTokens: 100, VideoInputFormulaTokens: 50, ReferenceVideoCount: 1, ReferenceVideoBilled: true,
+		InputTokenPriceMicrocredits: 10_000_000, OutputTokenPriceMicrocredits: 10_000_000}
+	s, db := videoSettlementFixture(t, order)
+	if err := db.AutoMigrate(&model.TaskResourceReference{}); err != nil {
+		t.Fatal(err)
+	}
+	task := model.Task{ID: order.TaskID, UserID: order.UserID, BillingOrderID: order.ID, Type: "canvas_video", Status: model.TaskStatusRunning, RouteID: "old"}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	cost := model.BillingCostSnapshot{CostBillingMode: "per_second", CostQuantity: 5, CostVideoInputSeconds: 10, CostPricing: model.CreditCostPricing{Configured: true, ReferenceVideoUnitPriceMicrocredits: 30, UnitPriceMicrocredits: 60}}
+	if err := s.repo.SwitchTaskLogicalRoute(task.ID, task.RouteID, "new", "{}", order.ID, "channel", "model", nil, cost, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&task).Updates(map[string]any{"status": model.TaskStatusSucceeded, "result_json": `{"usage":{"output_video_duration":4}}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	log := model.ApiCallLog{ID: "log", ChannelID: "channel", BillingOrderID: order.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
+	s.EnrichAPICallLog(&log, []byte(`{"status":"succeeded","usage":{"total_tokens":100,"input_video_tokens":25}}`))
+	if err := db.Create(&log).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SettleBilling(order.ID, "provider"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.repo.BillingOrder(order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	amount, err := billingCreditCost(*got)
+	if err != nil || amount == nil || *amount != 540 || got.CostQuantity != 4 || got.ActualAmountMicrocredits != 1000 || got.InputTokens != 25 || got.OutputTokens != 75 || got.RefundedAmountMicrocredits != 100 {
+		t.Fatalf("cost=%v err=%v cost seconds=%d charge=%d tokens=%d/%d", amount, err, got.CostQuantity, got.ActualAmountMicrocredits, got.InputTokens, got.OutputTokens)
 	}
 }

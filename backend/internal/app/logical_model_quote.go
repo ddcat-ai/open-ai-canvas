@@ -238,6 +238,15 @@ func (s *Service) QuoteLogicalModel(userID string, logicalModelID string, intent
 	if amount < 0 {
 		return nil, BadAuthRequest("当前模型尚未配置有效的用户价格")
 	}
+	if capability == "video" && routed.LogicalModel.BillingMode == "token" {
+		order := &model.BillingOrder{
+			Capability: capability, BillingMode: routed.LogicalModel.BillingMode,
+			Quantity: quantity, AmountMicrocredits: amount,
+			OutputTokenPriceMicrocredits: routed.LogicalModel.OutputPriceMicrocredits,
+		}
+		snapshotUnifiedVideoTokens(order, tokenEstimate)
+		return quoteFromOrder(routed.LogicalModel.ID, order, tokenEstimate), nil
+	}
 	quote := &LogicalModelQuote{
 		LogicalModelID:     routed.LogicalModel.ID,
 		BillingMode:        routed.LogicalModel.BillingMode,
@@ -252,9 +261,6 @@ func (s *Service) QuoteLogicalModel(userID string, logicalModelID string, intent
 		}
 		quote.Estimated = true
 		quote.ImageUsage = &ImageQuote{InputImages: imageInputs, MaxOutputImages: imageOutputs}
-	}
-	if quote.Estimated && capability == "video" {
-		quote.VideoTokenEstimate = tokenEstimate.Video
 	}
 	return quote, nil
 }
