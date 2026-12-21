@@ -59,7 +59,7 @@ const pendingCanvasMutations = new Map<string, PendingCanvasMutation>();
 const pendingCanvasMutationKey = "yingce:canvas-mutation-journal";
 const confirmedCanvasBaselineKey = "yingce:canvas-confirmed-baselines";
 const unbasedProjects = new Set<string>();
-let syncFirstQueuedAt = 0;
+let syncDeadline = 0;
 let pendingJournalScope = "";
 let pendingJournalLoaded = false;
 let incrementalSession = false;
@@ -805,6 +805,17 @@ export async function syncRemoteUserData(userId?: string | null) {
     });
 }
 
+function hasNewVideoBindingOrResult(previous: CanvasProject | undefined, current: CanvasProject) {
+    if (previous?.nodes === current.nodes) return false;
+    const before = new Map(previous?.nodes.filter((node) => node.type === "video").map((node) => [node.id, node.metadata]));
+    return current.nodes.some((node) => {
+        if (node.type !== "video" || !node.metadata) return false;
+        const old = before.get(node.id);
+        const { taskId, storageKey } = node.metadata;
+        return Boolean((taskId && taskId !== old?.taskId) || (storageKey !== old?.storageKey && resourceIdFromStorageKey(storageKey)));
+    });
+}
+
 export function installRemoteUserDataAutoSync() {
     if (subscriptionsInstalled) return;
     subscriptionsInstalled = true;
@@ -820,11 +831,12 @@ export function installRemoteUserDataAutoSync() {
         // Viewport writes are local persistence only. They must never enqueue a
         // cloud sync, even while the local persistence queue is being flushed.
         if (!changed.length) return;
-        if (remoteUserDataPhase === "ready") {
-            for (const project of changed) {
-                if (sameCanvasContent(acknowledgedProjects.get(project.id), project)) continue;
-                useSyncProgressStore.getState().setProjectProgress(project.id, { phase: "pending", message: "有修改等待保存" });
-            }
+        if (remoteUserDataPhase !== "ready") return;
+        for (const project of changed) {
+            if (sameCanvasContent(acknowledgedProjects.get(project.id), project)) continue;
+            // 新任务和成片是重开画布时的定位依据。排到下一轮就提交，后续拖动不能推迟这次保存。
+            if (hasNewVideoBindingOrResult(before.get(project.id), project)) syncDeadline = Date.now();
+            useSyncProgressStore.getState().setProjectProgress(project.id, { phase: "pending", message: "有修改等待保存" });
         }
         scheduleRemoteUserDataSync();
     });
@@ -850,7 +862,7 @@ export function resetRemoteUserDataSync() {
     acknowledgedAssets.clear();
     acknowledgedProjects.clear();
     unbasedProjects.clear();
-    syncFirstQueuedAt = 0;
+    syncDeadline = 0;
     pendingCanvasMutations.clear();
     pendingJournalScope = "";
     pendingJournalLoaded = false;
@@ -915,14 +927,14 @@ export function scheduleRemoteUserDataSync() {
     }
     autoSyncQueued = false;
     if (syncTimer) window.clearTimeout(syncTimer);
-    if (!syncFirstQueuedAt) syncFirstQueuedAt = Date.now();
+    if (!syncDeadline) syncDeadline = Date.now() + 5000;
     syncTimer = window.setTimeout(
         () => {
             syncTimer = null;
-            syncFirstQueuedAt = 0;
+            syncDeadline = 0;
             void saveRemoteUserDataNow().catch((error) => console.warn("云端自动同步失败", error));
         },
-        Math.min(1200, Math.max(0, 5000 - (Date.now() - syncFirstQueuedAt))),
+        Math.min(1200, Math.max(0, syncDeadline - Date.now())),
     );
 }
 

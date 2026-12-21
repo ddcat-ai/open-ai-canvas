@@ -5,7 +5,7 @@ import { normalizeAudioFormatForConfig, normalizeAudioVoiceForConfig } from "@/l
 import { imageParameterRequest } from "@/lib/image-parameters";
 import { getMediaBlob } from "@/services/file-storage";
 import { getImageBlob } from "@/services/image-storage";
-import { resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
+import { resourceFileUrl, resourceIdFromFileUrl, resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { createGenerationTask, waitForGenerationTask, type GenerationTask, type CreateTaskInput } from "@/services/api/task-center";
 import { modelCapabilityConfigFor, referenceMediaLimitError } from "@/lib/model-capabilities";
 import { grokImagePromptLimitError } from "@/lib/grok-image-prompt-limit";
@@ -563,8 +563,19 @@ function omittedImageQuality(value: string | undefined) {
 
 export function parseBackendGenerationResult(task: GenerationTask): BackendGenerationResult {
     if (!task.resultJson) throw new Error("后端任务没有返回结果");
-    const result = JSON.parse(task.resultJson) as BackendGenerationResult & { text?: unknown };
+    const result = JSON.parse(task.resultJson) as BackendGenerationResult & { text?: unknown; video?: { resourceId?: unknown; url?: unknown } };
     if (!result || typeof result !== "object") throw new Error("后端任务结果格式错误");
+    const video = result.video;
+    if (video) {
+        // 与任务历史的成片选择一致。持久文件地址优先，只有资源 ID 时也必须走带鉴权的资源读取。
+        const id = typeof video.resourceId === "string" ? video.resourceId.trim() : "";
+        const resourceId = resourceIdFromFileUrl(video.dataUrl) || resourceIdFromFileUrl(video.url) || (/^[\w-]{1,80}$/.test(id) ? id : "");
+        if (resourceId) {
+            result.video = { ...video, dataUrl: resourceFileUrl(resourceId), storageKey: resourceStorageKey(resourceId) };
+        } else if (!(typeof video.storageKey === "string" && video.storageKey.trim()) && !(typeof video.dataUrl === "string" && video.dataUrl.trim())) {
+            throw new Error("后端任务没有返回视频");
+        }
+    }
     return { ...result, text: normalizeBackendText(result.text) };
 }
 

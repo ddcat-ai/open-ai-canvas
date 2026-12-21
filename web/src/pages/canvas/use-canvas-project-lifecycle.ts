@@ -108,6 +108,7 @@ export function useCanvasProjectLifecycle({
     const [addedSkills, setAddedSkills] = useState<Skill[]>([]);
     const [loadError, setLoadError] = useState("");
     const [loadAttempt, setLoadAttempt] = useState(0);
+    const [recoveryProjectId, setRecoveryProjectId] = useState("");
     const [agentFocus, setAgentFocus] = useState<{ projectId: string; focus: AgentCanvasFocus } | null>(null);
     const viewportSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -220,9 +221,6 @@ export function useCanvasProjectLifecycle({
                 });
         };
         void load()
-            .then(() => {
-                if (cancelled) return;
-            })
             .catch((error) => {
                 if (cancelled) return;
                 useSyncProgressStore.getState().setProjectProgress(projectId, {
@@ -234,6 +232,10 @@ export function useCanvasProjectLifecycle({
                 // Do not cover it with the cold-start error screen.
                 if (editorReadyRef.current) setLoadError("");
                 else setLoadError(error instanceof Error ? error.message : translate("canvasPage.lifecycle.loadFailed"));
+            })
+            .finally(() => {
+                // 缓存可以先显示。任务恢复只扫描一次，须等云端节点合并完成，加载失败时仍可恢复本地任务。
+                if (!cancelled && editorReadyRef.current) setRecoveryProjectId(projectId);
             });
         return () => {
             cancelled = true;
@@ -533,6 +535,7 @@ export function useCanvasProjectLifecycle({
 
     return {
         loadError,
+        readyForTaskRecovery: projectLoaded && recoveryProjectId === projectId,
         retryLoad: () => setLoadAttempt((attempt) => attempt + 1),
         addedSkills: canUseSkills ? addedSkills : [],
         agentFocus: agentFocus?.projectId === projectId ? agentFocus.focus : null,

@@ -3,6 +3,7 @@ import { canvasVideoAssetPreviewUrl } from "@/lib/canvas/canvas-media-preview";
 import { readImageMeta } from "@/lib/image-utils";
 import { parseAssetStorageDocumentRecovering } from "@/lib/asset-storage-revision";
 import { parseBackendGenerationResult, type BackendGenerationResult } from "@/services/api/generation-task";
+import { resourceIdFromFileUrl, resourceStorageKey } from "@/services/api/resources";
 import { ApiError } from "@/services/api/request";
 import { linkProjectAsset, moveProjectAsset, updateProjectAssetCategory } from "@/services/api/projects";
 import type { GenerationTask, GenerationTaskOutput } from "@/services/api/task-center";
@@ -353,7 +354,9 @@ async function syncAssetToProject(assetId: string, domainProjectId: string, cate
 function generationTaskResult(task: GenerationTask): BackendGenerationResult {
     if (task.resultJson) return parseBackendGenerationResult(task);
     if (!task.previewUrl) return {};
-    return task.previewKind === "video" ? { mode: "video", video: { dataUrl: task.previewUrl } } : { mode: "image", images: [{ dataUrl: task.previewUrl }] };
+    if (task.previewKind !== "video") return { mode: "image", images: [{ dataUrl: task.previewUrl }] };
+    const id = resourceIdFromFileUrl(task.previewUrl);
+    return { mode: "video", video: { dataUrl: task.previewUrl, storageKey: id ? resourceStorageKey(id) : undefined } };
 }
 
 export function projectGenerationTaskResult(task: GenerationTask, result?: BackendGenerationResult): GenerationTask {
