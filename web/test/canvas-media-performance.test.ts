@@ -227,7 +227,7 @@ describe("video canvas controls", () => {
         expect(videoPlayerSource).not.toContain("volumeSlider as HTMLElement & { disabled?: boolean }");
         expect(videoPlayerSource).toContain('volumeSlider.setAttribute("aria-disabled", String(noAudio))');
         expect(videoPlayerSource).toContain('event.target.closest(".vds-volume,.vds-mute-button,.vds-volume-slider")');
-        expect(videoPlayerSource).toContain("onKeyDown={stopCanvasControlInteraction}");
+        expect(videoPlayerSource).toContain("stopCanvasControlInteraction(event);");
         expect(videoPlayerSource).not.toContain("onPointerDownCapture={stopCanvasControlInteraction}");
         expect(videoPlayerSource).not.toContain("onMouseDownCapture={stopCanvasControlInteraction}");
         expect(videoPlayerSource).not.toContain("onClickCapture={stopCanvasControlClick}");
