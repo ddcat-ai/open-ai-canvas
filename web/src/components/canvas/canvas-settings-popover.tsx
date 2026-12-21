@@ -51,7 +51,7 @@ export function CanvasSettingsPopover({ label, summary, children, placement = "t
                     data-canvas-wheel-scroll
                     className="canvas-image-settings-popover overflow-y-auto overscroll-contain"
                     // 100px 已覆盖外层上下间距与容器内边距（共 48px），整体始终落在视口内。
-                    style={{ width: `min(${width}px, calc(100vw - 48px))`, maxHeight: "min(560px, calc(100dvh - 100px))" }}
+                    style={{ width: `min(${width}px, calc(100vw - 48px))`, maxHeight: "min(360px, calc(100dvh - 100px))" }}
                     onPointerDown={(event) => event.stopPropagation()}
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={(event) => event.stopPropagation()}

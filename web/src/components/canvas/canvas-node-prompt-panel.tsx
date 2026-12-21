@@ -176,7 +176,7 @@ export function CanvasNodePromptPanel({
     const [layerAssignmentsOpen, setLayerAssignmentsOpen] = useState(false);
     const [expandedModalSize, setExpandedModalSize] = useState<{ width: number; height: number } | null>(null);
     const expandedModalRef = useRef<HTMLDivElement>(null);
-    const [promptContentHeight, setPromptContentHeight] = useState(() => estimatePromptContentHeight(savedPrompt, false, fontSize));
+    const [, setPromptContentHeight] = useState(() => estimatePromptContentHeight(savedPrompt, false, fontSize));
     const [expandedPromptContentHeight, setExpandedPromptContentHeight] = useState(() => estimatePromptContentHeight(savedPrompt, true, fontSize));
     const [manualPromptHeight, setManualPromptHeight] = useState<number | null>(null);
     const [promptOptimizerOpen, setPromptOptimizerOpen] = useState(false);
@@ -302,7 +302,8 @@ export function CanvasNodePromptPanel({
     const promptBounds = promptEditorBounds(false, hasShelf, fontSize);
     const expandedPromptBounds = promptEditorBounds(true, hasShelf, fontSize);
     const shelfHeight = hasShelf ? PROMPT_REFERENCE_SHELF_HEIGHT : 0;
-    const composerHeight = clampPromptHeight(manualPromptHeight ?? promptContentHeight + shelfHeight, promptBounds);
+    const uniformPromptHeight = Math.ceil(fontSize * 1.6) * 4 + PROMPT_EDITOR_VERTICAL_PADDING + shelfHeight;
+    const composerHeight = clampPromptHeight(manualPromptHeight ?? uniformPromptHeight, promptBounds);
     const expandedComposerHeight = clampPromptHeight(expandedPromptContentHeight + shelfHeight, expandedPromptBounds);
     const measureExpandedModalSize = () => {
         const rect = expandedModalRef.current?.getBoundingClientRect();
@@ -955,7 +956,7 @@ export function CanvasNodePromptPanel({
                 {renderLayeredLayerAssignments(expanded)}
                 {!expanded && <PromptResizeHandle height={height} min={bounds.min} max={bounds.max} onResize={setManualPromptHeight} />}
                 {videoMode === "frames" && (
-                    <div className="canvas-node-composer-parameters shrink-0">
+                    <div className="canvas-node-composer-parameters thin-scrollbar max-h-[200px] shrink-0 overflow-y-auto" data-canvas-no-zoom data-canvas-wheel-scroll>
                         <CanvasVideoPromptTools metadata={node.metadata} frameOptions={videoFrameOptions} singleFrame={singleFrame} disabled={Boolean(node.metadata?.locked) || isRunning} onMetadataChange={(patch) => onConfigChange(node.id, patch)} />
                     </div>
                 )}
