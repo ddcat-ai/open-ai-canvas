@@ -197,7 +197,7 @@ export function PriceTierFields({
                                 <ImageUsagePriceFields index={index} form={form} unit={priceUnit} />
                             ) : billingMode === "token" ? (
                                 isVideo ? (
-                                    <Form.Item className="admin-price-tier-unit-price mb-0" name={[index, "outputTokenPrice"]} label={`${priceUnit} / 百万视频 Token`} rules={[{ required: requirePrice, message: "请输入视频 Token 价格" }]}>
+                                    <Form.Item className="admin-price-tier-unit-price mb-0" name={[index, "outputTokenPrice"]} label={`输出 ${priceUnit} / 百万视频 Token`} rules={[{ required: requirePrice, message: "请输入视频 Token 价格" }]}>
                                         <InputNumber className="w-full" min={0} max={1_000_000} precision={6} step={0.1} />
                                     </Form.Item>
                                 ) : (
@@ -226,7 +226,7 @@ export function PriceTierFields({
                                 <Form.Item
                                     className="admin-price-tier-unit-price mb-0"
                                     name={[index, "unitPrice"]}
-                                    label={billingMode === "per_second" ? `每秒售价（${priceUnit}）` : `每次售价（${priceUnit}）`}
+                                    label={billingMode === "per_second" ? `${isVideo ? "输出" : ""}每秒售价（${priceUnit}）` : `每次售价（${priceUnit}）`}
                                     rules={[{ required: requirePrice, message: "请输入售价" }]}
                                 >
                                     <InputNumber className="w-full" min={0} max={1_000_000} precision={6} step={0.1} />
@@ -238,9 +238,9 @@ export function PriceTierFields({
                                 <Form.Item
                                     className="admin-price-tier-unit-price mb-0"
                                     name={[index, billingMode === "token" ? "referenceVideoOutputTokenPrice" : "referenceVideoUnitPrice"]}
-                                    label={billingMode === "token" ? `带参考视频 ${priceUnit} / 百万视频 Token` : `带参考视频每秒售价（${priceUnit}）`}
-                                    tooltip={billingMode === "token" ? "挂参考视频的请求按含参考视频时长的 Token 用量乘以此价格；不挂参考视频仍用上方价格。" : "挂参考视频的请求按（生成秒数 + 后端实测参考视频秒数）乘以此价格；不挂参考视频仍用上方价格。"}
-                                    rules={[{ required: requirePrice, message: "请输入带参考视频的价格" }]}
+                                    label={billingMode === "token" ? `参考视频输入 ${priceUnit} / 百万视频 Token` : `参考视频输入每秒售价（${priceUnit}）`}
+                                    tooltip={billingMode === "token" ? "输入和输出分别按百万 Token 计价。填 0 表示输入免费。" : "后端实测参考视频总时长并向上取整，输入与输出分别按秒计价。填 0 表示输入免费。"}
+                                    rules={[{ required: requirePrice, message: "请输入参考视频输入价" }]}
                                 >
                                     <InputNumber className="w-full" min={0} max={1_000_000} precision={6} step={0.1} />
                                 </Form.Item>
@@ -250,12 +250,12 @@ export function PriceTierFields({
                             <div className="admin-price-tier-helper" role="note">
                                 <strong>视频 Token 计费</strong>
                                 <span>
-                                    {referenceVideoBilling ? "估算：宽 × 高 × 24 帧/秒 ×（输出时长 + 参考视频时长）÷ 1024；挂参考视频时按带参考视频价格计费。" : "估算：宽 × 高 × 24 帧/秒 × 输出时长 ÷ 1024；参考视频不计费。"}
+                                    {referenceVideoBilling ? "输入和输出分别按宽 × 高 × 24 帧/秒 × 时长 ÷ 1024 估算。上游仅返回总量时，按两者的估算占比分摊。" : "估算：宽 × 高 × 24 帧/秒 × 输出时长 ÷ 1024；参考视频不计费。"}
                                     优先按上游有效用量结算，无用量时使用公式，授权预留 10% 会在结算后补扣或退回。
                                 </span>
                             </div>
                         ) : null}
-                        <CreditCostFields index={index} form={form} billingMode={billingMode} isVideo={isVideo} referenceVideoBilling={referenceVideoBilling} />
+                        <CreditCostFields index={index} form={form} billingMode={billingMode} isVideo={isVideo} />
                     </section>
                 </div>
                 {staleTierUpstream ? (

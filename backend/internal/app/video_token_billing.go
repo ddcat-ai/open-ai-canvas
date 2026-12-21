@@ -10,6 +10,7 @@ import (
 // VideoTokenEstimate separates the provider's pixel-frame estimate from our
 // reservation margin. The formula snapshot can settle videos without provider usage.
 type VideoTokenEstimate struct {
+	InputFormulaTokens         int64   `json:"inputFormulaTokens,omitempty"`
 	FormulaTokens              int64   `json:"formulaTokens"`
 	ReservedTokens             int64   `json:"reservedTokens"`
 	OutputWidth                int64   `json:"outputWidth"`
@@ -62,8 +63,12 @@ func estimateArkVideoTokenUsage(input map[string]any) (*VideoTokenEstimate, erro
 	if err != nil {
 		return nil, err
 	}
+	return estimateVideoTokensForDuration(dimensions, dimensionsEstimated, seconds, referenceMillis, durationEstimated)
+}
+
+func estimateVideoTokensForDuration(dimensions videoDimensions, dimensionsEstimated bool, seconds, referenceMillis int64, durationEstimated bool) (*VideoTokenEstimate, error) {
 	const fps, margin = int64(24), int64(10)
-	if dimensions.width > math.MaxInt64/dimensions.height/fps {
+	if dimensions.width <= 0 || dimensions.height <= 0 || referenceMillis < 0 || seconds <= 0 || dimensions.width > math.MaxInt64/dimensions.height/fps {
 		return nil, BadAuthRequest("视频尺寸超出 Token 计算范围")
 	}
 	pixels := dimensions.width * dimensions.height
@@ -81,7 +86,8 @@ func estimateArkVideoTokenUsage(input map[string]any) (*VideoTokenEstimate, erro
 		return nil, BadAuthRequest("视频 Token 预授权用量超出支持范围")
 	}
 	return &VideoTokenEstimate{
-		FormulaTokens: formulaTokens, ReservedTokens: (formulaTokens*(100+margin) + 99) / 100,
+		InputFormulaTokens: formulaTokens - (seconds*1000*pixels*fps+1_023_999)/1_024_000,
+		FormulaTokens:      formulaTokens, ReservedTokens: (formulaTokens*(100+margin) + 99) / 100,
 		OutputWidth: dimensions.width, OutputHeight: dimensions.height, FramesPerSecond: fps,
 		OutputSeconds: seconds, ReferenceSeconds: float64(referenceMillis) / 1000,
 		ReferenceDurationEstimated: durationEstimated, DimensionsEstimated: dimensionsEstimated,

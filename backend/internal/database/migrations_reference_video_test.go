@@ -74,3 +74,28 @@ func TestMigrateReferenceVideoBillingKeepsExistingTokenVideoCharges(t *testing.T
 		}
 	}
 }
+
+func TestMigrateVideoInputPricingPreservesOldOrder(t *testing.T) {
+	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-video-input-pricing?mode=memory&cache=shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("CREATE TABLE billing_orders (id TEXT PRIMARY KEY, quantity INTEGER, unit_price_microcredits INTEGER, reference_video_billed BOOLEAN)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO billing_orders VALUES ('old', 15, 54, true)").Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := migrateVideoInputPricing(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var order model.BillingOrder
+	if err := db.First(&order, "id = ?", "old").Error; err != nil {
+		t.Fatal(err)
+	}
+	if order.VideoInputSeconds != 0 || order.VideoInputFormulaTokens != 0 || order.CostVideoInputSeconds != 0 || order.CostVideoInputFormulaTokens != 0 || order.Quantity != 15 || order.UnitPriceMicrocredits != 54 || !order.ReferenceVideoBilled {
+		t.Fatalf("changed old order: %+v", order)
+	}
+}

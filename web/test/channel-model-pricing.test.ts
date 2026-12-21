@@ -65,7 +65,7 @@ test("reference video sales participate in markup, manual edits and final valida
         rows[1]!.sale = "4.5";
         expect(modelRepricePayload([input], rows)[0]!.priceTiers[0]!.prices[referenceKey]).toBe(4_500_000);
         rows[1]!.sale = "0";
-        expect(() => modelRepricePayload([input], rows)).toThrow("参考视频");
+        expect(modelRepricePayload([input], rows)[0]!.priceTiers[0]!.prices[referenceKey]).toBe(0);
         rows[0]!.sale = "0";
         expect(modelRepricePayload([input], rows)[0]!.priceTiers[0]!.prices).toEqual({ [baseKey]: 0, [referenceKey]: 0 });
         expect(modelRepriceRows([{ ...input, referenceVideoBilling: false }])).toHaveLength(1);

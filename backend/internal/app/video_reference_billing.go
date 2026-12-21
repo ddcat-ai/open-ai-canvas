@@ -15,7 +15,7 @@ import (
 const referenceVideoQuoteFallbackMillis int64 = 15_000
 
 // referenceVideoUsage 描述一次视频请求挂载的参考视频。RecordedMillis 来自任务输入中资源库
-// 记录的 durationMs（客户端上传时提供），只用于报价预估和账单展示；按秒计费必须调用 Measure。
+// 记录的 durationMs（客户端上传时提供）。按秒计费和差异化视频 Token 分摊都要由后端实测。
 type referenceVideoUsage struct {
 	Count          int
 	RecordedMillis int64
@@ -86,7 +86,7 @@ func (s *Service) measureReferenceVideoMillis(userID string, raw any) (int64, er
 		media, _ := rawReference.(map[string]any)
 		resourceID := referenceVideoResourceID(media)
 		if resourceID == "" {
-			return 0, BadAuthRequest(fmt.Sprintf("第 %d 个参考视频未保存到资源库，无法测量时长，暂不能按秒计费提交", index+1))
+			return 0, BadAuthRequest(fmt.Sprintf("第 %d 个参考视频未保存到资源库，无法测量时长，暂不能按参考视频时长计费", index+1))
 		}
 		resource, err := s.repo.ResourceForUser(userID, resourceID)
 		if err != nil || resource == nil || resource.Status != model.ResourceStatusReady {
@@ -130,6 +130,7 @@ func videoTokenEstimateWithoutReferences(estimate *VideoTokenEstimate) *VideoTok
 	pixels := result.OutputWidth * result.OutputHeight
 	result.FormulaTokens = (result.OutputSeconds*1000*pixels*result.FramesPerSecond + 1_023_999) / 1_024_000
 	result.ReservedTokens = (result.FormulaTokens*(100+result.ReservationMarginPercent) + 99) / 100
+	result.InputFormulaTokens = 0
 	result.ReferenceSeconds = 0
 	result.ReferenceDurationEstimated = false
 	return &result
@@ -138,29 +139,39 @@ func videoTokenEstimateWithoutReferences(estimate *VideoTokenEstimate) *VideoTok
 // referenceVideoBillingEstimate 把模型的参考视频计费开关应用到视频 Token 估算上，
 // 账单和报价共用，保证两边口径一致。
 func referenceVideoBillingEstimate(item *model.ChannelModel, capability string, estimate tokenBillingEstimate) tokenBillingEstimate {
-	if capability != "video" || item == nil || item.ReferenceVideoBilling || estimate.Video == nil {
+	if capability != "video" || item == nil || estimate.Video == nil {
 		return estimate
 	}
-	estimate.Video = videoTokenEstimateWithoutReferences(estimate.Video)
-	estimate.OutputTokens = estimate.Video.ReservedTokens
+	output := videoTokenEstimateWithoutReferences(estimate.Video)
+	if item.ReferenceVideoBilling && estimate.ReferenceVideos.Count > 0 {
+		// 从合计扣除纯输出用量，保留原本的向上取整与 10% 预留总数。
+		estimate.InputTokens = estimate.Video.ReservedTokens - output.ReservedTokens
+	} else {
+		estimate.Video = output
+	}
+	estimate.OutputTokens = output.ReservedTokens
 	return estimate
 }
 
-// referenceVideoPricedTier 返回带参考视频请求实际使用的价格档副本。带参考视频价格为 0 而基础价格不为 0
-// 时视为未配置，拒绝下单，避免开关开启后挂参考视频反而免费。
-func referenceVideoPricedTier(tier *model.ChannelModelPriceTier) (*model.ChannelModelPriceTier, error) {
-	priced := *tier
-	switch tier.BillingMode {
-	case "per_second":
-		if tier.ReferenceVideoUnitPriceMicrocredits == 0 && tier.UnitPriceMicrocredits > 0 {
-			return nil, BadAuthRequest("当前模型尚未配置带参考视频的价格，请联系管理员")
-		}
-		priced.UnitPriceMicrocredits = tier.ReferenceVideoUnitPriceMicrocredits
-	case "token":
-		if tier.ReferenceVideoOutputTokenPriceMicrocredits == 0 && tier.OutputTokenPriceMicrocredits > 0 {
-			return nil, BadAuthRequest("当前模型尚未配置带参考视频的价格，请联系管理员")
-		}
-		priced.OutputTokenPriceMicrocredits = tier.ReferenceVideoOutputTokenPriceMicrocredits
+// 有差价时参考时长会改变上游总 Token 的分配，不能依赖客户端提供的时长。
+func measureSplitVideoTokens(estimate tokenBillingEstimate) (tokenBillingEstimate, error) {
+	detail := estimate.Video
+	if detail == nil || estimate.ReferenceVideos.Measure == nil {
+		return estimate, estimate.Err
 	}
-	return &priced, nil
+	millis, err := estimate.ReferenceVideos.Measure()
+	if err != nil {
+		return estimate, err
+	}
+	if millis <= 0 {
+		return estimate, BadAuthRequest("参考视频时长无效")
+	}
+	estimate.Video, err = estimateVideoTokensForDuration(videoDimensions{detail.OutputWidth, detail.OutputHeight}, detail.DimensionsEstimated, detail.OutputSeconds, millis, false)
+	if err != nil {
+		return estimate, err
+	}
+	estimate.OutputTokens = estimate.Video.ReservedTokens
+	estimate.ReferenceVideos.RecordedMillis = millis
+	estimate.ReferenceVideos.RecordedKnown = true
+	return estimate, nil
 }

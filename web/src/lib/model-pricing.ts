@@ -109,6 +109,7 @@ export function modelQuoteDescription(quote: LogicalModelQuote) {
     const estimate = quote.videoTokenEstimate;
     if (estimate) {
         descriptions.push(`公式预估 ${estimate.formulaTokens.toLocaleString("zh-CN")} 视频 Token，平台额外预留 ${estimate.reservationMarginPercent}%（共 ${estimate.reservedTokens.toLocaleString("zh-CN")} Token）`);
+        if (estimate.inputFormulaTokens) descriptions.push(`其中参考输入 ${estimate.inputFormulaTokens.toLocaleString("zh-CN")}，生成输出 ${(estimate.formulaTokens - estimate.inputFormulaTokens).toLocaleString("zh-CN")}。仅返回总量时按估算占比分摊`);
         if (estimate.referenceDurationEstimated && !breakdown) descriptions.push("未知的参考视频时长按 15 秒估算");
         if (estimate.dimensionsEstimated) descriptions.push("实际画幅尚未确定，尺寸按当前参数估算");
     }

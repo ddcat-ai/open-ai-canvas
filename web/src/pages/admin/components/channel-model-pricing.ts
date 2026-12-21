@@ -17,13 +17,13 @@ export function modelPriceFields(tier: ChannelModelPriceTier, capability: Channe
     if (capability === "video" && referenceVideoBilling) {
         if (tier.billingMode === "per_second")
             return [
-                { key: "unitPriceMicrocredits" as const, label: "基础", unit: "秒" },
-                { key: "referenceVideoUnitPriceMicrocredits" as const, label: "带参考视频", unit: "秒" },
+                { key: "unitPriceMicrocredits" as const, label: "生成输出", unit: "秒" },
+                { key: "referenceVideoUnitPriceMicrocredits" as const, label: "参考输入", unit: "秒" },
             ];
         if (tier.billingMode === "token")
             return [
-                { key: "outputTokenPriceMicrocredits" as const, label: "基础视频", unit: "百万视频 Token" },
-                { key: "referenceVideoOutputTokenPriceMicrocredits" as const, label: "带参考视频", unit: "百万视频 Token" },
+                { key: "outputTokenPriceMicrocredits" as const, label: "生成输出", unit: "百万视频 Token" },
+                { key: "referenceVideoOutputTokenPriceMicrocredits" as const, label: "参考输入", unit: "百万视频 Token" },
             ];
     }
     if (tier.billingMode !== "token") return [{ key: "unitPriceMicrocredits" as const, label: "", unit: tier.billingMode === "per_second" ? "秒" : "次" }];
@@ -129,11 +129,6 @@ export function modelRepricePayload(items: ChannelModel[], rows: ModelRepriceRow
                     const sale = parseSaleInput(byKey.get(`${tier.id}:${key}`)?.sale ?? null);
                     if (tier.billingMode === "token" && sale > 1_000_000_000_000) throw new Error("Token 售价不能超过 1,000,000 积分");
                     prices[key] = sale;
-                }
-                if (item.capability === "video" && item.referenceVideoBilling) {
-                    const base = tier.billingMode === "token" ? prices.outputTokenPriceMicrocredits : prices.unitPriceMicrocredits;
-                    const reference = tier.billingMode === "token" ? prices.referenceVideoOutputTokenPriceMicrocredits : prices.referenceVideoUnitPriceMicrocredits;
-                    if ((tier.billingMode === "token" || tier.billingMode === "per_second") && (base ?? 0) > 0 && !reference) throw new Error(`${item.displayName || item.modelKey}：请配置带参考视频的销售价`);
                 }
                 return { id: tier.id, priceVersion: tier.priceVersion, prices };
             }),

@@ -41,6 +41,16 @@ func TestArkVideoUsageRequiresValidFinalCompletionTokens(t *testing.T) {
 	}
 }
 
+func TestVideoUsagePrefersExplicitVideoDetails(t *testing.T) {
+	for _, status := range []string{"succeeded", "running"} {
+		log := &model.ApiCallLog{Capability: "video", Path: "/v1/video/generations/task"}
+		(&Service{}).EnrichAPICallLog(log, []byte(`{"status":"`+status+`","usage":{"input_video_tokens":400,"output_video_tokens":300,"completion_tokens":700,"input_tokens":900}}`))
+		if status == "running" && log.UsageAvailable || status == "succeeded" && (!log.UsageAvailable || log.InputTokens != 400 || log.OutputTokens != 300) {
+			t.Fatalf("status=%s usage=%+v", status, log)
+		}
+	}
+}
+
 func TestArkVideoUsageDoesNotMaskMalformedCompletionWithTotal(t *testing.T) {
 	for _, invalid := range []string{"0", "-1", "1.5", "1.0", `"108900"`, "9223372036854775808", "1e100", "null", "true", "{}"} {
 		for _, field := range []string{"completion_tokens", "total_tokens"} {

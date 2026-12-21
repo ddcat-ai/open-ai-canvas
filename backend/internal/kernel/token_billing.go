@@ -17,6 +17,18 @@ type TokenBillingTerm struct {
 
 // TokenBillingAmount 按每百万 Token 单价及万分比倍率汇总费用，只对最终微积分金额上取整。
 func TokenBillingAmount(multiplierBPS int64, terms ...TokenBillingTerm) (int64, error) {
+	return meteredAmount(multiplierBPS, 10_000_000_000, terms...)
+}
+
+// VideoSecondsAmount 合计两段用量后只应用一次倍率、一次微积分取整。
+func VideoSecondsAmount(inputSeconds, outputSeconds, inputPrice, outputPrice, multiplierBPS int64) (int64, error) {
+	if outputSeconds <= 0 {
+		return 0, ErrInvalidTokenBilling
+	}
+	return meteredAmount(multiplierBPS, 10_000, TokenBillingTerm{inputSeconds, inputPrice}, TokenBillingTerm{outputSeconds, outputPrice})
+}
+
+func meteredAmount(multiplierBPS, divisor int64, terms ...TokenBillingTerm) (int64, error) {
 	if multiplierBPS <= 0 {
 		return 0, ErrInvalidTokenBilling
 	}
@@ -30,7 +42,7 @@ func TokenBillingAmount(multiplierBPS int64, terms ...TokenBillingTerm) (int64, 
 	}
 	total.Mul(&total, big.NewInt(multiplierBPS))
 	var remainder big.Int
-	total.QuoRem(&total, big.NewInt(10_000_000_000), &remainder)
+	total.QuoRem(&total, big.NewInt(divisor), &remainder)
 	if remainder.Sign() != 0 {
 		total.Add(&total, big.NewInt(1))
 	}

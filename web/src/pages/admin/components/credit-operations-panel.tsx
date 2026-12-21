@@ -401,15 +401,20 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                     <div className="text-xs leading-5">
                         <div className="font-medium tabular-nums">{order.status === "settled" ? `${formatCredits(order.actualAmountMicrocredits)} 积分` : "等待用量结算"}</div>
                         <div className="text-foreground/50">
-                            {order.usageSource === "video_formula"
-                                ? `公式结算 · ${order.outputTokens.toLocaleString()} 视频 Token`
-                                : order.capability === "video"
-                                  ? `上游用量 · ${order.outputTokens.toLocaleString()} 视频 Token`
-                                  : `输入 ${order.inputTokens} · 输出 ${order.outputTokens} · 缓存命中 ${order.cachedTokens}${order.cacheWriteTokens ? ` · 缓存写入 ${order.cacheWriteTokens}` : ""}`}
+                            {order.capability === "video"
+                                ? `${order.usageSource === "video_formula" ? "公式结算" : order.usageSource === "video_allocated" ? "上游总量分摊" : "上游用量"} · 输入 ${order.inputTokens.toLocaleString()} · 输出 ${order.outputTokens.toLocaleString()} 视频 Token`
+                                : `输入 ${order.inputTokens} · 输出 ${order.outputTokens} · 缓存命中 ${order.cachedTokens}${order.cacheWriteTokens ? ` · 缓存写入 ${order.cacheWriteTokens}` : ""}`}
                         </div>
                     </div>
                 ) : (
-                    <span className="tabular-nums">{order.status === "settled" ? formatCredits(order.actualAmountMicrocredits) : "--"}</span>
+                    <div className="tabular-nums">
+                        {order.status === "settled" ? formatCredits(order.actualAmountMicrocredits) : "--"}
+                        {order.videoInputSeconds ? (
+                            <div className="text-xs text-foreground/50">
+                                输入 {order.videoInputSeconds} 秒 · 输出 {order.quantity - order.videoInputSeconds} 秒
+                            </div>
+                        ) : null}
+                    </div>
                 ),
         },
         {

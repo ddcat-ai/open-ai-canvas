@@ -464,32 +464,20 @@ func (s *Service) applyChannelModelPriceTierSummary(item *model.ChannelModel, ti
 	item.CacheWriteTokenPriceMicrocredits = summary.CacheWriteTokenPriceMicrocredits
 }
 
-// validateReferenceVideoTierPrices 要求开启参考视频计费的模型为每个已启用的收费按秒 / Token 档
-// 配置带参考视频的价格，避免挂参考视频的请求按 0 价格结算。
+// 输入可免费，价格上下限与输出一致。视频输入使用独立字段，不能套用文本 Token 价格。
 func validateReferenceVideoTierPrices(enabled bool, tiers []model.ChannelModelPriceTier) error {
 	if !enabled {
 		return nil
 	}
-	for _, tier := range tiers {
-		if !tier.Enabled || !tier.PriceConfigured {
+	for _, t := range tiers {
+		if !t.Enabled || !t.PriceConfigured {
 			continue
 		}
-		if tier.BillingMode == "per_second" && tier.UnitPriceMicrocredits > 0 && tier.ReferenceVideoUnitPriceMicrocredits == 0 {
-			return BadAuthRequest("已开启参考视频计费，请为按秒价格档配置带参考视频的每秒价格")
+		if t.BillingMode == "token" && (t.ReferenceVideoOutputTokenPriceMicrocredits < 0 || t.ReferenceVideoOutputTokenPriceMicrocredits > maxChannelModelTokenPriceMicrocredits) {
+			return BadAuthRequest("参考视频输入 Token 价格超出有效范围")
 		}
-		if tier.BillingMode == "token" && tier.OutputTokenPriceMicrocredits > 0 && tier.ReferenceVideoOutputTokenPriceMicrocredits == 0 {
-			return BadAuthRequest("已开启参考视频计费，请为 Token 价格档配置带参考视频的 Token 价格")
-		}
-		// 成本价同样分两套：配置了成本的档必须填写带参考视频成本价，否则挂参考视频的订单会记成 0 成本。
-		cost := tier.CostPricing
-		if !cost.Configured {
-			continue
-		}
-		if tier.BillingMode == "per_second" && cost.UnitPriceMicrocredits > 0 && cost.ReferenceVideoUnitPriceMicrocredits == 0 {
-			return BadAuthRequest("已开启参考视频计费，请为按秒价格档配置带参考视频的每秒成本价")
-		}
-		if tier.BillingMode == "token" && cost.OutputTokenPriceMicrocredits > 0 && cost.ReferenceVideoOutputTokenPriceMicrocredits == 0 {
-			return BadAuthRequest("已开启参考视频计费，请为 Token 价格档配置带参考视频的 Token 成本价")
+		if t.BillingMode == "per_second" && (t.ReferenceVideoUnitPriceMicrocredits < 0 || t.ReferenceVideoUnitPriceMicrocredits > 1_000_000*CreditScale) {
+			return BadAuthRequest("参考视频输入每秒价格超出有效范围")
 		}
 	}
 	return nil

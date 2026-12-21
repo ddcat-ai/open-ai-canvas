@@ -144,6 +144,7 @@ export type LogicalModelQuote = {
     estimated: boolean;
     videoTokenEstimate?: {
         formulaTokens: number;
+        inputFormulaTokens?: number;
         reservedTokens: number;
         outputWidth: number;
         outputHeight: number;

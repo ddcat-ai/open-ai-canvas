@@ -5,6 +5,10 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 视频输入计价快照（Schema 130）
+
+`billing_orders` 新增 `video_input_seconds`、`video_input_unit_price_microcredits`、`video_input_formula_tokens`，分别保存参考秒数、转换为积分的每秒输入单价和参考视频公式 Token。视频 Token 输入单价使用订单的 `input_token_price_microcredits`。按秒数量和公式 Token 仍保存合计。成本另存 `cost_video_input_seconds`、`cost_video_input_formula_tokens`，按秒成本数量 `cost_quantity` 存输出。新增列默认 0，历史订单不回填或重新计价。
+
 ## 短剧集警告（Schema 127）
 
 版本 127 为 `drama_episodes` 增加 `warning` 文本列。它保存可以继续使用剧本时的非阻断诊断，例如改编台词出处待复核或部分分镜被忽略。`error` 仍只表示阻止本集继续制作的失败，调度器不会因为 `warning` 自动重试或暂停作品。升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。

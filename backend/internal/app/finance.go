@@ -719,8 +719,15 @@ func (s *Service) newBillingOrderWithPriceTierAt(pricedAt time.Time, userID stri
 	}
 	quantity := int64(1)
 	amount := int64(0)
-	// 视频 Token 的成本用量按上游公式（含参考视频）计算，不受用户侧参考视频计费开关影响；
-	// 按秒成本数量与售价数量一致（见 snapshotCreditCost）。
+	if capability == "video" && tier.BillingMode == "token" && tokenEstimate.ReferenceVideos.Count > 0 &&
+		((item.ReferenceVideoBilling && tier.ReferenceVideoOutputTokenPriceMicrocredits != tier.OutputTokenPriceMicrocredits) ||
+			(tier.CostPricing.Configured && tier.CostPricing.ReferenceVideoOutputTokenPriceMicrocredits != tier.CostPricing.OutputTokenPriceMicrocredits)) {
+		tokenEstimate, err = measureSplitVideoTokens(tokenEstimate)
+		if err != nil {
+			return nil, err
+		}
+	}
+	// 成本保留完整用量，独立于售卖时是否向用户收取输入费用。
 	costEstimate := tokenEstimate
 	references := referenceVideoUsage{}
 	if capability == "video" && item.Capability == "video" {
@@ -728,7 +735,7 @@ func (s *Service) newBillingOrderWithPriceTierAt(pricedAt time.Time, userID stri
 		tokenEstimate = referenceVideoBillingEstimate(item, capability, tokenEstimate)
 	}
 	referenceBilled := references.Count > 0 && item.ReferenceVideoBilling && (tier.BillingMode == "per_second" || tier.BillingMode == "token")
-	referenceMillis := int64(0)
+	var referenceMillis, referenceSeconds, inputUnitPrice int64
 	if references.RecordedKnown {
 		referenceMillis = references.RecordedMillis
 	}
@@ -746,17 +753,23 @@ func (s *Service) newBillingOrderWithPriceTierAt(pricedAt time.Time, userID stri
 			return nil, BadAuthRequest("生成时长无效，无法按秒计费")
 		}
 		quantity = requestedQuantity
-		if referenceBilled {
+		if referenceBilled || (references.Count > 0 && tier.CostPricing.Configured && tier.CostPricing.ReferenceVideoUnitPriceMicrocredits > 0) {
 			millis, _, measureErr := references.perSecondMillis()
 			if measureErr != nil {
 				return nil, measureErr
 			}
-			referenceSeconds := (millis + 999) / 1000
-			if referenceSeconds > math.MaxInt64-quantity {
-				return nil, BadAuthRequest("参考视频总时长超出计费范围")
+			if millis <= 0 || millis > math.MaxInt64-999 {
+				return nil, BadAuthRequest("参考视频时长无效")
 			}
-			quantity += referenceSeconds
 			referenceMillis = millis
+			costEstimate.ReferenceVideos.RecordedMillis = millis
+			if referenceBilled {
+				referenceSeconds = (millis + 999) / 1000
+				if referenceSeconds > math.MaxInt64-quantity {
+					return nil, BadAuthRequest("参考视频总时长超出计费范围")
+				}
+				quantity += referenceSeconds
+			}
 		}
 	case "token":
 		if tokenEstimate.Err != nil {
@@ -786,19 +799,23 @@ func (s *Service) newBillingOrderWithPriceTierAt(pricedAt time.Time, userID stri
 	if err := access.requireChannel(channelID); err != nil {
 		return nil, err
 	}
-	pricedTier := tier
-	if referenceBilled {
-		if pricedTier, err = referenceVideoPricedTier(tier); err != nil {
-			return nil, err
-		}
-		// 时长未知时公式按 15 秒上限预估；预估值不写进账单快照，流水只记参考视频个数。
-		if tier.BillingMode == "token" && tokenEstimate.Video != nil && !tokenEstimate.Video.ReferenceDurationEstimated {
-			referenceMillis = int64(math.Round(tokenEstimate.Video.ReferenceSeconds * 1000))
-		}
-	}
-	pricing, prices, err := s.groupTierPrices(access, item, pricedTier, modelKey)
+	pricing, prices, err := s.groupTierPrices(access, item, tier, modelKey)
 	if err != nil {
 		return nil, err
+	}
+	if referenceBilled {
+		if tier.BillingMode == "per_second" {
+			inputUnitPrice, err = pricing.convertPrice(tier.ReferenceVideoUnitPriceMicrocredits)
+		} else {
+			prices.Input, err = pricing.convertPrice(tier.ReferenceVideoOutputTokenPriceMicrocredits)
+			// 未知时长的估值只保留在公式快照中。
+			if tokenEstimate.Video != nil && !tokenEstimate.Video.ReferenceDurationEstimated {
+				referenceMillis = int64(math.Round(tokenEstimate.Video.ReferenceSeconds * 1000))
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	multiplierBPS := pricing.MultiplierBPS
 	var imagePricing *model.ImagePricing
@@ -824,6 +841,8 @@ func (s *Service) newBillingOrderWithPriceTierAt(pricedAt time.Time, userID stri
 			holdPrices = tierCreditPrices{Input: rule.Input, Output: rule.Output, Cached: rule.Cached, CacheWrite: rule.CacheWrite}
 		}
 		amount, err = tokenEstimateAmount(&model.ChannelModel{InputTokenPriceMicrocredits: holdPrices.Input, OutputTokenPriceMicrocredits: holdPrices.Output, CachedTokenPriceMicrocredits: holdPrices.Cached, CacheWriteTokenPriceMicrocredits: holdPrices.CacheWrite}, tokenEstimate, multiplierBPS)
+	} else if referenceSeconds > 0 {
+		amount, err = kernel.VideoSecondsAmount(referenceSeconds, requestedQuantity, inputUnitPrice, prices.Unit, multiplierBPS)
 	} else {
 		amount, err = creditAmount(prices.Unit, quantity, multiplierBPS)
 	}
@@ -843,14 +862,19 @@ func (s *Service) newBillingOrderWithPriceTierAt(pricedAt time.Time, userID stri
 		ReservedAmountMicrocredits: amount, InputTokenPriceMicrocredits: prices.Input,
 		OutputTokenPriceMicrocredits: prices.Output, CachedTokenPriceMicrocredits: prices.Cached, CacheWriteTokenPriceMicrocredits: prices.CacheWrite,
 		UserGroup: pricing.GroupCode, PriceCurrency: pricing.Currency, CurrencyRateMicrocredits: pricing.RateMicrocredits,
-		VideoFormulaTokens:   videoFormulaTokens,
-		ReferenceVideoCount:  references.Count,
-		ReferenceVideoMillis: referenceMillis,
-		ReferenceVideoBilled: referenceBilled,
-		Status:               model.BillingStatusReserved,
+		VideoFormulaTokens:              videoFormulaTokens,
+		ReferenceVideoCount:             references.Count,
+		ReferenceVideoMillis:            referenceMillis,
+		ReferenceVideoBilled:            referenceBilled,
+		VideoInputSeconds:               referenceSeconds,
+		VideoInputUnitPriceMicrocredits: inputUnitPrice,
+		Status:                          model.BillingStatusReserved,
 	}
 	if order.TokenPriceRulesJSON, err = model.EncodeBillingTokenPriceRules(tokenRules); err != nil {
 		return nil, err
+	}
+	if referenceBilled && tier.BillingMode == "token" && tokenEstimate.Video != nil {
+		order.VideoInputFormulaTokens = tokenEstimate.Video.InputFormulaTokens
 	}
 	snapshotCreditCost(order, tier, requestedQuantity, costEstimate)
 	if order.CostBillingMode == imagebilling.Mode && order.BillingMode != imagebilling.Mode {

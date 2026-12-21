@@ -8,6 +8,7 @@ package repository
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -75,6 +76,9 @@ func referenceVideoLedgerNote(order model.BillingOrder) string {
 	status := "未计费"
 	if order.ReferenceVideoBilled {
 		status = "已计费"
+		if (order.VideoInputSeconds > 0 && order.VideoInputUnitPriceMicrocredits == 0) || (order.VideoInputFormulaTokens > 0 && order.InputTokenPriceMicrocredits == 0) {
+			status = "输入免费"
+		}
 	}
 	if order.ReferenceVideoMillis <= 0 {
 		return fmt.Sprintf("参考视频 %d 个%s", order.ReferenceVideoCount, status)
@@ -246,9 +250,24 @@ func billingUsage(db *gorm.DB, orderID string) (*BillingUsage, error) {
 }
 
 const (
-	billingUsageSourceProvider     = "provider"
-	billingUsageSourceVideoFormula = "video_formula"
+	billingUsageSourceProvider       = "provider"
+	billingUsageSourceVideoFormula   = "video_formula"
+	billingUsageSourceVideoAllocated = "video_allocated"
 )
+
+// 合计用量按下单时参考视频占比分配。先算输入后取差，避免重复计量和大整数乘法溢出。
+func splitVideoUsage(total, input, formula int64) (*BillingUsage, error) {
+	if total <= 0 || input < 0 || input >= formula {
+		return nil, ErrBillingUsageUnavailable
+	}
+	n := new(big.Int).Mul(big.NewInt(total), big.NewInt(input))
+	in := n.Quo(n, big.NewInt(formula)).Int64()
+	return &BillingUsage{InputTokens: in, OutputTokens: total - in}, nil
+}
+
+func providerUsageAvailable(source string) bool {
+	return source == billingUsageSourceProvider || source == billingUsageSourceVideoAllocated
+}
 
 func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder) (*BillingUsage, string, error) {
 	// 参考视频不计费的视频订单：上游 usage 含参考视频用量，不能直接计费；
@@ -264,11 +283,19 @@ func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder) (*BillingUsage,
 		return usage, billingUsageSourceProvider, err
 	}
 	if err == nil && usage.OutputTokens > 0 && usage.InputTokens >= 0 && usage.CachedTokens >= 0 {
+		if order.VideoInputFormulaTokens > 0 {
+			if usage.InputTokens > 0 {
+				return &BillingUsage{InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens}, billingUsageSourceProvider, nil
+			}
+			split, splitErr := splitVideoUsage(usage.OutputTokens, order.VideoInputFormulaTokens, order.VideoFormulaTokens)
+			return split, billingUsageSourceVideoAllocated, splitErr
+		}
 		return &BillingUsage{OutputTokens: usage.OutputTokens}, billingUsageSourceProvider, nil
 	}
 	// 只有提交时明确记录的公式用量可以结算，预授权 Quantity 含余量，不能用作最终用量。
 	if order.VideoFormulaTokens > 0 {
-		return &BillingUsage{OutputTokens: order.VideoFormulaTokens}, billingUsageSourceVideoFormula, nil
+		split, splitErr := splitVideoUsage(order.VideoFormulaTokens, order.VideoInputFormulaTokens, order.VideoFormulaTokens)
+		return split, billingUsageSourceVideoFormula, splitErr
 	}
 	return usage, billingUsageSourceProvider, err
 }
@@ -441,7 +468,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 				"actual_amount_microcredits": actual, "uncapped_amount_microcredits": uncappedActual, "refunded_amount_microcredits": refund,
 				"image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video,
 				"input_tokens": usage.InputTokens, "output_tokens": usage.OutputTokens, "cached_tokens": usage.CachedTokens, "cache_write_tokens": usage.CacheWriteTokens,
-				"usage_available": usageSource == billingUsageSourceProvider, "usage_source": usageSource, "token_price_rule": priceRule}
+				"usage_available": providerUsageAvailable(usageSource), "usage_source": usageSource, "token_price_rule": priceRule}
 			if providerRequestID != "" {
 				updates["provider_request_id"] = providerRequestID
 			}
@@ -460,6 +487,9 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 					ruleNote += "；" + consumeNote
 				}
 				consumeNote = ruleNote
+			}
+			if usageSource == billingUsageSourceVideoAllocated {
+				consumeNote = joinLedgerNotes("上游视频 Token 总量按输入输出公式占比分摊", consumeNote)
 			}
 			if usageSource == billingUsageSourceVideoFormula {
 				consumeNote = strings.TrimSpace("按提交时的视频 Token 公式快照结算；" + consumeNote)
@@ -484,8 +514,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 		quantity := order.Quantity
 		refund := int64(0)
 		supplement := int64(0)
-		// 音频始终按实测时长结算；视频处理任务（画质增强等）由调用方显式传入输出时长，
-		// 普通视频生成仍传 nil，保持按请求时长一次扣定。
+		// 音频始终按实测时长结算。视频有独立输出时长时按其重算，否则沿用下单预留。
 		if order.BillingMode == "per_second" && (order.Capability == "audio" || (order.Capability == "video" && audioDurationMs != nil)) {
 			mediaLabel := "音频"
 			if order.Capability == "video" {
@@ -494,13 +523,18 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 			if audioDurationMs == nil || *audioDurationMs <= 0 {
 				return errors.New(mediaLabel + "实际时长不可用，无法按秒结算")
 			}
-			quantity = (*audioDurationMs + 999) / 1000
-			if order.Capability == "video" && order.ReferenceVideoBilled {
-				// 与预留一致：开启参考视频计费的按秒订单 = 输出秒数 + 后端实测的参考视频秒数。
-				quantity += (order.ReferenceVideoMillis + 999) / 1000
-			}
+			quantity = 1 + (*audioDurationMs-1)/1000
 			var err error
-			actual, err = audioBillingAmount(order.UnitPriceMicrocredits, quantity, order.MultiplierBasisPoints)
+			if order.VideoInputSeconds > 0 {
+				actual, err = kernel.VideoSecondsAmount(order.VideoInputSeconds, quantity, order.VideoInputUnitPriceMicrocredits, order.UnitPriceMicrocredits, order.MultiplierBasisPoints)
+				quantity += order.VideoInputSeconds
+			} else {
+				// 早期订单的单价适用于全部秒数。
+				if order.Capability == "video" && order.ReferenceVideoBilled {
+					quantity += (order.ReferenceVideoMillis + 999) / 1000
+				}
+				actual, err = audioBillingAmount(order.UnitPriceMicrocredits, quantity, order.MultiplierBasisPoints)
+			}
 			if err != nil {
 				return err
 			}
@@ -527,7 +561,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 			now := time.Now()
 			costQuantity := order.CostQuantity
 			if order.CostBillingMode == "per_second" {
-				costQuantity = quantity
+				costQuantity = quantity - order.VideoInputSeconds
 			}
 			orderUpdates := map[string]any{"status": model.BillingStatusSettled, "quantity": quantity, "actual_amount_microcredits": actual, "uncapped_amount_microcredits": actual, "refunded_amount_microcredits": refund, "image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video, "cost_quantity": costQuantity, "settled_at": &now, "updated_at": now}
 			if providerRequestID != "" {
@@ -590,7 +624,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 		// 即使账户状态异常导致回滚，也保留结算依据并标明来源，供用户和管理员核对。
 		updates := map[string]any{
 			"input_tokens": observedUsage.InputTokens, "output_tokens": observedUsage.OutputTokens,
-			"cached_tokens": observedUsage.CachedTokens, "cache_write_tokens": observedUsage.CacheWriteTokens, "usage_available": observedUsageSource == billingUsageSourceProvider,
+			"cached_tokens": observedUsage.CachedTokens, "cache_write_tokens": observedUsage.CacheWriteTokens, "usage_available": providerUsageAvailable(observedUsageSource),
 			"usage_source": observedUsageSource, "updated_at": time.Now(),
 		}
 		if observedActualAvailable {
@@ -719,7 +753,7 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 			orderUpdates["output_tokens"] = usage.OutputTokens
 			orderUpdates["cached_tokens"] = usage.CachedTokens
 			orderUpdates["cache_write_tokens"] = usage.CacheWriteTokens
-			orderUpdates["usage_available"] = usageSource == billingUsageSourceProvider
+			orderUpdates["usage_available"] = providerUsageAvailable(usageSource)
 			orderUpdates["usage_source"] = usageSource
 			orderUpdates["token_price_rule"] = priceRule
 		}
@@ -734,6 +768,9 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 		}
 
 		consumeNote := "人工查询确认上游成功，退款订单重新扣费"
+		if usageSource == billingUsageSourceVideoAllocated {
+			consumeNote = joinLedgerNotes(consumeNote, "上游视频 Token 总量按输入输出公式占比分摊")
+		}
 		if usageSource == billingUsageSourceVideoFormula {
 			consumeNote += "；按提交时的视频 Token 公式快照结算"
 		}
@@ -758,6 +795,10 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 }
 
 func zeroPricedTokenOrder(order model.BillingOrder) bool {
+	// 免单视频仍需按实际用量核算上游成本。
+	if order.VideoInputFormulaTokens > 0 && order.CostPricing.Configured {
+		return false
+	}
 	if order.BillingMode != "token" ||
 		order.InputTokenPriceMicrocredits != 0 ||
 		order.OutputTokenPriceMicrocredits != 0 ||
@@ -907,7 +948,10 @@ func tokenUsageAmount(order model.BillingOrder, usage *BillingUsage) (int64, int
 	terms := []kernel.TokenBillingTerm{
 		{Tokens: usage.OutputTokens, PriceMicrocredits: prices.Output},
 	}
-	// 视频 Token 总用量已由供应商 completion_tokens 表达，不再叠加文本输入和缓存费用。
+	if order.Capability == "video" && order.VideoInputFormulaTokens > 0 {
+		terms = append(terms, kernel.TokenBillingTerm{Tokens: usage.InputTokens, PriceMicrocredits: prices.Input})
+	}
+	// 视频订单不叠加文本输入或缓存用量。
 	if order.Capability != "video" {
 		input := max(usage.InputTokens-usage.CachedTokens-usage.CacheWriteTokens, 0)
 		terms = append(terms,

@@ -56,15 +56,15 @@ func TestRepriceReferenceVideoPricesAreAtomicAndPreserveCosts(t *testing.T) {
 			}
 			zero, paid, reference := int64(0), int64(20), int64(30)
 			req := repricingRequest("b", 0)
-			req.PriceTiers[0].Prices = map[string]*int64{baseKey: &paid, refKey: &zero}
+			req.PriceTiers[0].Prices = map[string]*int64{baseKey: &paid}
 			if n, err := svc.RepriceAdminChannelModels(admin, "channel", []ChannelModelRepriceRequest{repricingRequest("a", 42), req}); err == nil || n != 0 {
-				t.Fatalf("paid base without reference accepted: %d %v", n, err)
+				t.Fatalf("omitted video input price accepted: %d %v", n, err)
 			}
 			a, _ := svc.repo.ChannelModelByID("channel", "a")
 			if a.UnitPriceMicrocredits != 9 || a.PriceVersion != 1 {
 				t.Fatal("failed batch partially wrote sibling")
 			}
-			req.PriceTiers[0].Prices[baseKey] = &zero
+			req.PriceTiers[0].Prices[refKey] = &zero
 			if _, err := svc.RepriceAdminChannelModels(admin, "channel", []ChannelModelRepriceRequest{req}); err != nil {
 				t.Fatalf("free reference rejected: %v", err)
 			}

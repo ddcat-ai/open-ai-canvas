@@ -110,6 +110,18 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 	if log.Capability == "video" {
 		log.InputTokens, log.CachedTokens, log.CacheWriteTokens = 0, 0, 0
 		log.OutputTokens, log.UsageAvailable = videoCompletionTokens(payload, arkVideo)
+		if videoUsageFinal(payload, arkVideo) {
+			// 只采信明确的视频明细，通用 input_tokens 可能是提示词，不能加到视频用量上。
+			input, inOK := usage["input_video_tokens"].(json.Number)
+			output, outOK := usage["output_video_tokens"].(json.Number)
+			if inOK && outOK {
+				i, ie := input.Int64()
+				o, oe := output.Int64()
+				if ie == nil && oe == nil && i > 0 && o > 0 {
+					log.InputTokens, log.OutputTokens, log.UsageAvailable = i, o, true
+				}
+			}
+		}
 	} else if usage != nil {
 		applyTextTokenUsage(log, usage)
 	}
@@ -196,13 +208,20 @@ func applyTextTokenUsage(log *model.ApiCallLog, usage map[string]any) {
 	}
 }
 
-func videoCompletionTokens(payload map[string]any, arkProtocol bool) (int64, bool) {
+func videoUsageFinal(payload map[string]any, arkProtocol bool) bool {
 	if status, exists := payload["status"]; exists {
 		text, ok := status.(string)
 		status := strings.ToLower(strings.TrimSpace(text))
 		if !ok || (status != "succeeded" && (arkProtocol || (status != "completed" && status != "success"))) {
-			return 0, false
+			return false
 		}
+	}
+	return true
+}
+
+func videoCompletionTokens(payload map[string]any, arkProtocol bool) (int64, bool) {
+	if !videoUsageFinal(payload, arkProtocol) {
+		return 0, false
 	}
 	usage, _ := payload["usage"].(map[string]any)
 	value, exists := usage["completion_tokens"]

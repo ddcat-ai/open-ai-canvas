@@ -318,6 +318,8 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 		updates["cost_billing_mode"] = cost.CostBillingMode
 		updates["cost_quantity"] = cost.CostQuantity
 		updates["cost_video_formula_tokens"] = cost.CostVideoFormulaTokens
+		updates["cost_video_input_seconds"] = cost.CostVideoInputSeconds
+		updates["cost_video_input_formula_tokens"] = cost.CostVideoInputFormulaTokens
 		if replacement != nil {
 			if replacement.UserID != order.UserID || replacement.TaskID != taskID || replacement.AmountMicrocredits <= 0 {
 				return ErrBillingStateConflict
@@ -378,6 +380,9 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 			// 结算按这些快照判断：公式用量、参考视频是否计费与计入的毫秒数必须跟着新线路的单价一起换，
 			// 否则新单价会配上旧线路的参考视频口径（如带参考视频单价却不计参考视频秒数）。
 			updates["video_formula_tokens"] = replacement.VideoFormulaTokens
+			updates["video_input_seconds"] = replacement.VideoInputSeconds
+			updates["video_input_unit_price_microcredits"] = replacement.VideoInputUnitPriceMicrocredits
+			updates["video_input_formula_tokens"] = replacement.VideoInputFormulaTokens
 			updates["reference_video_count"] = replacement.ReferenceVideoCount
 			updates["reference_video_millis"] = replacement.ReferenceVideoMillis
 			updates["reference_video_billed"] = replacement.ReferenceVideoBilled

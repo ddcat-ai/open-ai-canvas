@@ -24,15 +24,37 @@ describe("reference video billing labels", () => {
         expect(referenceVideoQuoteBreakdown({ count: 2, billed: false, generatedSeconds: 5, referenceSeconds: 0, billedSeconds: 0, estimated: false })).toBe("生成 5 秒 + 参考视频 2 个（参考视频不计费）");
         expect(referenceVideoQuoteBreakdown({ count: 1, billed: true, generatedSeconds: 5, referenceSeconds: 15, billedSeconds: 0, estimated: true })).toContain("按 15 秒预估");
         expect(referenceVideoQuoteBreakdown(undefined)).toBe("");
+        const tokens = modelQuoteDescription({
+            logicalModelId: "",
+            billingMode: "token",
+            quantity: 356400,
+            amountMicrocredits: 9_504_000,
+            estimated: true,
+            videoTokenEstimate: {
+                formulaTokens: 324000,
+                inputFormulaTokens: 216000,
+                reservedTokens: 356400,
+                outputWidth: 1280,
+                outputHeight: 720,
+                framesPerSecond: 24,
+                outputSeconds: 5,
+                referenceSeconds: 10,
+                referenceDurationEstimated: false,
+                dimensionsEstimated: false,
+                reservationMarginPercent: 10,
+            },
+        });
+        expect(tokens).toContain("参考输入 216,000，生成输出 108,000");
+        expect(tokens).toContain("按估算占比分摊");
         const description = modelQuoteDescription({
             logicalModelId: "",
             billingMode: "per_second",
             quantity: 13,
-            amountMicrocredits: 26_000_000,
+            amountMicrocredits: 21_000_000,
             estimated: false,
             referenceVideo: { count: 1, billed: true, generatedSeconds: 5, referenceSeconds: 7.2, billedSeconds: 8, estimated: false },
         });
-        expect(description).toBe("本次消耗 26 积分；生成 5 秒 + 参考视频 8 秒（参考视频另计费）");
+        expect(description).toBe("本次消耗 21 积分；生成 5 秒 + 参考视频 8 秒（参考视频另计费）");
     });
 });
 

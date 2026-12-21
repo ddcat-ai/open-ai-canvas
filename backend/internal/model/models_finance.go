@@ -108,7 +108,11 @@ type BillingOrder struct {
 	CacheWriteTokens int64 `json:"cacheWriteTokens" gorm:"not null;default:0"`
 	// VideoFormulaTokens 固化提交时的视频公式用量，不含预授权余量；旧订单保持 0，不反推历史用量。
 	VideoFormulaTokens int64 `json:"videoFormulaTokens" gorm:"not null;default:0"`
-	// ReferenceVideo* 固化提交时挂载的参考视频：数量、计入或记录的总毫秒数，以及是否按带参考视频价格计费。
+	// 视频订单按输入、输出分别计价。Quantity 和 VideoFormulaTokens 保留合计，旧订单的输入量为 0，仍按原价结算。
+	VideoInputSeconds               int64 `json:"videoInputSeconds" gorm:"not null;default:0"`
+	VideoInputUnitPriceMicrocredits int64 `json:"videoInputUnitPriceMicrocredits" gorm:"not null;default:0"`
+	VideoInputFormulaTokens         int64 `json:"videoInputFormulaTokens" gorm:"not null;default:0"`
+	// ReferenceVideo* 记录参考视频数量、总毫秒数及是否启用输入计费。
 	ReferenceVideoCount  int           `json:"referenceVideoCount" gorm:"not null;default:0"`
 	ReferenceVideoMillis int64         `json:"referenceVideoMillis" gorm:"not null;default:0"`
 	ReferenceVideoBilled bool          `json:"referenceVideoBilled" gorm:"not null;default:false"`

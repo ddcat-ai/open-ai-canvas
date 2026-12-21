@@ -40,25 +40,25 @@ func TestVideoTokenReferenceBillingEnabledUsesReferencePrice(t *testing.T) {
 	// 不挂参考视频仍用原价。
 	assertVideoTokenQuote(t, videoReferenceQuote(t, svc, channel.ID, channelModel.ModelKey, 0), 1_900_800)
 
-	// 挂参考视频：沿用含参考视频的公式（报价未知时长按 15 秒预估），乘以带参考视频的 Token 单价。
+	// 参考 15 秒 × 32，输出 5 秒 × 16，各部分包含 10% 预留。
 	quote := videoReferenceQuote(t, svc, channel.ID, channelModel.ModelKey, 1)
 	if quote.VideoTokenEstimate == nil || quote.VideoTokenEstimate.ReferenceSeconds != 15 || quote.VideoTokenEstimate.FormulaTokens != 432_000 {
 		t.Fatalf("reference estimate = %#v", quote.VideoTokenEstimate)
 	}
-	if quote.Quantity != 475_200 || quote.AmountMicrocredits != 15_206_400 {
-		t.Fatalf("reference quote = %#v, want 475200 tokens and 15206400 microcredits", quote)
+	if quote.Quantity != 475_200 || quote.VideoTokenEstimate.InputFormulaTokens != 324_000 || quote.AmountMicrocredits != 13_305_600 {
+		t.Fatalf("reference quote = %#v, want 475200 tokens and 13305600 microcredits", quote)
 	}
 	assertVideoQuoteHasNoFinancialWrites(t, db)
 }
 
-func TestVideoTokenReferenceBillingRejectsMissingReferencePrice(t *testing.T) {
+func TestVideoTokenReferenceBillingAllowsFreeInput(t *testing.T) {
 	svc, db, channel, channelModel, _ := newVideoTokenQuoteFixture(t)
 	if err := db.Model(&model.ChannelModel{}).Where("id = ?", channelModel.ID).Update("reference_video_billing", true).Error; err != nil {
 		t.Fatal(err)
 	}
-	intent := ModelRequestIntent{Capability: "video", Inputs: map[string]int{"video": 1}, Options: map[string]any{"vquality": "720p", "size": "16:9", "videoSeconds": 5}}
-	if _, err := svc.QuoteChannelModel(testGroupUserID(svc), ChannelModelQuoteRequest{ChannelID: channel.ID, ModelKey: channelModel.ModelKey, Intent: intent}); err == nil || !strings.Contains(err.Error(), "带参考视频的价格") {
-		t.Fatalf("missing reference price must be rejected, got %v", err)
+	q := videoReferenceQuote(t, svc, channel.ID, channelModel.ModelKey, 1)
+	if q.AmountMicrocredits != 1_900_800 {
+		t.Fatalf("free input changed output price: %+v", q)
 	}
 }
 
@@ -90,8 +90,8 @@ func TestPerSecondReferenceBillingAddsMeasuredSeconds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 5 秒生成 + 实测 7.2 秒参考视频（向上取整 8 秒）= 13 秒，按带参考视频单价 2 积分/秒。
-	if order.Quantity != 13 || order.UnitPriceMicrocredits != 2_000_000 || order.AmountMicrocredits != 26_000_000 {
+	// 5 秒输出 × 1 + 8 秒输入 × 2。
+	if order.Quantity != 13 || order.UnitPriceMicrocredits != 1_000_000 || order.VideoInputSeconds != 8 || order.VideoInputUnitPriceMicrocredits != 2_000_000 || order.AmountMicrocredits != 21_000_000 {
 		t.Fatalf("order = quantity %d unit %d amount %d", order.Quantity, order.UnitPriceMicrocredits, order.AmountMicrocredits)
 	}
 	if !order.ReferenceVideoBilled || order.ReferenceVideoCount != 1 || order.ReferenceVideoMillis != 7_200 {
@@ -142,20 +142,45 @@ func TestPerSecondReferenceBillingTaskPathRejectsReferenceOutsideResourceLibrary
 }
 
 func TestValidateReferenceVideoTierPrices(t *testing.T) {
-	perSecond := model.ChannelModelPriceTier{BillingMode: "per_second", UnitPriceMicrocredits: 1, PriceConfigured: true, Enabled: true}
-	token := model.ChannelModelPriceTier{BillingMode: "token", OutputTokenPriceMicrocredits: 1, PriceConfigured: true, Enabled: true}
-	if err := validateReferenceVideoTierPrices(false, []model.ChannelModelPriceTier{perSecond, token}); err != nil {
-		t.Fatalf("disabled switch must not require reference prices: %v", err)
+	for _, mode := range []string{"per_second", "token"} {
+		tier := model.ChannelModelPriceTier{BillingMode: mode, UnitPriceMicrocredits: 1, OutputTokenPriceMicrocredits: 1, Enabled: true, PriceConfigured: true}
+		if err := validateReferenceVideoTierPrices(true, []model.ChannelModelPriceTier{tier}); err != nil {
+			t.Fatalf("free input: %v", err)
+		}
+		tier.ReferenceVideoUnitPriceMicrocredits = maxChannelModelTokenPriceMicrocredits + 1
+		tier.ReferenceVideoOutputTokenPriceMicrocredits = maxChannelModelTokenPriceMicrocredits + 1
+		if err := validateReferenceVideoTierPrices(true, []model.ChannelModelPriceTier{tier}); err == nil {
+			t.Error("out-of-range input accepted")
+		}
 	}
-	if err := validateReferenceVideoTierPrices(true, []model.ChannelModelPriceTier{perSecond}); err == nil {
-		t.Fatal("per-second tier without reference price must be rejected")
+}
+
+func TestSplitVideoTokenOrderMeasuresBeforePricing(t *testing.T) {
+	svc, db, channel, item, _ := newVideoTokenQuoteFixture(t)
+	if err := db.Model(&model.ChannelModel{}).Where("id = ?", item.ID).Update("reference_video_billing", true).Error; err != nil {
+		t.Fatal(err)
 	}
-	if err := validateReferenceVideoTierPrices(true, []model.ChannelModelPriceTier{token}); err == nil {
-		t.Fatal("token tier without reference price must be rejected")
+	if err := db.Model(&model.ChannelModelPriceTier{}).Where("channel_model_id = ?", item.ID).Updates(map[string]any{
+		"reference_video_output_token_price_microcredits": 32_000_000,
+		"cost_configured": true, "cost_output_token_price_microcredits": 8_000_000, "cost_reference_video_output_token_price_microcredits": 12_000_000,
+	}).Error; err != nil {
+		t.Fatal(err)
 	}
-	perSecond.ReferenceVideoUnitPriceMicrocredits, token.ReferenceVideoOutputTokenPriceMicrocredits = 2, 2
-	if err := validateReferenceVideoTierPrices(true, []model.ChannelModelPriceTier{perSecond, token}); err != nil {
-		t.Fatalf("configured reference prices rejected: %v", err)
+	intent := ModelRequestIntent{Capability: "video", Inputs: map[string]int{"video": 1}, ReferenceVideoDurationsMs: []int64{1000}, Options: map[string]any{"vquality": "720p", "size": "16:9", "videoSeconds": 5, "videoGenerateAudio": true}}
+	estimate := estimateTaskBillingTokens(quoteInput(intent, item.ModelKey), "video")
+	estimate.ReferenceVideos.Measure = func() (int64, error) { return 10_000, nil }
+	order, err := svc.newBillingOrderWithPriceTier("quote-user", "task", "split-token", channel.ID, item.ModelKey, "video", "test", 5, estimate, "", intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 实测 10 秒参考 × 21600 Token/秒，生成 5 秒。预留含 10% 余量，成本不含余量。
+	if order.VideoInputFormulaTokens != 216000 || order.VideoFormulaTokens != 324000 || order.Quantity != 356400 || order.AmountMicrocredits != 9504000 || order.InputTokenPriceMicrocredits != 32_000_000 || order.OutputTokenPriceMicrocredits != 16_000_000 {
+		t.Fatalf("bad price snapshot: %+v", order)
+	}
+	order.Status = model.BillingStatusSettled
+	cost, err := billingCreditCost(*order)
+	if err != nil || cost == nil || *cost != 3_456_000 {
+		t.Fatalf("bad cost snapshot: %+v %v", order.BillingCostSnapshot, err)
 	}
 }
 
@@ -168,7 +193,7 @@ func TestPerSecondReferenceQuoteUsesDeclaredDurationsAndBreakdown(t *testing.T) 
 		t.Fatal(err)
 	}
 	want := QuoteReferenceVideo{Count: 2, Billed: true, GeneratedSeconds: 5, ReferenceSeconds: 7.5, BilledSeconds: 8}
-	if quote.ReferenceVideo == nil || *quote.ReferenceVideo != want || quote.Quantity != 13 || quote.AmountMicrocredits != 26_000_000 || quote.Estimated {
+	if quote.ReferenceVideo == nil || *quote.ReferenceVideo != want || quote.Quantity != 13 || quote.AmountMicrocredits != 21_000_000 || quote.Estimated {
 		t.Fatalf("quote = %#v reference = %#v", quote, quote.ReferenceVideo)
 	}
 
@@ -226,42 +251,30 @@ func TestCatalogPublishesReferenceVideoBilling(t *testing.T) {
 	}
 }
 
-func TestReferenceVideoCostSnapshotUsesReferenceCostPrice(t *testing.T) {
-	cost := model.CreditCostPricing{Configured: true, UnitPriceMicrocredits: 400_000, OutputTokenPriceMicrocredits: 6_000_000, ReferenceVideoUnitPriceMicrocredits: 900_000, ReferenceVideoOutputTokenPriceMicrocredits: 12_000_000}
-	perSecond := &model.ChannelModelPriceTier{BillingMode: "per_second", CostPricing: cost}
-	// 挂参考视频且计费：成本价换成带参考视频成本价，数量与售价一致（5 秒生成 + 8 秒参考视频）。
-	order := &model.BillingOrder{Quantity: 13, ReferenceVideoCount: 1, ReferenceVideoBilled: true}
-	snapshotCreditCost(order, perSecond, 5, tokenBillingEstimate{})
-	if order.CostPricing.UnitPriceMicrocredits != 900_000 || order.CostQuantity != 13 {
-		t.Fatalf("per-second reference cost = unit %d quantity %d", order.CostPricing.UnitPriceMicrocredits, order.CostQuantity)
-	}
-	// 参考视频不计费：沿用基础成本价，数量只算生成秒数。
-	order = &model.BillingOrder{Quantity: 5, ReferenceVideoCount: 1}
-	snapshotCreditCost(order, perSecond, 5, tokenBillingEstimate{})
-	if order.CostPricing.UnitPriceMicrocredits != 400_000 || order.CostQuantity != 5 {
-		t.Fatalf("per-second unbilled cost = unit %d quantity %d", order.CostPricing.UnitPriceMicrocredits, order.CostQuantity)
-	}
-	token := &model.ChannelModelPriceTier{BillingMode: "token", CostPricing: cost}
-	order = &model.BillingOrder{ReferenceVideoCount: 1, ReferenceVideoBilled: true}
-	snapshotCreditCost(order, token, 5, tokenBillingEstimate{Video: &VideoTokenEstimate{FormulaTokens: 432_000}})
-	if order.CostPricing.OutputTokenPriceMicrocredits != 12_000_000 || order.CostVideoFormulaTokens != 432_000 {
-		t.Fatalf("token reference cost = output %d tokens %d", order.CostPricing.OutputTokenPriceMicrocredits, order.CostVideoFormulaTokens)
-	}
-}
-
-func TestValidateReferenceVideoTierPricesRequiresReferenceCost(t *testing.T) {
-	tier := model.ChannelModelPriceTier{BillingMode: "per_second", UnitPriceMicrocredits: 1, ReferenceVideoUnitPriceMicrocredits: 2, PriceConfigured: true, Enabled: true,
-		CostPricing: model.CreditCostPricing{Configured: true, UnitPriceMicrocredits: 1}}
-	if err := validateReferenceVideoTierPrices(true, []model.ChannelModelPriceTier{tier}); err == nil || !strings.Contains(err.Error(), "成本价") {
-		t.Fatalf("missing reference cost must be rejected, got %v", err)
-	}
-	tier.CostPricing.ReferenceVideoUnitPriceMicrocredits = 2
-	if err := validateReferenceVideoTierPrices(true, []model.ChannelModelPriceTier{tier}); err != nil {
-		t.Fatalf("configured reference cost rejected: %v", err)
-	}
-	tier.CostPricing = model.CreditCostPricing{UnitPriceMicrocredits: 1}
-	if err := validateReferenceVideoTierPrices(true, []model.ChannelModelPriceTier{tier}); err != nil {
-		t.Fatalf("unconfigured cost must not require reference cost: %v", err)
+func TestVideoInputCostAndProfit(t *testing.T) {
+	for _, tc := range []struct {
+		mode             string
+		billed, provider bool
+		want             int64
+	}{
+		{"per_second", true, false, 9_200_000}, {"per_second", false, false, 9_200_000},
+		{"token", true, false, 4_536_000}, {"token", true, true, 3_600_000}, {"token", false, false, 4_536_000},
+	} {
+		tier := &model.ChannelModelPriceTier{BillingMode: tc.mode, CostPricing: model.CreditCostPricing{Configured: true, UnitPriceMicrocredits: 400_000, ReferenceVideoUnitPriceMicrocredits: 900_000, OutputTokenPriceMicrocredits: 6_000_000, ReferenceVideoOutputTokenPriceMicrocredits: 12_000_000}}
+		order := model.BillingOrder{Capability: "video", Status: model.BillingStatusSettled, ReferenceVideoBilled: tc.billed, UsageAvailable: tc.provider, InputTokens: 200_000, OutputTokens: 200_000}
+		if tc.billed && tc.mode == "token" {
+			order.VideoInputFormulaTokens = 324_000
+		}
+		snapshotCreditCost(&order, tier, 5, tokenBillingEstimate{ReferenceVideos: referenceVideoUsage{Count: 1, RecordedMillis: 7_200}, Video: &VideoTokenEstimate{FormulaTokens: 432_000, InputFormulaTokens: 324_000}})
+		cost, err := billingCreditCost(order)
+		if err != nil || cost == nil || *cost != tc.want {
+			t.Fatalf("%+v: cost %v error %v", tc, cost, err)
+		}
+		var f AnalyticsFinance
+		f.add(analyticsFinancialRecord{Revenue: 10_000_000, Cost: cost})
+		if f.ProfitMicrocredits == nil || *f.ProfitMicrocredits != 10_000_000-tc.want {
+			t.Fatalf("profit: %+v", f)
+		}
 	}
 }
 

@@ -38,20 +38,13 @@ func snapshotCreditCost(order *model.BillingOrder, tier *model.ChannelModelPrice
 	order.CostQuantity = 1
 	if tier.BillingMode == "per_second" {
 		order.CostQuantity = quantity
+		if millis := estimate.ReferenceVideos.RecordedMillis; millis > 0 {
+			order.CostVideoInputSeconds = 1 + (millis-1)/1000
+		}
 	}
 	if tier.BillingMode == "token" && estimate.Video != nil {
 		order.CostVideoFormulaTokens = estimate.Video.FormulaTokens
-	}
-	// 参考视频按带参考视频价格计费的订单，成本也换成带参考视频成本价；按秒数量与售价一致，
-	// 含参考视频秒数。快照保存实际生效的成本价，结算和日志成本无需再判断参考视频。
-	if order.ReferenceVideoBilled {
-		switch tier.BillingMode {
-		case "per_second":
-			order.CostPricing.UnitPriceMicrocredits = order.CostPricing.ReferenceVideoUnitPriceMicrocredits
-			order.CostQuantity = order.Quantity
-		case "token":
-			order.CostPricing.OutputTokenPriceMicrocredits = order.CostPricing.ReferenceVideoOutputTokenPriceMicrocredits
-		}
+		order.CostVideoInputFormulaTokens = estimate.Video.InputFormulaTokens
 	}
 }
 
@@ -67,10 +60,27 @@ func billingCreditCost(order model.BillingOrder) (*int64, error) {
 	switch order.CostBillingMode {
 	case imagebilling.Mode:
 		amount, err = imagebilling.Amount(cost.ImagePricing, order.ImageUsage, 10_000)
-	case "fixed_request", "per_second":
+	case "per_second":
+		if order.CostVideoInputSeconds == 0 {
+			amount, err = creditAmount(cost.UnitPriceMicrocredits, order.CostQuantity, 10_000)
+			break
+		}
+		amount, err = kernel.VideoSecondsAmount(order.CostVideoInputSeconds, order.CostQuantity, cost.ReferenceVideoUnitPriceMicrocredits, cost.UnitPriceMicrocredits, 10_000)
+	case "fixed_request":
 		amount, err = creditAmount(cost.UnitPriceMicrocredits, order.CostQuantity, 10_000)
 	case "token":
 		input, output, cached, cacheWrite := order.InputTokens, order.OutputTokens, order.CachedTokens, order.CacheWriteTokens
+		if order.CostVideoInputFormulaTokens > 0 {
+			// 关闭输入收费时，销售快照只含输出，成本仍按含参考视频的完整公式计算。
+			if !order.UsageAvailable || order.VideoInputFormulaTokens == 0 {
+				input = order.CostVideoInputFormulaTokens
+				output = order.CostVideoFormulaTokens - input
+			}
+			amount, err = kernel.TokenBillingAmount(10_000,
+				kernel.TokenBillingTerm{Tokens: input, PriceMicrocredits: cost.ReferenceVideoOutputTokenPriceMicrocredits},
+				kernel.TokenBillingTerm{Tokens: output, PriceMicrocredits: cost.OutputTokenPriceMicrocredits})
+			break
+		}
 		if !order.UsageAvailable {
 			if order.Capability != "video" || order.CostVideoFormulaTokens <= 0 {
 				return nil, nil
