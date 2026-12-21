@@ -38,9 +38,9 @@ func TestRegistryMatchesLegacyClassification(t *testing.T) {
 		want []string
 		pred func(Policy) bool
 	}{
-		{"write", append(append([]string{}, legacyWrite...), MCPCallTool, DramaShotUpdate, DramaSettingsUpdate, DramaProjectCreate, DramaEpisodeCreate, DramaChapterUpdate, WorkspaceCanvasCreate, WorkspaceFormAction, AdminChannelUpdate), Policy.Write},
+		{"write", append(append([]string{}, legacyWrite...), MCPCallTool, BridgeSubmitJob, BridgeCancelJob, DramaShotUpdate, DramaSettingsUpdate, DramaProjectCreate, DramaEpisodeCreate, DramaChapterUpdate, WorkspaceCanvasCreate, WorkspaceFormAction, AdminChannelUpdate), Policy.Write},
 		{"cacheable", legacyCacheable, func(p Policy) bool { return p.Cacheable }},
-		{"readOnly", append(append([]string{}, legacyReadOnly...), MemorySearch, MCPListTools, DramaShotRead, DramaStudioRead, DramaModelList, DramaChapterRead, WorkspaceRead, AdminChannelRead), Policy.ReadOnly},
+		{"readOnly", append(append([]string{}, legacyReadOnly...), MemorySearch, MCPListTools, BridgeListDevices, BridgeListCapabilities, BridgeGetJob, DramaShotRead, DramaStudioRead, DramaModelList, DramaChapterRead, WorkspaceRead, AdminChannelRead), Policy.ReadOnly},
 		{"canvasRevision", legacyCanvasRev, func(p Policy) bool { return p.CacheScope == CacheCanvasRevision }},
 		{"offsetDefaults", legacyOffsetNorm, func(p Policy) bool { return len(p.OffsetDefaults) > 0 }},
 		{"media", legacyMedia, Policy.Media},

@@ -17,6 +17,7 @@ import (
 	"yingce/backend/internal/assets"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/platform"
 	"yingce/backend/internal/repository"
 )
 
@@ -62,6 +63,7 @@ type CloudAgentRequest struct {
 	// SkillsEnabled / MemoryMode 同样由服务端建 run 时推导并持久化：前者表示本轮有可读的已安装技能，
 	// 后者是冻结的长期记忆模式（auto/review/off），决定是否暴露技能读取与记忆写入工具。
 	SkillsEnabled  bool                     `json:"skillsEnabled,omitempty"`
+	BridgeEnabled  bool                     `json:"bridgeEnabled,omitempty"`
 	MemoryMode     string                   `json:"memoryMode,omitempty"`
 	ActionContract cloudAgentActionContract `json:"actionContract,omitempty"`
 }
@@ -423,7 +425,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	// Explicit snapshots make an accepted request independently replayable after
 	// profile edits or canvas deletion. Compare the entire frozen request before
 	// bypassing mutable admission checks; a changed model/body still conflicts.
-	req.VisionEnabled, req.DramaLinked, req.SkillsEnabled, req.WorkspaceAdmin, req.MemoryMode = false, false, false, false, ""
+	req.VisionEnabled, req.DramaLinked, req.SkillsEnabled, req.BridgeEnabled, req.WorkspaceAdmin, req.MemoryMode = false, false, false, false, false, ""
 	explicitProfile := req.ProfileRevision != ""
 	if explicitProfile {
 		if replay, found, err := s.replayCloudAgentRequest(userID, req, parentID); found || err != nil {
@@ -576,6 +578,11 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	}
 	req.SkillsEnabled = len(skillPool.Versions) > 0
 	req.MemoryMode = memory.Mode
+	if enabled, ferr := s.FeatureEnabled(platform.FeatureLocalBridge); ferr == nil && enabled {
+		if activeCount, cerr := s.repo.CountActiveBridgeDevicesForUser(userID); cerr == nil && activeCount > 0 {
+			req.BridgeEnabled = true
+		}
+	}
 	canvasSummary := ""
 	catalogRevision := int64(0)
 	if len(req.ContextScope) != 0 {

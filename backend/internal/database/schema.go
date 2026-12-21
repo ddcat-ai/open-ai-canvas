@@ -182,6 +182,15 @@ func Models() []any {
 		&model.DramaSegment{},
 		&model.DramaJob{},
 		&model.EcommerceRound{},
+		&model.BridgeDevice{},
+		&model.BridgePairingSession{},
+		&model.BridgeCapabilitySnapshot{},
+		&model.BridgeJob{},
+		&model.BridgeJobAttempt{},
+		&model.BridgeControlOutbox{},
+		&model.BridgeJobEvent{},
+		&model.BridgeArtifact{},
+		&model.BridgeSessionGrant{},
 	}...)
 }
 

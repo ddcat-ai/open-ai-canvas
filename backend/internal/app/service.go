@@ -89,6 +89,7 @@ type Service struct {
 	sms                      *sms.Service
 	canvas                   *canvas.Service
 	canvasRealtime           *canvas.RealtimeHub
+	bridge                   *bridgeHub
 	workbench                *workbench.Service
 	poseLibrary              *poselibrary.Service
 	inspirationFeed          *inspirations.Service
@@ -223,6 +224,7 @@ func (s *Service) StartWorker() {
 	s.startConsumptionReportWorker()
 	s.startFeishuFeedbackWorker()
 	s.startDatabaseBackupWorker()
+	s.startBridgeWorker(ctx)
 	go s.syncAgentSessionLimit()
 	s.runWorkerLoop(func(ctx context.Context) {
 		ticker := time.NewTicker(3 * time.Second)

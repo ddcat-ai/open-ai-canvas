@@ -97,5 +97,6 @@ func cloudAgentToolScope(req CloudAgentRequest, profile bool) agenttool.Scope {
 		WorkspacePageContext: boundPage,
 		WorkspaceAdmin:       req.WorkspaceAdmin,
 		Memory:               req.MemoryMode == model.AgentMemoryDocumentModeAuto || req.MemoryMode == model.AgentMemoryDocumentModeReview,
+		Bridge:               req.BridgeEnabled,
 	}
 }

@@ -15,6 +15,11 @@ func cloudAgentToolHandlers() map[string]cloudAgentToolHandler {
 		// non-nil Write adapter keeps the registry's write/preview contract
 		// explicit, while advanceCloudAgentTool routes OutsideTransaction first.
 		agenttool.MCPCallTool:            {Read: cloudAgentHandleMCPCall, Write: cloudAgentMCPWriteAdapter, Preview: cloudAgentPreviewMCPCall},
+		agenttool.BridgeListDevices:      {Read: cloudAgentHandleBridgeListDevices},
+		agenttool.BridgeListCapabilities: {Read: cloudAgentHandleBridgeListCapabilities},
+		agenttool.BridgeSubmitJob:        {Read: cloudAgentHandleBridgeSubmitJob, Write: cloudAgentBridgeWriteAdapter, Preview: cloudAgentPreviewBridgeSubmitJob},
+		agenttool.BridgeGetJob:           {Read: cloudAgentHandleBridgeGetJob},
+		agenttool.BridgeCancelJob:        {Read: cloudAgentHandleBridgeCancelJob, Write: cloudAgentBridgeWriteAdapter, Preview: cloudAgentPreviewBridgeCancelJob},
 		agenttool.PlanUpdate:             {Read: cloudAgentHandlePlanUpdate},
 		agenttool.AskUser:                {Read: cloudAgentHandleAskUser},
 		agenttool.PrevisSceneRead:        {Read: cloudAgentHandlePrevisSceneRead},

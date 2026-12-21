@@ -2770,7 +2770,7 @@ paths:
     get:
       tags: [meta]
       summary: 登录用户读取功能开放状态
-      responses: { '200': { description: data.features 包括布尔值 teamsEnabled（默认 false）和 creditsEnabled } }
+      responses: { '200': { description: data.features 包括布尔值 teamsEnabled（默认 false）、localBridgeEnabled（默认 false）和 creditsEnabled } }
   /admin/settings/features:
     get:
       tags: [admin]
@@ -2779,8 +2779,195 @@ paths:
     patch:
       tags: [admin]
       summary: 管理员修改功能开关并记录审计，未提交的字段保持原值
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { teamsEnabled: { type: boolean, default: false }, creditsEnabled: { type: boolean }, welcomeEnabled: { type: boolean }, homeHallMode: { type: string, enum: [inspirations, discover, both], default: inspirations } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { teamsEnabled: { type: boolean, default: false }, localBridgeEnabled: { type: boolean, default: false }, creditsEnabled: { type: boolean }, welcomeEnabled: { type: boolean }, homeHallMode: { type: string, enum: [inspirations, discover, both], default: inspirations } } } } } }
       responses: { '200': { description: data.features 为保存后的完整设置，homeHallMode 为 inspirations、discover 或 both }, '403': { $ref: '#/components/responses/Error' } }
+  /bridge/download/skill.md:
+    get:
+      tags: [bridge]
+      security: []
+      summary: 下载供本地 Agent 使用的 yingce-bridge SKILL.md 教程文档
+      responses: { '200': { description: text/markdown } }
+  /bridge/releases/latest:
+    get:
+      tags: [bridge]
+      summary: 读取 yingce-bridge 最新客户端安装包与校验清单（需 localBridgeEnabled）
+      responses: { '200': { $ref: '#/components/responses/Envelope' }, '403': { $ref: '#/components/responses/Error' } }
+  /bridge/device-authorizations:
+    post:
+      tags: [bridge]
+      security: []
+      summary: 设备端创建短期配对会话（RFC 8628 风格，按 IP 限流）
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/device-authorizations/preview:
+    get:
+      tags: [bridge]
+      summary: 已登录用户预览待确认配对设备信息与 Ed25519 指纹
+      parameters: [{ in: query, name: code, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/device-authorizations/approve:
+    post:
+      tags: [bridge]
+      summary: 已登录用户批准或拒绝绑定设备
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/device-authorizations/token:
+    post:
+      tags: [bridge]
+      security: []
+      summary: 设备端以 Ed25519 签名兑换一次性设备凭证
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/device-tokens/refresh:
+    post:
+      tags: [bridge]
+      security: []
+      summary: 设备端轮换短期访问凭证（检测到复用立即撤销设备）
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/devices:
+    get:
+      tags: [bridge]
+      summary: 列出当前账号绑定的本地设备与脱敏能力摘要
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/devices/{id}:
+    get:
+      tags: [bridge]
+      summary: 获取单台绑定设备详情
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+    patch:
+      tags: [bridge]
+      summary: 重命名设备或暂停/恢复接单
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+    delete:
+      tags: [bridge]
+      summary: 撤销设备并立即断开 WSS 连接
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/jobs:
+    get:
+      tags: [bridge]
+      summary: 列出当前账号的本地执行任务
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+    post:
+      tags: [bridge]
+      summary: 向指定在线设备派发结构化任务（probe/MCP/受控Shell/预设）
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/jobs/{id}:
+    get:
+      tags: [bridge]
+      summary: 读取任务四维状态与截断日志尾部
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/jobs/{id}/events:
+    get:
+      tags: [bridge]
+      summary: 按递增游标分页读取任务审计事件
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: query, name: after, schema: { type: integer, minimum: 0 } }
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/jobs/{id}/cancel:
+    post:
+      tags: [bridge]
+      summary: 持久保存取消意图并向设备下发定向取消
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/jobs/{id}/reconcile:
+    post:
+      tags: [bridge]
+      summary: 人工核对 outcome_unknown 或 reconciling 状态任务
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/artifacts:
+    get:
+      tags: [bridge]
+      summary: 列出当前账号的跨设备产物中转记录
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/artifacts/upload-intent:
+    post:
+      tags: [bridge]
+      summary: 为设备创建短期产物上传槽位
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/artifacts/{id}/download:
+    get:
+      tags: [bridge]
+      summary: 当前账号下载跨设备产物
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { description: Artifact binary } }
+  /bridge/artifacts/{id}/grant-download:
+    post:
+      tags: [bridge]
+      summary: 为目标设备签发短期产物下载 URL
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/artifacts/{id}:
+    delete:
+      tags: [bridge]
+      summary: 删除当前账号的跨设备产物及文件
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/v1/artifacts/{id}/upload:
+    put:
+      tags: [bridge]
+      security: []
+      summary: 设备端使用短期 upload token 流式上传产物（校验 SHA-256）
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/v1/artifacts/{id}/download:
+    get:
+      tags: [bridge]
+      security: []
+      summary: 目标设备使用 HMAC 签名短期 URL 下载产物
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { description: Artifact binary } }
+  /bridge/session-grants:
+    get:
+      tags: [bridge]
+      summary: 列出当前账号的会话批授权令牌
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+    post:
+      tags: [bridge]
+      summary: 创建剧目/会话级跨设备批授权令牌
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/session-grants/{id}:
+    delete:
+      tags: [bridge]
+      summary: 撤销会话批授权令牌
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/v1/connect:
+    get:
+      tags: [bridge]
+      security: []
+      summary: 设备端 Ed25519 签名的出站 WSS 控制通道
+      responses: { '101': { description: WebSocket Upgrade } }
+  /bridge/v1/mcp/canvases:
+    get:
+      tags: [bridge]
+      summary: 双向 MCP 代理：使用设备凭证列出当前账号画布摘要
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/v1/mcp/canvases/{id}:
+    get:
+      tags: [bridge]
+      summary: 双向 MCP 代理：读取指定画布摘要与 revision
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/v1/mcp/canvases/{id}/ops:
+    post:
+      tags: [bridge]
+      summary: 双向 MCP 代理：带 revision 乐观锁批量修改画布
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/v1/mcp/assets:
+    get:
+      tags: [bridge]
+      summary: 双向 MCP 代理：列出当前账号素材元数据摘要
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+  /bridge/v1/mcp/tasks/{id}:
+    get:
+      tags: [bridge]
+      summary: 双向 MCP 代理：查询在线任务状态
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses: { '200': { $ref: '#/components/responses/Envelope' } }
   /public/home-hall:
     get:
       tags: [meta]
