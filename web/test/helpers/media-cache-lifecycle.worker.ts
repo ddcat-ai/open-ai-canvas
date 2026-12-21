@@ -94,7 +94,13 @@ async function run(scenario: string) {
         importResourceFromUrl: () => upload(),
         isResourceUrl: () => false,
     }));
-    mock.module("../../src/lib/image-utils", () => ({ readImageMeta: async () => ({ width: 1, height: 1, mimeType: "image/png" }) }));
+    mock.module("../../src/lib/image-utils", () => ({
+        readImageMeta: async () => ({ width: 1, height: 1, mimeType: "image/png" }),
+        readFileAsDataUrl: async (file: Blob) => {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            return `data:${file.type || "application/octet-stream"};base64,${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))}`;
+        },
+    }));
     let capture: (url: string, options?: { signal?: AbortSignal }) => Promise<unknown> = async () => ({});
     mock.module("../../src/lib/video-poster", () => ({ captureVideoPoster: (url: string, options?: { signal?: AbortSignal }) => capture(url, options), detectVideoAudioTrackFromBlob: async () => false }));
     const scope = await import("../../src/lib/user-scope");

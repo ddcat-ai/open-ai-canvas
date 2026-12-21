@@ -25,11 +25,7 @@ function nodeRectsOverlap(left: ArrangementRect, right: ArrangementRect, gap = P
     );
 }
 
-export function arrangeCanvasNodes(
-    nodes: ArrangementRect[],
-    edges: ArrangementEdge[],
-    mode: CanvasArrangeMode,
-): Map<string, ArrangementPoint> {
+export function arrangeCanvasNodes(nodes: ArrangementRect[], edges: ArrangementEdge[], mode: CanvasArrangeMode): Map<string, ArrangementPoint> {
     const sized = sizedNodes(nodes);
     if (sized.length < 2) return new Map();
     const gap = normalizedGap();
@@ -61,9 +57,7 @@ function layoutGrid(nodes: SizedNode[], gap: number) {
     const columnCount = Math.max(1, Math.min(Math.ceil(Math.sqrt(ordered.length)), ordered.length));
     const rows: SizedNode[][] = [];
     for (let index = 0; index < ordered.length; index += columnCount) rows.push(ordered.slice(index, index + columnCount));
-    const columnWidths = Array.from({ length: columnCount }, (_, columnIndex) =>
-        Math.max(...ordered.filter((_, index) => index % columnCount === columnIndex).map((node) => node.width)),
-    );
+    const columnWidths = Array.from({ length: columnCount }, (_, columnIndex) => Math.max(...ordered.filter((_, index) => index % columnCount === columnIndex).map((node) => node.width)));
     const rowHeights = rows.map((row) => Math.max(...row.map((node) => node.height)));
     const columnOffsets = cumulativeOffsets(columnWidths, gap);
     const rowOffsets = cumulativeOffsets(rowHeights, gap);
@@ -126,10 +120,7 @@ function layoutPolarBands(nodes: SizedNode[], mode: "fan" | "ring") {
     while (cursor < remaining.length) {
         const candidates = remaining.slice(cursor);
         const averageWidth = average(candidates.slice(0, 12).map((node) => node.width));
-        const estimatedCapacity = Math.max(
-            mode === "fan" ? 3 : 6,
-            Math.floor((sectorAngle * radius) / Math.max(averageWidth + MIN_GAP, 1)) + (mode === "fan" ? 1 : 0),
-        );
+        const estimatedCapacity = Math.max(mode === "fan" ? 3 : 6, Math.floor((sectorAngle * radius) / Math.max(averageWidth + MIN_GAP, 1)) + (mode === "fan" ? 1 : 0));
         const count = Math.min(candidates.length, estimatedCapacity);
         const band = candidates.slice(0, count);
         const startAngle = mode === "fan" ? Math.PI / 2 - sectorAngle / 2 : -Math.PI / 2;
@@ -177,12 +168,7 @@ function radialOrder(nodes: SizedNode[], edges: ArrangementEdge[]) {
     const ids = new Set(nodes.map((node) => node.id));
     const internalEdges = edges.filter((edge) => edge.source !== edge.target && ids.has(edge.source) && ids.has(edge.target));
     const depth = internalEdges.length ? resolveFlowDepth(nodes, internalEdges) : new Map<string, number>();
-    return [...nodes].sort(
-        (left, right) =>
-            (depth.get(left.id) || 0) - (depth.get(right.id) || 0) ||
-            right.width * right.height - left.width * left.height ||
-            left.id.localeCompare(right.id, undefined, { numeric: true }),
-    );
+    return [...nodes].sort((left, right) => (depth.get(left.id) || 0) - (depth.get(right.id) || 0) || right.width * right.height - left.width * left.height || left.id.localeCompare(right.id, undefined, { numeric: true }));
 }
 
 function layoutPack(nodes: SizedNode[], gap: number) {

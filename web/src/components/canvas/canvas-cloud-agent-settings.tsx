@@ -581,7 +581,9 @@ function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
                 只改变你看到的 Agent 形象，不影响其他成员。站点形象由管理员在「站点及外观」统一配置。
             </p>
             <div>
-                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: theme.node.muted }}>内置卡通形象</div>
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: theme.node.muted }}>
+                    内置卡通形象
+                </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {AGENT_AVATAR_PRESETS.map((preset) => {
                         const value = `preset:${preset.id}` as const;
@@ -597,7 +599,9 @@ function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
                             >
                                 <img src={preset.image} alt="" className="size-20 object-contain" draggable={false} />
                                 <span className="text-xs font-semibold">{preset.label}</span>
-                                <span className="line-clamp-1 text-[10px]" style={{ color: theme.node.muted }}>{preset.description}</span>
+                                <span className="line-clamp-1 text-[10px]" style={{ color: theme.node.muted }}>
+                                    {preset.description}
+                                </span>
                                 {active ? <Check className="absolute right-2 top-2 size-3.5" style={{ color: preset.accent }} /> : null}
                             </button>
                         );
@@ -624,7 +628,11 @@ function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
                             <span className="text-[var(--fs-label)] leading-4" style={{ color: theme.node.muted }}>
                                 {option.description}
                             </span>
-                            {option.value === "custom" && prefs.customAvatar ? <span className="text-[var(--fs-micro)]" style={{ color: theme.accent.primary }}>已上传 · 点击切换</span> : null}
+                            {option.value === "custom" && prefs.customAvatar ? (
+                                <span className="text-[var(--fs-micro)]" style={{ color: theme.accent.primary }}>
+                                    已上传 · 点击切换
+                                </span>
+                            ) : null}
                         </button>
                     );
                 })}
