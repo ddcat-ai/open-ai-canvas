@@ -1,0 +1,368 @@
+.admin-creation-catalog-dialog .ant-modal-header {
+    padding-inline-start: var(--space-5);
+}
+
+.admin-creation-catalog-title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.admin-creation-catalog-title-icon {
+    display: grid;
+    flex: none;
+    width: var(--admin-control-h);
+    aspect-ratio: 1;
+    place-items: center;
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius-lg);
+    background: var(--admin-surface-2);
+    color: var(--admin-text-secondary);
+}
+
+.admin-creation-catalog-title-icon svg,
+.admin-creation-catalog-modes svg {
+    width: var(--space-4);
+    height: var(--space-4);
+}
+
+.admin-creation-catalog-body {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-5);
+}
+
+.admin-creation-catalog-dialog .admin-creation-catalog-modes {
+    padding: var(--space-1);
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius-lg);
+    background: var(--admin-surface-2);
+}
+
+.admin-creation-catalog-modes .ant-segmented-item-label {
+    display: flex;
+    min-height: var(--admin-row-h);
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    padding-inline: var(--space-1);
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.admin-creation-catalog-modes .ant-segmented-item-icon {
+    display: grid;
+    place-items: center;
+    margin: 0;
+}
+
+.admin-creation-catalog-modes :is(.ant-segmented-item-selected, .ant-segmented-thumb) {
+    background: var(--admin-surface);
+    box-shadow: inset 0 0 0 1px var(--admin-border-strong);
+}
+
+.admin-creation-catalog-modes .ant-segmented-item:not(.ant-segmented-item-selected) .ant-segmented-item-label {
+    color: var(--admin-text-secondary);
+}
+
+.admin-creation-catalog-modes .ant-segmented-item:has(input:focus-visible) {
+    outline: 2px solid var(--admin-focus);
+    outline-offset: -2px;
+}
+
+.admin-creation-catalog-panel {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius-lg);
+    background: var(--admin-canvas);
+}
+
+.admin-creation-catalog-panel h2 {
+    margin: 0;
+    color: var(--admin-text);
+    font-size: var(--fs-body);
+    font-weight: 650;
+}
+
+.admin-creation-catalog-panel p {
+    margin: var(--space-1) 0 0;
+    color: var(--admin-text-secondary);
+    font-size: var(--fs-caption);
+}
+
+.admin-creation-catalog-panel .creation-model-picker.canvas-composer-model-picker {
+    width: 100%;
+    height: auto;
+    min-height: var(--space-10);
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--admin-border-strong);
+    border-radius: var(--admin-radius);
+    background: var(--admin-surface);
+    color: var(--admin-text);
+    box-shadow: none;
+    font-size: var(--fs-body);
+    text-align: start;
+}
+
+.admin-creation-catalog-panel .creation-model-picker.canvas-composer-model-picker:is(:hover, [aria-expanded="true"]) {
+    background: var(--admin-surface-2);
+}
+
+.admin-creation-catalog-panel .creation-model-picker.canvas-composer-model-picker:focus-visible {
+    outline: 2px solid var(--admin-focus);
+    outline-offset: 2px;
+}
+
+.admin-creation-catalog-panel .canvas-model-picker-trigger-icon {
+    border-radius: var(--admin-radius-sm);
+    background: var(--admin-surface-2);
+}
+
+.admin-creation-catalog-placeholder {
+    display: flex;
+    min-height: var(--space-10);
+    align-items: center;
+    padding-inline: var(--space-3);
+    border: 1px dashed var(--admin-border-strong);
+    border-radius: var(--admin-radius);
+    color: var(--admin-text-muted);
+    font-size: var(--fs-caption);
+}
+
+.admin-creation-catalog-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    padding: var(--space-3) var(--space-5);
+    border-top: 1px solid var(--admin-divider);
+    background: var(--admin-canvas);
+    color: var(--admin-text-secondary);
+    font-size: var(--fs-caption);
+}
+
+.admin-creation-catalog-state,
+.admin-creation-catalog-note {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+}
+
+.admin-creation-catalog-state {
+    flex-wrap: wrap;
+}
+
+.admin-creation-catalog-state::before {
+    width: calc(var(--space-1) + var(--space-1) / 2);
+    aspect-ratio: 1;
+    flex: none;
+    border-radius: 50%;
+    background: var(--admin-text-muted);
+    content: "";
+}
+
+.admin-creation-catalog-state[data-state="ready"]::before {
+    background: var(--admin-status-success);
+}
+
+.admin-creation-catalog-state[data-state="error"]::before {
+    background: var(--admin-status-error);
+}
+
+.admin-creation-catalog-note svg {
+    width: calc(var(--space-3) + var(--space-1) / 2);
+    height: calc(var(--space-3) + var(--space-1) / 2);
+    flex: none;
+}
+
+/* The shared picker portals to body, outside the modal's DOM. */
+.admin-creation-catalog-popover {
+    --model-picker-surface: var(--admin-surface, var(--popover));
+    --model-picker-ink: var(--admin-text, var(--foreground));
+    --model-picker-edge: var(--admin-border, var(--border));
+}
+
+.admin-creation-catalog-popover .canvas-model-picker-menu.is-brand-list {
+    width: min(480px, calc(100vw - var(--space-6)));
+}
+
+.admin-creation-catalog-popover .canvas-model-picker-menu.is-model-list {
+    width: min(640px, calc(100vw - var(--space-6)));
+}
+
+@media (max-width: 440px) {
+    .admin-creation-catalog-dialog .ant-modal-header,
+    .admin-creation-catalog-body,
+    .admin-creation-catalog-footer {
+        padding-inline-start: var(--space-3);
+    }
+
+    .admin-creation-catalog-body,
+    .admin-creation-catalog-footer,
+    .admin-creation-catalog-panel {
+        padding-inline-end: var(--space-3);
+    }
+
+    .admin-creation-catalog-panel {
+        padding-inline-start: var(--space-3);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .admin-creation-catalog-modes .ant-segmented-thumb {
+        animation-duration: 0.01ms;
+        transition-duration: 0.01ms;
+    }
+}
+
+.admin-creation-catalog-sim {
+    display: grid;
+    gap: var(--space-3);
+}
+
+.admin-creation-catalog-sim-hint {
+    margin: 0;
+}
+
+.admin-creation-catalog-sim-params {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: var(--space-3);
+}
+
+.admin-creation-catalog-sim-wide {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+.admin-creation-catalog-sim-field {
+    display: grid;
+    align-content: start;
+    gap: var(--space-1);
+    min-width: 0;
+    color: var(--admin-text-secondary);
+    font-size: var(--fs-caption);
+}
+
+.admin-creation-catalog-sim-field .ant-select,
+.admin-creation-catalog-sim-field .ant-input-number {
+    width: 100%;
+}
+
+.admin-creation-catalog-sim-result {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius);
+    background: var(--admin-surface);
+}
+
+.admin-creation-catalog-sim-total {
+    margin: 0;
+    color: var(--admin-text);
+    font-size: var(--fs-body);
+}
+
+.admin-creation-catalog-sim-total strong {
+    font-size: calc(var(--fs-body) * 1.15);
+}
+
+.admin-creation-catalog-sim-detail {
+    margin: 0;
+}
+
+.admin-creation-catalog-sim-error {
+    margin: 0;
+    color: var(--admin-status-error);
+}
+
+.admin-creation-catalog-sim-quoting {
+    margin-inline-start: var(--space-2);
+    color: var(--admin-text-muted);
+    font-size: var(--fs-caption);
+}
+
+.admin-creation-catalog-sim-video-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.admin-creation-catalog-sim-video-controls .creation-chat-control {
+    height: var(--admin-control-h);
+    padding-inline: var(--space-3);
+    border: 1px solid var(--admin-border-strong);
+    border-radius: var(--admin-radius);
+    background: var(--admin-surface);
+    color: var(--admin-text);
+    font-size: var(--fs-caption);
+    box-shadow: none;
+}
+
+.admin-creation-catalog-sim-video-controls .creation-chat-control:is(:hover, [aria-expanded="true"]) {
+    background: var(--admin-surface-2);
+    transform: none;
+}
+
+.admin-creation-catalog-sim-video-controls .creation-chat-control[aria-pressed="true"] {
+    border-color: var(--admin-border-strong);
+    background: var(--admin-surface-2);
+    box-shadow: inset 0 0 0 1px var(--admin-border-strong);
+}
+
+.admin-creation-catalog-sim-video-controls .creation-chat-control:focus-visible {
+    outline: 2px solid var(--admin-focus);
+    outline-offset: 2px;
+}
+
+/* 共享视频参数浮层挂在 body，用 admin token 覆盖创作端深色基样式。 */
+.admin-creation-catalog-video-popover .ant-popover-inner {
+    padding: 0;
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius-lg);
+    background: var(--admin-surface);
+    box-shadow: var(--admin-shadow-popover, 0 18px 40px rgba(0, 0, 0, 0.18));
+}
+
+.admin-creation-catalog-video-popover .creation-parameter-section h3,
+.admin-creation-catalog-video-popover .creation-duration-heading > span {
+    color: var(--admin-text-secondary);
+}
+
+.admin-creation-catalog-video-popover .creation-parameter-section > header > span,
+.admin-creation-catalog-video-popover .creation-duration-heading strong {
+    color: var(--admin-text);
+}
+
+.admin-creation-catalog-video-popover :is(.creation-choice-grid, .creation-duration-choices) button {
+    border: 1px solid transparent;
+    border-radius: var(--admin-radius-sm);
+    background: transparent;
+    color: var(--admin-text-secondary);
+}
+
+.admin-creation-catalog-video-popover :is(.creation-choice-grid, .creation-duration-choices) button:hover {
+    background: var(--admin-surface-2);
+    color: var(--admin-text);
+}
+
+.admin-creation-catalog-video-popover :is(.creation-choice-grid, .creation-duration-choices) button.is-selected {
+    border-color: var(--admin-border-strong);
+    background: var(--admin-surface-2);
+    color: var(--admin-text);
+}
+
+.admin-creation-catalog-video-popover .creation-custom-value {
+    background: var(--admin-surface-2);
+    color: var(--admin-text-secondary);
+}
