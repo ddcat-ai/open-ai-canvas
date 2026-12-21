@@ -199,7 +199,7 @@ export function CanvasNodePromptPanel({
     const activeMotionTools = useMemo(() => parseToolMentionTokens(prompt).filter((tool) => tool.type === "motion"), [prompt]);
     const activeMotionTool = activeMotionTools[0];
     const normalizedSavedPrompt = useMemo(() => normalizeCanvasNodeMentionTokens(savedPrompt, mentionReferences), [mentionReferences, savedPrompt]);
-    const activeReferences = resolvedMentionReferences.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool");
+    const activeReferences = resolvedMentionReferences.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool" && !item.pendingGeneration);
     const assetIds = useMemo(() => (mode === "video" ? canvasPromptAssetMentionIds(prompt) : []), [mode, prompt]);
     const assets = useAssetStore((state) => (assetIds.length ? state.assets : undefined));
     const mentionedAssets = useMemo(() => (assets ? buildAssetMentionReferences(assets.filter((asset) => assetIds.includes(asset.id))) : []), [assets, assetIds]);
@@ -287,7 +287,7 @@ export function CanvasNodePromptPanel({
     const quoteRequestKey = JSON.stringify(quoteRequest || null);
     const [routeQuote, setRouteQuote] = useState<LogicalModelQuote | null>(null);
     const credits = routeQuote ? batchQuoteTotal(routeQuote.amountMicrocredits, mode === "image" ? generationCount : 1) : configuredCredits;
-    const activeReferenceCount = activeReferences.length;
+    const activeReferenceCount = resolvedMentionReferences.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool").length;
     const canPickReferences = Boolean(onAddReference && !node.metadata?.locked);
     const hasShelf = activeReferenceCount > 0 || canPickReferences;
     const monochromeAccent = theme.node.activeStroke;
@@ -324,8 +324,11 @@ export function CanvasNodePromptPanel({
     const remakeIssue = videoRemakeInputIssue(node.metadata, inputSummary.imageCount + inputSummary.characterCount, inputSummary.videoDurationsMs || [], config);
     const videoIssue = remakeIssue || frameIssue || mentionIssue || (videoMode && config.model ? modelCompatibilityError(config, config.model, resolvedRequirements) : "");
     const teamGenerationIssue = workspaceTeamId && mode !== "text" ? "团队空间当前仅支持文本生成，图片和视频模型暂不可用" : "";
+    // 复刻缺图时让位给可操作的缺图提示与上传按钮，通用 pending 提示不抢占状态行。
+    const remakeUploadAvailable = Boolean(onUploadRemakeImage && !inputSummary.imageCount && !inputSummary.characterCount);
+    const pendingReferenceIssue = !(remakeIssue && remakeUploadAvailable) && resolvedMentionReferences.some((item) => item.active && item.pendingGeneration) ? "参考素材未生成或生成中，生成完成后可继续" : "";
     const hasDraftReferences = config.videoDraftMode && videoDraftCapabilityFor(config, config.model)?.referenceOnly && activeReferences.some((reference) => reference.kind !== "text");
-    const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || (!prompt.trim() && !hasDraftReferences) || isRunning || pickingCanvasReference);
+    const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || pendingReferenceIssue || (!prompt.trim() && !hasDraftReferences) || isRunning || pickingCanvasReference);
     const canExpandPrompt = mode === "image" || mode === "video";
     const canOptimizePrompt = Boolean(promptOptimizerProvider) && canExpandPrompt;
     const isPortraitTexture = mode === "image" && Boolean(node.metadata?.portraitTexture);
@@ -960,7 +963,11 @@ export function CanvasNodePromptPanel({
                         <CanvasVideoPromptTools metadata={node.metadata} frameOptions={videoFrameOptions} singleFrame={singleFrame} disabled={Boolean(node.metadata?.locked) || isRunning} onMetadataChange={(patch) => onConfigChange(node.id, patch)} />
                     </div>
                 )}
-                {teamGenerationIssue ? (
+                {pendingReferenceIssue ? (
+                    <span role="status" className="canvas-video-reference-issue">
+                        {pendingReferenceIssue}
+                    </span>
+                ) : teamGenerationIssue ? (
                     <span role="status" className="canvas-video-reference-issue">
                         {teamGenerationIssue}
                     </span>

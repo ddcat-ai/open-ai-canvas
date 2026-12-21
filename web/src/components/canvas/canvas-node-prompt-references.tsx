@@ -242,7 +242,11 @@ export function ConnectedReferenceShelf({
                                 </button>
                                 <button type="button" className="canvas-node-reference-label" aria-label={`插入 @${reference.label}`} title={`插入 @${reference.label}`} onClick={() => onInsert(reference)}>
                                     <span className="opacity-55">@</span>
-                                    <span className="truncate">{reference.displayLabel || reference.title || reference.label}</span>
+                                    <span className="truncate">
+                                        {reference.pendingGeneration
+                                            ? `${reference.displayLabel || reference.title || reference.label} · ${reference.generationState === "generating" ? "生成中" : "未生成"}`
+                                            : reference.displayLabel || reference.title || reference.label}
+                                    </span>
                                 </button>
                                 {onRemove ? (
                                     <button
@@ -293,6 +297,12 @@ export function ReferenceThumbnail({ reference }: { reference: CanvasResourceRef
     if (reference.kind === "image" && reference.previewUrl) return <img src={reference.previewUrl} alt="" className="size-full object-cover" />;
     if (reference.kind === "video" && reference.previewUrl) return <img src={reference.previewUrl} alt="" className="size-full bg-black object-cover" loading="lazy" decoding="async" />;
     if (reference.kind === "character" && reference.previewUrl) return <img src={reference.previewUrl} alt="" className="size-full bg-black/5 object-contain" />;
+    if (reference.pendingGeneration && !reference.previewUrl)
+        return (
+            <span className="grid size-full place-items-center bg-black/10 text-[10px] text-current dark:bg-white/10" data-pending-generation-reference>
+                {reference.generationState === "generating" ? "生成中" : "未生成"}
+            </span>
+        );
 
     const Icon = reference.sourceType === CanvasNodeType.Drawing ? Pencil : reference.kind === "character" ? UserRound : reference.kind === "audio" ? Music2 : reference.kind === "video" ? Video : reference.kind === "image" ? ImageIcon : FileText;
     return (
