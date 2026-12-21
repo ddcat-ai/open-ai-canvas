@@ -1,7 +1,7 @@
 import localforage from "localforage";
 
 import { nanoid } from "nanoid";
-import { readImageMeta } from "@/lib/image-utils";
+import { readFileAsDataUrl, readImageMeta } from "@/lib/image-utils";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { getResourceAccess, importResourceFromUrl, isResourceUrl, resolveResourceAccessURL, resourceFileUrl, resourceIdFromStorageKey, resourceStorageKey, ResourceUploadError, uploadResourceFile } from "@/services/api/resources";
 import { getCachedResourceBlob, primeResourceBlobCache } from "@/services/resource-blob-cache";
@@ -118,13 +118,13 @@ export async function setImageBlob(storageKey: string, blob: Blob) {
 export async function imageToDataUrl(image: { url?: string; dataUrl?: string; storageKey?: string; name?: string; type?: string; mimeType?: string }) {
     if (image.storageKey) {
         const blob = await getImageBlob(image.storageKey);
-        if (blob) return blobToDataUrl(await normalizeImageBlob(blob));
+        if (blob) return readFileAsDataUrl(await normalizeImageBlob(blob));
     }
     const url = image.dataUrl || (await resolveImageUrl(image.storageKey, image.url || ""));
     if (!url) return url;
-    if (url.startsWith("data:")) return blobToDataUrl(await fetchImageBlob(url));
+    if (url.startsWith("data:")) return readFileAsDataUrl(await fetchImageBlob(url));
     const blob = await fetchImageBlob(url, { credentials: isResourceUrl(url) ? "include" : "same-origin" });
-    return blobToDataUrl(blob);
+    return readFileAsDataUrl(blob);
 }
 
 export async function deleteStoredImages(keys: Iterable<string>) {
@@ -152,15 +152,6 @@ export function collectImageStorageKeys(value: unknown, keys = new Set<string>()
     if ("storageKey" in value && typeof value.storageKey === "string" && (value.storageKey.startsWith("image:") || value.storageKey.startsWith("generation-image:") || resourceIdFromStorageKey(value.storageKey))) keys.add(value.storageKey);
     Object.values(value).forEach((item) => (Array.isArray(item) ? item.forEach((child) => collectImageStorageKeys(child, keys)) : collectImageStorageKeys(item, keys)));
     return keys;
-}
-
-function blobToDataUrl(blob: Blob) {
-    return new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = () => reject(new Error("读取图片失败"));
-        reader.readAsDataURL(blob);
-    });
 }
 
 async function fetchImageBlob(input: string, init?: RequestInit) {
