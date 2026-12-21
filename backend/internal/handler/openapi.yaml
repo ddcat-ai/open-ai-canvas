@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: 影策 HTTP API
+  title: 影绘 HTTP API
   version: "1.0.0"
   description: |
     路径前缀是 `/api`。前后端一起发布，不按路径做 API 版本。
@@ -1875,7 +1875,7 @@ paths:
   /admin/pose-library/import:
     post:
       tags: [pose-library, admin]
-      summary: 导入 ai-pose-gallery-zh 的 pose-zh.json 或 yingce-pose-library 姿势包（管理员）
+      summary: 导入标准姿势库姿势包（管理员）
       requestBody:
         required: true
         content:
@@ -2893,12 +2893,12 @@ paths:
     get:
       tags: [bridge]
       security: []
-      summary: 下载供本地 Agent 使用的 yingce-bridge SKILL.md 教程文档
+      summary: 下载供本地 Agent 使用的本地桥接 SKILL.md 教程文档
       responses: { '200': { description: text/markdown } }
   /bridge/releases/latest:
     get:
       tags: [bridge]
-      summary: 读取 yingce-bridge 最新客户端安装包与校验清单（需 localBridgeEnabled）
+      summary: 读取本地桥接最新客户端安装包与校验清单（需 localBridgeEnabled）
       responses: { '200': { $ref: '#/components/responses/Envelope' }, '403': { $ref: '#/components/responses/Error' } }
   /bridge/device-authorizations:
     post:
@@ -3271,7 +3271,7 @@ paths:
       tags: [inspirations]
       security: []
       summary: 读取灵感上新条目（匿名可读）
-      description: 后端定时从 YouMind、awesome-seedance 同步的中文条目，按首次收录时间倒序，最多 3000 条；进程内缓存 5 分钟。按 IP 每分钟 120 次。
+      description: 后端定时同步的灵感精选中文条目，按首次收录时间倒序，最多 3000 条；进程内缓存 5 分钟。按 IP 每分钟 120 次。
       responses:
         "200": { description: "data={enabled,entries[{id,title,description,image,mode,prompt,category?,tags?,sourceId,credit?,sourceUrl?,addedAt,publishedAt?}],categories{来源:{分类码:名称}},syncedAt?}；enabled=false 时 entries 为空" }
         "429": { $ref: "#/components/responses/Error" }
@@ -6133,7 +6133,7 @@ paths:
       tags: [admin]
       summary: 校验并发布声明式请求协议新版本
       description: |
-        仅管理员可用。复用统一声明式插件包（.yingce-plugin）发行模型：保持稳定 pluginId/providerId，递增 SemVer 主版本号并通过原生 requestReleases 归档旧版本，不覆盖历史包或影响已入队任务。
+        仅管理员可用。复用统一声明式插件包发行模型：保持稳定 pluginId/providerId，递增 SemVer 主版本号并通过原生 requestReleases 归档旧版本，不覆盖历史包或影响已入队任务。
         expectedSha256 为乐观并发校验字段（新建留空，升级传当前发行包摘要），冲突返回 409。
       requestBody:
         required: true

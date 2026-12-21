@@ -638,8 +638,8 @@ export function CanvasScriptEditor({
                                     )}
                                 </div>
                                 <div className="canvas-script-editor-detail-footer">
-                                    <Button type="text" icon={<MessageSquare size={16} />} disabled={writeDisabled} onClick={discussRow} aria-label={`与小影讨论镜头 ${activeRow.shotNumber}`}>
-                                        与小影讨论
+                                    <Button type="text" icon={<MessageSquare size={16} />} disabled={writeDisabled} onClick={discussRow} aria-label={`与影绘助手讨论镜头 ${activeRow.shotNumber}`}>
+                                        与影绘助手讨论
                                     </Button>
                                     <Dropdown
                                         trigger={["click"]}

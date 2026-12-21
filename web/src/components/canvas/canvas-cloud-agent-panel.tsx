@@ -2780,7 +2780,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         ) : null;
 
     const studioLauncherStatus = approval ? "待审批" : running ? statusLabel : "";
-    const studioLauncherLabel = `${open ? "收起" : "打开"}小影助手${studioLauncherStatus ? `（${studioLauncherStatus}）` : ""}`;
+    const studioLauncherLabel = `${open ? "收起" : "打开"}影绘助手${studioLauncherStatus ? `（${studioLauncherStatus}）` : ""}`;
 
     return (
         <>

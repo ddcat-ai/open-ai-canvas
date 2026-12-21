@@ -7,7 +7,7 @@
       "name": "小说改短剧与资产准备",
       "scene": "drama",
       "skillIds": ["yingce-short-drama-workflow", "laoli-script-adaptation", "zen-drama-assets"],
-      "rationale": "把已选章节改成分集和场次，再从剧本提取角色、场景和道具约束。影策工作流负责将定稿和参考素材组织到画布。",
+      "rationale": "把已选章节改成分集和场次，再从剧本提取角色、场景和道具约束。影绘工作流负责将定稿和参考素材组织到画布。",
       "source": "hand-curated",
       "evidence": "E4"
     },

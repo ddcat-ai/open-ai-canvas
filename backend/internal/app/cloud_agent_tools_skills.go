@@ -456,7 +456,7 @@ func (s *Service) cloudAgentReadSkillFile(userID string, state *cloudAgentRuntim
 	if fields, ok := page.(map[string]any); ok {
 		fields["skillId"], fields["skillName"] = id, detail.SkillName
 		if args.Path == cloudAgentSkillEntryPath && args.Offset == 0 {
-			fields["guidance"] = "影策读取技能文本。若需执行包内校验脚本，请下载后在本地运行。"
+			fields["guidance"] = "影绘读取技能文本。若需执行包内校验脚本，请下载后在本地运行。"
 		}
 	}
 	if err := s.skillDomain().RecordSkillAgentUse(userID, []string{id}); err != nil {
