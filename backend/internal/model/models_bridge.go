@@ -77,29 +77,29 @@ type BridgeCapabilitySnapshot struct {
 
 // BridgeJob is intentionally isolated from billable Task so cloud workers can never claim local jobs.
 type BridgeJob struct {
-	ID                 string     `gorm:"primaryKey;size:80" json:"id"`
-	UserID             string     `gorm:"size:36;not null;uniqueIndex:idx_bridge_job_user_op" json:"userId"`
-	OperationID        string     `gorm:"size:120;not null;uniqueIndex:idx_bridge_job_user_op" json:"operationId"`
-	DeviceID           string     `gorm:"size:80;not null;index" json:"deviceId"`
-	ProjectID          string     `gorm:"size:80;index" json:"projectId,omitempty"`
-	CanvasID           string     `gorm:"size:80;index" json:"canvasId,omitempty"`
-	AgentRunID         string     `gorm:"size:80;index" json:"agentRunId,omitempty"`
-	Command            string     `gorm:"size:64;not null" json:"command"`
-	CapabilityRevision int64      `gorm:"not null;default:0" json:"capabilityRevision"`
-	GrantRevision      int64      `gorm:"not null;default:0" json:"grantRevision"`
-	RecoveryClass      string     `gorm:"size:32;not null" json:"recoveryClass"`
-	PayloadJSON        string     `gorm:"type:text;not null" json:"-"`
-	Summary            string     `gorm:"size:240;not null" json:"summary"`
-	CallHash           string     `gorm:"size:64;not null" json:"callHash"`
-	TimeoutSec         int        `gorm:"not null;default:60" json:"timeoutSec"`
-	ExecutionPhase     string     `gorm:"size:32;not null;index" json:"executionPhase"`
-	ReconcileState     string     `gorm:"size:32;not null;index" json:"reconcileState"`
-	CancelIntent       string     `gorm:"size:24;not null" json:"cancelIntent"`
-	EffectState        string     `gorm:"size:24;not null" json:"effectState"`
-	ElevationReason    string     `gorm:"size:64" json:"elevationReason,omitempty"`
-	ElevationDetail    string     `gorm:"size:500" json:"elevationDetail,omitempty"`
-	ElevationExpiresAt *time.Time `json:"elevationExpiresAt,omitempty"`
-	ActiveAttemptID    string     `gorm:"size:80" json:"activeAttemptId,omitempty"`
+	ID                  string     `gorm:"primaryKey;size:80" json:"id"`
+	UserID              string     `gorm:"size:36;not null;uniqueIndex:idx_bridge_job_user_op" json:"userId"`
+	OperationID         string     `gorm:"size:120;not null;uniqueIndex:idx_bridge_job_user_op" json:"operationId"`
+	DeviceID            string     `gorm:"size:80;not null;index" json:"deviceId"`
+	ProjectID           string     `gorm:"size:80;index" json:"projectId,omitempty"`
+	CanvasID            string     `gorm:"size:80;index" json:"canvasId,omitempty"`
+	AgentRunID          string     `gorm:"size:80;index" json:"agentRunId,omitempty"`
+	Command             string     `gorm:"size:64;not null" json:"command"`
+	CapabilityRevision  int64      `gorm:"not null;default:0" json:"capabilityRevision"`
+	GrantRevision       int64      `gorm:"not null;default:0" json:"grantRevision"`
+	RecoveryClass       string     `gorm:"size:32;not null" json:"recoveryClass"`
+	PayloadJSON         string     `gorm:"type:text;not null" json:"-"`
+	Summary             string     `gorm:"size:240;not null" json:"summary"`
+	CallHash            string     `gorm:"size:64;not null" json:"callHash"`
+	TimeoutSec          int        `gorm:"not null;default:60" json:"timeoutSec"`
+	ExecutionPhase      string     `gorm:"size:32;not null;index" json:"executionPhase"`
+	ReconcileState      string     `gorm:"size:32;not null;index" json:"reconcileState"`
+	CancelIntent        string     `gorm:"size:24;not null" json:"cancelIntent"`
+	EffectState         string     `gorm:"size:24;not null" json:"effectState"`
+	ElevationReason     string     `gorm:"size:64" json:"elevationReason,omitempty"`
+	ElevationDetail     string     `gorm:"size:500" json:"elevationDetail,omitempty"`
+	ElevationExpiresAt  *time.Time `json:"elevationExpiresAt,omitempty"`
+	ActiveAttemptID     string     `gorm:"size:80" json:"activeAttemptId,omitempty"`
 	OutputTail          string     `gorm:"type:text" json:"outputTail,omitempty"`
 	OutputTruncated     bool       `gorm:"not null;default:false" json:"outputTruncated"`
 	ProgressPct         int        `gorm:"not null;default:0" json:"progressPct"`
@@ -107,13 +107,13 @@ type BridgeJob struct {
 	InputArtifactsJSON  string     `gorm:"type:text" json:"-"`
 	OutputArtifactsJSON string     `gorm:"type:text" json:"-"`
 	ResultJSON          string     `gorm:"type:text" json:"-"`
-	ExitCode           *int       `json:"exitCode,omitempty"`
-	ErrorReason        string     `gorm:"size:64" json:"errorReason,omitempty"`
-	ErrorMessage       string     `gorm:"size:500" json:"errorMessage,omitempty"`
-	EventSeq           int64      `gorm:"not null;default:0" json:"eventSeq"`
-	CreatedAt          time.Time  `json:"createdAt"`
-	UpdatedAt          time.Time  `json:"updatedAt"`
-	CompletedAt        *time.Time `json:"completedAt,omitempty"`
+	ExitCode            *int       `json:"exitCode,omitempty"`
+	ErrorReason         string     `gorm:"size:64" json:"errorReason,omitempty"`
+	ErrorMessage        string     `gorm:"size:500" json:"errorMessage,omitempty"`
+	EventSeq            int64      `gorm:"not null;default:0" json:"eventSeq"`
+	CreatedAt           time.Time  `json:"createdAt"`
+	UpdatedAt           time.Time  `json:"updatedAt"`
+	CompletedAt         *time.Time `json:"completedAt,omitempty"`
 }
 
 // BridgeJobAttempt tracks one concrete execution attempt, start permit, and immutable receipt digest.

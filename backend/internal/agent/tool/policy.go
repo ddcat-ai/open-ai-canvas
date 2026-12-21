@@ -97,17 +97,25 @@ type Scope struct {
 }
 
 func (p Policy) Allowed(scope Scope) bool {
-	return p.Name != "" &&
-		(!p.RequiresCanvas || scope.Canvas) &&
+	if p.Name == "" || (p.Name == AgentProfileRead && !scope.IncludeProfile) {
+		return false
+	}
+	if !p.contextAllowed(scope) || !p.workspaceAllowed(scope) {
+		return false
+	}
+	if (p.Vision && !scope.Vision) || ((p.Write() || p.RequiresWriteMode) && scope.ReadOnly) {
+		return false
+	}
+	return true
+}
+
+func (p Policy) contextAllowed(scope Scope) bool {
+	return (!p.RequiresCanvas || scope.Canvas) &&
 		(!p.RequiresSkills || scope.Skills) &&
 		(!p.RequiresMemory || scope.Memory) &&
 		(!p.RequiresBridge || scope.Bridge) &&
 		(!p.RequiresDrama || scope.Drama) &&
-		(!p.RequiresDramaPageContext || scope.DramaPageContext) &&
-		p.workspaceAllowed(scope) &&
-		(!p.Vision || scope.Vision) &&
-		(!p.Write() && !p.RequiresWriteMode || !scope.ReadOnly) &&
-		(p.Name != AgentProfileRead || scope.IncludeProfile)
+		(!p.RequiresDramaPageContext || scope.DramaPageContext)
 }
 
 func (p Policy) workspaceAllowed(scope Scope) bool {
