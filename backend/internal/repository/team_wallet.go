@@ -255,6 +255,57 @@ func (r *Repository) ReclaimDepartingTeamMember(teamID, membershipID, actorID st
 	return r.reclaimTeamMemberAvailable(teamID, membershipID, actorID, "member_leave", "")
 }
 
+// Reclaims every member account with available balance back into the team pool inside a disband transaction.
+func (r *Repository) ReclaimTeamCreditsForDisband(teamID, actorID string) error {
+	var accounts []model.CreditAccount
+	if err := r.db.Where("team_id = ? AND kind = ? AND available_microcredits > 0", teamID, model.CreditAccountTeamMember).Order("id").Find(&accounts).Error; err != nil {
+		return err
+	}
+	poolID := model.TeamPoolCreditAccountID(teamID)
+	for _, account := range accounts {
+		id := newRepositoryID()
+		if _, err := r.transferTeamCredits(model.CreditTransfer{
+			ID: id, TeamID: teamID, ActorUserID: actorID, Operation: "team_disband_reclaim",
+			SourceAccountID: account.ID, TargetAccountID: poolID,
+			AmountMicrocredits: account.AvailableMicrocredits, IdempotencyKey: "system:" + id, RequestHash: id,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Returns a team's remaining pool balance to its parent company pool or the owner's personal wallet.
+func (r *Repository) WithdrawTeamPoolForDisband(teamID, parentID, ownerUserID, actorID string) (int64, error) {
+	poolID := model.TeamPoolCreditAccountID(teamID)
+	pool, err := r.CreditAccountByID(poolID)
+	if err != nil {
+		return 0, err
+	}
+	if pool.AvailableMicrocredits <= 0 {
+		return 0, nil
+	}
+	targetID := model.TeamPoolCreditAccountID(parentID)
+	operation := "group_disband_withdraw"
+	if parentID == "" {
+		if _, err := r.CreditAccount(ownerUserID); err != nil {
+			return 0, err
+		}
+		targetID = model.PersonalCreditAccountID(ownerUserID)
+		operation = "team_disband_withdraw"
+	}
+	amount := pool.AvailableMicrocredits
+	id := newRepositoryID()
+	if _, err := r.transferTeamCredits(model.CreditTransfer{
+		ID: id, TeamID: teamID, ActorUserID: actorID, Operation: operation,
+		SourceAccountID: poolID, TargetAccountID: targetID,
+		AmountMicrocredits: amount, IdempotencyKey: "system:" + id, RequestHash: id,
+	}); err != nil {
+		return 0, err
+	}
+	return amount, nil
+}
+
 func (r *Repository) reclaimTeamMemberAvailable(teamID, membershipID, actorID, operation, billingOrderID string) error {
 	account, err := r.CreditAccountByID(model.TeamMemberCreditAccountID(membershipID))
 	if err != nil {

@@ -288,7 +288,7 @@ func (s *Service) EndTeamMembership(userID, teamID, targetID string, self bool) 
 			}
 		}
 		if target.Role == model.TeamOwner {
-			return teamError(409, "team_owner_cannot_leave", "团队所有者不能退出或被移除")
+			return teamError(409, "team_owner_cannot_leave", "团队所有者不能直接退出，请先转让所有权或解散空间")
 		}
 		groups, err := tx.GroupsForDepartingMember(teamID, target.UserID)
 		if err != nil {
@@ -308,4 +308,193 @@ func (s *Service) EndTeamMembership(userID, teamID, targetID string, self bool) 
 		}
 		return nil
 	})
+}
+
+type DisbandTeamResult struct {
+	Deleted              bool     `json:"deleted"`
+	DisbandedTeamIDs     []string `json:"disbandedTeamIds"`
+	RefundedMicrocredits int64    `json:"refundedMicrocredits"`
+}
+
+func (s *Service) DisbandTeam(userID, teamID string) (*DisbandTeamResult, error) {
+	var result *DisbandTeamResult
+	err := s.repo.Transaction(func(tx *repository.Repository) error {
+		team, err := tx.LockTeam(teamID)
+		if err != nil {
+			return teamNotFound(err)
+		}
+		if _, err := teamMemberAccess(tx, userID, teamID, true); err != nil {
+			return err
+		}
+		var children []model.Team
+		if team.ParentID == "" {
+			children, err = tx.LockChildTeams(team.ID)
+			if err != nil {
+				return err
+			}
+		}
+		allIDs := make([]string, 0, len(children)+1)
+		for _, child := range children {
+			allIDs = append(allIDs, child.ID)
+		}
+		allIDs = append(allIDs, team.ID)
+
+		activeTasks, err := tx.TeamActiveTaskCount(allIDs)
+		if err != nil {
+			return err
+		}
+		if activeTasks > 0 {
+			return teamError(http.StatusConflict, "team_delete_has_active_tasks", "存在正在排队或执行中的任务，请等待完成后再解散空间")
+		}
+		pendingOrders, err := tx.TeamPendingBillingOrderCount(allIDs)
+		if err != nil {
+			return err
+		}
+		if pendingOrders > 0 {
+			return teamError(http.StatusConflict, "team_delete_has_pending_billing", "存在尚未结清或待核对的订单，暂时无法解散空间")
+		}
+		reservedAccounts, err := tx.TeamReservedCreditsCount(allIDs)
+		if err != nil {
+			return err
+		}
+		if reservedAccounts > 0 {
+			return teamError(http.StatusConflict, "team_delete_has_reserved_credits", "存在冻结中的积分，暂时无法解散空间")
+		}
+
+		now := time.Now()
+		for _, child := range children {
+			if err := tx.ReclaimTeamCreditsForDisband(child.ID, userID); err != nil {
+				return err
+			}
+			if _, err := tx.WithdrawTeamPoolForDisband(child.ID, team.ID, team.OwnerUserID, userID); err != nil {
+				return err
+			}
+			if err := disbandTeamRecords(tx, child.ID, now); err != nil {
+				return err
+			}
+		}
+		if err := tx.ReclaimTeamCreditsForDisband(team.ID, userID); err != nil {
+			return err
+		}
+		refunded, err := tx.WithdrawTeamPoolForDisband(team.ID, team.ParentID, team.OwnerUserID, userID)
+		if err != nil {
+			return err
+		}
+		if err := disbandTeamRecords(tx, team.ID, now); err != nil {
+			return err
+		}
+		result = &DisbandTeamResult{Deleted: true, DisbandedTeamIDs: allIDs, RefundedMicrocredits: refunded}
+		return nil
+	})
+	return result, err
+}
+
+func disbandTeamRecords(tx *repository.Repository, teamID string, now time.Time) error {
+	if err := tx.FailPendingTeamAssetPublications(teamID, "团队已解散", now); err != nil {
+		return err
+	}
+	if err := tx.RevokeTeamPendingInvitations(teamID, now); err != nil {
+		return err
+	}
+	if err := tx.DisbandTeamMemberships(teamID, now); err != nil {
+		return err
+	}
+	return tx.UpdateTeamStatus(teamID, model.TeamDeleted, now)
+}
+
+func (s *Service) TransferTeamOwnership(userID, teamID, targetMembershipID string) (*repository.TeamSummary, error) {
+	targetMembershipID = strings.TrimSpace(targetMembershipID)
+	if targetMembershipID == "" || len(targetMembershipID) > 36 {
+		return nil, BadAuthRequest("请选择有效的新所有者")
+	}
+	var result *repository.TeamSummary
+	err := s.repo.Transaction(func(tx *repository.Repository) error {
+		team, err := tx.LockTeam(teamID)
+		if err != nil {
+			return teamNotFound(err)
+		}
+		actor, err := teamMemberAccess(tx, userID, teamID, true)
+		if err != nil {
+			return err
+		}
+		if team.ParentID != "" {
+			return teamError(http.StatusConflict, "team_transfer_group_not_supported", "小组由所属公司统一管理，请在所属公司转让所有权")
+		}
+		target, err := tx.ActiveTeamMemberByID(teamID, targetMembershipID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return teamError(http.StatusConflict, "team_transfer_target_invalid", "请选择当前空间中的有效成员")
+		}
+		if err != nil {
+			return err
+		}
+		if target.ID == actor.ID || target.UserID == userID || target.Role != model.TeamMember {
+			return teamError(http.StatusConflict, "team_transfer_target_invalid", "请选择其他普通成员作为新所有者")
+		}
+		targetUser, err := tx.User(target.UserID)
+		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && targetUser.Status != model.UserStatusActive) {
+			return teamError(http.StatusConflict, "team_transfer_target_invalid", "目标账号当前不可用")
+		}
+		if err != nil {
+			return err
+		}
+
+		children, err := tx.LockChildTeams(team.ID)
+		if err != nil {
+			return err
+		}
+		now := time.Now()
+		if err := tx.UpdateTeamOwner(team.ID, target.UserID, now); err != nil {
+			return err
+		}
+		if err := tx.SetTeamMembershipRole(team.ID, actor.ID, model.TeamOwner, model.TeamMember); err != nil {
+			return err
+		}
+		if err := tx.SetTeamMembershipRole(team.ID, target.ID, model.TeamMember, model.TeamOwner); err != nil {
+			return err
+		}
+		if err := tx.RevokeUserTeamPendingInvitations(team.ID, target.UserID, now); err != nil {
+			return err
+		}
+
+		for _, child := range children {
+			if err := tx.UpdateTeamOwner(child.ID, target.UserID, now); err != nil {
+				return err
+			}
+			oldGroupMember, err := tx.ActiveTeamMemberByUser(child.ID, userID)
+			if err == nil {
+				if oldGroupMember.Role == model.TeamOwner {
+					if err := tx.SetTeamMembershipRole(child.ID, oldGroupMember.ID, model.TeamOwner, model.TeamMember); err != nil {
+						return err
+					}
+				}
+			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			newGroupMember, err := tx.ActiveTeamMemberByUser(child.ID, target.UserID)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				added := model.TeamMembership{ID: newID(), TeamID: child.ID, UserID: target.UserID, Role: model.TeamOwner, Status: model.TeamActive}
+				if err := tx.AddTeamMembership(&added); err != nil {
+					return err
+				}
+				if err := tx.OpenTeamWallets(child.ID, added.ID, false); err != nil {
+					return err
+				}
+			} else if err != nil {
+				return err
+			} else if newGroupMember.Role != model.TeamOwner {
+				if err := tx.SetTeamMembershipRole(child.ID, newGroupMember.ID, newGroupMember.Role, model.TeamOwner); err != nil {
+					return err
+				}
+			}
+			if err := tx.RevokeUserTeamPendingInvitations(child.ID, target.UserID, now); err != nil {
+				return err
+			}
+		}
+
+		team.OwnerUserID = target.UserID
+		team.UpdatedAt = now
+		result = &repository.TeamSummary{Team: *team, MembershipID: actor.ID, Role: model.TeamMember}
+		return nil
+	})
+	return result, err
 }
