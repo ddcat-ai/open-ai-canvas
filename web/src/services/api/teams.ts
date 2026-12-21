@@ -13,6 +13,7 @@ export type TeamWallet = { pool?: TeamCreditAccount; poolAvailableMicrocredits: 
 export type TeamLedgerEntry = Omit<CreditLedgerEntry, "type"> & { type: "team_transfer" | "reserve" | "consume" | "refund"; accountId: string; membershipId?: string; availableDeltaMicrocredits: number; reservedDeltaMicrocredits: number };
 export type PublishedAsset = { id: string; primaryVersionId: string };
 export type TeamAssetPublicationResult = { sourceAssetId: string; asset?: PublishedAsset; error?: { code: number; msg: string; reason?: string } };
+export type DisbandTeamResult = { deleted: boolean; disbandedTeamIds: string[]; refundedMicrocredits: number };
 const teamPath = (teamId: string) => `/teams/${encodeURIComponent(teamId)}`;
 
 export function listTeams(signal?: AbortSignal) {
@@ -29,6 +30,12 @@ export function createTeam(name: string) {
 }
 export function getTeam(teamId: string, signal?: AbortSignal) {
     return http.get<TeamSummary>(teamPath(teamId), { signal });
+}
+export function disbandTeam(teamId: string) {
+    return http.delete<DisbandTeamResult>(teamPath(teamId));
+}
+export function transferTeamOwnership(teamId: string, membershipId: string) {
+    return http.post<TeamSummary>(`${teamPath(teamId)}/transfer-ownership`, { membershipId });
 }
 export function listTeamMembers(teamId: string, signal?: AbortSignal) {
     return http.get<TeamMember[]>(`${teamPath(teamId)}/members`, { signal });

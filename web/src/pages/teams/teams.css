@@ -137,9 +137,48 @@
     font-weight: 400;
     letter-spacing: 0;
 }
+.team-management-card {
+    overflow: hidden;
+    border: 1px solid var(--user-border);
+    border-radius: var(--user-radius-card, 16px);
+    background: var(--user-surface);
+}
+.team-management-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 18px;
+}
+.team-management-row + .team-management-row {
+    border-top: 1px solid var(--user-border);
+}
+.team-management-copy {
+    min-width: 0;
+}
+.team-management-copy h3 {
+    margin: 0;
+    color: var(--user-ink);
+    font-size: 14px;
+    font-weight: 600;
+}
+.team-management-copy p {
+    margin: 4px 0 0;
+    color: var(--user-ink-muted);
+    font-size: 13px;
+    line-height: 1.5;
+}
+.team-management-hint {
+    color: var(--user-ink-soft);
+    font-size: 12px;
+}
 @media (max-width: 720px) {
     .team-wallet-stats {
         grid-template-columns: 1fr;
+    }
+    .team-management-row {
+        flex-direction: column;
+        align-items: flex-start;
     }
 }
 @media (prefers-reduced-motion: reduce) {
