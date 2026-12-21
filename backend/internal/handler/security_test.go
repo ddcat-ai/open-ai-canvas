@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 )
 
 func TestPasswordResetRateLimitSubjectNormalizesAndHashesEmail(t *testing.T) {
@@ -24,7 +24,7 @@ func TestPasswordResetRateLimitSubjectNormalizesAndHashesEmail(t *testing.T) {
 func TestAuthorizeSystemProxyAllowsConfiguredGenerationModel(t *testing.T) {
 	channel := &model.ModelChannel{APIFormat: "openai", ModelsJSON: `["gpt-image-1"]`}
 	body := []byte(`{"model":"gpt-image-1","prompt":"test"}`)
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceOpenAIImage, http.MethodPost, "/images/generations", "application/json", body); err != nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceOpenAIImage, nil, http.MethodPost, "/images/generations", "application/json", body); err != nil {
 		t.Fatalf("authorizeSystemProxy() error = %v", err)
 	}
 }
@@ -32,7 +32,7 @@ func TestAuthorizeSystemProxyAllowsConfiguredGenerationModel(t *testing.T) {
 func TestAuthorizeSystemProxyAllowsGrokImageJSONEdits(t *testing.T) {
 	channel := &model.ModelChannel{APIFormat: "openai", ModelsJSON: `["grok-imagine-image"]`}
 	body := []byte(`{"model":"grok-imagine-image","prompt":"edit"}`)
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceGrokImage, http.MethodPost, "/images/edits", "application/json", body); err != nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceGrokImage, nil, http.MethodPost, "/images/edits", "application/json", body); err != nil {
 		t.Fatalf("authorizeSystemProxy() error = %v", err)
 	}
 }
@@ -65,6 +65,7 @@ func TestAuthorizeCustomRelayAllowsModelsAndAgentEndpoints(t *testing.T) {
 		{method: http.MethodGet, target: "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks/task-1", apiFormat: "openai"},
 		{method: http.MethodPost, target: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse", apiFormat: "gemini", contentType: "application/json"},
 		{method: http.MethodPost, target: "https://generativelanguage.googleapis.com/v1beta/models/veo-3.0-generate-preview:predictLongRunning", apiFormat: "gemini", contentType: "application/json"},
+		{method: http.MethodPost, target: "https://api.example.com/gateway/v1beta/interactions", apiFormat: "gemini", contentType: "application/json"},
 		{method: http.MethodGet, target: "https://generativelanguage.googleapis.com/v1beta/operations/operation-1", apiFormat: "gemini"},
 	}
 	for _, test := range tests {
@@ -116,6 +117,10 @@ func TestAuthorizeCustomRelayRejectsArbitraryRequestsAndCredentialQueries(t *tes
 		{method: http.MethodPost, target: "https://api.example.com/v1/account", apiFormat: "openai", contentType: "multipart/form-data; boundary=test"},
 		{method: http.MethodPost, target: "https://api.example.com/v1/../account/chat/completions", apiFormat: "openai", contentType: "application/json"},
 		{method: http.MethodPost, target: "https://api.example.com/v1/models/gemini:streamGenerateContent?alt=sse&token=secret", apiFormat: "gemini", contentType: "application/json"},
+		{method: http.MethodGet, target: "https://api.example.com/v1beta/interactions", apiFormat: "gemini"},
+		{method: http.MethodPost, target: "https://api.example.com/v1beta/interactions?alt=sse", apiFormat: "gemini", contentType: "application/json"},
+		{method: http.MethodPost, target: "https://api.example.com/v1beta/interactions", apiFormat: "openai", contentType: "application/json"},
+		{method: http.MethodPost, target: "https://api.example.com/v1beta/interactions", apiFormat: "gemini", contentType: "text/plain"},
 		{method: http.MethodGet, target: "https://api.novita.ai/v3/async/task-result?task_id=task-1&api_key=secret", apiFormat: "openai"},
 		{method: http.MethodGet, target: "https://api.novita.ai/v3/async/task-result", apiFormat: "openai"},
 	}
@@ -132,10 +137,10 @@ func TestAuthorizeCustomRelayRejectsArbitraryRequestsAndCredentialQueries(t *tes
 
 func TestAuthorizeSystemProxyRejectsArbitraryPathAndModel(t *testing.T) {
 	channel := &model.ModelChannel{APIFormat: "openai", ModelsJSON: `["gpt-image-1"]`}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceOpenAIImage, http.MethodDelete, "/account", "application/json", nil); err == nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceOpenAIImage, nil, http.MethodDelete, "/account", "application/json", nil); err == nil {
 		t.Fatal("expected arbitrary path to be rejected")
 	}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceOpenAIImage, http.MethodPost, "/images/generations", "application/json", []byte(`{"model":"unapproved"}`)); err == nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceOpenAIImage, nil, http.MethodPost, "/images/generations", "application/json", []byte(`{"model":"unapproved"}`)); err == nil {
 		t.Fatal("expected unapproved model to be rejected")
 	}
 }
@@ -153,10 +158,10 @@ func TestProxyRequestModelReadsMultipartField(t *testing.T) {
 func TestAuthorizeSystemProxyRestrictsModelProtocol(t *testing.T) {
 	body := []byte(`{"model":"gpt-4.1"}`)
 	channel := &model.ModelChannel{APIFormat: "openai", ModelsJSON: `["gpt-4.1"]`}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceChatCompletion, http.MethodPost, "/chat/completions", "application/json", body); err != nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceChatCompletion, nil, http.MethodPost, "/chat/completions", "application/json", body); err != nil {
 		t.Fatalf("authorizeSystemProxy() error = %v", err)
 	}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceChatCompletion, http.MethodPost, "/responses", "application/json", body); err == nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceChatCompletion, nil, http.MethodPost, "/responses", "application/json", body); err == nil {
 		t.Fatal("authorizeSystemProxy() error = nil for mismatched interface")
 	}
 }
@@ -164,19 +169,19 @@ func TestAuthorizeSystemProxyRestrictsModelProtocol(t *testing.T) {
 func TestAuthorizeSystemProxyMiniMaxVideoCreateAndPoll(t *testing.T) {
 	channel := &model.ModelChannel{APIFormat: "openai", ModelsJSON: `["MiniMax-H3"]`}
 	createBody := []byte(`{"model":"MiniMax-H3","content":[{"type":"text","text":"test"}]}`)
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceMiniMaxVideo, http.MethodPost, "/v2/video_generation", "application/json", createBody); err != nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceMiniMaxVideo, nil, http.MethodPost, "/v2/video_generation", "application/json", createBody); err != nil {
 		t.Fatalf("MiniMax create should be allowed: %v", err)
 	}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceMiniMaxVideo, http.MethodGet, "/v2/query/video_generation/task-1", "", nil); err != nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceMiniMaxVideo, nil, http.MethodGet, "/v2/query/video_generation/task-1", "", nil); err != nil {
 		t.Fatalf("MiniMax poll should be allowed: %v", err)
 	}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceMiniMaxVideo, http.MethodGet, "/v2/account", "", nil); err == nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceMiniMaxVideo, nil, http.MethodGet, "/v2/account", "", nil); err == nil {
 		t.Fatal("arbitrary MiniMax GET should be rejected")
 	}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceMiniMaxVideo, http.MethodPost, "/v2/video_generation", "text/plain", createBody); err == nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceMiniMaxVideo, nil, http.MethodPost, "/v2/video_generation", "text/plain", createBody); err == nil {
 		t.Fatal("MiniMax non-JSON create should be rejected")
 	}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceMiniMaxVideo, http.MethodPost, "/v2/video_generation", "application/json", []byte(`{"model":"unapproved"}`)); err == nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceMiniMaxVideo, nil, http.MethodPost, "/v2/video_generation", "application/json", []byte(`{"model":"unapproved"}`)); err == nil {
 		t.Fatal("unapproved MiniMax model should be rejected")
 	}
 }
@@ -184,16 +189,16 @@ func TestAuthorizeSystemProxyMiniMaxVideoCreateAndPoll(t *testing.T) {
 func TestAuthorizeSystemProxyAgnesVideoCreateAndPoll(t *testing.T) {
 	channel := &model.ModelChannel{APIFormat: "openai", ModelsJSON: `["agnes-video-2.5"]`}
 	createBody := []byte(`{"model":"agnes-video-2.5","prompt":"test","mode":"text","seconds":"5","size":"720P"}`)
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceAgnesVideo, http.MethodPost, "/videos", "application/json", createBody); err != nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceAgnesVideo, nil, http.MethodPost, "/videos", "application/json", createBody); err != nil {
 		t.Fatalf("Agnes create authorization error = %v", err)
 	}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceAgnesVideo, http.MethodGet, "/agnesapi", "", nil); err != nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceAgnesVideo, nil, http.MethodGet, "/agnesapi", "", nil); err != nil {
 		t.Fatalf("Agnes poll authorization error = %v", err)
 	}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceAgnesVideo, http.MethodPost, "/videos", "multipart/form-data; boundary=test", createBody); err == nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceAgnesVideo, nil, http.MethodPost, "/videos", "multipart/form-data; boundary=test", createBody); err == nil {
 		t.Fatal("expected Agnes multipart create to be rejected")
 	}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceAgnesVideo, http.MethodGet, "/videos/task-1", "", nil); err == nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceAgnesVideo, nil, http.MethodGet, "/videos/task-1", "", nil); err == nil {
 		t.Fatal("expected unsupported Agnes poll path to be rejected")
 	}
 }
@@ -201,10 +206,10 @@ func TestAuthorizeSystemProxyAgnesVideoCreateAndPoll(t *testing.T) {
 func TestAuthorizeSystemProxyVolcengineArkImageOnlyAllowsGenerations(t *testing.T) {
 	body := []byte(`{"model":"doubao-seedream-test"}`)
 	channel := &model.ModelChannel{APIFormat: "openai", ModelsJSON: `["doubao-seedream-test"]`}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceVolcengineArkImage, http.MethodPost, "/images/generations", "application/json", body); err != nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceVolcengineArkImage, nil, http.MethodPost, "/images/generations", "application/json", body); err != nil {
 		t.Fatalf("authorizeSystemProxy() error = %v", err)
 	}
-	if err := authorizeSystemProxy(channel, model.ChannelInterfaceVolcengineArkImage, http.MethodPost, "/images/edits", "application/json", body); err == nil {
+	if err := authorizeSystemProxy(channel, model.ChannelInterfaceVolcengineArkImage, nil, http.MethodPost, "/images/edits", "application/json", body); err == nil {
 		t.Fatal("authorizeSystemProxy() error = nil for unsupported Ark image edits path")
 	}
 }
@@ -213,8 +218,30 @@ func TestAuthorizeSystemProxyBlocksBackendOnlyVideoInterfaces(t *testing.T) {
 	body := []byte(`{"model":"grok-image-video"}`)
 	for _, interfaceType := range []model.ChannelInterfaceType{model.ChannelInterfaceNewAPIChannel2, model.ChannelInterfaceXAIVideo, model.ChannelInterfaceVolcengineJiMengImage, model.ChannelInterfaceVolcengineJiMengVideo} {
 		channel := &model.ModelChannel{APIFormat: "openai", ModelsJSON: `["grok-image-video"]`}
-		if err := authorizeSystemProxy(channel, interfaceType, http.MethodPost, "/video/generations", "application/json", body); err == nil {
+		if err := authorizeSystemProxy(channel, interfaceType, nil, http.MethodPost, "/video/generations", "application/json", body); err == nil {
 			t.Fatalf("authorizeSystemProxy() error = nil for backend-only interface %q", interfaceType)
 		}
+	}
+}
+
+// 内置合同之外的插件协议只能访问自己声明的路径；没有声明（或插件未安装）时失败关闭，
+// 不能再像旧的 default 分支那样放行全部 OpenAI 端点。
+func TestAuthorizeSystemProxyLimitsPluginProtocolsToDeclaredPaths(t *testing.T) {
+	channel := &model.ModelChannel{APIFormat: "openai", ModelsJSON: `["deepseek-chat"]`}
+	body := []byte(`{"model":"deepseek-chat","stream":true}`)
+	declared := []string{"/chat/completions"}
+	if err := authorizeSystemProxy(channel, "deepseek-chat", declared, http.MethodPost, "/chat/completions", "application/json", body); err != nil {
+		t.Fatalf("declared chat path must be allowed: %v", err)
+	}
+	for _, path := range []string{"/responses", "/messages", "/images/generations", "/audio/speech"} {
+		if err := authorizeSystemProxy(channel, "deepseek-chat", declared, http.MethodPost, path, "application/json", body); err == nil {
+			t.Fatalf("undeclared path %s must be rejected", path)
+		}
+	}
+	if err := authorizeSystemProxy(channel, "uninstalled-protocol", nil, http.MethodPost, "/chat/completions", "application/json", body); err == nil {
+		t.Fatal("protocol without declared paths must be rejected")
+	}
+	if err := authorizeSystemProxy(channel, "deepseek-chat", declared, http.MethodPost, "/chat/completions", "application/json", []byte(`{"model":"unapproved"}`)); err == nil {
+		t.Fatal("declared path must still require an authorized model")
 	}
 }

@@ -8,27 +8,50 @@ import (
 	"strconv"
 	"strings"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 
 	"gorm.io/gorm"
 )
 
 // Models 是应用持久化表的唯一清单，服务启动和跨数据库迁移必须共用它。
 func Models() []any {
-	return []any{
+	return append(teamModels(), []any{
+		&model.ChannelWebsite{},
+		&model.ChannelCatalogSnapshot{},
+		&model.ChannelProtocolSelection{},
 		&model.CloudAgentExecution{},
+		&model.CloudAgentHistoryArchive{},
+		&model.UploadReservation{},
+		&model.CloudAgentPiSession{},
+		&model.AgentStorageUsage{},
 		&model.CloudAgentEventRecord{},
 		&model.CloudAgentMessageRecord{},
 		&model.CloudAgentCanvasMutation{},
 		&model.CloudAgentResourceLease{},
+		&model.CloudAgentGeminiCache{},
 		&model.AgentProfile{},
 		&model.AgentLesson{},
 		&model.AgentMemorySetting{},
+		&model.AgentMemoryProposal{},
+		&model.AgentMemoryRevision{},
+		&model.AgentMemoryDocument{},
+		&model.AgentMemoryDocumentRevision{},
+		&model.MCPServerTemplate{},
+		&model.MCPConnection{},
+		&model.MCPConnectionGrant{},
+		&model.MCPStorageUsage{},
+		&model.MCPToolExecution{},
 		&model.User{},
+		&model.UserGroup{},
+		&model.UserGroupChannel{},
+		&model.UserAvatar{},
 		&model.AuthSession{},
+		&model.LoginLog{},
 		&model.UserIdentity{},
 		&model.OAuthState{},
 		&model.EmailVerificationCode{},
+		&model.EmailLog{},
+		&model.UserNotificationSetting{},
 		&model.PublicAPIKey{},
 		&model.PublicGenerationRequest{},
 		&model.AuthVerification{},
@@ -44,9 +67,13 @@ func Models() []any {
 		&model.LogicalModelRoute{},
 		&model.RouteAttempt{},
 		&model.ApiCallLog{},
+		&model.SiteTrafficEvent{},
 		&model.ModelPricing{},
 		&model.CreditAccount{},
 		&model.CreditLedgerEntry{},
+		&model.ReferralProfile{},
+		&model.ReferralBinding{},
+		&model.ReferralCommission{},
 		&model.BillingOrder{},
 		&model.TopupProduct{},
 		&model.PaymentProviderConfig{},
@@ -54,25 +81,37 @@ func Models() []any {
 		&model.PaymentNotification{},
 		&model.PaymentReconciliationRun{},
 		&model.PaymentReconciliationItem{},
+		&model.UserStorageGrant{},
+		&model.UserStorageState{},
 		&model.RedeemBatch{},
 		&model.RedeemCode{},
 		&model.AdminAuditEvent{},
 		&model.UserDailyActivity{},
 		&model.SystemSetting{},
+		&model.DatabaseBackup{},
 		&model.PluginPlatformState{},
 		&model.UserPluginState{},
 		&model.ArkPrivateAssetBinding{},
+		&model.ArkPortraitSession{},
+		&model.ArkPortraitGroup{},
+		&model.ArkPortraitAsset{},
+		&model.ArkPortraitGroupGrant{},
 		&model.UserOSSSetting{},
 		&model.StorageLocation{},
 		&model.UserDailyUploadUsage{},
 		&model.Skill{},
+		&model.SkillLibraryCategory{},
 		&model.SkillVersion{},
 		&model.SkillFile{},
 		&model.UserSkillState{},
+		&model.BuiltinSkillTombstone{},
 		&model.Tool{},
 		&model.ToolFavorite{},
 		&model.Resource{},
+		&model.ResourceObject{},
+		&model.ResourceObjectPin{},
 		&model.ResourceDeletionJob{},
+		&model.ResourceOffloadJob{},
 		&model.AnnouncementImageDraft{},
 		&model.Asset{},
 		&model.AssetFolder{},
@@ -84,6 +123,14 @@ func Models() []any {
 		&model.VoiceProfile{},
 		&model.CharacterVoiceBinding{},
 		&model.Project{},
+		&model.EcommerceProject{},
+		&model.EcommerceKnowledgeSource{},
+		&model.EcommerceKnowledgeEntry{},
+		&model.EcommerceCreativeRecommendation{},
+		&model.EcommerceAgentAnalysis{},
+		&model.EcommerceAgentRun{},
+		&model.EcommerceAgentPage{},
+		&model.EcommerceAgentCanvasVersion{},
 		&model.StyleProfile{},
 		&model.ProjectUnit{},
 		&model.CanvasUnitLink{},
@@ -99,19 +146,54 @@ func Models() []any {
 		&model.CanvasProject{},
 		&model.CanvasSnapshot{},
 		&model.CanvasSnapshotResource{},
+		&model.CanvasMutationReceipt{},
+		&model.CanvasEditLease{},
+		&model.WorkbenchTool{},
+		&model.WorkbenchPreset{},
+		&model.PoseLibrarySource{},
+		&model.PoseLibraryItem{},
+		&model.InspirationFeedEntry{},
+		&model.DiscoverCanvas{},
+		&model.DiscoverCanvasLike{},
+		&model.DiscoverCanvasClone{},
 		&model.CanvasShare{},
+		&model.CanvasTransferExport{},
+		&model.CanvasTransferImport{},
 		&model.PromptTemplate{},
 		&model.UserPromptCustomization{},
 		&model.Announcement{},
 		&model.UserAnnouncementRead{},
 		&model.BannerAnnouncement{},
 		&model.Task{},
+		&model.TaskResourceReference{},
 		&model.CreationRun{},
 		&model.CreationSubmission{},
+		&model.CreationConversation{},
+		&model.CreationConversationMessage{},
+		&model.CreationConversationResource{},
 		&model.TaskTextDelta{},
 		&model.TaskLog{},
 		&model.Result{},
-	}
+		&model.UserFeedback{},
+		&model.DramaProduction{},
+		&model.DramaSettingsPreset{},
+		&model.DramaCast{},
+		&model.DramaEpisode{},
+		&model.DramaShot{},
+		&model.DramaTake{},
+		&model.DramaSegment{},
+		&model.DramaJob{},
+		&model.EcommerceRound{},
+		&model.BridgeDevice{},
+		&model.BridgePairingSession{},
+		&model.BridgeCapabilitySnapshot{},
+		&model.BridgeJob{},
+		&model.BridgeJobAttempt{},
+		&model.BridgeControlOutbox{},
+		&model.BridgeJobEvent{},
+		&model.BridgeArtifact{},
+		&model.BridgeSessionGrant{},
+	}...)
 }
 
 func migrateSchemaV1(db *gorm.DB) error {
@@ -169,6 +251,23 @@ func migrateSchemaV1(db *gorm.DB) error {
 		return err
 	}
 	return db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_nonempty ON users(lower(email)) WHERE email <> ''").Error
+}
+
+// migrateSchemaV35 installs the authentication notification tables and fields
+// added after the v34 deployment line. They cannot be added to the baseline
+// model registry alone because existing databases never rerun migration v1.
+func migrateSchemaV35(db *gorm.DB) error {
+	if err := db.AutoMigrate(
+		&model.User{},
+		&model.EmailVerificationCode{},
+		&model.AuthVerification{},
+		&model.NotificationQuota{},
+		&model.SMSChannel{},
+		&model.SMSRecord{},
+	); err != nil {
+		return err
+	}
+	return db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_nonempty ON users(phone) WHERE phone <> ''").Error
 }
 
 func backfillProjectUnitWordCounts(db *gorm.DB) error {

@@ -1,5 +1,7 @@
 package capability
 
+import "yingce/backend/internal/canvas/contract"
+
 const (
 	maxAgentNodeTitleRunes   = 240
 	maxAgentNodeContentRunes = 16000
@@ -11,41 +13,41 @@ func BuiltinRegistry() *Registry {
 	registry, err := NewRegistry([]Descriptor{
 		{
 			Type: "text", Version: "1", Label: "文本", DefaultWidth: 340, DefaultHeight: 240,
-			Purpose:     "承载普通说明、创意草稿和单段提示词。",
+			Purpose:     "承载普通说明、创意草稿、Markdown 文档和单段提示词。",
 			GoodFor:     []string{"单个创意", "一次性提示词", "临时备注", "快速试验"},
 			NotIdealFor: []string{"多镜头脚本", "需要逐镜修改的内容", "需要镜头级资产关系的内容"},
 			Tradeoffs:   []string{"创建和编辑最轻量", "没有镜头级字段和逐镜维护能力"},
 			InputKind:   "text", Connection: ConnectionPolicy{CanSource: true}, CanUpdate: true,
-			SummaryFields: []string{"content"}, DetailFields: []string{"content"},
+			SummaryFields: []string{"content", "textFormat"}, DetailFields: []string{"content", "textFormat"},
 			PatchFields: editableNodeFields("metadata.content", "正文", "节点正文"),
 			CreateMetadata: func(content string) map[string]any {
-				return map[string]any{"content": content, "status": "idle", "fontSize": float64(14)}
+				return map[string]any{"content": content, "status": "idle", "fontSize": float64(14), "textFormat": "markdown"}
 			},
 		},
 		{
-			Type: "markdown", Version: "1", Label: "Markdown", DefaultWidth: 420, DefaultHeight: 320,
-			Purpose:     "承载面向人阅读的方案、脚本草稿和格式化文档。",
-			GoodFor:     []string{"创意方案", "脚本草稿", "交付文档", "需要排版的长文本"},
-			NotIdealFor: []string{"需要逐镜生成或审核的多镜头内容", "需要绑定媒体资产的结构化流程"},
-			Tradeoffs:   []string{"适合阅读和导出", "结构化程度低，不能替代可维护的分镜表"},
-			InputKind:   "text", Connection: ConnectionPolicy{CanSource: true}, CanUpdate: true,
-			SummaryFields: []string{"content"}, DetailFields: []string{"content"},
-			PatchFields: editableNodeFields("metadata.content", "Markdown 正文", "Markdown 正文"),
+			Type: "file", Version: "1", Label: "文本文件", DefaultWidth: 420, DefaultHeight: 320,
+			Purpose:     "承载上传到画布的 TXT、Markdown 或其它文件资源；正文通过 canvas_read_text 在当前用户权限内读取。",
+			GoodFor:     []string{"读取上传小说或剧本原文", "保留原始文件作为改编来源"},
+			NotIdealFor: []string{"图片、视频或音频参考", "需要逐镜维护的结构化分镜"},
+			Tradeoffs:   []string{"文件正文按需读取并分页返回", "二进制文件不会被当作文本解析"},
+			InputKind:   "text", Connection: ConnectionPolicy{CanSource: true},
+			SummaryFields: []string{"mimeType"}, DetailFields: []string{"mimeType"},
 		},
 		generatedMediaDescriptor("image", "2", "图片", 720, 405, "image", ConnectionPolicy{
-			CanSource: true, CanTarget: true, CanReference: true, AcceptedInputKinds: []string{"text", "image"},
+			CanSource: true, CanTarget: true, CanReference: true, AcceptedInputKinds: []string{"text", "image", "character"},
 		}),
 		generatedMediaDescriptor("video", "2", "视频", 720, 405, "video", ConnectionPolicy{
-			CanSource: true, CanTarget: true, CanReference: true, AcceptedInputKinds: []string{"text", "image", "video", "audio"},
+			CanSource: true, CanTarget: true, CanReference: true, AcceptedInputKinds: []string{"text", "image", "video", "audio", "character"},
 		}),
 		generatedMediaDescriptor("audio", "2", "音频", 340, 120, "audio", ConnectionPolicy{
-			CanSource: true, CanTarget: true, CanReference: true, MaxInputCount: 1, AcceptedInputKinds: []string{"text"},
+			CanSource: true, CanTarget: true, CanReference: true, AcceptedInputKinds: []string{"text", "character", "image", "audio"},
 		}),
+		characterDescriptor(),
 		{
 			Type: "frame", Version: "1", Label: "背板", DefaultWidth: 760, DefaultHeight: 520,
-			Purpose:       "组织一组相关节点的画布区域。",
-			GoodFor:       []string{"按场景整理节点", "划分工作区域"},
-			NotIdealFor:   []string{"承载结构化镜头数据", "替代具体业务节点"},
+			Purpose:       "在画布上建立可移动、可折叠的视觉分区，用来归组相关节点；背板本身不承载创作正文或生成结果。",
+			GoodFor:       []string{"按场景或镜头组归拢脚本、参考图和生成结果", "按前期策划、制作、交付等阶段划分工作区", "为大型画布建立清晰分区，便于移动或折叠整组内容"},
+			NotIdealFor:   []string{"承载结构化镜头数据（应使用分镜脚本节点）", "存放需要 Agent 单独读写的正文（应使用文本节点）", "替代具体业务节点或媒体生成节点"},
 			Tradeoffs:     []string{"改善空间组织但不增加内容结构或生成能力"},
 			SummaryFields: []string{"label"}, DetailFields: []string{"label"},
 			CreateMetadata: func(string) map[string]any {
@@ -92,8 +94,12 @@ func BuiltinRegistry() *Registry {
 			GoodFor:       []string{"多镜头规划", "镜头连续性", "逐镜审查和微调", "逐镜生成图片或视频", "需要他人接手维护的内容"},
 			NotIdealFor:   []string{"只有一个画面的快速试验", "一次性临时提示词", "仅需要阅读排版的普通文档"},
 			Tradeoffs:     []string{"前期录入成本高于文本节点", "但能保留镜头级结构、资产关系和后续维护能力"},
-			Actions:       []string{"read_rows", "append_row", "update_row", "remove_row", "generate_storyboard"},
+			Actions:       []string{"read_rows", "append_row", "update_row", "remove_row", "generate_storyboard", "connect_assets", "update_node"},
+			InputKind:     "text",
+			Connection:    ConnectionPolicy{CanSource: true, CanTarget: true, AcceptedInputKinds: []string{"audio", "character", "image", "text", "video"}},
+			CanUpdate:     true,
 			SummaryFields: []string{"storyboard"}, DetailFields: []string{"storyboard"}, ProjectionKind: "storyboard", ProjectionField: "storyboard",
+			PatchFields: titleAndPositionPatchFields(),
 			CreateMetadata: func(string) map[string]any {
 				return map[string]any{"status": "idle", "workflowKind": "script", "storyboard": map[string]any{"rows": []any{}, "visibleColumns": []any{"shotNumber", "durationSeconds", "videoMotionPrompt", "dialogue", "assets"}, "referenceNodeIds": []any{}}}
 			},
@@ -105,17 +111,48 @@ func BuiltinRegistry() *Registry {
 	return registry
 }
 
+// characterDescriptor 是角色卡能力：画布上是 text + metadata.workflowKind=character 的节点，
+// 设定、三视图与声音都来自账号内的角色资产而非节点正文。它可以被发现、精读、连线和引用，
+// 但不能用 add_node 凭空创建：必须经 canvas_create_character 用真实图片/音频建角色资产，名称和设定只随角色资产更新。
+func characterDescriptor() Descriptor {
+	return Descriptor{
+		Type: "character", Version: "1", Label: "角色卡", DefaultWidth: 264, DefaultHeight: 352,
+		Purpose:     "引用账号角色库中的角色资产，统一提供角色设定、三视图/形象图和绑定声音，用来保持人物在多次生成中的一致性。",
+		GoodFor:     []string{"图片或视频生成时锁定人物外观", "多镜头保持同一角色一致", "角色配音时使用绑定声音", "只取角色文字设定作为提示词来源"},
+		NotIdealFor: []string{"临时一次性的人物描述（直接写进提示词或文本节点）", "用 add_node 新建（应使用 canvas_create_character 打包形象图片与声音）", "承载普通正文（节点正文不是角色设定）"},
+		Tradeoffs:   []string{"设定与媒体随角色资产版本变化，提交时会校验版本", "未绑定形象或声音时对应引用不可用，需先读取 character.imageReference/audioReference"},
+		Actions:     []string{"read_character", "use_as_reference", "use_as_text_source"},
+		InputKind:   "character",
+		Connection:  ConnectionPolicy{CanSource: true, CanReference: true},
+		CanUpdate:   true,
+		PatchFields: positionPatchFields(),
+		Variant:     &NodeVariant{BaseType: "text", WorkflowKind: "character"},
+	}
+}
+
+// generatedMediaDescriptor 根据节点类型、显示尺寸、生成模式和连接规则创建媒体能力描述。
+// 返回读写字段及创建默认值；首尾帧只对视频开放，避免其他节点接受无效视频参数。
 func generatedMediaDescriptor(nodeType, version, label string, width, height float64, generationMode string, connection ConnectionPolicy) Descriptor {
 	semantics := generatedMediaSemantics(nodeType)
+	fields := editableNodeFields("metadata.generationSpec.prompt", "提示词", "生成合同中的当前提示词；这是 Agent 唯一读写的媒体提示词")
+	readFields := []string{"prompt", "assetTags", "referenceNodeIds"}
+	if generationMode == "video" {
+		for i, frame := range []struct{ key, label string }{
+			{"videoStartFrameNodeId", "首帧"}, {"videoEndFrameNodeId", "尾帧"},
+		} {
+			fields[frame.key] = PatchField{Path: "metadata." + frame.key, Kind: patchKindString, Label: frame.label, Order: 40 + i, MaxRunes: 80, Description: "已连接图片ID；空字符串取消"}
+			readFields = append(readFields, frame.key)
+		}
+	}
 	return Descriptor{
 		Type: nodeType, Version: version, Label: label, DefaultWidth: width, DefaultHeight: height,
 		Purpose: semantics.Purpose, GoodFor: semantics.GoodFor, NotIdealFor: semantics.NotIdealFor,
 		Tradeoffs: semantics.Tradeoffs, Actions: semantics.Actions,
 		InputKind: nodeType, GenerationMode: generationMode, Connection: connection, CanUpdate: true,
-		SummaryFields:  []string{"prompt", "composerContent", "assetTags", "referenceNodeIds"},
-		DetailFields:   []string{"prompt", "composerContent", "assetTags", "referenceNodeIds"},
-		PatchFields:    editableNodeFields("metadata.composerContent", "下一版提示词", "下次生成使用的提示词草稿；不覆盖已提交提示词或媒体结果"),
-		CreateMetadata: generatedMetadata,
+		SummaryFields:  readFields,
+		DetailFields:   readFields,
+		PatchFields:    fields,
+		CreateMetadata: func(prompt string) map[string]any { return generatedMetadata(generationMode, prompt) },
 	}
 }
 
@@ -150,7 +187,7 @@ func generatedMediaSemantics(nodeType string) generatedMediaCapabilitySemantics 
 			Purpose:     "生成或承载一个音频素材，用于配音、音乐、音效或视频参考输入。",
 			GoodFor:     []string{"文本转语音", "配音", "音乐或音效素材", "为视频提供音频参考"},
 			NotIdealFor: []string{"承载分镜结构", "表达画面构图或镜头运动", "代替视频节点"},
-			Tradeoffs:   []string{"一个节点对应一个音频目标且最多接收一个文本输入", "音频类型、时长和价格仍以模型目录及任务准入为准"},
+			Tradeoffs:   []string{"一个节点对应一个音频目标，可连接文字、角色及模型支持的参考图片或音频", "参考类型、组合、数量和价格须由模型目录及任务准入校验；配音必须提供参考音频"},
 			Actions:     []string{"generate_media", "update_prompt", "use_as_reference"},
 		}
 	default:
@@ -158,17 +195,22 @@ func generatedMediaSemantics(nodeType string) generatedMediaCapabilitySemantics 
 	}
 }
 
-func editableNodeFields(contentPath, contentLabel, contentDescription string) map[string]PatchField {
+func titleAndPositionPatchFields() map[string]PatchField {
 	fields := map[string]PatchField{
 		"title": {
 			Path: "title", Kind: patchKindString, Label: "节点名称", Order: 10, Description: "节点标题", MaxRunes: maxAgentNodeTitleRunes,
 		},
-		"content": {
-			Path: contentPath, Kind: patchKindString, Label: contentLabel, Order: 20, Description: contentDescription, MaxRunes: maxAgentNodeContentRunes,
-		},
 	}
 	for key, field := range positionPatchFields() {
 		fields[key] = field
+	}
+	return fields
+}
+
+func editableNodeFields(contentPath, contentLabel, contentDescription string) map[string]PatchField {
+	fields := titleAndPositionPatchFields()
+	fields["content"] = PatchField{
+		Path: contentPath, Kind: patchKindString, Label: contentLabel, Order: 20, Description: contentDescription, MaxRunes: maxAgentNodeContentRunes,
 	}
 	return fields
 }
@@ -182,6 +224,20 @@ func positionPatchFields() map[string]PatchField {
 	}
 }
 
-func generatedMetadata(prompt string) map[string]any {
-	return map[string]any{"content": "", "prompt": prompt, "composerContent": prompt, "status": "idle"}
+func generatedMetadata(mode, prompt string) map[string]any {
+	spec := contract.GenerationSpec{
+		Version:           contract.GenerationVersion,
+		Mode:              mode,
+		Prompt:            prompt,
+		Options:           contract.Options{},
+		ReferenceBindings: []contract.ReferenceBinding{},
+		TextInputMode:     "append-sources",
+	}
+	metadata, err := spec.NodeMetadata()
+	if err != nil {
+		panic(err)
+	}
+	metadata["content"] = ""
+	metadata["status"] = "idle"
+	return metadata
 }

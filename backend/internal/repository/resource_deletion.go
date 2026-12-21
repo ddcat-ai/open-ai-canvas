@@ -3,11 +3,15 @@ package repository
 import (
 	"time"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+func (r *Repository) EnqueueResourceDeletionJob(job *model.ResourceDeletionJob) error {
+	return r.db.Create(job).Error
+}
 
 func (r *Repository) ClaimNextResourceDeletionJob(owner string, leaseDuration time.Duration) (*model.ResourceDeletionJob, error) {
 	var job model.ResourceDeletionJob

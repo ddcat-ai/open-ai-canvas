@@ -7,6 +7,7 @@ export type BackendPlugin = {
     fileName: string;
     package: string;
     sha256: string;
+    releases?: Array<{ version: string; sha256: string }>;
     installedAt: string;
     updatedAt: string;
     status: "enabled" | "disabled" | "invalid" | string;
@@ -18,7 +19,7 @@ export type WorkflowPluginStatus = "enabled" | "disabled" | "invalid" | string;
 
 export type PluginManagement = {
     origin: "official" | "system" | "uploaded";
-    kind: "protocol" | "application" | "payment";
+    kind: "protocol" | "application" | "payment" | "sms";
     activationScope: "system" | "user";
     configurationScope: "none" | "system" | "user";
 };

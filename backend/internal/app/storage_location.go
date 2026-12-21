@@ -13,8 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 
+	"github.com/aws/aws-sdk-go/aws/awserr"
 	"github.com/tencentyun/cos-go-sdk-v5"
 	"gorm.io/gorm"
 )
@@ -47,8 +48,8 @@ func (s *Service) TestUserOSSSetting(actor *model.User, req OSSSettingRequest) (
 	if err != nil {
 		return nil, err
 	}
-	if strings.EqualFold(strings.TrimSpace(req.Provider), s3Provider) && !platform.AllowUserS3 {
-		return nil, Forbidden("平台管理员尚未允许个人 S3 兼容存储")
+	if !platform.AllowUserS3 {
+		return nil, Forbidden("平台管理员尚未允许个人对象存储")
 	}
 	_, current, err := s.readUserOSSSetting(actor.ID)
 	if err != nil {
@@ -81,7 +82,7 @@ func (s *Service) testOSSSetting(scope string, ownerID string, actorID string, r
 	}()
 
 	testKey := path.Join(value.PathPrefix, ".yingce-tests", scope, newID())
-	if err := verifyOSSConnection(value, testKey); err != nil {
+	if err := verifyOSSConnection(s.storageSettingWithRuntimePolicy(value), testKey); err != nil {
 		return nil, err
 	}
 
@@ -161,6 +162,8 @@ func storageConnectionTestError(provider string, operation string, cause error) 
 		providerName = "腾讯云 COS"
 	case qiniuKodoProvider:
 		providerName = "七牛云 Kodo"
+	case volcengineTOSProvider:
+		providerName = "火山引擎 TOS"
 	case s3Provider:
 		providerName = "S3 兼容存储"
 	}
@@ -195,6 +198,20 @@ func storageConnectionTestError(provider string, operation string, cause error) 
 		}
 	}
 
+	if provider == volcengineTOSProvider {
+		var requestFailure awserr.RequestFailure
+		if errors.As(cause, &requestFailure) {
+			switch requestFailure.StatusCode() {
+			case http.StatusBadRequest:
+				return WrapAppError(http.StatusBadGateway, fmt.Sprintf("火山引擎 TOS %s请求被拒绝，请检查 Bucket、Region 和 Endpoint", operation), cause)
+			case http.StatusUnauthorized, http.StatusForbidden:
+				return WrapAppError(http.StatusBadGateway, fmt.Sprintf("火山引擎 TOS %s鉴权失败，请检查 Access Key ID、Secret Access Key、Region 和 Bucket 权限", operation), cause)
+			case http.StatusNotFound:
+				return WrapAppError(http.StatusBadGateway, fmt.Sprintf("火山引擎 TOS %s未找到 Bucket，请检查 Bucket、Region 和 Endpoint", operation), cause)
+			}
+		}
+	}
+
 	return WrapAppError(http.StatusBadGateway, fmt.Sprintf("%s %s测试失败，请检查 Endpoint、Bucket、访问密钥和存储桶权限", providerName, operation), cause)
 }
 
@@ -217,6 +234,10 @@ func (s *Service) upsertStorageLocation(scope string, ownerID string, value ossS
 	if location == nil {
 		location = &model.StorageLocation{ID: newID(), Scope: scope, OwnerID: ownerID, Provider: value.Provider, LocationDigest: digest, ValueJSON: string(encoded)}
 		if err := s.repo.CreateStorageLocation(location); err != nil {
+			// 多实例首次上传可能同时登记同一位置；只有相同唯一键已存在时才复用。
+			if existing, lookupErr := s.repo.StorageLocationByDigest(scope, ownerID, value.Provider, digest); lookupErr == nil {
+				return existing, nil
+			}
 			return nil, err
 		}
 		return location, nil
@@ -276,7 +297,7 @@ func (s *Service) populateStorageLocationPublic(result *PublicOSSSetting, scope 
 
 func deleteOSSObject(setting ossSettingValue, objectKey string) error {
 	switch normalizeOSSSetting(setting).Provider {
-	case s3Provider:
+	case s3Provider, volcengineTOSProvider:
 		return deleteS3Object(setting, objectKey)
 	case tencentCOSProvider:
 		return deleteTencentCOSObject(setting, objectKey)

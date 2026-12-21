@@ -5,8 +5,8 @@ import (
 	"errors"
 
 	"gorm.io/gorm"
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 // CleanupPending is the durable hand-off between orchestration and task/canvas
@@ -20,7 +20,22 @@ func (s *Service) finishCloudAgentCleanup(ctx context.Context, run *model.CloudA
 	if decodeErr == nil {
 		activeID, mediaID, canvasID = state.ActiveTaskID, state.MediaTaskID, state.Request.CanvasID
 	}
+	// 本轮若正停在压缩上（被取消/失败收尾），要在取消子任务之前把保底检查点落盘并清掉压缩态：
+	// 终态轮次不会再被调度器推进，否则 ContextCompaction 会永远挂在"正在压缩"、检查点永久丢失。
+	// keepTerminal=true：收尾只落检查点与事件，绝不把 failed/cancelled 复活成 completed。
+	if decodeErr == nil && state.ContextCompaction != nil {
+		if err := s.finalizeCloudAgentInterruptedCompaction(run, &state, "本轮在压缩期间结束，已使用服务端保底检查点"); err != nil && !errors.Is(err, errCloudAgentCheckpoint) && !agentStorageCapacityError(err) {
+			return err
+		}
+		// 收尾那一步要再写一次控制面，必须先重新读：上面的检查点写入推进了 revision。
+		refreshed, readErr := s.repo.CloudAgent(run.UserID, run.ID)
+		if readErr != nil {
+			return readErr
+		}
+		run = refreshed
+	}
 	seen := map[string]bool{}
+	awaitingMedia := false
 	for _, id := range []string{run.ID, activeID, mediaID} {
 		if id == "" || seen[id] {
 			continue
@@ -35,6 +50,12 @@ func (s *Service) finishCloudAgentCleanup(ctx context.Context, run *model.CloudA
 		}
 		if err != nil {
 			return err
+		}
+		if id == mediaID && s.cloudAgentMediaContinuesAfterStop(run, task) {
+			// 用户停止本轮只停止 Agent 后续步骤。已提交上游的媒体任务可能已经计费，
+			// 取消也拿不回费用，所以保留它并等结果回写画布；调度器会重入这里完成收尾。
+			awaitingMedia = true
+			continue
 		}
 		if task.Status == model.TaskStatusQueued || task.Status == model.TaskStatusRunning {
 			source := model.TaskCancellationParentFailed
@@ -51,9 +72,47 @@ func (s *Service) finishCloudAgentCleanup(ctx context.Context, run *model.CloudA
 			}
 		}
 	}
+	if decodeErr == nil && state.MediaBatch != nil {
+		// 批次条目与单个媒体任务同一规则：已进入上游的继续生成并回写，其余在途任务取消。
+		for _, item := range state.MediaBatch.Items {
+			id := item.taskID()
+			if item.Status != cloudAgentMediaBatchItemSubmitted || id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			task, err := s.repo.TaskForUser(run.UserID, id)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if s.cloudAgentMediaContinuesAfterStop(run, task) || cloudAgentTaskTerminal(task.Status) {
+				continue
+			}
+			source := model.TaskCancellationParentFailed
+			if run.Status == "cancelled" {
+				source = model.TaskCancellationParentCancelled
+			}
+			if _, err = s.taskLifecycle().cancelTaskWithIntent(ctx, run.UserID, id, model.TaskCancellationIntent{Source: source}); err != nil {
+				latest, readErr := s.repo.TaskForUser(run.UserID, id)
+				if readErr != nil || !cloudAgentTaskTerminal(latest.Status) {
+					return err
+				}
+			}
+		}
+		if state.MediaBatch.inFlight() > 0 || state.MediaBatch.active() {
+			// 批次执行器把在途条目的最终状态回写画布后，会再次进入这里完成收尾。
+			s.startCloudAgentMediaBatchRunner(run.UserID, run.ID)
+			return nil
+		}
+	}
+	if awaitingMedia {
+		return nil
+	}
 	if mediaID != "" && decodeErr == nil && state.CallIndex < len(state.Calls) {
 		err := s.advanceCloudAgentMedia(run, &state, state.Calls[state.CallIndex])
-		if err != nil && !errors.Is(err, errCloudAgentCheckpoint) {
+		if err != nil && !errors.Is(err, errCloudAgentCheckpoint) && !agentStorageCapacityError(err) {
 			return err
 		}
 		if err == nil {
@@ -106,4 +165,18 @@ func (s *Service) finishCloudAgentCleanup(ctx context.Context, run *model.CloudA
 		}
 		return nil
 	})
+}
+
+// cloudAgentMediaContinuesAfterStop 判断用户停止本轮后媒体任务是否继续生成。
+// 只有用户主动取消（cancelled）且任务已进入上游阶段时保留；失败收尾仍按原规则取消，
+// 尚未提交上游的任务照常取消并退款。
+func (s *Service) cloudAgentMediaContinuesAfterStop(run *model.CloudAgentExecution, task *model.Task) bool {
+	if run == nil || task == nil || run.Status != "cancelled" {
+		return false
+	}
+	if task.Status != model.TaskStatusQueued && task.Status != model.TaskStatusRunning {
+		return false
+	}
+	s.hydrateTaskProviderRequestID(task)
+	return taskUpstreamSubmitted(task)
 }

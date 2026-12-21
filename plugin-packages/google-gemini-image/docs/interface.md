@@ -28,6 +28,7 @@
 | `resolution` | string | 否 | `resolution/imageSize` | 分辨率档位。 |
 | `quality` | string | 否 | `quality` | 质量档位。 |
 | `providerOptions` | object | 否 | `provider-specific fields` | 插件命名空间内的厂商扩展字段。 |
+| `extra.imageInteractions` | boolean | 否 | `POST /v1beta/interactions` | 由渠道模型的 image.interactions.supported 决定，默认关闭。 |
 
 ## 上游请求模板逐字段清单
 
@@ -38,17 +39,9 @@
 | `create.method` | `"POST"` |
 | `create.path` | `"/v1beta/models/{{model}}:generateContent"` |
 | `create.contentType` | `"application/json"` |
-| `create.body.contents[0].role` | `"user"` |
-| `create.body.contents[0].parts` | `{"$concatArrays":[[{"text":{"$ref":"request.prompt"}}],{"$map":{"from":{"$ref":"request.images"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}}]}` |
-| `create.body.generationConfig.responseModalities` | `{"$coalesce":[{"$ref":"request.providerOptions.gemini-image.responseModalities"},["TEXT","IMAGE"]]}` |
-| `create.body.generationConfig.imageConfig.aspectRatio` | `{"$omitEmpty":{"$ref":"request.aspectRatio"}}` |
-| `create.body.generationConfig.imageConfig.imageSize` | `{"$omitEmpty":{"$coalesce":[{"$switch":{"cases":[{"when":{"$in":[{"$lower":{"$ref":"request.quality"}},["1k","low"]]},"then":"1K"},{"when":{"$in":[{"$lower":{"$ref":"request.quality"}},["2k","medium"]]},"then":"2K"},{"when":{"$in":[{"$lower":{"$ref":"request.quality"}},["4k","high"]]},"then":"4K"}],"default":null}},{"$switch":{"cases":[{"when":{"$in":[{"$lower":{"$ref":"request.resolution"}},["1k","low"]]},"then":"1K"},{"when":{"$in":[{"$lower":{"$ref":"request.resolution"}},["2k","medium"]]},"then":"2K"},{"when":{"$in":[{"$lower":{"$ref":"request.resolution"}},["4k","high"]]},"then":"4K"}],"default":null}}]}}` |
-| `create.body.generationConfig.temperature` | `{"$omitEmpty":{"$ref":"request.providerOptions.gemini-image.temperature"}}` |
-| `create.body.generationConfig.topP` | `{"$omitEmpty":{"$ref":"request.providerOptions.gemini-image.topP"}}` |
-| `create.body.generationConfig.topK` | `{"$omitEmpty":{"$ref":"request.providerOptions.gemini-image.topK"}}` |
-| `create.body.generationConfig.seed` | `{"$omitEmpty":{"$ref":"request.providerOptions.gemini-image.seed"}}` |
-| `create.body.safetySettings` | `{"$omitEmpty":{"$ref":"request.providerOptions.gemini-image.safetySettings"}}` |
-| `create.body.systemInstruction` | `{"$omitEmpty":{"$coalesce":[{"$ref":"request.providerOptions.gemini-image.systemInstruction"},{"$if":{"condition":{"$ref":"request.instructions"},"then":{"parts":[{"text":{"$ref":"request.instructions"}}]},"else":null}}]}}` |
+| `create.body` | `{"$if":{"condition":{"$eq":[{"$ref":"request.extra.imageInteractions"},true]},"then":{"model":{"$ref":"request.model"},"input":{"$concatArrays":[{"$map":{"from":{"$ref":"request.images"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"type":"image","mime_type":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}},"else":{"type":"image","mime_type":{"$omitEmpty":{"$ref":"media.mimeType"}},"uri":{"$ref":"media.url"}}}}}},[{"type":"text","text":{"$ref":"request.prompt"}}]]},"system_instruction":{"$omitEmpty":{"$ref":"request.instructions"}},"generation_config":{"$omitEmpty":{"thinking_level":{"$if":{"condition":{"$eq":[{"$ref":"request.operation"},"layered_generation"]},"then":"high","else":null}},"temperature":{"$omitEmpty":{"$ref":"request.providerOptions.gemini-image.temperature"}},"seed":{"$omitEmpty":{"$ref":"request.providerOptions.gemini-image.seed"}}}},"response_format":{"type":"image","aspect_ratio":{"$omitEmpty":{"$if":{"condition":{"$ne":[{"$ref":"request.aspectRatio"},"auto"]},"then":{"$ref":"request.aspectRatio"},"else":null}}},"image_size":{"$omitEmpty":{"$coalesce":[{"$switch":{"cases":[{"when":{"$in":[{"$lower":{"$ref":"request.quality"}},["1k","low"]]},"then":"1K"},{"when":{"$in":[{"$lower":{"$ref":"request.quality"}},["2k","medium"]]},"then":"2K"},{"when":{"$in":[{"$lower":{"$ref":"request.quality"}},["4k","high"]]},"then":"4K"}],"default":null}},{"$switch":{"cases":[{"when":{"$in":[{"$lower":{"$ref":"request.resolution"}},["1k","low"]]},"then":"1K"},{"when":{"$in":[{"$lower":{"$ref":"request.resolution"}},["2k","medium"]]},"then":"2K"},{"when":{"$in":[{"$lower":{"$ref":"request.resolution"}},["4k","high"]]},"then":"4K"}],"default":null}}]}},"mime_type":"image/png"}},"else":{"contents":[{"role":"user","parts":{"$concatArrays":[[{"text":{"$ref":"request.prompt"}}],{"$map":{"from":{"$ref":"request.images"},"as":"media","in":{"$if":{"condition":{"$ref":"media.dataUrl"},"then":{"inlineData":{"mimeType":{"$dataMime":{"$ref":"media.dataUrl"}},"data":{"$dataPayload":{"$ref":"media.dataUrl"}}}},"else":{"fileData":{"mimeType":{"$omitEmpty":{"$ref":"media.mimeType"}},"fileUri":{"$ref":"media.url"}}}}}}}]}}],"generationConfig":{"responseModalities":{"$coalesce":[{"$ref":"request.providerOptions.gemini-image.responseModalities"},["TEXT","IMAGE"]]},"imageConfig":{"aspectRatio":{"$omitEmpty":{"$ref":"request.aspectRatio"}},"imageSize":{"$omitEmpty":{"$coalesce":[{"$switch":{"cases":[{"when":{"$in":[{"$lower":{"$ref":"request.quality"}},["1k","low"]]},"then":"1K"},{"when":{"$in":[{"$lower":{"$ref":"request.quality"}},["2k","medium"]]},"then":"2K"},{"when":{"$in":[{"$lower":{"$ref":"request.quality"}},["4k","high"]]},"then":"4K"}],"default":null}},{"$switch":{"cases":[{"when":{"$in":[{"$lower":{"$ref":"request.resolution"}},["1k","low"]]},"then":"1K"},{"when":{"$in":[{"$lower":{"$ref":"request.resolution"}},["2k","medium"]]},"then":"2K"},{"when":{"$in":[{"$lower":{"$ref":"request.resolution"}},["4k","high"]]},"then":"4K"}],"default":null}}]}},"imageOutputOptions":{"$omitEmpty":{"$if":{"condition":{"$eq":[{"$ref":"request.operation"},"layered_generation"]},"then":{"mimeType":"image/png"},"else":null}}}},"thinkingConfig":{"$omitEmpty":{"$if":{"condition":{"$eq":[{"$ref":"request.operation"},"layered_generation"]},"then":{"thinkingLevel":"HIGH","includeThoughts":false},"else":null}}},"temperature":{"$omitEmpty":{"$ref":"request.providerOptions.gemini-image.temperature"}},"topP":{"$omitEmpty":{"$ref":"request.providerOptions.gemini-image.topP"}},"topK":{"$omitEmpty":{"$ref":"request.providerOptions.gemini-image.topK"}},"seed":{"$omitEmpty":{"$ref":"request.providerOptions.gemini-image.seed"}}},"safetySettings":{"$omitEmpty":{"$ref":"request.providerOptions.gemini-image.safetySettings"}},"systemInstruction":{"$omitEmpty":{"$coalesce":[{"$ref":"request.providerOptions.gemini-image.systemInstruction"},{"$if":{"condition":{"$ref":"request.instructions"},"then":{"parts":[{"text":{"$ref":"request.instructions"}}]},"else":null}}]}}}}}` |
+| `create.pathTemplate` | `{"$if":{"condition":{"$eq":[{"$ref":"request.extra.imageInteractions"},true]},"then":"/v1beta/interactions","else":"/v1beta/models/{{model}}:generateContent"}}` |
+| `create.headers.Api-Revision` | `{"$if":{"condition":{"$eq":[{"$ref":"request.extra.imageInteractions"},true]},"then":"2026-05-20","else":null}}` |
 
 ## Provider 扩展键
 
@@ -66,10 +59,10 @@
 
 | 映射位置 | 上游路径或转换表达式 |
 | --- | --- |
-| `response.status` | `"succeeded"` |
-| `response.images` | `{"$map":{"from":{"$filter":{"from":{"$ref":"response.candidates.0.content.parts"},"as":"part","where":{"$or":[{"$ref":"part.inlineData"},{"$ref":"part.inline_data"}]}}},"as":"part","in":{"dataUrl":{"$concat":["data:",{"$coalesce":[{"$ref":"part.inlineData.mimeType"},{"$ref":"part.inline_data.mime_type"},"image/png"]},";base64,",{"$coalesce":[{"$ref":"part.inlineData.data"},{"$ref":"part.inline_data.data"}]}]}}}}` |
-| `response.text` | `{"$map":{"from":{"$filter":{"from":{"$ref":"response.candidates.0.content.parts"},"as":"part","where":{"$ref":"part.text"}}},"as":"part","in":{"$ref":"part.text"}}}` |
-| `response.usage` | `{"$ref":"response.usageMetadata"}` |
+| `response.status` | `{"$if":{"condition":{"$eq":[{"$ref":"request.extra.imageInteractions"},true]},"then":{"$ref":"response.status"},"else":"succeeded"}}` |
+| `response.images` | `{"$if":{"condition":{"$eq":[{"$ref":"request.extra.imageInteractions"},true]},"then":{"$map":{"from":{"$filter":{"from":{"$flatMap":{"from":{"$filter":{"from":{"$ref":"response.steps"},"as":"step","where":{"$eq":[{"$ref":"step.type"},"model_output"]}}},"as":"step","in":{"$ref":"step.content"}}},"as":"part","where":{"$eq":[{"$ref":"part.type"},"image"]}}},"as":"part","in":{"dataUrl":{"$ref":"part.data"},"mimeType":{"$ref":"part.mime_type"},"url":{"$ref":"part.uri"}}}},"else":{"$map":{"from":{"$filter":{"from":{"$ref":"response.candidates.0.content.parts"},"as":"part","where":{"$and":[{"$or":[{"$ref":"part.inlineData"},{"$ref":"part.inline_data"}]},{"$ne":[{"$ref":"part.thought"},true]}]}}},"as":"part","in":{"dataUrl":{"$concat":["data:",{"$coalesce":[{"$ref":"part.inlineData.mimeType"},{"$ref":"part.inline_data.mime_type"},"image/png"]},";base64,",{"$coalesce":[{"$ref":"part.inlineData.data"},{"$ref":"part.inline_data.data"}]}]}}}}}}` |
+| `response.text` | `{"$if":{"condition":{"$eq":[{"$ref":"request.extra.imageInteractions"},true]},"then":{"$map":{"from":{"$filter":{"from":{"$flatMap":{"from":{"$filter":{"from":{"$ref":"response.steps"},"as":"step","where":{"$eq":[{"$ref":"step.type"},"model_output"]}}},"as":"step","in":{"$ref":"step.content"}}},"as":"part","where":{"$eq":[{"$ref":"part.type"},"text"]}}},"as":"part","in":{"$ref":"part.text"}}},"else":{"$map":{"from":{"$filter":{"from":{"$ref":"response.candidates.0.content.parts"},"as":"part","where":{"$and":[{"$ref":"part.text"},{"$ne":[{"$ref":"part.thought"},true]}]}}},"as":"part","in":{"$ref":"part.text"}}}}}` |
+| `response.usage` | `{"$if":{"condition":{"$eq":[{"$ref":"request.extra.imageInteractions"},true]},"then":{"$ref":"response.usage"},"else":{"$ref":"response.usageMetadata"}}}` |
 | `response.errorPaths[0]` | `"error.code"` |
 | `response.messagePaths[0]` | `"error.message"` |
 
@@ -79,7 +72,7 @@
 
 ## 兼容边界
 
-imageSize 只映射 1K/2K/4K；未知质量值（如视频清晰度 720）必须省略。多图输出由宿主按次创建，不映射 candidateCount。
+开启渠道模型的 Interactions 协议后，插件将模型 ID 原样写入 POST /v1beta/interactions 的 model 字段，按顺序读取 steps 中所有 model_output 的图片和文字。关闭时使用 generateContent。分层生成独立开启，一次请求返回多张 PNG。分辨率优先使用可识别的质量档位，再读取分辨率设置，仅映射 1K/2K/4K。
 
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
@@ -91,7 +84,7 @@ imageSize 只映射 1K/2K/4K；未知质量值（如视频清晰度 720）必须
   "apiVersion": "yingce.plugin/v2",
   "id": "google-gemini-image",
   "name": "Google Gemini Image",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "author": "Google / 影策",
   "description": "Google Gemini Image 独立请求协议插件。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -130,6 +123,67 @@ imageSize 只映射 1K/2K/4K；未知质量值（如视频清晰度 720）必须
           "type": "google-api-key",
           "field": "apiKey"
         },
+        "imageParameters": [
+          {
+            "name": "size",
+            "label": "画幅比例",
+            "type": "string",
+            "binding": "aspectRatio",
+            "encoding": "ratio",
+            "values": [
+              "1:1",
+              "2:3",
+              "3:2",
+              "3:4",
+              "4:3",
+              "4:5",
+              "5:4",
+              "9:16",
+              "16:9",
+              "21:9"
+            ],
+            "default": "1:1"
+          },
+          {
+            "name": "imageResolution",
+            "label": "分辨率",
+            "type": "string",
+            "binding": "resolution",
+            "values": [
+              "1k",
+              "2k",
+              "4k"
+            ],
+            "default": "1k",
+            "pricing": true
+          },
+          {
+            "name": "count",
+            "label": "生成数量",
+            "type": "integer",
+            "binding": "imageCount",
+            "min": 1,
+            "max": 1,
+            "step": 1,
+            "default": 1
+          },
+          {
+            "name": "seed",
+            "label": "随机种子",
+            "type": "integer",
+            "binding": "providerOptions.gemini-image.seed",
+            "enabled": false
+          },
+          {
+            "name": "temperature",
+            "label": "随机程度",
+            "type": "number",
+            "binding": "providerOptions.gemini-image.temperature",
+            "min": 0,
+            "max": 2,
+            "enabled": false
+          }
+        ],
         "parameters": [
           {
             "name": "model",
@@ -186,6 +240,13 @@ imageSize 只映射 1K/2K/4K；未知质量值（如视频清晰度 720）必须
             "required": false,
             "mapping": "provider-specific fields",
             "description": "插件命名空间内的厂商扩展字段。"
+          },
+          {
+            "name": "extra.imageInteractions",
+            "type": "boolean",
+            "required": false,
+            "mapping": "POST /v1beta/interactions",
+            "description": "由渠道模型的 image.interactions.supported 决定，默认关闭。"
           }
         ],
         "create": {
@@ -193,18 +254,21 @@ imageSize 只映射 1K/2K/4K；未知质量值（如视频清晰度 720）必须
           "path": "/v1beta/models/{{model}}:generateContent",
           "contentType": "application/json",
           "body": {
-            "contents": [
-              {
-                "role": "user",
-                "parts": {
+            "$if": {
+              "condition": {
+                "$eq": [
+                  {
+                    "$ref": "request.extra.imageInteractions"
+                  },
+                  true
+                ]
+              },
+              "then": {
+                "model": {
+                  "$ref": "request.model"
+                },
+                "input": {
                   "$concatArrays": [
-                    [
-                      {
-                        "text": {
-                          "$ref": "request.prompt"
-                        }
-                      }
-                    ],
                     {
                       "$map": {
                         "from": {
@@ -217,303 +281,782 @@ imageSize 只映射 1K/2K/4K；未知质量值（如视频清晰度 720）必须
                               "$ref": "media.dataUrl"
                             },
                             "then": {
-                              "inlineData": {
-                                "mimeType": {
-                                  "$dataMime": {
-                                    "$ref": "media.dataUrl"
-                                  }
-                                },
-                                "data": {
-                                  "$dataPayload": {
-                                    "$ref": "media.dataUrl"
-                                  }
+                              "type": "image",
+                              "mime_type": {
+                                "$dataMime": {
+                                  "$ref": "media.dataUrl"
+                                }
+                              },
+                              "data": {
+                                "$dataPayload": {
+                                  "$ref": "media.dataUrl"
                                 }
                               }
                             },
                             "else": {
-                              "fileData": {
-                                "mimeType": {
-                                  "$omitEmpty": {
-                                    "$ref": "media.mimeType"
-                                  }
-                                },
-                                "fileUri": {
-                                  "$ref": "media.url"
+                              "type": "image",
+                              "mime_type": {
+                                "$omitEmpty": {
+                                  "$ref": "media.mimeType"
                                 }
+                              },
+                              "uri": {
+                                "$ref": "media.url"
                               }
                             }
                           }
                         }
                       }
-                    }
+                    },
+                    [
+                      {
+                        "type": "text",
+                        "text": {
+                          "$ref": "request.prompt"
+                        }
+                      }
+                    ]
                   ]
-                }
-              }
-            ],
-            "generationConfig": {
-              "responseModalities": {
-                "$coalesce": [
-                  {
-                    "$ref": "request.providerOptions.gemini-image.responseModalities"
-                  },
-                  [
-                    "TEXT",
-                    "IMAGE"
-                  ]
-                ]
-              },
-              "imageConfig": {
-                "aspectRatio": {
+                },
+                "system_instruction": {
                   "$omitEmpty": {
-                    "$ref": "request.aspectRatio"
+                    "$ref": "request.instructions"
                   }
                 },
-                "imageSize": {
+                "generation_config": {
+                  "$omitEmpty": {
+                    "thinking_level": {
+                      "$if": {
+                        "condition": {
+                          "$eq": [
+                            {
+                              "$ref": "request.operation"
+                            },
+                            "layered_generation"
+                          ]
+                        },
+                        "then": "high",
+                        "else": null
+                      }
+                    },
+                    "temperature": {
+                      "$omitEmpty": {
+                        "$ref": "request.providerOptions.gemini-image.temperature"
+                      }
+                    },
+                    "seed": {
+                      "$omitEmpty": {
+                        "$ref": "request.providerOptions.gemini-image.seed"
+                      }
+                    }
+                  }
+                },
+                "response_format": {
+                  "type": "image",
+                  "aspect_ratio": {
+                    "$omitEmpty": {
+                      "$if": {
+                        "condition": {
+                          "$ne": [
+                            {
+                              "$ref": "request.aspectRatio"
+                            },
+                            "auto"
+                          ]
+                        },
+                        "then": {
+                          "$ref": "request.aspectRatio"
+                        },
+                        "else": null
+                      }
+                    }
+                  },
+                  "image_size": {
+                    "$omitEmpty": {
+                      "$coalesce": [
+                        {
+                          "$switch": {
+                            "cases": [
+                              {
+                                "when": {
+                                  "$in": [
+                                    {
+                                      "$lower": {
+                                        "$ref": "request.quality"
+                                      }
+                                    },
+                                    [
+                                      "1k",
+                                      "low"
+                                    ]
+                                  ]
+                                },
+                                "then": "1K"
+                              },
+                              {
+                                "when": {
+                                  "$in": [
+                                    {
+                                      "$lower": {
+                                        "$ref": "request.quality"
+                                      }
+                                    },
+                                    [
+                                      "2k",
+                                      "medium"
+                                    ]
+                                  ]
+                                },
+                                "then": "2K"
+                              },
+                              {
+                                "when": {
+                                  "$in": [
+                                    {
+                                      "$lower": {
+                                        "$ref": "request.quality"
+                                      }
+                                    },
+                                    [
+                                      "4k",
+                                      "high"
+                                    ]
+                                  ]
+                                },
+                                "then": "4K"
+                              }
+                            ],
+                            "default": null
+                          }
+                        },
+                        {
+                          "$switch": {
+                            "cases": [
+                              {
+                                "when": {
+                                  "$in": [
+                                    {
+                                      "$lower": {
+                                        "$ref": "request.resolution"
+                                      }
+                                    },
+                                    [
+                                      "1k",
+                                      "low"
+                                    ]
+                                  ]
+                                },
+                                "then": "1K"
+                              },
+                              {
+                                "when": {
+                                  "$in": [
+                                    {
+                                      "$lower": {
+                                        "$ref": "request.resolution"
+                                      }
+                                    },
+                                    [
+                                      "2k",
+                                      "medium"
+                                    ]
+                                  ]
+                                },
+                                "then": "2K"
+                              },
+                              {
+                                "when": {
+                                  "$in": [
+                                    {
+                                      "$lower": {
+                                        "$ref": "request.resolution"
+                                      }
+                                    },
+                                    [
+                                      "4k",
+                                      "high"
+                                    ]
+                                  ]
+                                },
+                                "then": "4K"
+                              }
+                            ],
+                            "default": null
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "mime_type": "image/png"
+                }
+              },
+              "else": {
+                "contents": [
+                  {
+                    "role": "user",
+                    "parts": {
+                      "$concatArrays": [
+                        [
+                          {
+                            "text": {
+                              "$ref": "request.prompt"
+                            }
+                          }
+                        ],
+                        {
+                          "$map": {
+                            "from": {
+                              "$ref": "request.images"
+                            },
+                            "as": "media",
+                            "in": {
+                              "$if": {
+                                "condition": {
+                                  "$ref": "media.dataUrl"
+                                },
+                                "then": {
+                                  "inlineData": {
+                                    "mimeType": {
+                                      "$dataMime": {
+                                        "$ref": "media.dataUrl"
+                                      }
+                                    },
+                                    "data": {
+                                      "$dataPayload": {
+                                        "$ref": "media.dataUrl"
+                                      }
+                                    }
+                                  }
+                                },
+                                "else": {
+                                  "fileData": {
+                                    "mimeType": {
+                                      "$omitEmpty": {
+                                        "$ref": "media.mimeType"
+                                      }
+                                    },
+                                    "fileUri": {
+                                      "$ref": "media.url"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "generationConfig": {
+                  "responseModalities": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.providerOptions.gemini-image.responseModalities"
+                      },
+                      [
+                        "TEXT",
+                        "IMAGE"
+                      ]
+                    ]
+                  },
+                  "imageConfig": {
+                    "aspectRatio": {
+                      "$omitEmpty": {
+                        "$ref": "request.aspectRatio"
+                      }
+                    },
+                    "imageSize": {
+                      "$omitEmpty": {
+                        "$coalesce": [
+                          {
+                            "$switch": {
+                              "cases": [
+                                {
+                                  "when": {
+                                    "$in": [
+                                      {
+                                        "$lower": {
+                                          "$ref": "request.quality"
+                                        }
+                                      },
+                                      [
+                                        "1k",
+                                        "low"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "1K"
+                                },
+                                {
+                                  "when": {
+                                    "$in": [
+                                      {
+                                        "$lower": {
+                                          "$ref": "request.quality"
+                                        }
+                                      },
+                                      [
+                                        "2k",
+                                        "medium"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "2K"
+                                },
+                                {
+                                  "when": {
+                                    "$in": [
+                                      {
+                                        "$lower": {
+                                          "$ref": "request.quality"
+                                        }
+                                      },
+                                      [
+                                        "4k",
+                                        "high"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "4K"
+                                }
+                              ],
+                              "default": null
+                            }
+                          },
+                          {
+                            "$switch": {
+                              "cases": [
+                                {
+                                  "when": {
+                                    "$in": [
+                                      {
+                                        "$lower": {
+                                          "$ref": "request.resolution"
+                                        }
+                                      },
+                                      [
+                                        "1k",
+                                        "low"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "1K"
+                                },
+                                {
+                                  "when": {
+                                    "$in": [
+                                      {
+                                        "$lower": {
+                                          "$ref": "request.resolution"
+                                        }
+                                      },
+                                      [
+                                        "2k",
+                                        "medium"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "2K"
+                                },
+                                {
+                                  "when": {
+                                    "$in": [
+                                      {
+                                        "$lower": {
+                                          "$ref": "request.resolution"
+                                        }
+                                      },
+                                      [
+                                        "4k",
+                                        "high"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "4K"
+                                }
+                              ],
+                              "default": null
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "imageOutputOptions": {
+                      "$omitEmpty": {
+                        "$if": {
+                          "condition": {
+                            "$eq": [
+                              {
+                                "$ref": "request.operation"
+                              },
+                              "layered_generation"
+                            ]
+                          },
+                          "then": {
+                            "mimeType": "image/png"
+                          },
+                          "else": null
+                        }
+                      }
+                    }
+                  },
+                  "thinkingConfig": {
+                    "$omitEmpty": {
+                      "$if": {
+                        "condition": {
+                          "$eq": [
+                            {
+                              "$ref": "request.operation"
+                            },
+                            "layered_generation"
+                          ]
+                        },
+                        "then": {
+                          "thinkingLevel": "HIGH",
+                          "includeThoughts": false
+                        },
+                        "else": null
+                      }
+                    }
+                  },
+                  "temperature": {
+                    "$omitEmpty": {
+                      "$ref": "request.providerOptions.gemini-image.temperature"
+                    }
+                  },
+                  "topP": {
+                    "$omitEmpty": {
+                      "$ref": "request.providerOptions.gemini-image.topP"
+                    }
+                  },
+                  "topK": {
+                    "$omitEmpty": {
+                      "$ref": "request.providerOptions.gemini-image.topK"
+                    }
+                  },
+                  "seed": {
+                    "$omitEmpty": {
+                      "$ref": "request.providerOptions.gemini-image.seed"
+                    }
+                  }
+                },
+                "safetySettings": {
+                  "$omitEmpty": {
+                    "$ref": "request.providerOptions.gemini-image.safetySettings"
+                  }
+                },
+                "systemInstruction": {
                   "$omitEmpty": {
                     "$coalesce": [
                       {
-                        "$switch": {
-                          "cases": [
-                            {
-                              "when": {
-                                "$in": [
-                                  {
-                                    "$lower": {
-                                      "$ref": "request.quality"
-                                    }
-                                  },
-                                  [
-                                    "1k",
-                                    "low"
-                                  ]
-                                ]
-                              },
-                              "then": "1K"
-                            },
-                            {
-                              "when": {
-                                "$in": [
-                                  {
-                                    "$lower": {
-                                      "$ref": "request.quality"
-                                    }
-                                  },
-                                  [
-                                    "2k",
-                                    "medium"
-                                  ]
-                                ]
-                              },
-                              "then": "2K"
-                            },
-                            {
-                              "when": {
-                                "$in": [
-                                  {
-                                    "$lower": {
-                                      "$ref": "request.quality"
-                                    }
-                                  },
-                                  [
-                                    "4k",
-                                    "high"
-                                  ]
-                                ]
-                              },
-                              "then": "4K"
-                            }
-                          ],
-                          "default": null
-                        }
+                        "$ref": "request.providerOptions.gemini-image.systemInstruction"
                       },
                       {
-                        "$switch": {
-                          "cases": [
-                            {
-                              "when": {
-                                "$in": [
-                                  {
-                                    "$lower": {
-                                      "$ref": "request.resolution"
-                                    }
-                                  },
-                                  [
-                                    "1k",
-                                    "low"
-                                  ]
-                                ]
-                              },
-                              "then": "1K"
-                            },
-                            {
-                              "when": {
-                                "$in": [
-                                  {
-                                    "$lower": {
-                                      "$ref": "request.resolution"
-                                    }
-                                  },
-                                  [
-                                    "2k",
-                                    "medium"
-                                  ]
-                                ]
-                              },
-                              "then": "2K"
-                            },
-                            {
-                              "when": {
-                                "$in": [
-                                  {
-                                    "$lower": {
-                                      "$ref": "request.resolution"
-                                    }
-                                  },
-                                  [
-                                    "4k",
-                                    "high"
-                                  ]
-                                ]
-                              },
-                              "then": "4K"
-                            }
-                          ],
-                          "default": null
+                        "$if": {
+                          "condition": {
+                            "$ref": "request.instructions"
+                          },
+                          "then": {
+                            "parts": [
+                              {
+                                "text": {
+                                  "$ref": "request.instructions"
+                                }
+                              }
+                            ]
+                          },
+                          "else": null
                         }
                       }
                     ]
                   }
                 }
-              },
-              "temperature": {
-                "$omitEmpty": {
-                  "$ref": "request.providerOptions.gemini-image.temperature"
-                }
-              },
-              "topP": {
-                "$omitEmpty": {
-                  "$ref": "request.providerOptions.gemini-image.topP"
-                }
-              },
-              "topK": {
-                "$omitEmpty": {
-                  "$ref": "request.providerOptions.gemini-image.topK"
-                }
-              },
-              "seed": {
-                "$omitEmpty": {
-                  "$ref": "request.providerOptions.gemini-image.seed"
-                }
               }
-            },
-            "safetySettings": {
-              "$omitEmpty": {
-                "$ref": "request.providerOptions.gemini-image.safetySettings"
-              }
-            },
-            "systemInstruction": {
-              "$omitEmpty": {
-                "$coalesce": [
+            }
+          },
+          "pathTemplate": {
+            "$if": {
+              "condition": {
+                "$eq": [
                   {
-                    "$ref": "request.providerOptions.gemini-image.systemInstruction"
+                    "$ref": "request.extra.imageInteractions"
                   },
-                  {
-                    "$if": {
-                      "condition": {
-                        "$ref": "request.instructions"
-                      },
-                      "then": {
-                        "parts": [
-                          {
-                            "text": {
-                              "$ref": "request.instructions"
-                            }
-                          }
-                        ]
-                      },
-                      "else": null
-                    }
-                  }
+                  true
                 ]
+              },
+              "then": "/v1beta/interactions",
+              "else": "/v1beta/models/{{model}}:generateContent"
+            }
+          },
+          "headers": {
+            "Api-Revision": {
+              "$if": {
+                "condition": {
+                  "$eq": [
+                    {
+                      "$ref": "request.extra.imageInteractions"
+                    },
+                    true
+                  ]
+                },
+                "then": "2026-05-20",
+                "else": null
               }
             }
           }
         },
         "response": {
-          "status": "succeeded",
+          "status": {
+            "$if": {
+              "condition": {
+                "$eq": [
+                  {
+                    "$ref": "request.extra.imageInteractions"
+                  },
+                  true
+                ]
+              },
+              "then": {
+                "$ref": "response.status"
+              },
+              "else": "succeeded"
+            }
+          },
           "images": {
-            "$map": {
-              "from": {
-                "$filter": {
+            "$if": {
+              "condition": {
+                "$eq": [
+                  {
+                    "$ref": "request.extra.imageInteractions"
+                  },
+                  true
+                ]
+              },
+              "then": {
+                "$map": {
                   "from": {
-                    "$ref": "response.candidates.0.content.parts"
+                    "$filter": {
+                      "from": {
+                        "$flatMap": {
+                          "from": {
+                            "$filter": {
+                              "from": {
+                                "$ref": "response.steps"
+                              },
+                              "as": "step",
+                              "where": {
+                                "$eq": [
+                                  {
+                                    "$ref": "step.type"
+                                  },
+                                  "model_output"
+                                ]
+                              }
+                            }
+                          },
+                          "as": "step",
+                          "in": {
+                            "$ref": "step.content"
+                          }
+                        }
+                      },
+                      "as": "part",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$ref": "part.type"
+                          },
+                          "image"
+                        ]
+                      }
+                    }
                   },
                   "as": "part",
-                  "where": {
-                    "$or": [
-                      {
-                        "$ref": "part.inlineData"
-                      },
-                      {
-                        "$ref": "part.inline_data"
-                      }
-                    ]
+                  "in": {
+                    "dataUrl": {
+                      "$ref": "part.data"
+                    },
+                    "mimeType": {
+                      "$ref": "part.mime_type"
+                    },
+                    "url": {
+                      "$ref": "part.uri"
+                    }
                   }
                 }
               },
-              "as": "part",
-              "in": {
-                "dataUrl": {
-                  "$concat": [
-                    "data:",
-                    {
-                      "$coalesce": [
+              "else": {
+                "$map": {
+                  "from": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "response.candidates.0.content.parts"
+                      },
+                      "as": "part",
+                      "where": {
+                        "$and": [
+                          {
+                            "$or": [
+                              {
+                                "$ref": "part.inlineData"
+                              },
+                              {
+                                "$ref": "part.inline_data"
+                              }
+                            ]
+                          },
+                          {
+                            "$ne": [
+                              {
+                                "$ref": "part.thought"
+                              },
+                              true
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "as": "part",
+                  "in": {
+                    "dataUrl": {
+                      "$concat": [
+                        "data:",
                         {
-                          "$ref": "part.inlineData.mimeType"
+                          "$coalesce": [
+                            {
+                              "$ref": "part.inlineData.mimeType"
+                            },
+                            {
+                              "$ref": "part.inline_data.mime_type"
+                            },
+                            "image/png"
+                          ]
                         },
+                        ";base64,",
                         {
-                          "$ref": "part.inline_data.mime_type"
-                        },
-                        "image/png"
-                      ]
-                    },
-                    ";base64,",
-                    {
-                      "$coalesce": [
-                        {
-                          "$ref": "part.inlineData.data"
-                        },
-                        {
-                          "$ref": "part.inline_data.data"
+                          "$coalesce": [
+                            {
+                              "$ref": "part.inlineData.data"
+                            },
+                            {
+                              "$ref": "part.inline_data.data"
+                            }
+                          ]
                         }
                       ]
                     }
-                  ]
+                  }
                 }
               }
             }
           },
           "text": {
-            "$map": {
-              "from": {
-                "$filter": {
+            "$if": {
+              "condition": {
+                "$eq": [
+                  {
+                    "$ref": "request.extra.imageInteractions"
+                  },
+                  true
+                ]
+              },
+              "then": {
+                "$map": {
                   "from": {
-                    "$ref": "response.candidates.0.content.parts"
+                    "$filter": {
+                      "from": {
+                        "$flatMap": {
+                          "from": {
+                            "$filter": {
+                              "from": {
+                                "$ref": "response.steps"
+                              },
+                              "as": "step",
+                              "where": {
+                                "$eq": [
+                                  {
+                                    "$ref": "step.type"
+                                  },
+                                  "model_output"
+                                ]
+                              }
+                            }
+                          },
+                          "as": "step",
+                          "in": {
+                            "$ref": "step.content"
+                          }
+                        }
+                      },
+                      "as": "part",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$ref": "part.type"
+                          },
+                          "text"
+                        ]
+                      }
+                    }
                   },
                   "as": "part",
-                  "where": {
+                  "in": {
                     "$ref": "part.text"
                   }
                 }
               },
-              "as": "part",
-              "in": {
-                "$ref": "part.text"
+              "else": {
+                "$map": {
+                  "from": {
+                    "$filter": {
+                      "from": {
+                        "$ref": "response.candidates.0.content.parts"
+                      },
+                      "as": "part",
+                      "where": {
+                        "$and": [
+                          {
+                            "$ref": "part.text"
+                          },
+                          {
+                            "$ne": [
+                              {
+                                "$ref": "part.thought"
+                              },
+                              true
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "as": "part",
+                  "in": {
+                    "$ref": "part.text"
+                  }
+                }
               }
             }
           },
           "usage": {
-            "$ref": "response.usageMetadata"
+            "$if": {
+              "condition": {
+                "$eq": [
+                  {
+                    "$ref": "request.extra.imageInteractions"
+                  },
+                  true
+                ]
+              },
+              "then": {
+                "$ref": "response.usage"
+              },
+              "else": {
+                "$ref": "response.usageMetadata"
+              }
+            }
           },
           "errorPaths": [
             "error.code"

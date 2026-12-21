@@ -5,13 +5,14 @@ import (
 	"net/http"
 	"time"
 
-	"infinite-canvas/backend/internal/kernel"
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/platform"
+	"yingce/backend/internal/kernel"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/platform"
 )
 
 type (
 	RuntimeResourcePolicy      = platform.RuntimeResourcePolicy
+	RuntimeStoragePolicy       = platform.RuntimeStoragePolicy
 	RuntimeTaskPolicy          = platform.RuntimeTaskPolicy
 	RuntimeRequestPolicy       = platform.RuntimeRequestPolicy
 	RuntimePolicySetting       = platform.RuntimePolicySetting
@@ -25,11 +26,17 @@ const (
 	FeatureShortDrama            = platform.FeatureShortDrama
 	FeatureTaskCenter            = platform.FeatureTaskCenter
 	FeatureCredits               = platform.FeatureCredits
+	FeatureTeams                 = platform.FeatureTeams
 	FeatureCustomChannels        = platform.FeatureCustomChannels
 	FeatureFrontendModels        = platform.FeatureFrontendModels
 	FeaturePluginCenter          = platform.FeaturePluginCenter
 	FeatureSystemPlugins         = platform.FeatureSystemPlugins
+	FeatureInspirationSources    = platform.FeatureInspirationSources
 	FeatureTimelineTranscription = platform.FeatureTimelineTranscription
+	FeatureImageWorkbench        = platform.FeatureImageWorkbench
+	FeatureVideoWorkbench        = platform.FeatureVideoWorkbench
+	FeatureEcommerce             = platform.FeatureEcommerce
+	FeatureEcommerceVideo        = platform.FeatureEcommerceVideo
 )
 
 type platformHost struct {
@@ -148,7 +155,14 @@ func (s *Service) RecordChannelResult(ctx context.Context, channelID string, fai
 }
 
 func (s *Service) Close() error {
-	if s == nil || s.coordinator == nil {
+	if s == nil {
+		return nil
+	}
+	// 收尾可能拉起 Pi 会话或媒体等待，先等它结束，再统一取消会话和等待。
+	s.closeCloudAgentApprovalFollowUps()
+	s.closeCloudAgentPiRunners()
+	s.closeApprovedCloudAgentMediaWaiters()
+	if s.coordinator == nil {
 		return nil
 	}
 	if !s.coordinator.HasRedis() {
@@ -196,7 +210,7 @@ func (s *Service) ValidateRuntime() error {
 
 const (
 	featureAvailabilitySettingKey = "feature_availability"
-	runtimePolicySettingKey       = "runtime_policy"
+	runtimePolicySettingKey       = model.RuntimePolicySettingKey
 )
 
 func defaultFeatureAvailability() FeatureAvailability {

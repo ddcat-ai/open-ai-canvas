@@ -10,15 +10,27 @@ import (
 
 var projectUnitHTMLTagPattern = regexp.MustCompile(`<[^>]+>`)
 
+const ProjectUnitTitleMaxRunes = 240
+
 func ProjectUnitWordCount(sourceText string) int {
 	plainText := projectUnitHTMLTagPattern.ReplaceAllString(sourceText, "")
 	return utf8.RuneCountInString(strings.TrimSpace(html.UnescapeString(plainText)))
+}
+
+func NormalizeProjectUnitTitle(value string) string {
+	return strings.TrimSpace(value)
+}
+
+func ValidProjectUnitTitle(value string) bool {
+	title := NormalizeProjectUnitTitle(value)
+	return title != "" && utf8.RuneCountInString(title) <= ProjectUnitTitleMaxRunes
 }
 
 const AssetIDMaxLength = 80
 
 type Resource struct {
 	ID       string         `json:"id" gorm:"primaryKey;size:36"`
+	ObjectID string         `json:"-" gorm:"index;size:64"`
 	UserID   string         `json:"userId" gorm:"index;size:36;index:idx_resources_user_created,priority:1;uniqueIndex:idx_resources_user_upload_key,priority:1"`
 	Kind     string         `json:"kind" gorm:"index;size:24"`
 	Status   ResourceStatus `json:"status" gorm:"index;size:24"`
@@ -40,11 +52,19 @@ type Resource struct {
 	PlaybackStatus    string `json:"playbackStatus" gorm:"index;size:24"`
 	PlaybackObjectKey string `json:"playbackObjectKey"`
 	PlaybackError     string `json:"playbackError" gorm:"type:text"`
+	// 单档画布展示缩略图；对象键固定由 ObjectKey 派生，不单独持久化。
+	ThumbnailStatus   string `json:"thumbnailStatus" gorm:"size:24"`
+	ThumbnailMimeType string `json:"thumbnailMimeType" gorm:"size:120"`
+	ThumbnailSize     int64  `json:"thumbnailSize"`
+	ThumbnailWidth    int    `json:"thumbnailWidth"`
+	ThumbnailHeight   int    `json:"thumbnailHeight"`
 	// UploadKey 是客户端逻辑上传身份的摘要；NULL 表示不参与幂等约束。
-	UploadKey *string   `json:"-" gorm:"size:64;uniqueIndex:idx_resources_user_upload_key,priority:2"`
-	Error     string    `json:"error"`
-	CreatedAt time.Time `json:"createdAt" gorm:"index:idx_resources_user_created,priority:2"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	UploadKey *string `json:"-" gorm:"size:64;uniqueIndex:idx_resources_user_upload_key,priority:2"`
+	// 导入副本保留已校验的文件摘要；没有摘要的旧文件仍由完整包读取时校验。
+	ContentSHA256 string    `json:"-" gorm:"size:64"`
+	Error         string    `json:"error"`
+	CreatedAt     time.Time `json:"createdAt" gorm:"index:idx_resources_user_created,priority:2"`
+	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
 // ResourceDeletionJob is the durable handoff between database deletion and
@@ -52,6 +72,7 @@ type Resource struct {
 // is removed in the same transaction that creates this job.
 type ResourceDeletionJob struct {
 	ID               string                 `json:"id" gorm:"primaryKey;size:36"`
+	ObjectID         string                 `json:"-" gorm:"index;size:64"`
 	UserID           string                 `json:"userId" gorm:"index;size:36"`
 	ResourceID       string                 `json:"resourceId" gorm:"index;size:36"`
 	Provider         string                 `json:"provider" gorm:"size:24"`
@@ -78,6 +99,7 @@ type AnnouncementImageDraft struct {
 }
 
 type Asset struct {
+	CreatedBy        string             `json:"-" gorm:"size:36"`
 	ID               string             `json:"id" gorm:"primaryKey;size:80"`
 	UserID           string             `json:"userId" gorm:"index;size:36;index:idx_assets_user_updated,priority:1"`
 	FolderID         string             `json:"folderId,omitempty" gorm:"index;size:36"`
@@ -459,6 +481,7 @@ type BannerAnnouncement struct {
 	NoticeType string     `json:"noticeType" gorm:"size:24"`
 	Link       string     `json:"link" gorm:"size:500"`        // 点击跳转目标：http(s) 外链或 / 开头的站内路径；空表示不可点击
 	Status     string     `json:"status" gorm:"size:24;index"` // "active" | "disabled"
+	SortOrder  int        `json:"sortOrder" gorm:"index"`
 	StartsAt   *time.Time `json:"startsAt,omitempty" gorm:"index"`
 	EndsAt     *time.Time `json:"endsAt,omitempty" gorm:"index"`
 	CreatedBy  string     `json:"createdBy" gorm:"size:36"`

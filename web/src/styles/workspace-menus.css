@@ -3,8 +3,44 @@
 @layer utilities {
     .workspace-quiet-popup.ant-select-dropdown,
     .workspace-quiet-popup .ant-dropdown-menu,
-    .workspace-quiet-popup .ant-popover-container,
+    .workspace-quiet-popup .ant-popover-container {
+        border: 0 !important;
+        border-radius: var(--user-radius-card) !important;
+        background: var(--user-surface-raised) !important;
+        background-image: none !important;
+        box-shadow: none !important;
+    }
+
+    .workspace-account-popover,
+    body.app-spatial-overlays .workspace-account-popover {
+        border: 0 !important;
+        border-radius: var(--user-radius-card) !important;
+        background: var(--user-surface-raised) !important;
+        background-image: none !important;
+        box-shadow: 0 2px 4px rgb(0 0 0 / 0.1) !important;
+        filter: none !important;
+        backdrop-filter: none !important;
+    }
+
+    .workspace-account-popover .ant-popover,
+    body.app-spatial-overlays .workspace-account-popover .ant-popover,
+    .workspace-account-popover .ant-popover-content,
+    body.app-spatial-overlays .workspace-account-popover .ant-popover-content,
+    .workspace-account-popover .ant-popover-inner,
+    body.app-spatial-overlays .workspace-account-popover .ant-popover-inner,
     .workspace-account-popover .ant-popover-container {
+        box-shadow: none !important;
+        filter: none !important;
+        backdrop-filter: none !important;
+    }
+
+    .workspace-account-popover .ant-popover-content,
+    body.app-spatial-overlays .workspace-account-popover .ant-popover-content,
+    .workspace-account-popover .ant-popover-inner,
+    body.app-spatial-overlays .workspace-account-popover .ant-popover-inner,
+    .workspace-account-popover .ant-popover-container,
+    body.app-spatial-overlays .workspace-account-popover .ant-popover-container {
+        overflow: hidden;
         border: 0 !important;
         border-radius: var(--user-radius-card) !important;
         background: var(--user-surface-raised) !important;
@@ -36,11 +72,39 @@
     .workspace-quiet-popup .ant-dropdown-menu-item-selected {
         background: var(--user-surface-hover) !important;
         color: var(--user-ink) !important;
-        font-weight: 600;
+    }
+
+    /* antd 默认 slide 动画从 scaleY(.8) 拉伸展开，观感像回弹；工作台菜单只做短淡入。 */
+    .workspace-quiet-popup:is(.ant-slide-up-enter-active, .ant-slide-up-appear-active, .ant-slide-down-enter-active, .ant-slide-down-appear-active) {
+        animation-name: workspace-popup-in !important;
+        animation-duration: 120ms !important;
+        animation-timing-function: ease-out !important;
+    }
+    .workspace-quiet-popup:is(.ant-slide-up-leave-active, .ant-slide-down-leave-active) {
+        animation-name: workspace-popup-out !important;
+        animation-duration: 90ms !important;
+        animation-timing-function: ease-in !important;
     }
 
     .workspace-quiet-popup .ant-dropdown-menu-item-disabled,
     .workspace-quiet-popup .ant-select-item-option-disabled {
         color: var(--user-ink-soft) !important;
+    }
+}
+
+@keyframes workspace-popup-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+@keyframes workspace-popup-out {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
     }
 }

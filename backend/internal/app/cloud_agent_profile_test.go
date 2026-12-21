@@ -2,12 +2,14 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"gorm.io/gorm"
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 )
 
 func cloudAgentProfileFixture(t *testing.T) (*Service, string, string) {
@@ -96,6 +98,30 @@ func TestCloudAgentProfileOwnershipAndScopeValidation(t *testing.T) {
 	}
 	if _, err := s.CloudAgentProfileForScope("user", "project-mismatch", canvasID); err == nil {
 		t.Fatal("canvas was readable through a mismatched project")
+	}
+}
+
+// 新建画布首次保存前只是浏览器草稿：读偏好查不到画布要返回 404（客户端可预期的状态），不能按服务端故障 500 返回。
+func TestCloudAgentProfileMissingTargetsAreNotFound(t *testing.T) {
+	s, projectID, _ := cloudAgentProfileFixture(t)
+	for name, target := range map[string][2]string{
+		"unsaved draft canvas": {"", "draft-canvas"},
+		"foreign canvas":       {"", "foreign-canvas"},
+		"foreign project":      {"project-2", ""},
+	} {
+		_, err := s.CloudAgentProfileForScope("user", target[0], target[1])
+		var appErr *AppError
+		if !errors.As(err, &appErr) || appErr.Status != 404 {
+			t.Fatalf("%s: expected 404 app error, got %#v", name, err)
+		}
+	}
+	_, err := s.CloudAgentProfileForScope("user", "project-2", "agent-canvas")
+	var appErr *AppError
+	if !errors.As(err, &appErr) || appErr.Status != 404 {
+		t.Fatalf("foreign project with own canvas: expected 404, got %#v", err)
+	}
+	if _, err := s.CloudAgentProfileForScope("user", projectID, "agent-canvas"); err != nil {
+		t.Fatalf("own saved canvas must stay readable: %v", err)
 	}
 }
 
@@ -217,6 +243,9 @@ func TestCloudAgentContinuationReadsLatestProfileWithoutChangingParent(t *testin
 	if err := db.Model(&model.Task{}).Where("id = ?", parent.ID).Updates(map[string]any{"status": model.TaskStatusSucceeded, "result_json": `{"text":"已完成"}`}).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Model(&model.CloudAgentExecution{}).Where("id = ?", parent.ID).Update("status", "completed").Error; err != nil {
+		t.Fatal(err)
+	}
 	secondProfile := saveAgentProfileForTest(t, s, "user", AgentProfileRequest{Scope: model.AgentProfileScopeUser, Content: "第二版专属口吻", Revision: firstProfile.Layers[0].Revision})
 	childRequest := agentTestRequest()
 	childRequest.CanvasID = canvasID
@@ -306,5 +335,170 @@ func TestCloudAgentProfileReadListsAvailableLayers(t *testing.T) {
 	_, err := cloudAgentReadTool(nil, "user", &state, call)
 	if err == nil || !strings.Contains(err.Error(), "user") || strings.Contains(err.Error(), "请只读取系统清单列出的层") {
 		t.Fatalf("missing layer should list readable scopes: %v", err)
+	}
+}
+
+func TestCloudAgentReadToolCacheReplaysReadResultsAndErrors(t *testing.T) {
+	state := &cloudAgentRuntime{Profile: cloudAgentProfileSnapshot{Layers: []AgentProfileLayer{{Scope: model.AgentProfileScopeUser, Content: "固定偏好"}}}}
+	call := cloudAgentCall{ID: "profile-read"}
+	call.Function.Name, call.Function.Arguments = "agent_profile_read", `{"scope":"user"}`
+
+	first, err := cloudAgentReadToolCached(nil, "user", state, call)
+	if err != nil {
+		t.Fatalf("first read failed: %v", err)
+	}
+	second, err := cloudAgentReadToolCached(nil, "user", state, call)
+	if err != nil {
+		t.Fatalf("cached read failed: %v", err)
+	}
+	if first.(map[string]any)["content"] == "" || second.(map[string]any)["cacheReplay"] != true || second.(map[string]any)["replayCount"] != 1 {
+		t.Fatalf("cached read did not return a replay receipt: first=%#v second=%#v", first, second)
+	}
+	var cached map[string]any
+	if err := json.Unmarshal(state.ToolReadResults[cloudAgentReadCacheKey(call)].Result, &cached); err != nil || cached["content"] != "固定偏好" {
+		t.Fatalf("full cached result was not retained: %#v err=%v", state.ToolReadResults, err)
+	}
+
+	bad := call
+	bad.Function.Arguments = `{"bogus":1}`
+	_, firstErr := cloudAgentReadToolCached(nil, "user", state, bad)
+	_, secondErr := cloudAgentReadToolCached(nil, "user", state, bad)
+	if firstErr == nil || secondErr == nil || firstErr.Error() != secondErr.Error() {
+		t.Fatalf("cached read error changed: first=%v second=%v", firstErr, secondErr)
+	}
+	if !state.ToolReadResults[cloudAgentReadCacheKey(bad)].ArgumentError || len(state.ToolReadResults) != 2 {
+		t.Fatalf("unexpected read cache entries: %#v", state.ToolReadResults)
+	}
+}
+
+func TestCloudAgentReadToolCacheReplaysRepeatedIdenticalReads(t *testing.T) {
+	state := &cloudAgentRuntime{Profile: cloudAgentProfileSnapshot{Layers: []AgentProfileLayer{{Scope: model.AgentProfileScopeUser, Content: "固定偏好"}}}}
+	call := cloudAgentCall{ID: "profile-read"}
+	call.Function.Name, call.Function.Arguments = "agent_profile_read", `{"scope":"user"}`
+
+	if _, err := cloudAgentReadToolCached(nil, "user", state, call); err != nil {
+		t.Fatalf("first read failed: %v", err)
+	}
+	if _, err := cloudAgentReadToolCached(nil, "user", state, call); err != nil {
+		t.Fatalf("the first cached replay should still be allowed: %v", err)
+	}
+	third, err := cloudAgentReadToolCached(nil, "user", state, call)
+	if err != nil {
+		t.Fatalf("repeated cached read must remain usable: %v", err)
+	}
+	if replay, ok := third.(map[string]any); !ok || replay["cacheReplay"] != true || replay["replayCount"] != 2 {
+		t.Fatalf("third identical read did not return a replay receipt: %#v", third)
+	}
+	if state.ReadToolCalls != 1 {
+		t.Fatalf("cached replays consumed read budget: %d", state.ReadToolCalls)
+	}
+}
+
+func TestCloudAgentReadToolCacheSoftNudgesAfterRepeatedReplay(t *testing.T) {
+	state := &cloudAgentRuntime{Profile: cloudAgentProfileSnapshot{Layers: []AgentProfileLayer{{Scope: model.AgentProfileScopeUser, Content: "固定偏好"}}}}
+	call := cloudAgentCall{ID: "profile-read"}
+	call.Function.Name, call.Function.Arguments = "agent_profile_read", `{"scope":"user"}`
+
+	for index := 0; index < cloudAgentMaxReadReplaysBeforeNudge+1; index++ {
+		if _, err := cloudAgentReadToolCached(nil, "user", state, call); err != nil {
+			t.Fatalf("replay %d failed: %v", index+1, err)
+		}
+	}
+	if !state.ReadLoopNudge || state.ReadLoopToolName != "agent_profile_read" || state.ReadLoopCount != cloudAgentMaxReadReplaysBeforeNudge {
+		t.Fatalf("repeated replay did not trigger a soft nudge: %+v", state)
+	}
+	if state.ReadToolCalls != 1 {
+		t.Fatalf("cached replays must not consume real-read budget: %d", state.ReadToolCalls)
+	}
+}
+
+func TestCloudAgentToolsWithoutReadToolsKeepsWrites(t *testing.T) {
+	tools := []map[string]interface{}{
+		{"function": map[string]interface{}{"name": "canvas_get_state"}},
+		{"function": map[string]interface{}{"name": "model_list"}},
+		{"function": map[string]interface{}{"name": "canvas_apply_ops"}},
+		{"function": map[string]interface{}{"name": "ask_user"}},
+	}
+	filtered := cloudAgentToolsWithoutReadTools(tools)
+	if len(filtered) != 2 || stringValue(filtered[0]["function"].(map[string]interface{})["name"]) != "canvas_apply_ops" || stringValue(filtered[1]["function"].(map[string]interface{})["name"]) != "ask_user" {
+		t.Fatalf("soft read guard removed non-read tools: %#v", filtered)
+	}
+}
+
+func TestCloudAgentCanvasWriteInvalidatesOnlyCanvasReadResults(t *testing.T) {
+	state := &cloudAgentRuntime{
+		ToolReadResults: map[string]cloudAgentCachedToolResult{
+			`canvas_get_state:{}`:       {Result: json.RawMessage(`{"nodes":[]}`)},
+			`canvas_read_storyboard:{}`: {Result: json.RawMessage(`{"shots":[]}`)},
+			`skill_read_file:{}`:        {Result: json.RawMessage(`{"content":"skill"}`)},
+			`model_list:{}`:             {Result: json.RawMessage(`{"models":[]}`)},
+		},
+		ToolReadReplays: map[string]int{
+			`canvas_get_state:{}`:       2,
+			`canvas_read_storyboard:{}`: 1,
+			`skill_read_file:{}`:        3,
+			`model_list:{}`:             4,
+		},
+	}
+
+	cloudAgentInvalidateReadCache(state)
+	if _, exists := state.ToolReadResults[`canvas_get_state:{}`]; exists {
+		t.Fatal("canvas state cache survived a canvas write")
+	}
+	if _, exists := state.ToolReadResults[`canvas_read_storyboard:{}`]; exists {
+		t.Fatal("storyboard cache survived a canvas write")
+	}
+	for _, key := range []string{`skill_read_file:{}`, `model_list:{}`} {
+		if _, exists := state.ToolReadResults[key]; !exists {
+			t.Fatalf("unrelated read cache %q was invalidated", key)
+		}
+	}
+	if _, exists := state.ToolReadReplays[`canvas_get_state:{}`]; exists {
+		t.Fatal("canvas replay count survived invalidation")
+	}
+	if state.ToolReadReplays[`skill_read_file:{}`] != 3 || state.ToolReadReplays[`model_list:{}`] != 4 {
+		t.Fatalf("unrelated replay counts changed: %#v", state.ToolReadReplays)
+	}
+}
+
+func TestCloudAgentReadToolCacheStopsCrossArgumentReadLoops(t *testing.T) {
+	s, _, _, canvasID := cloudAgentProfileFixtureDB(t)
+	state := &cloudAgentRuntime{Request: CloudAgentRequest{CanvasID: canvasID}}
+	for index := 0; index < cloudAgentMaxReadToolCallsPerRun; index++ {
+		call := cloudAgentCall{ID: "canvas-read"}
+		call.Function.Name = "canvas_get_state"
+		call.Function.Arguments = fmt.Sprintf(`{"offset":%d}`, index)
+		if _, err := cloudAgentReadToolCached(s.repo, "user", state, call); err != nil {
+			t.Fatalf("read %d unexpectedly failed before budget: %v", index+1, err)
+		}
+	}
+	over := cloudAgentCall{ID: "canvas-read-over-budget"}
+	over.Function.Name = "canvas_get_state"
+	over.Function.Arguments = fmt.Sprintf(`{"offset":%d}`, cloudAgentMaxReadToolCallsPerRun)
+	_, err := cloudAgentReadToolCached(s.repo, "user", state, over)
+	var loopErr *cloudAgentReadLoopError
+	if !errors.As(err, &loopErr) || !loopErr.Budget || loopErr.Count != cloudAgentMaxReadToolCallsPerRun+1 {
+		t.Fatalf("expected cross-argument read budget guard, got %v", err)
+	}
+}
+
+func TestCloudAgentReadCacheNormalizesObjectKeyOrder(t *testing.T) {
+	state := &cloudAgentRuntime{Profile: cloudAgentProfileSnapshot{Layers: []AgentProfileLayer{{Scope: model.AgentProfileScopeUser, Content: "固定偏好"}}}}
+	first := cloudAgentCall{ID: "profile-read-1"}
+	first.Function.Name, first.Function.Arguments = "agent_profile_read", `{"scope":"user","unused":null}`
+	second := first
+	second.ID = "profile-read-2"
+	second.Function.Arguments = `{"unused":null,"scope":"user"}`
+
+	firstResult, firstErr := cloudAgentReadToolCached(nil, "user", state, first)
+	if firstErr == nil || firstResult != nil {
+		t.Fatalf("the first call should cache an argument error: result=%#v err=%v", firstResult, firstErr)
+	}
+	secondResult, secondErr := cloudAgentReadToolCached(nil, "user", state, second)
+	if secondErr == nil || secondResult != nil || secondErr.Error() != firstErr.Error() {
+		t.Fatalf("the second call should replay the cached argument error: result=%#v first=%v second=%v", secondResult, firstErr, secondErr)
+	}
+	if cloudAgentReadCacheKey(first) != cloudAgentReadCacheKey(second) {
+		t.Fatalf("object key order changed the cache key: %q vs %q", cloudAgentReadCacheKey(first), cloudAgentReadCacheKey(second))
 	}
 }

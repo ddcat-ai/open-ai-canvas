@@ -14,10 +14,22 @@ func IDFromFileURL(value string) string {
 	const prefix = "/api/resources/"
 	value = strings.TrimSpace(value)
 	index := strings.Index(value, prefix)
-	if index < 0 {
-		return ""
+	var remainder string
+	if index >= 0 {
+		remainder = value[index+len(prefix):]
+	} else {
+		// 团队 URL 仍以资源 ID 标识，读取时必须另行校验当前空间归属。
+		const teamPrefix = "/api/teams/"
+		teamIndex := strings.Index(value, teamPrefix)
+		if teamIndex < 0 {
+			return ""
+		}
+		teamID, resource, ok := strings.Cut(value[teamIndex+len(teamPrefix):], "/workspace/resources/")
+		if !ok || ValidID(teamID) == "" {
+			return ""
+		}
+		remainder = resource
 	}
-	remainder := value[index+len(prefix):]
 	if remainder == "" {
 		return ""
 	}

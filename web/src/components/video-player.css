@@ -42,7 +42,7 @@
     display: flex;
     width: 100%;
     min-height: calc(var(--canvas-video-control-size) + 8px);
-    padding: 2px 8px 6px;
+    padding: 2px 8px 8px;
     margin: 0;
 }
 
@@ -123,7 +123,7 @@
     box-sizing: border-box;
     width: var(--video-volume-panel-width);
     min-width: var(--video-volume-panel-width);
-    padding: 5px 6px;
+    padding: 4px 8px;
 }
 
 /* The popup is intentionally above the button in the canvas player. Preserve
@@ -396,12 +396,12 @@
 
 .canvas-video-player:is([data-fullscreen], :fullscreen, :-webkit-full-screen) .vds-video-layout .vds-time {
     min-width: max-content;
-    font-size: 18px;
+    font-size: 16px;
     line-height: 1.25;
 }
 
 .canvas-video-player:is([data-fullscreen], :fullscreen, :-webkit-full-screen) .vds-video-layout .vds-chapter-title {
-    font-size: 17px;
+    font-size: 16px;
     line-height: 1.3;
 }
 
@@ -472,7 +472,7 @@
     pointer-events: none;
 }
 
-.canvas-video-player[data-player-variant="compact"]:is([data-fullscreen], :fullscreen, :-webkit-full-screen) .vds-video-layout[data-sm] .vds-controls-group:has(.vds-volume) > :not(.vds-volume) {
+.canvas-video-player[data-player-variant="compact"]:is([data-fullscreen], :fullscreen, :-webkit-full-screen) .vds-video-layout[data-sm] .vds-controls-group:has(.vds-volume) > :is(.vds-button, .vds-controls-spacer) {
     display: none !important;
 }
 
@@ -494,7 +494,7 @@
     box-sizing: border-box;
     width: var(--video-volume-panel-width, 42px);
     min-width: var(--video-volume-panel-width, 42px);
-    padding: 5px 6px;
+    padding: 4px 8px;
 }
 
 /* The center group contains only the play button in the compact layout. */
@@ -615,4 +615,14 @@
         left: calc(var(--canvas-video-control-size) * 3 + var(--canvas-video-control-gap) + 28px);
         right: calc(var(--canvas-video-control-size) * 2 + var(--canvas-video-control-gap) * 2 + 20px);
     }
+}
+
+/* 画布节点把主题 accent.primary 当品牌色传进来（--video-brand），浅色主题下
+   它是近黑色 #171717。播放器控件底面是深色的，Vidstack 滑条填充默认取品牌色，
+   比轨道（白 30%）更暗的填充会让已填充段看起来像未填充段，视觉上像方向反转。
+   音量/时间滑条填充固定为 #f5f5f5（Vidstack 默认品牌色，深浅主题均与控件底面
+   保持恒定对比）；品牌色其余用途（按钮悬停、图标着色等）不受影响。 */
+.canvas-video-player .vds-volume-slider,
+.canvas-video-player .vds-time-slider {
+    --media-slider-track-fill-bg: #f5f5f5;
 }

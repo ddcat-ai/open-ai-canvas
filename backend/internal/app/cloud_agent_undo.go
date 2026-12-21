@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 // UndoCloudAgentCanvas restores only the latest Agent canvas mutation. It is
@@ -44,6 +44,9 @@ func (s *Service) UndoCloudAgentCanvas(userID, runID, stepID, expectedSnapshotHa
 		}
 		return nil, err
 	}
+	if run.HistoryCompacted {
+		return nil, BadAuthRequest("该 Agent 运行历史已归档，无法执行撤销，请在整理历史前完成撤销")
+	}
 	result := map[string]any{"accepted": false}
 	err = s.repo.MutateCloudAgent(userID, runID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 		mutation, err := repo.LatestCloudAgentCanvasMutation(userID, runID)
@@ -70,7 +73,7 @@ func (s *Service) UndoCloudAgentCanvas(userID, runID, stepID, expectedSnapshotHa
 		}
 		currentHash := cloudAgentCanvasHash(currentDoc)
 		if mutation.Status == "undone" {
-			if currentHash == mutation.BeforeSnapshotHash && expectedSnapshotHash == currentHash {
+			if currentHash == mutation.BeforeSnapshotHash && (expectedSnapshotHash == currentHash || expectedSnapshotHash == mutation.AfterSnapshotHash) {
 				result = map[string]any{"accepted": true, "snapshotHash": currentHash}
 				return nil
 			}

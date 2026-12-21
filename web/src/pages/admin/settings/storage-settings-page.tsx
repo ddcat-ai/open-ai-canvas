@@ -1,63 +1,43 @@
-import { App, Button, Form, Input, Skeleton } from "antd";
-import { Select } from "@/pages/admin/ui/controls";
-import { Switch } from "@/pages/admin/ui/controls";
-import { AlertTriangle, BadgeCheck, Check, Cloud, Database, Globe2, HardDrive, KeyRound, LocateFixed, RefreshCw, RotateCcw, Save, Server, ShieldCheck, Wifi } from "lucide-react";
+import { AdminPageFrame } from "../components/admin-shell";
+import { agentCommandRef } from "@/lib/agent-page-controls";
+import { AlertTriangle, RefreshCw, Database, RotateCcw, HardDrive, Cloud, Check, ShieldCheck, Server, BadgeCheck, Save, Globe2, LocateFixed, KeyRound, Wifi } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Select, Switch } from "@/pages/admin/ui/controls";
+import { App, Form, Skeleton, Button, Input } from "antd";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useBlocker } from "react-router";
 
-import { changesRequireOSSRetest, DEFAULT_OSS_PATH_PREFIX, getS3PresetHints, normalizeOSSConnectionTestInput, S3_PRESET_OPTIONS, type OSSConnectionTestResult, type S3Preset } from "@/lib/oss-settings";
-import { cn } from "@/lib/utils";
-import { getAdminOSSSetting, testAdminOSSConnection, updateAdminOSSSetting, type AdminOSSSetting } from "@/services/api/auth";
+import { type OSSConnectionTestResult, changesRequireOSSRetest, getS3PresetHints, S3_PRESET_OPTIONS, type S3Preset, VOLCENGINE_TOS_REGION_HINT } from "@/lib/oss-settings";
+import { getAdminOSSSetting, updateAdminOSSSetting, type AdminOSSSetting, testAdminOSSConnection } from "@/services/api/auth";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
-import { AdminPageFrame } from "../components/admin-shell";
 import { AdminStatusBadge, configuredSecretText, SettingsSectionCard } from "../components/admin-ui";
+import {
+    accessKeySecretLabel,
+    formValues,
+    formatSettingTime,
+    hasStorageChanges,
+    isAdminOSSSetting,
+    normalizeStoragePayload,
+    providerDraftValues,
+    storageProviderLabel,
+    storageResponseMatches,
+    type StoragePayload,
+    validateStorageDraft,
+    connectionInput,
+    storageConfigurationReady,
+    providerGuidance,
+    accessKeyIdLabel,
+} from "./storage-settings-model";
+import { type OSSFormValues, type StorageMode } from "./storage-settings-model";
 
-type StorageMode = "local" | AdminOSSSetting["provider"];
-type OSSFormValues = {
-    mode: StorageMode;
-    publicBaseUrl: string;
-    region: string;
-    endpoint: string;
-    cdnBaseUrl: string;
-    cdnAuthMode: "" | "public" | "qiniu" | string;
-    requireCDN: boolean;
-    allowPrivateProxy: boolean;
-    bucket: string;
-    accessKeyId: string;
-    accessKeySecret: string;
-    sessionToken: string;
-    pathPrefix: string;
-    s3Preset: S3Preset;
-    pathStyle: boolean;
-    allowUserS3: boolean;
-};
-
-type StoragePayload = Pick<
-    AdminOSSSetting,
-    | "enabled"
-    | "provider"
-    | "region"
-    | "endpoint"
-    | "cdnBaseUrl"
-    | "cdnAuthMode"
-    | "requireCDN"
-    | "allowPrivateProxy"
-    | "bucket"
-    | "accessKeyId"
-    | "accessKeySecret"
-    | "sessionToken"
-    | "publicBaseUrl"
-    | "pathPrefix"
-    | "s3Preset"
-    | "pathStyle"
-    | "allowUserS3"
->;
+export { type OSSFormValues, type StorageMode, type StoragePayload } from "./storage-settings-model";
 
 const STORAGE_MODES: Array<{ mode: StorageMode; label: string; short: string; description: string }> = [
     { mode: "local", label: "服务器本地", short: "本地磁盘", description: "新增资源写入当前部署的数据目录，通过后端签名链接访问。" },
     { mode: "aliyun", label: "阿里云 OSS", short: "对象存储", description: "新增资源写入阿里云 Bucket，可选 CDN 域名读取。" },
     { mode: "tencent", label: "腾讯云 COS", short: "对象存储", description: "新增资源写入腾讯云 Bucket，可由 Region 生成 Endpoint。" },
     { mode: "qiniu", label: "七牛云 Kodo", short: "对象存储", description: "新增资源上传到 Kodo；无绑定域名时由后端代理读取。" },
+    { mode: "volcengine", label: "火山引擎 TOS", short: "对象存储", description: "新增资源写入火山引擎 Bucket，可由 Region 生成 S3 兼容 Endpoint。" },
     { mode: "s3", label: "S3 兼容存储", short: "对象存储", description: "支持 AWS S3、Cloudflare R2、Backblaze B2、RustFS 与自定义 S3 Endpoint。" },
 ];
 
@@ -75,6 +55,9 @@ export default function StorageSettingsPage() {
     const [draftMode, setDraftMode] = useState<StorageMode>("local");
     const [loadError, setLoadError] = useState("");
     const [saveError, setSaveError] = useState("");
+    // antd v6 的 setFieldsValue 只触发关联 Field 的局部更新；页面顶层的状态徽标与
+    // 初始渲染的输入框可能停留在回填前的空状态。回填后递增该计数强制整页重渲染。
+    const [backfillTick, setBackfillTick] = useState(0);
     const [form] = Form.useForm<OSSFormValues>();
     const requestVersionRef = useRef(0);
     const navigationConfirmOpenRef = useRef(false);
@@ -123,6 +106,7 @@ export default function StorageSettingsPage() {
         const values = formValues(setting);
         form.setFieldsValue(values);
         setDraftMode(values.mode);
+        setBackfillTick((tick) => tick + 1);
     }, [form, loading, setting]);
 
     const blocker = useBlocker(dirty && !saving);
@@ -334,9 +318,10 @@ export default function StorageSettingsPage() {
     const currentValues = form.getFieldsValue(true);
     const normalizedDraft = normalizeStoragePayload(currentValues, setting);
     const hasCurrentProviderSecret = draftMode !== "local" && setting.provider === draftMode && setting.hasAccessKeySecret;
+    void backfillTick;
 
     return (
-        <AdminPageFrame title="存储服务" description="配置新增资源的默认存储位置" scroll>
+        <AdminPageFrame title="存储服务" description="配置新增资源的默认存储位置" scroll data-backfill-tick={backfillTick}>
             <div className="admin-settings-stack admin-storage-settings">
                 <div className={cn("admin-storage-command-bar", dirty && "is-dirty")}>
                     <div className="admin-storage-command-copy" aria-live="polite">
@@ -442,6 +427,7 @@ export default function StorageSettingsPage() {
                         }
                     >
                         <Form
+                            key={setting?.updatedAt ?? "loading"}
                             form={form}
                             layout="vertical"
                             requiredMark={false}
@@ -462,10 +448,13 @@ export default function StorageSettingsPage() {
                                 <div className="admin-storage-form-section">
                                     <FormSectionTitle icon={<Globe2 className="size-4" />} title="公开访问根地址" description="用于生成本地资源的短时签名链接；填写站点根地址，不要附带 /api、查询参数或片段。" />
                                     <div className="admin-storage-local-field">
-                                        <Form.Item name="publicBaseUrl" label="服务器访问地址" extra="服务端还会按部署安全策略校验协议、主机及私网访问许可。">
+                                        <Form.Item label="服务器访问地址" extra="支持本机、局域网或公网地址，例如 http://192.168.1.10:8080。">
                                             <div className="admin-storage-address-control">
-                                                <Input aria-label="服务器访问地址" autoComplete="off" inputMode="url" placeholder="https://canvas.example.com" prefix={<Globe2 className="size-4 text-foreground/35" />} />
+                                                <Form.Item name="publicBaseUrl" noStyle>
+                                                    <Input aria-label="服务器访问地址" autoComplete="off" inputMode="url" placeholder="https://canvas.example.com" prefix={<Globe2 className="size-4 text-foreground/35" />} />
+                                                </Form.Item>
                                                 <Button
+                                                    ref={agentCommandRef("storageOrigin")}
                                                     icon={<LocateFixed className="size-4" />}
                                                     onClick={() => {
                                                         const value = window.location.origin;
@@ -507,16 +496,36 @@ export default function StorageSettingsPage() {
                                             </Form.Item>
                                         ) : null}
                                         <div className="admin-storage-form-grid is-location">
-                                            <Form.Item name="region" label="Region" extra={draftMode === "tencent" ? "Endpoint 留空时由 Region 自动生成。" : draftMode === "qiniu" ? "无绑定域名时用于兼容 S3 的私有读取。" : "按云厂商控制台显示值填写。"}>
+                                            <Form.Item
+                                                name="region"
+                                                label="Region"
+                                                extra={
+                                                    draftMode === "tencent"
+                                                        ? "Endpoint 留空时由 Region 自动生成。"
+                                                        : draftMode === "qiniu"
+                                                          ? "无绑定域名时用于兼容 S3 的私有读取。"
+                                                          : draftMode === "volcengine"
+                                                            ? `Endpoint 留空时由 Region 自动生成。可选：${VOLCENGINE_TOS_REGION_HINT}。`
+                                                            : "按云厂商控制台显示值填写。"
+                                                }
+                                            >
                                                 <Input
                                                     autoComplete="off"
                                                     placeholder={
-                                                        draftMode === "s3" ? getS3PresetHints(form.getFieldValue("s3Preset") || "custom").region : draftMode === "tencent" ? "ap-guangzhou" : draftMode === "qiniu" ? "z0 / cn-east-1" : "oss-cn-hangzhou"
+                                                        draftMode === "s3"
+                                                            ? getS3PresetHints(form.getFieldValue("s3Preset") || "custom").region
+                                                            : draftMode === "tencent"
+                                                              ? "ap-guangzhou"
+                                                              : draftMode === "qiniu"
+                                                                ? "z0 / cn-east-1"
+                                                                : draftMode === "volcengine"
+                                                                  ? "cn-beijing"
+                                                                  : "oss-cn-hangzhou"
                                                     }
                                                 />
                                             </Form.Item>
                                             <Form.Item name="bucket" label="Bucket">
-                                                <Input autoComplete="off" placeholder={draftMode === "qiniu" ? "七牛云存储空间名称" : "对象存储 Bucket"} />
+                                                <Input autoComplete="off" placeholder={draftMode === "qiniu" ? "七牛云存储空间名称" : draftMode === "volcengine" ? "火山引擎存储桶名称" : "对象存储 Bucket"} />
                                             </Form.Item>
                                             <Form.Item label="路径前缀" extra={`可自行填写；也可采用外观管理中的英文品牌标识 ${brandSlug}。保存时自动去除首尾斜杠。`}>
                                                 <div className="admin-storage-address-control">
@@ -542,7 +551,9 @@ export default function StorageSettingsPage() {
                                                         ? getS3PresetHints(form.getFieldValue("s3Preset") || "custom").help
                                                         : draftMode === "tencent"
                                                           ? "可留空并由 Region 生成，也可填写完整 COS Endpoint。"
-                                                          : "必须填写完整的 http/https 地址，服务端会继续执行出站安全校验。"
+                                                          : draftMode === "volcengine"
+                                                            ? "可留空并由 Region 生成；控制台的原生 Endpoint 或 Bucket 域名会换算为同地域 tos-s3 地址。"
+                                                            : "必须填写完整的 http/https 地址，服务端会继续执行出站安全校验。"
                                                 }
                                             >
                                                 <Input
@@ -555,7 +566,9 @@ export default function StorageSettingsPage() {
                                                               ? "https://cos.ap-guangzhou.myqcloud.com"
                                                               : draftMode === "qiniu"
                                                                 ? "https://up-z0.qiniup.com"
-                                                                : "https://oss-cn-hangzhou.aliyuncs.com"
+                                                                : draftMode === "volcengine"
+                                                                  ? "https://tos-s3-cn-beijing.volces.com"
+                                                                  : "https://oss-cn-hangzhou.aliyuncs.com"
                                                     }
                                                 />
                                             </Form.Item>
@@ -566,7 +579,7 @@ export default function StorageSettingsPage() {
                                             >
                                                 <Input autoComplete="off" inputMode="url" placeholder="https://media.example.com" />
                                             </Form.Item>
-                                            <Form.Item name="cdnAuthMode" label="CDN 访问鉴权" extra="public 适用于 CDN 已公开或由 CDN 自行鉴权；qiniu 仅支持七牛私有下载签名。阿里云/腾讯云私有 CDN 暂不自动签名。">
+                                            <Form.Item name="cdnAuthMode" label="CDN 访问鉴权" extra="public 适用于 CDN 已公开或由 CDN 自行鉴权；qiniu 仅支持七牛私有下载签名。阿里云/腾讯云/火山引擎私有 CDN 暂不自动签名。">
                                                 <Select
                                                     options={[
                                                         { label: "未配置（回源或按兜底策略）", value: "" },
@@ -578,7 +591,12 @@ export default function StorageSettingsPage() {
                                             <Form.Item name="requireCDN" label="必须走 CDN" valuePropName="checked" extra="开启后 CDN 鉴权配置不完整时直接失败，不会静默回源。">
                                                 <Switch checkedChildren="严格" unCheckedChildren="允许回源" />
                                             </Form.Item>
-                                            <Form.Item name="allowPrivateProxy" label="允许私有源站代理" valuePropName="checked" extra="仅作为显式兜底；开启后源站私有时由平台承担带宽。">
+                                            <Form.Item
+                                                name="allowPrivateProxy"
+                                                label="允许模型输入代理"
+                                                valuePropName="checked"
+                                                extra="仅允许服务端向第三方模型提交参考素材时读取私有源站。浏览器展示、复制、下载和本地处理始终直连 OSS/CDN，不会经平台中转媒体正文。"
+                                            >
                                                 <Switch checkedChildren="允许" unCheckedChildren="禁止" />
                                             </Form.Item>
                                         </div>
@@ -621,8 +639,8 @@ export default function StorageSettingsPage() {
                                 </>
                             )}
                             <div className="admin-storage-form-section">
-                                <FormSectionTitle icon={<ShieldCheck className="size-4" />} title="用户自有存储" description="允许用户配置个人 S3 兼容存储；个人配置停用时仍回退到平台存储。" />
-                                <Form.Item name="allowUserS3" label="允许个人 S3 兼容存储" valuePropName="checked">
+                                <FormSectionTitle icon={<ShieldCheck className="size-4" />} title="用户自有存储" description="允许用户配置个人对象存储；个人配置停用时仍回退到平台存储。" />
+                                <Form.Item name="allowUserS3" label="允许个人对象存储" valuePropName="checked">
                                     <Switch checkedChildren="允许" unCheckedChildren="不允许" />
                                 </Form.Item>
                             </div>
@@ -646,232 +664,9 @@ function FormSectionTitle({ icon, title, description }: { icon: ReactNode; title
     );
 }
 
-function formValues(setting: AdminOSSSetting): OSSFormValues {
-    return {
-        mode: setting.enabled ? setting.provider : "local",
-        publicBaseUrl: setting.publicBaseUrl || "",
-        region: setting.region || "",
-        endpoint: setting.endpoint || "",
-        cdnBaseUrl: setting.cdnBaseUrl || "",
-        cdnAuthMode: setting.cdnAuthMode || "",
-        requireCDN: setting.requireCDN === true,
-        allowPrivateProxy: setting.allowPrivateProxy === true,
-        bucket: setting.bucket || "",
-        accessKeyId: setting.accessKeyId || "",
-        accessKeySecret: "",
-        sessionToken: "",
-        pathPrefix: setting.pathPrefix || DEFAULT_OSS_PATH_PREFIX,
-        s3Preset: setting.s3Preset || "custom",
-        pathStyle: setting.pathStyle === true,
-        allowUserS3: setting.allowUserS3 === true,
-    };
-}
-
-function providerDraftValues(mode: Exclude<StorageMode, "local">, setting: AdminOSSSetting, pathPrefix: string): Partial<OSSFormValues> {
-    if (mode === setting.provider) {
-        return {
-            region: setting.region || "",
-            endpoint: setting.endpoint || "",
-            cdnBaseUrl: setting.cdnBaseUrl || "",
-            cdnAuthMode: setting.cdnAuthMode || "",
-            requireCDN: setting.requireCDN === true,
-            allowPrivateProxy: setting.allowPrivateProxy === true,
-            bucket: setting.bucket || "",
-            accessKeyId: setting.accessKeyId || "",
-            accessKeySecret: "",
-            sessionToken: "",
-            pathPrefix: setting.pathPrefix || pathPrefix || "",
-            s3Preset: setting.s3Preset || "custom",
-            pathStyle: setting.pathStyle === true,
-        };
-    }
-    return {
-        region: "",
-        endpoint: "",
-        cdnBaseUrl: "",
-        cdnAuthMode: "",
-        requireCDN: false,
-        allowPrivateProxy: false,
-        bucket: "",
-        accessKeyId: "",
-        accessKeySecret: "",
-        sessionToken: "",
-        pathPrefix: pathPrefix || DEFAULT_OSS_PATH_PREFIX,
-        s3Preset: "custom",
-        pathStyle: false,
-    };
-}
-
-function normalizeStoragePayload(values: Partial<OSSFormValues>, setting: AdminOSSSetting): StoragePayload {
-    const mode = values.mode || "local";
-    const provider = mode === "local" ? setting.provider || "aliyun" : mode;
-    const region = values.region?.trim() || "";
-    let endpoint = trimTrailingSlash(values.endpoint || "");
-    if (provider === "tencent" && !endpoint && region) endpoint = `https://cos.${region}.myqcloud.com`;
-    return {
-        enabled: mode !== "local",
-        provider,
-        region,
-        endpoint,
-        cdnBaseUrl: trimTrailingSlash(values.cdnBaseUrl || ""),
-        cdnAuthMode: values.cdnAuthMode || "",
-        requireCDN: values.requireCDN === true,
-        allowPrivateProxy: values.allowPrivateProxy === true,
-        bucket: values.bucket?.trim() || "",
-        accessKeyId: values.accessKeyId?.trim() || "",
-        accessKeySecret: values.accessKeySecret?.trim() || "",
-        sessionToken: values.sessionToken?.trim() || "",
-        publicBaseUrl: trimTrailingSlash(values.publicBaseUrl || ""),
-        pathPrefix: (values.pathPrefix?.trim() || DEFAULT_OSS_PATH_PREFIX).replace(/^\/+|\/+$/g, ""),
-        s3Preset: values.s3Preset || "custom",
-        pathStyle: values.pathStyle === true,
-        allowUserS3: values.allowUserS3 === true,
-    };
-}
-
-function hasStorageChanges(values: Partial<OSSFormValues>, setting: AdminOSSSetting | null) {
-    if (!setting) return false;
-    const draft = normalizeStoragePayload(values, setting);
-    const saved = normalizeStoragePayload(formValues(setting), setting);
-    if (draft.accessKeySecret || draft.sessionToken) return true;
-    return (Object.keys(saved) as Array<keyof StoragePayload>).some((key) => key !== "accessKeySecret" && key !== "sessionToken" && draft[key] !== saved[key]);
-}
-
-function validateStorageDraft(values: OSSFormValues, setting: AdminOSSSetting) {
-    const draft = normalizeStoragePayload(values, setting);
-    if (!draft.enabled) return validatePublicBaseURL(draft.publicBaseUrl);
-    if (!draft.bucket) return "请填写对象存储 Bucket";
-    if (!draft.endpoint)
-        return draft.provider === "tencent" ? "请填写腾讯云 COS Region 或 Endpoint" : draft.provider === "qiniu" ? "请填写七牛云 Kodo 上传 Endpoint" : draft.provider === "s3" ? "请填写 S3 Endpoint 服务根 URL" : "请填写阿里云 OSS Endpoint";
-    if (draft.provider === "s3" && !draft.region) return "请填写 S3 Region";
-    if (!isHTTPURL(draft.endpoint)) return "Endpoint 必须是完整的 http/https 地址";
-    if (draft.cdnBaseUrl && !isValidCDNBaseURL(draft.cdnBaseUrl)) return "CDN 或绑定域名只能填写 http/https 根地址，不能包含认证、路径、查询参数或片段";
-    if (!draft.accessKeyId) return `请填写 ${accessKeyIdLabel(draft.provider)}`;
-    if (!draft.accessKeySecret && !(setting.provider === draft.provider && setting.hasAccessKeySecret)) return `请填写 ${accessKeySecretLabel(draft.provider)}`;
-    return "";
-}
-
-function validatePublicBaseURL(value: string) {
-    if (!value) return "服务器本地存储需要填写服务器访问地址";
-    try {
-        const parsed = new URL(value);
-        if (!parsed.hostname || !["http:", "https:"].includes(parsed.protocol)) return "服务器访问地址必须是完整的 http/https 地址";
-        if (parsed.search || parsed.hash) return "服务器访问地址不能包含查询参数或片段";
-        if (parsed.pathname.replace(/\/+$/, "").endsWith("/api")) return "服务器访问地址请填写站点根地址，不要包含 /api";
-        return "";
-    } catch {
-        return "服务器访问地址必须是完整的 http/https 地址";
-    }
-}
-
-function storageResponseMatches(setting: AdminOSSSetting, expected: StoragePayload) {
-    const actual = normalizeStoragePayload(formValues(setting), setting);
-    const fields: Array<keyof StoragePayload> = ["enabled", "provider", "region", "endpoint", "cdnBaseUrl", "cdnAuthMode", "requireCDN", "allowPrivateProxy", "bucket", "accessKeyId", "publicBaseUrl", "pathPrefix", "s3Preset", "pathStyle", "allowUserS3"];
-    if (expected.accessKeySecret && !setting.hasAccessKeySecret) return false;
-    if (expected.sessionToken && !setting.hasSessionToken) return false;
-    return fields.every((key) => actual[key] === expected[key]);
-}
-
-function isAdminOSSSetting(value: unknown): value is AdminOSSSetting {
-    if (!value || typeof value !== "object") return false;
-    const setting = value as Partial<AdminOSSSetting>;
-    return (
-        typeof setting.enabled === "boolean" &&
-        ["aliyun", "tencent", "qiniu", "s3"].includes(setting.provider || "") &&
-        ["aws", "r2", "b2", "rustfs", "custom"].includes(setting.s3Preset || "") &&
-        typeof setting.region === "string" &&
-        typeof setting.endpoint === "string" &&
-        typeof setting.cdnBaseUrl === "string" &&
-        typeof setting.cdnAuthMode === "string" &&
-        typeof setting.requireCDN === "boolean" &&
-        typeof setting.allowPrivateProxy === "boolean" &&
-        typeof setting.bucket === "string" &&
-        typeof setting.accessKeyId === "string" &&
-        typeof setting.hasAccessKeySecret === "boolean" &&
-        typeof setting.hasSessionToken === "boolean" &&
-        typeof setting.pathStyle === "boolean" &&
-        typeof setting.allowUserS3 === "boolean" &&
-        typeof setting.publicBaseUrl === "string" &&
-        typeof setting.pathPrefix === "string"
-    );
-}
-
-function storageConfigurationReady(mode: StorageMode, values: StoragePayload, setting: AdminOSSSetting) {
-    if (mode === "local") return !validatePublicBaseURL(values.publicBaseUrl);
-    return !validateStorageDraft({ ...formValues(setting), ...values, mode }, setting);
-}
-
-function storageProviderLabel(provider?: StorageMode) {
-    return provider === "s3" ? "S3 兼容存储" : provider === "tencent" ? "腾讯云 COS" : provider === "qiniu" ? "七牛云 Kodo" : provider === "aliyun" ? "阿里云 OSS" : "服务器本地";
-}
-
-function providerGuidance(mode: Exclude<StorageMode, "local">) {
-    if (mode === "s3") return "使用预设快速填写 Region 与 Endpoint，也可以选择自定义；自托管 S3 仍受服务端私网主机白名单约束。";
-    if (mode === "tencent") return "腾讯云可只填写 Region，由服务端生成标准 COS Endpoint；也可填写完整 Endpoint 覆盖。";
-    if (mode === "qiniu") return "七牛上传必须配置上传 Endpoint；绑定域名可选，留空时资源由当前后端使用 AK/SK 代理读取。";
-    return "阿里云需要完整 OSS Endpoint、Bucket 和访问密钥；CDN 域名可选。";
-}
-
-function accessKeyIdLabel(mode: Exclude<StorageMode, "local"> | AdminOSSSetting["provider"]) {
-    return mode === "tencent" ? "SecretId" : mode === "qiniu" ? "AccessKey" : "AccessKey ID";
-}
-
-function accessKeySecretLabel(mode: Exclude<StorageMode, "local"> | AdminOSSSetting["provider"]) {
-    return mode === "tencent" || mode === "qiniu" ? "SecretKey" : "AccessKey Secret";
-}
-
-function isHTTPURL(value: string) {
-    try {
-        const parsed = new URL(value);
-        return Boolean(parsed.hostname) && ["http:", "https:"].includes(parsed.protocol);
-    } catch {
-        return false;
-    }
-}
-
-function isValidCDNBaseURL(value: string) {
-    try {
-        const parsed = new URL(value);
-        return Boolean(parsed.hostname) && ["http:", "https:"].includes(parsed.protocol) && !parsed.username && !parsed.password && !parsed.search && !parsed.hash && !parsed.pathname.replace(/\/+$/, "");
-    } catch {
-        return false;
-    }
-}
-
-function trimTrailingSlash(value: string) {
-    return value.trim().replace(/\/+$/, "");
-}
-
-function connectionInput(values: Partial<OSSFormValues>) {
-    return normalizeOSSConnectionTestInput({
-        provider: !values.mode || values.mode === "local" ? ("aliyun" as const) : values.mode,
-        s3Preset: values.s3Preset,
-        region: values.region,
-        endpoint: values.endpoint,
-        cdnBaseUrl: values.cdnBaseUrl,
-        bucket: values.bucket,
-        accessKeyId: values.accessKeyId,
-        accessKeySecret: values.accessKeySecret,
-        sessionToken: values.sessionToken,
-        pathPrefix: values.pathPrefix,
-        pathStyle: values.pathStyle === true,
-    });
-}
-
 function ConnectionTestStatus({ result, stale }: { result: OSSConnectionTestResult | null; stale: boolean }) {
     if (stale) return <AdminStatusBadge label="配置已变化，请重新测试" tone="warning" />;
     if (!result) return <AdminStatusBadge label="尚未测试" tone="neutral" />;
     if (result.ok) return <AdminStatusBadge label={result.testedAt ? `测试通过 · ${formatSettingTime(result.testedAt, "刚刚")}` : "测试通过"} tone="success" />;
     return <AdminStatusBadge label={result.message || "测试失败"} tone="error" />;
-}
-
-function hasValidSettingTime(value?: string) {
-    if (!value) return false;
-    const date = new Date(value);
-    return !Number.isNaN(date.getTime()) && date.getFullYear() >= 2000;
-}
-
-function formatSettingTime(value: string | undefined, fallback: string) {
-    if (!hasValidSettingTime(value)) return fallback;
-    return `更新于 ${new Date(value as string).toLocaleString("zh-CN", { hour12: false })}`;
 }

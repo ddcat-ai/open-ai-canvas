@@ -14,15 +14,25 @@ function isProbeable(file: File): boolean {
 export async function probeMediaDurationMs(file: File): Promise<number | undefined> {
     if (!isProbeable(file)) return undefined;
     const url = URL.createObjectURL(file);
-    const el: HTMLVideoElement | HTMLAudioElement = /^video\//.test(file.type)
-        ? document.createElement("video")
-        : document.createElement("audio");
+    try {
+        return await probeMediaUrlDurationMs(url, /^video\//.test(file.type) ? "video" : "audio");
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+export async function probeMediaUrlDurationMs(url: string, kind: "video" | "audio", signal?: AbortSignal): Promise<number | undefined> {
+    signal?.throwIfAborted();
+    const el = document.createElement(kind);
     let timeoutId: number | undefined;
+    let onAbort: (() => void) | undefined;
     el.preload = "metadata";
     // 某些浏览器只有在静音时才允许视频元素主动加载元数据；这里只禁止声音，不触发自动播放。
     el.muted = true;
     try {
         const durationMs = await new Promise<number>((resolve, reject) => {
+            onAbort = () => reject(signal?.reason);
+            signal?.addEventListener("abort", onAbort, { once: true });
             timeoutId = window.setTimeout(() => reject(new Error("媒体元数据读取超时")), PROBE_TIMEOUT_MS);
             el.onloadedmetadata = () => {
                 const durationSeconds = el.duration;
@@ -33,13 +43,14 @@ export async function probeMediaDurationMs(file: File): Promise<number | undefin
         });
         return durationMs > 0 ? durationMs : undefined;
     } catch {
+        signal?.throwIfAborted();
         return undefined;
     } finally {
+        if (onAbort) signal?.removeEventListener("abort", onAbort);
         if (timeoutId !== undefined) window.clearTimeout(timeoutId);
         el.onloadedmetadata = null;
         el.onerror = null;
         el.removeAttribute("src");
         el.load();
-        URL.revokeObjectURL(url);
     }
 }

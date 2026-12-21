@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 )
 
 func TestCloudAgentToolRepairBudgetAndSafety(t *testing.T) {
@@ -120,7 +120,8 @@ func TestCloudAgentEmptyCanvasRepairAcrossCheckpoints(t *testing.T) {
 				hash := cloudAgentCanvasHash(doc)
 				bad := `{"snapshotHash":"` + hash + `","ops":[{"id":"note","nodeType":"text"}]}`
 				if scenario == "connection_repaired" {
-					bad = `{"snapshotHash":"` + hash + `","ops":[{"type":"add_node","id":"note","nodeType":"text"},{"type":"add_node","id":"doc","nodeType":"markdown"},{"type":"connect_nodes","id":"edge","fromNodeId":"note","toNodeId":"doc"}]}`
+					// Both node types are valid; text nodes reject incoming connections.
+					bad = `{"snapshotHash":"` + hash + `","ops":[{"type":"add_node","id":"note","nodeType":"text"},{"type":"add_node","id":"doc","nodeType":"text"},{"type":"connect_nodes","id":"edge","fromNodeId":"note","toNodeId":"doc"}]}`
 				}
 				attempts := 3
 				if scenario == "connection_repaired" {
@@ -170,8 +171,15 @@ func TestCloudAgentEmptyCanvasRepairAcrossCheckpoints(t *testing.T) {
 				if run.Status == "failed" || len(state.ToolRepairs) != 0 {
 					t.Fatal("successful correction did not resolve retry state")
 				}
-				last := state.Events[len(state.Events)-1]
-				if last.Type != "tool_completed" || last.Payload["retry"].(map[string]any)["status"] != "recovered" {
+				recovered := false
+				for _, event := range state.Events {
+					retry, _ := event.Payload["retry"].(map[string]any)
+					if event.Type == "tool_completed" && retry["status"] == "recovered" {
+						recovered = true
+						break
+					}
+				}
+				if !recovered {
 					t.Fatal("missing recovery receipt")
 				}
 				stored, _ := s.repo.CanvasProjectForUser("user", canvas.ID)

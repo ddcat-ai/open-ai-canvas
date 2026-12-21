@@ -51,7 +51,6 @@
 | `create.body.parameters.prompt_extend` | `{"$coalesce":[{"$ref":"request.providerOptions.newapi-channel-1.prompt_extend"},false]}` |
 | `poll.method` | `"GET"` |
 | `poll.path` | `"/v1/videos/{{taskId}}"` |
-| `poll.contentType` | `"application/json"` |
 
 ## Provider 扩展键
 
@@ -65,7 +64,7 @@
 | --- | --- |
 | `response.taskId` | `{"$coalesce":[{"$ref":"response.id"},{"$ref":"response.task_id"},{"$ref":"response.taskId"},{"$ref":"response.data.id"},{"$ref":"taskId"}]}` |
 | `response.status` | `{"$coalesce":[{"$ref":"response.status"},{"$ref":"response.state"},{"$ref":"response.data.status"},"pending"]}` |
-| `response.message` | `{"$coalesce":[{"$ref":"response.error.message"},{"$ref":"response.message"},{"$ref":"response.fail_reason"}]}` |
+| `response.message` | `{"$coalesce":[{"$ref":"response.error.message"},{"$ref":"response.message"},{"$ref":"response.fail_reason"},{"$ref":"response.data.fail_reason"},{"$ref":"response.data.error.message"}]}` |
 | `response.videos` | `{"$coalesce":[{"$ref":"response.video_url"},{"$ref":"response.videoUrl"},{"$ref":"response.result_url"},{"$ref":"response.url"},{"$ref":"response.data.video_url"},{"$ref":"response.output.url"}]}` |
 | `response.errorPaths[0]` | `"error.code"` |
 | `response.resultEphemeral` | `true` |
@@ -88,7 +87,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "newapi-media-task-v1",
   "name": "NewAPI Media Task Channel 1",
-  "version": "2.0.0",
+  "version": "2.0.2",
   "author": "NewAPI / 影策",
   "description": "NewAPI Media Task Channel 1 独立请求协议插件。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -126,6 +125,11 @@
         "auth": {
           "type": "bearer",
           "field": "apiKey"
+        },
+        "videoReferences": {
+          "layout": "input-media",
+          "token": "参考图{n}",
+          "dramaTailFrame": "reference-image"
         },
         "parameters": [
           {
@@ -389,6 +393,12 @@
               },
               {
                 "$ref": "response.fail_reason"
+              },
+              {
+                "$ref": "response.data.fail_reason"
+              },
+              {
+                "$ref": "response.data.error.message"
               }
             ]
           },

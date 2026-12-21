@@ -3,28 +3,36 @@ package auth
 import (
 	"crypto/hmac"
 	"errors"
-	"infinite-canvas/backend/internal/kernel"
 	"log"
 	"strings"
 	"time"
+	"yingce/backend/internal/emailtpl"
+	"yingce/backend/internal/kernel"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
+	"yingce/backend/internal/sms"
 
 	"gorm.io/gorm"
 )
 
-const passwordResetEmailPurpose = "password_reset"
+const passwordResetPurpose = "password_reset"
 const passwordResetCodeTTL = 10 * time.Minute
 
 type PasswordResetRequest struct {
+	Phone     string `json:"phone"`
+	Ticket    string `json:"ticket"`
+	SMSCode   string `json:"smsCode"`
 	Email     string `json:"email"`
 	EmailCode string `json:"emailCode"`
 	Password  string `json:"password"`
 }
 
-func (s *Service) SendPasswordResetEmailCode(rawEmail string) error {
-	email := NormalizeEmail(rawEmail)
+func (s *Service) SendPasswordResetEmailCode(req EmailCodeRequest) error {
+	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.RemoteIP); err != nil {
+		return err
+	}
+	email := NormalizeEmail(req.Email)
 	if err := ValidateEmail(email); err != nil {
 		return err
 	}
@@ -39,17 +47,25 @@ func (s *Service) SendPasswordResetEmailCode(rawEmail string) error {
 	s.emailCodeMu.Lock()
 	defer s.emailCodeMu.Unlock()
 
+	// 以下不发信的分支对外仍返回成功，避免枚举账号；原因写入发送记录，管理员可在后台排查“收不到邮件”。
 	user, err := s.repo.UserByEmail(email)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
+		s.recordSkippedEmail(EmailPurposePasswordReset, "", email, "该邮箱未绑定任何账号")
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if user.Status != model.UserStatusActive || strings.TrimSpace(user.PasswordHash) == "" {
+	if user.Status != model.UserStatusActive {
+		s.recordSkippedEmail(EmailPurposePasswordReset, user.ID, email, "账号已停用")
 		return nil
 	}
-	if latest, latestErr := s.repo.LatestEmailVerificationCode(email, passwordResetEmailPurpose); latestErr == nil && time.Since(latest.CreatedAt) < time.Minute {
+	if strings.TrimSpace(user.PasswordHash) == "" {
+		s.recordSkippedEmail(EmailPurposePasswordReset, user.ID, email, "账号未设置密码（第三方登录或验证码注册），请用原方式登录后在账号设置中设置密码")
+		return nil
+	}
+	if latest, latestErr := s.repo.LatestEmailVerificationCode(email, passwordResetPurpose); latestErr == nil && time.Since(latest.CreatedAt) < time.Minute {
+		s.recordSkippedEmail(EmailPurposePasswordReset, user.ID, email, "60 秒内已发送过验证码，本次未重复发送")
 		return nil
 	} else if latestErr != nil && !errors.Is(latestErr, gorm.ErrRecordNotFound) {
 		return latestErr
@@ -59,7 +75,7 @@ func (s *Service) SendPasswordResetEmailCode(rawEmail string) error {
 	if err != nil {
 		return err
 	}
-	codeHash, err := s.emailVerificationCodeHash(passwordResetEmailPurpose, email, code)
+	codeHash, err := s.emailVerificationCodeHash(passwordResetPurpose, email, code)
 	if err != nil {
 		return err
 	}
@@ -68,7 +84,7 @@ func (s *Service) SendPasswordResetEmailCode(rawEmail string) error {
 		ID:        kernel.NewID(),
 		Email:     email,
 		CodeHash:  codeHash,
-		Purpose:   passwordResetEmailPurpose,
+		Purpose:   passwordResetPurpose,
 		ExpiresAt: now.Add(passwordResetCodeTTL),
 		CreatedAt: now,
 	}
@@ -76,11 +92,14 @@ func (s *Service) SendPasswordResetEmailCode(rawEmail string) error {
 		return err
 	}
 	setting = resolveEmailSender(setting, s.host.BrandName())
-	if err := s.deliverEmail(setting, email, setting.FromName+"密码重置验证码", passwordResetEmailBody(setting.FromName, code)); err != nil {
+	rendered, err := passwordResetEmail(setting.FromName, email, code)
+	if err != nil {
+		return err
+	}
+	if err := s.deliverEmail(setting, EmailDelivery{Purpose: EmailPurposePasswordReset, UserID: user.ID, Recipient: email, Mail: rendered}); err != nil {
 		if cleanupErr := s.repo.DeleteEmailVerificationCode(record.ID); cleanupErr != nil {
 			log.Printf("password reset email cleanup failed: recipient=%s error=%v", maskedEmail(email), cleanupErr)
 		}
-		log.Printf("password reset email delivery failed: recipient=%s error=%v", maskedEmail(email), err)
 		return nil
 	}
 	if cleanupErr := s.repo.DeleteExpiredEmailVerificationCodes(now.Add(-24 * time.Hour)); cleanupErr != nil {
@@ -90,6 +109,34 @@ func (s *Service) SendPasswordResetEmailCode(rawEmail string) error {
 }
 
 func (s *Service) ResetPassword(req PasswordResetRequest) error {
+	if req.Ticket != "" || req.SMSCode != "" || req.Phone != "" {
+		if req.Email != "" || req.EmailCode != "" {
+			return invalidPasswordResetCode()
+		}
+		phone, err := sms.NormalizePhone(req.Phone)
+		if err != nil {
+			return err
+		}
+		if err := ValidatePassword(req.Password); err != nil {
+			return err
+		}
+		v, err := s.verifyTicket(passwordResetPurpose, VerificationConfirm{Ticket: req.Ticket, SMSCode: req.SMSCode})
+		if err != nil {
+			return err
+		}
+		if v.Method != "sms" || v.Phone != phone || v.UserID == "" {
+			return invalidPasswordResetCode()
+		}
+		hash, err := HashPassword(req.Password)
+		if err != nil {
+			return err
+		}
+		err = s.repo.ResetUserPasswordWithSMSVerification(v, hash)
+		if errors.Is(err, repository.ErrVerificationInvalid) {
+			return invalidPasswordResetCode()
+		}
+		return err
+	}
 	email := NormalizeEmail(req.Email)
 	if err := ValidateEmail(email); err != nil {
 		return err
@@ -112,7 +159,7 @@ func (s *Service) ResetPassword(req PasswordResetRequest) error {
 	if user.Status != model.UserStatusActive || strings.TrimSpace(user.PasswordHash) == "" {
 		return invalidPasswordResetCode()
 	}
-	record, err := s.repo.LatestEmailVerificationCode(email, passwordResetEmailPurpose)
+	record, err := s.repo.LatestEmailVerificationCode(email, passwordResetPurpose)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return invalidPasswordResetCode()
@@ -122,7 +169,7 @@ func (s *Service) ResetPassword(req PasswordResetRequest) error {
 	if time.Now().After(record.ExpiresAt) {
 		return invalidPasswordResetCode()
 	}
-	expectedHash, err := s.emailVerificationCodeHash(passwordResetEmailPurpose, email, code)
+	expectedHash, err := s.emailVerificationCodeHash(passwordResetPurpose, email, code)
 	if err != nil {
 		return err
 	}
@@ -133,7 +180,7 @@ func (s *Service) ResetPassword(req PasswordResetRequest) error {
 	if err != nil {
 		return err
 	}
-	if err := s.repo.ResetUserPasswordWithEmailVerification(user.ID, email, passwordResetEmailPurpose, record.ID, passwordHash, time.Now()); err != nil {
+	if err := s.repo.ResetUserPasswordWithEmailVerification(user.ID, email, passwordResetPurpose, record.ID, passwordHash, time.Now()); err != nil {
 		if errors.Is(err, repository.ErrEmailVerificationCodeInvalid) {
 			return invalidPasswordResetCode()
 		}
@@ -146,8 +193,9 @@ func invalidPasswordResetCode() *AuthError {
 	return kernel.BadAuthRequest("验证码无效或已过期")
 }
 
-func passwordResetEmailBody(brandName string, code string) string {
-	return "你正在重置" + brandName + "账号密码。\n\n验证码：" + code + "\n\n验证码 10 分钟内有效。若非本人操作，请忽略本邮件，并确保邮箱账号安全。"
+func passwordResetEmail(brandName, recipient, code string) (OutgoingMail, error) {
+	return codeMail(emailtpl.CodeEmail{Brand: brandName, Heading: "重置密码", SubjectLabel: "密码重置验证码", Intro: "你正在重置" + brandName + "账号密码。请在找回密码页面输入下方验证码，然后设置新密码。", Code: code, TTLMinutes: 10, Recipient: recipient,
+		SecurityTip: "如果这不是你本人的操作，请忽略本邮件，密码不会被修改；同时建议检查邮箱账号的安全。重置成功后，所有设备上的登录会话都会退出。"})
 }
 
 func maskedEmail(email string) string {

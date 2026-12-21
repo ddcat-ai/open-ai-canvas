@@ -4,13 +4,13 @@ import (
 	"errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"infinite-canvas/backend/internal/model"
 	"time"
+	"yingce/backend/internal/model"
 )
 
-var ErrNotificationLimit = errors.New("notification limit reached")
-var ErrVerificationInvalid = errors.New("verification expired, changed or consumed")
-var ErrChannelConflict = errors.New("sms channel changed")
+var ErrNotificationLimit = errors.New("通知发送次数已达上限，请稍后再试")
+var ErrVerificationInvalid = errors.New("验证码已过期或已使用，请重新获取")
+var ErrChannelConflict = errors.New("短信通道配置已变化，请重新获取验证码")
 
 func (r *Repository) AttemptLegacyEmailVerification(id string) error {
 	result := r.db.Model(&model.EmailVerificationCode{}).Where("id = ? AND attempts < 5 AND used_at IS NULL AND expires_at > ?", id, time.Now()).Update("attempts", gorm.Expr("attempts + 1"))
@@ -97,6 +97,12 @@ func consumeVerification(tx *gorm.DB, id string, now time.Time) error {
 }
 func (r *Repository) CreateUserWithVerification(user *model.User, id string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockRegistrationEmail(tx, user.Email); err != nil {
+			return err
+		}
+		if err := New(tx).CheckEmailAvailable(user.Email, ""); err != nil {
+			return err
+		}
 		if err := consumeVerification(tx, id, time.Now()); err != nil {
 			return err
 		}
@@ -106,6 +112,25 @@ func (r *Repository) CreateUserWithVerification(user *model.User, id string) err
 func (r *Repository) CompleteAuthVerification(v *model.AuthVerification, bind bool) (*model.User, error) {
 	var user model.User
 	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if bind && v.Email != "" {
+			if err := lockRegistrationEmail(tx, v.Email); err != nil {
+				return err
+			}
+		}
+		if err := lockProfileUser(tx, v.UserID); err != nil {
+			return err
+		}
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, "id = ?", v.UserID).Error; err != nil {
+			return err
+		}
+		if v.CredentialHash != "" && v.CredentialHash != ProfileCredentialHash(user.PasswordHash) {
+			return ErrVerificationInvalid
+		}
+		if bind && v.Email != "" {
+			if err := New(tx).CheckEmailAvailable(v.Email, v.UserID); err != nil {
+				return err
+			}
+		}
 		now := time.Now()
 		if err := consumeVerification(tx, v.ID, now); err != nil {
 			return err
@@ -135,6 +160,13 @@ func (r *Repository) CompleteAuthVerification(v *model.AuthVerification, bind bo
 		if result.RowsAffected != 1 {
 			return ErrVerificationInvalid
 		}
+		if bind && v.Phone != "" {
+			if err := tx.Model(&model.AuthVerification{}).
+				Where("user_id = ? AND phone <> '' AND phone <> ? AND purpose IN ? AND used_at IS NULL", v.UserID, v.Phone, []string{"login", "password_reset", "bind"}).
+				Update("used_at", now).Error; err != nil {
+				return err
+			}
+		}
 		return tx.First(&user, "id = ?", v.UserID).Error
 	})
 	return &user, err
@@ -143,6 +175,47 @@ func (r *Repository) UserByPhone(phone string) (*model.User, error) {
 	var u model.User
 	err := r.db.First(&u, "phone = ?", phone).Error
 	return &u, err
+}
+
+func (r *Repository) ResetUserPasswordWithSMSVerification(v *model.AuthVerification, passwordHash string) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockProfileUser(tx, v.UserID); err != nil {
+			return err
+		}
+		var user model.User
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND phone = ? AND phone_verified_at IS NOT NULL AND status = ? AND password_hash <> ''", v.UserID, v.Phone, model.UserStatusActive).First(&user).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrVerificationInvalid
+		}
+		if err != nil {
+			return err
+		}
+		if v.Method != "sms" || v.Purpose != "password_reset" || v.CredentialHash != ProfileCredentialHash(user.PasswordHash) {
+			return ErrVerificationInvalid
+		}
+		now := time.Now()
+		if err := consumeVerification(tx, v.ID, now); err != nil {
+			return err
+		}
+		if err := tx.Model(&user).Updates(map[string]any{"password_hash": passwordHash, "updated_at": now}).Error; err != nil {
+			return err
+		}
+		return invalidatePasswordResetState(tx, user.ID, user.Email, v.Purpose, now)
+	})
+}
+
+func invalidatePasswordResetState(tx *gorm.DB, userID, email, purpose string, now time.Time) error {
+	if err := tx.Delete(&model.AuthSession{}, "user_id = ?", userID).Error; err != nil {
+		return err
+	}
+	if err := tx.Model(&model.AuthVerification{}).Where("user_id = ? AND purpose IN ? AND used_at IS NULL", userID, []string{purpose, "bind", "login"}).Update("used_at", now).Error; err != nil {
+		return err
+	}
+	if email == "" {
+		return nil
+	}
+	return tx.Model(&model.EmailVerificationCode{}).Where("lower(email) = lower(?) AND purpose = ? AND used_at IS NULL", email, purpose).Update("used_at", now).Error
 }
 
 func (r *Repository) SMSChannels() ([]model.SMSChannel, error) {

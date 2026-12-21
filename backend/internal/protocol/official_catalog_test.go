@@ -121,6 +121,222 @@ func TestOfficialAtlasCloudChatProfile(t *testing.T) {
 	}
 }
 
+func TestOfficialCheaperInferenceChatProfile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "cheaperinference-chat.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	if provider.ID != "cheaperinference-chat" || provider.BaseURL != "https://api.cheaperinference.com" || provider.Auth.Type != "bearer" {
+		t.Fatalf("Cheaper Inference provider metadata = %#v", provider)
+	}
+
+	adapter := officialPackageAdapter(t, "cheaperinference-chat.yingce-plugin", "cheaperinference-chat")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:    "gpt-5.4-mini",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if spec.Method != "POST" || spec.Path != "/v1/chat/completions" || body["model"] != "gpt-5.4-mini" {
+		t.Fatalf("Cheaper Inference request = %#v, body = %#v", spec, body)
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"choices":[{"message":{"content":"cheaper inference ok"}}],"usage":{"total_tokens":3}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || result.Result.Text != "cheaper inference ok" {
+		t.Fatalf("Cheaper Inference response = %#v", result)
+	}
+}
+
+func TestOfficialRuncrateChatProfile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "runcrate-chat.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	if provider.ID != "runcrate-chat" || provider.BaseURL != "https://api.runcrate.ai" || provider.Auth.Type != "bearer" {
+		t.Fatalf("Runcrate provider metadata = %#v", provider)
+	}
+
+	adapter := officialPackageAdapter(t, "runcrate-chat.yingce-plugin", "runcrate-chat")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:    "deepseek-ai/DeepSeek-V4-Flash",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if spec.Method != "POST" || spec.Path != "/v1/chat/completions" || body["model"] != "deepseek-ai/DeepSeek-V4-Flash" {
+		t.Fatalf("Runcrate request = %#v, body = %#v", spec, body)
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"choices":[{"message":{"content":"runcrate ok"}}],"usage":{"total_tokens":3}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || result.Result.Text != "runcrate ok" {
+		t.Fatalf("Runcrate response = %#v", result)
+	}
+}
+
+func TestOfficialUberLLMChatProfile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "uberllm-chat.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	if provider.ID != "uberllm-chat" || provider.BaseURL != "https://api.uberllm.dev" || provider.Auth.Type != "bearer" {
+		t.Fatalf("UberLLM provider metadata = %#v", provider)
+	}
+
+	adapter := officialPackageAdapter(t, "uberllm-chat.yingce-plugin", "uberllm-chat")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:    "deepseek/deepseek-v4-flash",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if spec.Method != "POST" || spec.Path != "/v1/chat/completions" || body["model"] != "deepseek/deepseek-v4-flash" {
+		t.Fatalf("UberLLM request = %#v, body = %#v", spec, body)
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"choices":[{"message":{"content":"uberllm ok"}}],"usage":{"total_tokens":3}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || result.Result.Text != "uberllm ok" {
+		t.Fatalf("UberLLM response = %#v", result)
+	}
+}
+
+func TestOfficialLLMTRChatProfile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "llmtr-chat.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	if provider.ID != "llmtr-chat" || provider.BaseURL != "https://llmtr.com" || provider.Auth.Type != "bearer" {
+		t.Fatalf("LLMTR provider metadata = %#v", provider)
+	}
+
+	adapter := officialPackageAdapter(t, "llmtr-chat.yingce-plugin", "llmtr-chat")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:    "qwen/qwen3.8-flash",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if spec.Method != "POST" || spec.Path != "/v1/chat/completions" || body["model"] != "qwen/qwen3.8-flash" {
+		t.Fatalf("LLMTR request = %#v, body = %#v", spec, body)
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"choices":[{"message":{"content":"llmtr ok"}}],"usage":{"total_tokens":3}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || result.Result.Text != "llmtr ok" {
+		t.Fatalf("LLMTR response = %#v", result)
+	}
+}
+
+func TestOfficialWorldRouterChatProfile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "worldrouter-chat.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	if provider.ID != "worldrouter-chat" || provider.BaseURL != "https://inference-api.worldrouter.ai" || provider.Auth.Type != "bearer" {
+		t.Fatalf("WorldRouter provider metadata = %#v", provider)
+	}
+
+	adapter := officialPackageAdapter(t, "worldrouter-chat.yingce-plugin", "worldrouter-chat")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:    "deepseek-v4-flash",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if spec.Method != "POST" || spec.Path != "/v1/chat/completions" || body["model"] != "deepseek-v4-flash" {
+		t.Fatalf("WorldRouter request = %#v, body = %#v", spec, body)
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"choices":[{"message":{"content":"worldrouter ok"}}],"usage":{"total_tokens":3}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || result.Result.Text != "worldrouter ok" {
+		t.Fatalf("WorldRouter response = %#v", result)
+	}
+}
+
+func TestOfficialMiniMaxH3ImageProfile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "minimax-h3-image.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkg.Manifest.Metadata.ID != "minimax-h3-image" || len(pkg.Manifest.Contributes.Providers) != 1 {
+		t.Fatalf("MiniMax H3 Image manifest = %#v", pkg.Manifest.Metadata)
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	// 独立 provider ID，与旧 minimax-image（/v1/image_generation）和 openai-image 共存。
+	if provider.ID != "minimax-h3-image" || provider.BaseURL != "https://api.minimax.cn" || provider.Auth.Type != "bearer" || provider.Auth.Field != "apiKey" || provider.RequiresPublicMediaURLs {
+		t.Fatalf("MiniMax H3 Image provider metadata = %#v", provider)
+	}
+	legacy := officialPackageAdapter(t, "minimax-image.yingce-plugin", "minimax-image")
+	if legacy.Metadata().Create != "POST /v1/image_generation" {
+		t.Fatalf("legacy minimax-image create = %q, 旧协议必须保持不变", legacy.Metadata().Create)
+	}
+
+	adapter := officialPackageAdapter(t, "minimax-h3-image.yingce-plugin", "minimax-h3-image")
+	for _, model := range []string{"MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed"} {
+		spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Model: model, Prompt: "hello", AspectRatio: "1:1"}})
+		if err != nil {
+			t.Fatalf("%s: %v", model, err)
+		}
+		if body := manifestTestBody(t, spec); spec.Path != "/v1/images/generations" || body["model"] != model || body["area"] != "2K" {
+			t.Fatalf("%s request = %#v, body = %#v", model, spec, body)
+		}
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"data":[{"url":"https://example.com/h3.jpg"}],"output_format":"jpeg"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || len(result.Result.Images) != 1 || !result.Result.Images[0].Ephemeral {
+		t.Fatalf("MiniMax H3 Image response = %#v", result)
+	}
+}
+
 func assertManifestContractMatchesPackage(t *testing.T, packageName string, manifestRaw []byte, interfaceDocs string) {
 	t.Helper()
 	start := strings.Index(interfaceDocs, manifestContractStart)
@@ -463,6 +679,172 @@ func TestNewAPIVideoGenerationsParsesNestedVideoResults(t *testing.T) {
 	}
 }
 
+func TestNewAPITaskFailureKeepsUpstreamReason(t *testing.T) {
+	// NewAPI 失败任务的外层是 code=success、message 为空，原因只在 data.fail_reason。
+	payload := `{"code":"success","message":"","data":{"task_id":"task-upstream","status":"FAILURE","fail_reason":"内容审核未通过","progress":"100%"}}`
+	for _, profile := range []struct{ packageName, providerID string }{
+		{"newapi-video-generations-v1.yingce-plugin", "newapi-channel-2"},
+		{"newapi-media-task-v1.yingce-plugin", "newapi-channel-1"},
+	} {
+		t.Run(profile.providerID, func(t *testing.T) {
+			state, err := officialPackageAdapter(t, profile.packageName, profile.providerID).ParsePoll(context.Background(), PollContext{TaskID: "task-upstream"}, []byte(payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.Status != StatusFailed || state.Message != "内容审核未通过" {
+				t.Fatalf("state = %#v, want failed with upstream reason", state)
+			}
+		})
+	}
+}
+
+func TestOfficialNovitaVideoParsesTaskResultEnvelope(t *testing.T) {
+	adapter := officialPackageAdapter(t, "novita-video.yingce-plugin", "novita-video")
+	tests := []struct {
+		name, payload, wantURL, wantMessage string
+		wantStatus                          Status
+	}{
+		{name: "queued", payload: `{"extra":{},"task":{"task_id":"novita-1","status":"TASK_STATUS_QUEUED","reason":""},"videos":[]}`, wantStatus: StatusPending},
+		{name: "processing", payload: `{"task":{"task_id":"novita-1","status":"TASK_STATUS_PROCESSING","progress_percent":40},"videos":[]}`, wantStatus: StatusProcessing},
+		{name: "succeeded", payload: `{"task":{"task_id":"novita-1","status":"TASK_STATUS_SUCCEED"},"videos":[{"video_url":"https://cdn.example/novita.mp4","video_url_ttl":"3600","video_type":"mp4"}]}`, wantStatus: StatusSucceeded, wantURL: "https://cdn.example/novita.mp4"},
+		{name: "failed", payload: `{"task":{"task_id":"novita-1","status":"TASK_STATUS_FAILED","reason":"image is not accessible"},"videos":[]}`, wantStatus: StatusFailed, wantMessage: "image is not accessible"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			state, err := adapter.ParsePoll(context.Background(), PollContext{TaskID: "novita-1"}, []byte(test.payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.Status != test.wantStatus || state.TaskID != "novita-1" || state.Message != test.wantMessage {
+				t.Fatalf("state = %#v, want %s with message %q", state, test.wantStatus, test.wantMessage)
+			}
+			if test.wantURL != "" && (state.Result == nil || len(state.Result.Videos) != 1 || state.Result.Videos[0].URL != test.wantURL) {
+				t.Fatalf("result = %#v, want %s", state.Result, test.wantURL)
+			}
+		})
+	}
+}
+
+func TestOfficialJimengTreatsVolcengineSuccessCodeAsSuccess(t *testing.T) {
+	for _, profile := range []struct{ packageName, providerID, results string }{
+		{"volcengine-jimeng-video.yingce-plugin", "volcengine-jimeng-video", `"video_url":"https://cdn.example/jimeng.mp4"`},
+		{"volcengine-jimeng-image.yingce-plugin", "volcengine-jimeng-image", `"image_urls":["https://cdn.example/jimeng.png"]`},
+	} {
+		t.Run(profile.providerID, func(t *testing.T) {
+			adapter := officialPackageAdapter(t, profile.packageName, profile.providerID)
+			// 火山视觉 OpenAPI 成功信封：code=10000、顶层 status 也是 10000。
+			created, err := adapter.ParseCreate(context.Background(), []byte(`{"code":10000,"data":{"task_id":"jimeng-1"},"message":"Success","request_id":"req-1","status":10000,"time_elapsed":"20ms"}`))
+			if err != nil || created.Status != StatusPending || created.TaskID != "jimeng-1" {
+				t.Fatalf("created = %#v err=%v, want pending jimeng-1", created, err)
+			}
+			for _, test := range []struct {
+				name, payload, wantMessage string
+				wantStatus                 Status
+			}{
+				{name: "in queue", payload: `{"code":10000,"data":{"status":"in_queue"},"message":"Success","status":10000}`, wantStatus: StatusPending},
+				{name: "done", payload: `{"code":10000,"data":{"status":"done",` + profile.results + `},"message":"Success","status":10000}`, wantStatus: StatusSucceeded},
+				{name: "business failure", payload: `{"code":50411,"data":null,"message":"Pre Img Risk Not Pass","status":50411}`, wantStatus: StatusFailed, wantMessage: "Pre Img Risk Not Pass"},
+				{name: "done with failure code", payload: `{"code":50413,"data":{"status":"done"},"message":"Post Text Risk Not Pass","status":50413}`, wantStatus: StatusFailed, wantMessage: "Post Text Risk Not Pass"},
+				{name: "task gone", payload: `{"code":10000,"data":{"status":"not_found"},"message":"Success","status":10000}`, wantStatus: StatusFailed, wantMessage: "即梦任务不存在或已过期，请重新生成"},
+			} {
+				state, err := adapter.ParsePoll(context.Background(), PollContext{TaskID: "jimeng-1"}, []byte(test.payload))
+				if err != nil {
+					t.Fatalf("%s: %v", test.name, err)
+				}
+				if state.Status != test.wantStatus || (test.wantMessage != "" && state.Message != test.wantMessage) {
+					t.Fatalf("%s: state = %#v, want %s %q", test.name, state, test.wantStatus, test.wantMessage)
+				}
+				if test.wantStatus == StatusSucceeded && (state.Result == nil || len(state.Result.Videos)+len(state.Result.Images) != 1) {
+					t.Fatalf("%s: result = %#v, want one media", test.name, state.Result)
+				}
+			}
+		})
+	}
+}
+
+func TestOfficialMaxForAIVideoProfilesUseDocumentedFields(t *testing.T) {
+	profiles := []struct {
+		id, createPath, pollPath string
+	}{
+		{id: "maxforai-videos", createPath: "/videos", pollPath: "/videos/task-maxforai"},
+		{id: "maxforai-video-generations", createPath: "/video/generations", pollPath: "/video/generations/task-maxforai"},
+	}
+	request := GenerationRequest{
+		Model: "官转sd2.5", Prompt: "角色 @image1 动作 @video1 配音 @audio1", Duration: 6,
+		AspectRatio: "16:9", Resolution: "720p", GenerateAudio: false,
+		Images: []MediaReference{{URL: "https://cdn.example/image.png", Order: 1}},
+		Videos: []MediaReference{{URL: "https://cdn.example/video.mp4", Order: 1}},
+		Audios: []MediaReference{{URL: "https://cdn.example/audio.mp3", Order: 1}},
+		Extra:  map[string]any{"idempotencyKey": "request-maxforai-1"},
+	}
+	for _, profile := range profiles {
+		t.Run(profile.id, func(t *testing.T) {
+			adapter := officialPackageAdapter(t, "maxforai-video.yingce-plugin", profile.id)
+			create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if create.Method != "POST" || create.Path != profile.createPath || create.Headers["Idempotency-Key"] != "request-maxforai-1" {
+				t.Fatalf("create spec = %#v", create)
+			}
+			body := manifestTestBody(t, create)
+			if body["model"] != request.Model || body["prompt"] != request.Prompt || body["duration"] != float64(6) || body["ratio"] != "16:9" || body["resolution"] != "720p" || body["generate_audio"] != false {
+				t.Fatalf("request body = %#v", body)
+			}
+			for key, want := range map[string]string{"images": request.Images[0].URL, "videos": request.Videos[0].URL, "audios": request.Audios[0].URL} {
+				values, ok := body[key].([]any)
+				if !ok || len(values) != 1 || values[0] != want {
+					t.Errorf("%s = %#v, want [%q]", key, body[key], want)
+				}
+			}
+			for _, forbidden := range []string{"input", "parameters", "image_urls", "video_urls", "audio_urls", "seconds", "aspect_ratio"} {
+				if _, exists := body[forbidden]; exists {
+					t.Errorf("request contains unsupported wrapper field %q: %#v", forbidden, body)
+				}
+			}
+
+			poll, err := adapter.BuildPoll(context.Background(), PollContext{Request: request, TaskID: "task-maxforai"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if poll.Method != "GET" || poll.Path != profile.pollPath {
+				t.Fatalf("poll spec = %#v", poll)
+			}
+			pollPayload := `{"id":"task-maxforai","status":"completed","metadata":{"url":"https://cdn.example/result.mp4"}}`
+			if profile.id == "maxforai-video-generations" {
+				pollPayload = `{"code":"success","data":{"task_id":"task-maxforai","status":"completed","result_url":"https://cdn.example/result.mp4"}}`
+			}
+			state, err := adapter.ParsePoll(context.Background(), PollContext{Request: request, TaskID: "task-maxforai"}, []byte(pollPayload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.Status != StatusSucceeded || state.Result == nil || len(state.Result.Videos) != 1 || state.Result.Videos[0].URL != "https://cdn.example/result.mp4" {
+				t.Fatalf("poll result = %#v", state)
+			}
+
+			invalid := request
+			invalid.Images = make([]MediaReference, 31)
+			if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: invalid}); err == nil {
+				t.Fatal("accepted more than 30 images")
+			}
+			invalid = request
+			invalid.Duration = 21
+			if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: invalid}); err == nil {
+				t.Fatal("accepted a duration over 20 seconds with a video reference")
+			}
+			defaultDuration := request
+			defaultDuration.Duration = 0
+			dft, err := adapter.BuildCreate(context.Background(), RequestContext{Request: defaultDuration})
+			if err != nil {
+				t.Fatalf("omitted duration should use the upstream default: %v", err)
+			}
+			if got := manifestTestBody(t, dft)["duration"]; got != float64(6) {
+				t.Fatalf("default duration = %#v, want 6", got)
+			}
+		})
+	}
+}
+
 func TestOfficialOpenAIVideosDeclaresAuthenticatedResultDownload(t *testing.T) {
 	adapter := officialPackageAdapter(t, "openai-videos.yingce-plugin", "newapi")
 	capability, ok := adapter.(ResultCapability)
@@ -711,6 +1093,170 @@ func TestOfficialGeminiImagePrefersQualityOverVideoResolution(t *testing.T) {
 	}
 }
 
+func TestOfficialGeminiImageLayeredGenerationContract(t *testing.T) {
+	adapter := officialPackageAdapter(t, "google-gemini-image.yingce-plugin", "gemini-image")
+	request := GenerationRequest{
+		Model:       "configured-image-alias",
+		Prompt:      "layered poster",
+		AspectRatio: "16:9",
+		Quality:     "2k",
+		Operation:   "layered_generation",
+	}
+	create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if create.Path != "/v1beta/models/configured-image-alias:generateContent" || create.Headers["Api-Revision"] != "" {
+		t.Fatalf("default path for an arbitrary model ID = %q", create.Path)
+	}
+	body := manifestTestBody(t, create)
+	generationConfig, _ := body["generationConfig"].(map[string]any)
+	imageConfig, _ := generationConfig["imageConfig"].(map[string]any)
+	outputOptions, _ := imageConfig["imageOutputOptions"].(map[string]any)
+	if outputOptions["mimeType"] != "image/png" {
+		t.Fatalf("layered imageOutputOptions = %#v", outputOptions)
+	}
+	thinkingConfig, _ := generationConfig["thinkingConfig"].(map[string]any)
+	if thinkingConfig["thinkingLevel"] != "HIGH" || thinkingConfig["includeThoughts"] != false {
+		t.Fatalf("layered thinkingConfig = %#v", thinkingConfig)
+	}
+
+	request.Operation = "image"
+	ordinary, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordinaryBody := manifestTestBody(t, ordinary)
+	ordinaryGeneration, _ := ordinaryBody["generationConfig"].(map[string]any)
+	ordinaryImage, _ := ordinaryGeneration["imageConfig"].(map[string]any)
+	if ordinaryImage["imageOutputOptions"] != nil || ordinaryGeneration["thinkingConfig"] != nil {
+		t.Fatalf("ordinary request received layering options: %#v", ordinaryGeneration)
+	}
+}
+
+func TestOfficialGeminiImageUsesInteractionsCapabilityForAnyModelID(t *testing.T) {
+	adapter := officialPackageAdapter(t, "google-gemini-image.yingce-plugin", "gemini-image")
+	request := GenerationRequest{
+		Model:           "custom-gateway/image-alias",
+		Capability:      CapabilityImage,
+		Images:          []MediaReference{{DataURL: "data:image/png;base64,QUJD"}},
+		ImageParameters: map[string]any{"size": "16:9", "imageResolution": "2k"},
+		Prompt:          "layered poster",
+		AspectRatio:     "16:9",
+		Quality:         "2k",
+		Operation:       "layered_generation",
+		Extra:           map[string]any{"imageInteractions": true},
+	}
+	create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if create.Path != "/v1beta/interactions" || create.Headers["Api-Revision"] != "2026-05-20" {
+		t.Fatalf("Interactions path = %q, revision = %q", create.Path, create.Headers["Api-Revision"])
+	}
+	body := manifestTestBody(t, create)
+	if body["model"] != request.Model {
+		t.Fatalf("model = %#v, want %q", body["model"], request.Model)
+	}
+	format, _ := body["response_format"].(map[string]any)
+	if format["type"] != "image" || format["mime_type"] != "image/png" || format["aspect_ratio"] != "16:9" {
+		t.Fatalf("response_format = %#v", format)
+	}
+	input, _ := body["input"].([]any)
+	if len(input) != 2 || input[0].(map[string]any)["data"] != "QUJD" || input[1].(map[string]any)["text"] != request.Prompt {
+		t.Fatalf("input = %#v", input)
+	}
+	config, _ := body["generation_config"].(map[string]any)
+	if config["thinking_level"] != "high" || body["thinking_level"] != nil || body["generationConfig"] != nil {
+		t.Fatalf("invalid Interactions generation config: %#v", body)
+	}
+	requestAware, ok := adapter.(RequestAwareCreateParser)
+	if !ok {
+		t.Fatal("Gemini manifest adapter does not expose request-aware response parsing")
+	}
+	created, err := requestAware.ParseCreateWithRequest(context.Background(), request, []byte(`{
+		"status":"completed",
+		"steps":[
+			{"type":"user_input","content":[{"type":"image","data":"QUJD"}]},
+			{"type":"thought","content":[{"type":"image","data":"SElE"}]},
+			{"type":"model_output","content":[{"type":"image","data":"TEhJ","mime_type":"image/png"},{"type":"text","text":"done"}]},
+			{"type":"model_output","content":[{"type":"image","data":"REVG","mime_type":"image/png"},{"type":"image","data":"R0hJ","mime_type":"image/png"}]}
+		]
+	}`))
+	if err != nil || created.Result == nil {
+		t.Fatalf("ParseCreateWithRequest() = %#v, %v", created, err)
+	}
+	if len(created.Result.Images) != 3 {
+		t.Fatalf("Interactions images = %#v", created.Result.Images)
+	}
+	for i, data := range []string{"TEhJ", "REVG", "R0hJ"} {
+		if created.Result.Images[i].DataURL != "data:image/png;base64,"+data {
+			t.Fatalf("Interactions image %d = %#v", i, created.Result.Images[i])
+		}
+	}
+	if created.Result.Text != "done" {
+		t.Fatalf("Interactions text = %q", created.Result.Text)
+	}
+	request.Extra["imageInteractions"] = false
+	standard, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil || standard.Path != "/v1beta/models/custom-gateway/image-alias:generateContent" || standard.Headers["Api-Revision"] != "" {
+		t.Fatalf("same model with Interactions disabled: path = %q, err = %v", standard.Path, err)
+	}
+}
+
+func TestOfficialGeminiImageInteractionsPrefersSupportedQualityAndFallsBackToResolution(t *testing.T) {
+	adapter := officialPackageAdapter(t, "google-gemini-image.yingce-plugin", "gemini-image")
+	base := GenerationRequest{
+		Model:  "gateway-image-alias",
+		Prompt: "layered poster",
+		Extra:  map[string]any{"imageInteractions": true},
+	}
+	for _, test := range []struct {
+		name, quality, resolution, wantSize string
+	}{
+		{name: "quality", quality: "2k", resolution: "4k", wantSize: "2K"},
+		{name: "resolution fallback", quality: "auto", resolution: "4k", wantSize: "4K"},
+		{name: "unsupported quality falls back", quality: "720", resolution: "1k", wantSize: "1K"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := base
+			request.Quality = test.quality
+			request.Resolution = test.resolution
+			create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := manifestTestBody(t, create)
+			responseFormat, _ := body["response_format"].(map[string]any)
+			if responseFormat["image_size"] != test.wantSize {
+				t.Fatalf("image_size = %#v, want %q", responseFormat["image_size"], test.wantSize)
+			}
+		})
+	}
+}
+
+func TestOfficialGeminiImageFiltersThoughtMedia(t *testing.T) {
+	adapter := officialPackageAdapter(t, "google-gemini-image.yingce-plugin", "gemini-image")
+	created, err := adapter.ParseCreate(context.Background(), []byte(`{
+		"candidates":[{"content":{"parts":[
+			{"thought":true,"text":"plan"},
+			{"thought":true,"inlineData":{"mimeType":"image/png","data":"VEhPVUdIVA=="}},
+			{"text":"done"},
+			{"inlineData":{"mimeType":"image/png","data":"TEFZRVIw"}},
+			{"inlineData":{"mimeType":"image/png","data":"TEFZRVIx"}}
+		]}}]
+	}`))
+	if err != nil || created.Result == nil {
+		t.Fatalf("ParseCreate() = %#v, %v", created, err)
+	}
+	if len(created.Result.Images) != 2 || created.Result.Images[0].DataURL != "data:image/png;base64,TEFZRVIw" || created.Result.Images[1].DataURL != "data:image/png;base64,TEFZRVIx" {
+		t.Fatalf("layered images = %#v", created.Result.Images)
+	}
+	if created.Result.Text != "done" {
+		t.Fatalf("visible text = %q", created.Result.Text)
+	}
+}
+
 func TestOfficialGrokImageMapsAspectAndResolution(t *testing.T) {
 	adapter := officialPackageAdapter(t, "xai-grok-images.yingce-plugin", "grok-image")
 	create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
@@ -808,5 +1354,119 @@ func TestOfficialArkSeedreamParsesB64JSONAsDataURL(t *testing.T) {
 				t.Fatalf("DataURL = %q, want jpeg data URL from b64_json + output_format", dataURL)
 			}
 		})
+	}
+}
+
+func TestOfficialSeedanceV2GatewayContract(t *testing.T) {
+	adapter := officialPackageAdapter(t, "seedance-v2-gateway.yingce-plugin", "seedance-v2-gateway")
+
+	// 1. Standard full-modal reference request + poll response parsing.
+	create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:       "doubao-seedance-2-0-fast-260128-max",
+		Capability:  CapabilityVideo,
+		Prompt:      "镜头推进，@Image1 中的主角转身",
+		Duration:    8,
+		AspectRatio: "16:9",
+		Resolution:  "720p",
+		Images:      []MediaReference{{URL: "https://cdn.example.com/a.png", Role: "reference_image"}},
+		Videos:      []MediaReference{{URL: "https://cdn.example.com/b.mp4", Role: "reference_video"}},
+		Audios:      []MediaReference{{URL: "https://cdn.example.com/c.mp3", Role: "reference_voice"}},
+	}})
+	if err != nil {
+		t.Fatalf("BuildCreate reference request failed: %v", err)
+	}
+	if create.Method != "POST" || create.Path != "/v2/video/generate" {
+		t.Fatalf("create = %s %s", create.Method, create.Path)
+	}
+	body := manifestTestBody(t, create)
+	if body["model"] != "doubao-seedance-2-0-fast-260128-max" || body["ratio"] != "16:9" || body["resolution"] != "720p" {
+		t.Fatalf("unexpected body: %#v", body)
+	}
+	content, ok := body["content"].([]any)
+	if !ok || len(content) != 4 {
+		t.Fatalf("content = %#v, want 4 items", body["content"])
+	}
+
+	// 2. First/last frame forces adaptive ratio and rejects mixing with omitted-role reference images.
+	frameCreate, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:       "doubao-seedance-2-0-fast-260128-max",
+		Capability:  CapabilityVideo,
+		Prompt:      "起幅到落幅",
+		Duration:    5,
+		AspectRatio: "16:9",
+		Images: []MediaReference{
+			{URL: "https://cdn.example.com/first.png", Role: "first_frame"},
+			{URL: "https://cdn.example.com/last.png", Role: "last_frame"},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("BuildCreate first/last frame failed: %v", err)
+	}
+	if manifestTestBody(t, frameCreate)["ratio"] != "adaptive" {
+		t.Fatalf("first/last frame ratio = %#v, want adaptive", manifestTestBody(t, frameCreate)["ratio"])
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:      "doubao-seedance-2-0-fast-260128-max",
+		Capability: CapabilityVideo,
+		Prompt:     "混合非法",
+		Duration:   5,
+		Images: []MediaReference{
+			{URL: "https://cdn.example.com/first.png", Role: "first_frame"},
+			{URL: "https://cdn.example.com/ref.png"},
+		},
+	}}); err == nil {
+		t.Fatal("expected error when mixing first_frame with default-role reference image")
+	}
+
+	// 3. Seedance 2.0 rejects audio-only; Seedance 2.5 supports audio-only and draft_task upgrade.
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:      "doubao-seedance-2-0-fast-260128-max",
+		Capability: CapabilityVideo,
+		Prompt:     "纯音频",
+		Duration:   5,
+		Audios:     []MediaReference{{URL: "https://cdn.example.com/a.mp3", Role: "reference_audio"}},
+	}}); err == nil {
+		t.Fatal("expected Seedance 2.0 audio-only request to fail")
+	}
+	draftUpgrade, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:      "doubao-seedance-2-5-260628-max",
+		Capability: CapabilityVideo,
+		Resolution: "1080p",
+		ProviderOptions: map[string]map[string]any{
+			"seedance-v2-gateway": {"draft_task_id": "draft-123"},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("BuildCreate draft upgrade failed: %v", err)
+	}
+	draftBody := manifestTestBody(t, draftUpgrade)
+	if draftBody["resolution"] != "1080p" || draftBody["duration"] != nil || draftBody["ratio"] != nil {
+		t.Fatalf("unexpected draft upgrade body: %#v", draftBody)
+	}
+
+	// 4. Poll path, succeeded output & top-level error message parsing.
+	pollCtx := PollContext{TaskID: "task-99"}
+	poll, err := adapter.BuildPoll(context.Background(), pollCtx)
+	if err != nil || poll.Method != "GET" || poll.Path != "/v2/video/tasks/task-99" {
+		t.Fatalf("BuildPoll() = %#v, %v", poll, err)
+	}
+	polled, err := adapter.ParsePoll(context.Background(), pollCtx, []byte(`{
+		"task": {
+			"id": "task-99",
+			"status": "succeeded",
+			"metadata": {
+				"content": {
+					"video_url": "https://cdn.example.com/out.mp4",
+					"last_frame_url": "https://cdn.example.com/last.png"
+				}
+			}
+		}
+	}`))
+	if err != nil || polled.Status != StatusSucceeded || polled.Result == nil || len(polled.Result.Videos) != 1 || polled.Result.Videos[0].URL != "https://cdn.example.com/out.mp4" || !polled.Result.Videos[0].Ephemeral {
+		t.Fatalf("ParsePoll succeeded = %#v, %v", polled, err)
+	}
+	failed, err := adapter.ParseCreate(context.Background(), []byte(`{"error":{"code":"invalid_request","message":"gateway rejected model"}}`))
+	if err != nil || failed.Status != StatusFailed || failed.Message != "gateway rejected model" {
+		t.Fatalf("ParseCreate error = %#v, %v", failed, err)
 	}
 }

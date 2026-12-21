@@ -1,8 +1,7 @@
-.canvas-agent-panel {
-    /* Canvas theme -> material tokens. Only the floating shell blurs the canvas. */
-    --agent-material-solid: color-mix(in srgb, var(--agent-ink) 3%, var(--agent-surface-base));
-    --agent-material-glass: color-mix(in srgb, var(--agent-material-solid) 68%, transparent);
-    --agent-material-sheen: color-mix(in srgb, var(--color-neutral-0) 8%, transparent);
+.canvas-agent-panel,
+.agent-context-popover {
+    /* Canvas theme -> material tokens. */
+    --agent-material-solid: var(--agent-surface-base);
     --agent-surface-soft: color-mix(in srgb, var(--agent-ink) 4%, transparent);
     --agent-surface-hover: color-mix(in srgb, var(--agent-ink) 7%, transparent);
     --agent-surface-raised: color-mix(in srgb, var(--agent-ink) 6%, var(--agent-material-solid));
@@ -11,6 +10,11 @@
     --agent-radius-surface: calc(var(--radius) * 2.5);
     --agent-material-shadow: 0 24px 80px var(--agent-shadow-color);
     --agent-focus-ring: color-mix(in srgb, var(--agent-accent) 65%, var(--agent-ink));
+}
+
+/* 面板用实色、不做毛玻璃：backdrop-filter 要在画布内容变化时反复重新模糊面板下方整块区域，
+   交互起止切换实色/毛玻璃又会让整个面板重绘，是打开 Agent 后画布变卡的主要原因之一。 */
+.canvas-agent-panel {
     container-type: inline-size;
     overscroll-behavior: contain;
     isolation: isolate;
@@ -21,33 +25,465 @@
     box-shadow: var(--agent-material-shadow);
 }
 
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .canvas-agent-panel {
-        background: linear-gradient(145deg, var(--agent-material-sheen), transparent 55%), var(--agent-material-glass);
-        -webkit-backdrop-filter: blur(32px) saturate(145%);
-        backdrop-filter: blur(32px) saturate(145%);
+/* 停靠在画布右侧：与画布并排，不压在画布上，只留一条 1px 栏间分隔线。 */
+.canvas-agent-panel.is-docked {
+    border-left: 1px solid color-mix(in srgb, var(--agent-ink) 9%, transparent);
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.canvas-agent-panel.is-docked [data-agent-drag-handle] {
+    cursor: default;
+    touch-action: auto;
+    user-select: auto;
+}
+
+.agent-panel-dock-resizer {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    z-index: 10;
+    width: 6px;
+    cursor: col-resize;
+    touch-action: none;
+}
+
+/* 悬停或聚焦时把分隔线本身调亮，提示可以拖动；不额外加粗成竖条。 */
+.agent-panel-dock-resizer::after {
+    position: absolute;
+    inset-block: 0;
+    left: -1px;
+    width: 1px;
+    background: transparent;
+    content: "";
+    transition: background-color 150ms ease;
+}
+
+.agent-panel-dock-resizer:hover::after,
+.agent-panel-dock-resizer:focus-visible::after {
+    background: color-mix(in srgb, var(--agent-accent) 70%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-panel-dock-resizer::after {
+        transition: none;
     }
 }
 
+.agent-panel-dock-resizer:focus-visible {
+    outline: none;
+}
+
+.canvas-agent-panel[data-canvas-busy] .agent-activity-glyph::after {
+    animation-play-state: paused;
+}
+
 .agent-panel-header {
-    min-height: 80px;
-    padding: var(--space-4) var(--space-5) var(--space-3) var(--space-6);
+    min-height: 52px;
+    padding: var(--space-2) var(--space-3);
+}
+
+@media (min-width: 640px) {
+    .canvas-agent-panel:not(.is-docked) .agent-panel-header {
+        padding-inline-start: var(--space-8);
+    }
+}
+
+.agent-panel-title-button {
+    display: inline-flex;
+    max-width: 100%;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    margin-inline-start: calc(-1 * var(--space-2));
+    border: 0;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--agent-ink);
+    text-align: left;
+    cursor: pointer;
+}
+
+.agent-panel-title-button:hover {
+    background: var(--agent-surface-soft);
+}
+
+.agent-panel-title-button:focus-visible {
+    outline: var(--focus-ring-width) solid var(--agent-focus-ring);
+    outline-offset: 2px;
+}
+
+.agent-panel-mark {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    place-items: center;
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--palette-node-image) 24%, var(--agent-material-solid));
+    color: color-mix(in srgb, var(--palette-node-image) 35%, var(--agent-ink));
 }
 
 .agent-panel-title {
-    font-size: var(--fs-heading);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-body);
     font-weight: 600;
-    letter-spacing: -0.02em;
-}
-
-.agent-panel-context {
-    margin-top: var(--space-1);
-    color: var(--agent-caption);
-    font-size: var(--fs-label);
 }
 
 .agent-panel-status {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--agent-caption);
     font-size: var(--fs-label);
+    white-space: nowrap;
+}
+
+.agent-context-ring {
+    --agent-context-ring-color: var(--agent-accent, currentColor);
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 28px;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--agent-ink) 5%, transparent);
+    color: var(--agent-caption);
+    cursor: pointer;
+    transition:
+        background-color 160ms ease,
+        color 160ms ease;
+}
+
+.agent-context-ring:hover,
+.agent-context-ring[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--agent-ink) 9%, transparent);
+    color: var(--agent-ink);
+}
+
+.agent-context-ring:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 2px;
+}
+
+.agent-context-ring-visual {
+    position: relative;
+    display: block;
+    width: 18px;
+    height: 18px;
+    flex: none;
+    overflow: hidden;
+    border-radius: 50%;
+    background: conic-gradient(from -90deg, var(--agent-context-ring-color) 0 var(--agent-context-progress), color-mix(in srgb, var(--agent-ink) 11%, transparent) var(--agent-context-progress) 100%);
+}
+
+.agent-context-ring-visual::after {
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--agent-surface-raised) 92%, transparent);
+    content: "";
+}
+
+.agent-context-ring-marker {
+    position: absolute;
+    inset: 2px;
+    z-index: 1;
+    border-radius: 50%;
+    transform: rotate(var(--agent-context-marker-angle));
+}
+
+.agent-context-ring-marker::after {
+    position: absolute;
+    top: -1px;
+    left: 50%;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--agent-context-ring-color);
+    content: "";
+    transform: translateX(-50%);
+}
+
+.agent-context-ring.is-watch {
+    --agent-context-ring-color: #d9973b;
+}
+
+.agent-context-ring.is-compress,
+.agent-context-ring.is-compacting {
+    --agent-context-ring-color: #d4534e;
+}
+
+.agent-context-ring.is-compacting .agent-context-ring-visual {
+    animation: agent-context-spin 1.4s linear infinite;
+}
+.agent-context-ring.is-unknown .agent-context-ring-visual,
+.agent-context-ring.is-stale .agent-context-ring-visual {
+    opacity: 0.72;
+}
+
+.agent-context-meter-copy {
+    display: grid;
+    min-width: 0;
+    line-height: 1;
+    text-align: left;
+}
+
+.agent-context-meter-copy strong {
+    color: var(--agent-ink);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.agent-context-meter-copy small {
+    margin-top: 2px;
+    color: var(--agent-caption);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+@keyframes agent-context-spin {
+    to {
+        transform: rotate(270deg);
+    }
+}
+
+.agent-context-popover.ant-popover,
+.agent-context-popover .ant-popover-content,
+.agent-context-popover .ant-popover-container {
+    box-shadow: none;
+}
+
+.agent-context-popover .ant-popover-container {
+    max-height: calc(100dvh - 32px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--agent-ink) 12%, transparent);
+    border-radius: 16px;
+    background: var(--agent-surface-raised, var(--background));
+}
+
+.agent-context-popover .ant-popover-content {
+    padding: 0;
+}
+
+.agent-context-panel {
+    width: min(348px, calc(100vw - 32px));
+    padding: 16px 16px 12px;
+    color: var(--agent-ink, inherit);
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.agent-context-eyebrow {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--agent-caption);
+    font-size: 11px;
+    letter-spacing: 0.02em;
+}
+
+.agent-context-panel-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.agent-context-panel-head strong {
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    font-variant-numeric: tabular-nums;
+}
+
+.agent-context-phase {
+    flex: none;
+    border-radius: 999px;
+    padding: 4px 8px;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    font-size: 11px;
+    line-height: 1.2;
+}
+
+.agent-context-phase.is-watch {
+    color: #9a6416;
+}
+.agent-context-phase.is-compress,
+.agent-context-phase.is-compacting {
+    color: #a33b36;
+}
+
+.agent-context-summary {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    margin-top: 12px;
+    color: var(--agent-caption);
+    font-variant-numeric: tabular-nums;
+}
+
+.agent-context-summary strong {
+    color: var(--agent-ink);
+    font-size: 22px;
+    letter-spacing: -0.04em;
+}
+
+.agent-context-summary span {
+    font-size: 13px;
+}
+
+.agent-context-summary em {
+    margin-left: auto;
+    color: var(--agent-caption);
+    font-size: 12px;
+    font-style: normal;
+}
+
+.agent-context-progress-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+    color: var(--agent-caption);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.agent-context-progress-head strong {
+    color: var(--agent-ink);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.agent-context-progress {
+    position: relative;
+    height: 12px;
+    margin-top: 4px;
+    overflow: visible;
+    border: 0;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 14%);
+    background: color-mix(in srgb, var(--agent-ink, #fff) 24%, var(--agent-surface-raised, #252525));
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
+}
+
+.agent-context-progress > span {
+    display: block;
+    height: 100%;
+    min-width: 6px;
+    border-radius: inherit;
+    background: #8b93ff;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--agent-accent, #8b93ff) 58%, white), var(--agent-accent, #8b93ff));
+    transition: width 240ms ease;
+}
+
+.agent-context-progress > i {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 1px;
+    background: color-mix(in srgb, var(--agent-ink) 64%, transparent);
+}
+
+.agent-context-detail {
+    margin: 8px 0 0;
+    color: var(--agent-caption);
+    font-size: 11px;
+    line-height: 1.55;
+}
+
+.agent-context-breakdown {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.agent-context-breakdown li {
+    display: grid;
+    grid-template-columns: 9px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+}
+
+.agent-context-breakdown-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--agent-accent) 62%, var(--agent-ink));
+}
+
+.agent-context-breakdown-label {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--agent-ink);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agent-context-breakdown-value {
+    min-width: 58px;
+    color: var(--agent-ink);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.agent-context-breakdown li.is-secondary .agent-context-breakdown-dot {
+    background: color-mix(in srgb, var(--agent-ink) 42%, transparent);
+}
+
+.agent-context-breakdown li.is-secondary .agent-context-breakdown-label,
+.agent-context-breakdown li.is-secondary .agent-context-breakdown-value {
+    color: var(--agent-caption);
+}
+
+.agent-context-breakdown li.is-muted .agent-context-breakdown-dot {
+    background: color-mix(in srgb, var(--agent-ink) 24%, transparent);
+}
+
+.agent-context-breakdown li.is-muted .agent-context-breakdown-label,
+.agent-context-breakdown li.is-muted .agent-context-breakdown-value {
+    color: var(--agent-caption);
+}
+
+.agent-context-panel-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 8px;
+    border-top: 1px solid color-mix(in srgb, var(--agent-ink) 9%, transparent);
+    color: var(--agent-caption);
+    font-size: 11px;
+}
+
+.agent-context-note {
+    margin: 8px 0 0;
+    color: var(--agent-caption);
+    font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-context-ring.is-compacting .agent-context-ring-visual {
+        animation: none;
+    }
+    .agent-context-ring-visual,
+    .agent-context-progress > span {
+        transition: none;
+    }
 }
 
 .agent-header-actions .ant-btn {
@@ -55,17 +491,8 @@
 }
 
 .agent-conversation {
-    padding: var(--space-4) var(--space-6) var(--space-6);
-    scroll-padding-block: var(--space-6);
-}
-
-.agent-conversation-messages > * + * {
-    margin-top: var(--space-4);
-}
-
-.agent-message-user {
-    border-radius: var(--agent-radius-surface) var(--agent-radius-surface) var(--space-2) var(--agent-radius-surface);
-    background: var(--agent-surface-hover, color-mix(in srgb, var(--foreground) 7%, transparent));
+    padding: var(--space-2) var(--space-3) var(--space-4);
+    scroll-padding-block: var(--space-4);
 }
 
 .agent-welcome {
@@ -90,10 +517,11 @@
     margin-bottom: var(--space-5);
     border-radius: 50%;
     background:
-        radial-gradient(circle at 32% 24%, var(--color-neutral-0), transparent 36%),
-        radial-gradient(circle at 70% 80%, var(--palette-node-audio), transparent 64%),
+        radial-gradient(circle at 32% 24%, var(--color-neutral-0), transparent 36%), radial-gradient(circle at 70% 80%, var(--palette-node-audio), transparent 64%),
         radial-gradient(circle at 35% 65%, color-mix(in srgb, var(--agent-accent) 65%, var(--color-neutral-0)), var(--agent-accent));
-    box-shadow: inset -4px -6px 14px color-mix(in srgb, var(--agent-accent) 28%, transparent), 0 8px 32px color-mix(in srgb, var(--agent-accent) 14%, transparent);
+    box-shadow:
+        inset -4px -6px 14px color-mix(in srgb, var(--agent-accent) 28%, transparent),
+        0 8px 32px color-mix(in srgb, var(--agent-accent) 14%, transparent);
 }
 
 .agent-welcome-intro h2 {
@@ -133,7 +561,9 @@
     color: var(--agent-caption);
     text-align: left;
     cursor: pointer;
-    transition: background-color 160ms ease, color 160ms ease;
+    transition:
+        background-color 160ms ease,
+        color 160ms ease;
 }
 
 .agent-welcome-actions button:hover:not(:disabled) {
@@ -192,18 +622,584 @@
     font-size: var(--fs-label);
 }
 
+@container (max-width: 400px) {
+    .agent-welcome-actions button {
+        padding-inline: var(--space-2);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-welcome-actions button {
+        transition: none;
+    }
+}
+
+.agent-conversation-messages {
+    min-width: 0;
+}
+
+.agent-conversation-messages > * {
+    /* 长对话会累积上千条消息：让浏览器跳过视口外消息的布局与绘制。 */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 160px;
+}
+
+.agent-conversation-messages > * + * {
+    margin-top: var(--space-3);
+}
+
+.agent-conversation-messages > .agent-message-row[data-agent-role="user"]:not([data-agent-interjection]):not(:first-child) {
+    margin-top: var(--space-6);
+}
+
+.agent-load-earlier {
+    display: block;
+    width: 100%;
+    padding: 6px 0;
+    border: 0;
+    border-radius: 8px;
+    background: var(--agent-surface-soft);
+    color: var(--agent-ink);
+    font-size: 12px;
+    line-height: 18px;
+    cursor: pointer;
+}
+
+.agent-load-earlier:hover {
+    background: var(--agent-surface-hover);
+}
+
+.agent-load-earlier:focus-visible {
+    outline: var(--focus-ring-width) solid var(--agent-focus-ring);
+    outline-offset: -2px;
+}
+
+/* 状态行的图标只是语义标记，不应把正文向右推成另一条内容轴。 */
+.agent-status-message {
+    min-width: 0;
+    line-height: 1.45;
+}
+
+.agent-status-message--system {
+    opacity: 0.78;
+}
+
+.agent-status-message--warning {
+    --agent-error-accent: var(--palette-status-warning);
+}
+
+.agent-status-message--error {
+    --agent-error-accent: var(--palette-status-error);
+}
+
+.agent-error-reveal,
+.agent-working-reveal {
+    overflow: hidden;
+}
+
+.agent-error-message {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border-radius: var(--r-md);
+    background: var(--agent-surface-soft);
+    color: var(--agent-ink);
+}
+
+.agent-error-icon {
+    display: grid;
+    flex: 0 0 var(--space-5);
+    width: var(--space-5);
+    height: var(--space-6);
+    place-items: center;
+    color: var(--agent-error-accent);
+}
+
+.agent-error-header {
+    display: flex;
+    min-height: var(--space-6);
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+.agent-error-title {
+    min-width: 0;
+    font-size: var(--fs-ui);
+    font-weight: 500;
+    line-height: var(--space-6);
+}
+
+.agent-error-detail {
+    margin: var(--space-1) 0 0;
+    color: var(--agent-caption);
+    font-size: var(--fs-caption);
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.agent-error-meta {
+    margin: var(--space-1) 0 0;
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.agent-error-diagnostics {
+    margin-top: var(--space-2);
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    line-height: 1.6;
+}
+
+.agent-error-diagnostics > summary {
+    display: flex;
+    width: fit-content;
+    align-items: center;
+    gap: var(--space-1);
+    border-radius: var(--r-xs);
+    cursor: pointer;
+    list-style: none;
+}
+
+.agent-error-diagnostics > summary::-webkit-details-marker {
+    display: none;
+}
+
+.agent-error-diagnostics > summary:hover {
+    color: var(--agent-ink);
+}
+
+.agent-error-diagnostics > summary:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 3px;
+}
+
+.agent-error-diagnostics[open] > summary svg {
+    transform: rotate(180deg);
+}
+
+.agent-error-diagnostics-body {
+    margin-top: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-md);
+    background: var(--agent-surface-soft);
+    overflow-wrap: anywhere;
+}
+
+.agent-error-diagnostics-body p {
+    margin: 0 0 var(--space-1);
+}
+
+.agent-error-diagnostics-body code {
+    user-select: all;
+}
+
+.agent-error-retry.ant-btn {
+    height: var(--space-6);
+    flex: none;
+    margin: 0;
+    padding: 0 var(--space-2);
+    font-size: var(--fs-label);
+}
+
+.agent-message-user {
+    border-radius: var(--agent-radius-surface) var(--agent-radius-surface) var(--space-2) var(--agent-radius-surface);
+    background: var(--agent-surface-hover, color-mix(in srgb, var(--foreground) 7%, transparent));
+    overflow-wrap: anywhere;
+}
+
+.agent-message-footer {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+}
+
+.agent-answer-signature {
+    overflow: hidden;
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agent-form-answer-card {
+    display: grid;
+    max-width: min(100%, 360px);
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid color-mix(in srgb, var(--agent-ink) 10%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--agent-ink) 5%, transparent);
+    text-align: left;
+}
+
+.agent-form-answer-heading {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+}
+
+.agent-form-answer-note {
+    color: var(--agent-caption);
+    font-size: 11px;
+    line-height: 15px;
+}
+
+.agent-form-answer-list {
+    display: grid;
+    gap: 4px;
+}
+
+.agent-form-answer-row {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 8px;
+    font-size: 11px;
+    line-height: 17px;
+}
+
+.agent-form-answer-label {
+    overflow: hidden;
+    color: var(--agent-caption);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agent-form-answer-value {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.agent-answer-prose {
+    font-size: var(--fs-body);
+    line-height: 1.75;
+}
+
+.agent-answer-prose > *,
+.agent-answer-prose > [dir] > * {
+    margin-block: 0;
+}
+
+.agent-answer-prose > * + *,
+.agent-answer-prose > [dir] + [dir] > :first-child,
+.agent-answer-prose > [dir] > * + * {
+    margin-block-start: var(--space-3);
+}
+
+.agent-answer-prose .ai-message-markdown-table-wrap {
+    border-radius: var(--r-lg);
+    background: var(--agent-surface-soft);
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+}
+
+.agent-answer-prose .ai-message-markdown-table {
+    font-size: var(--fs-ui);
+    line-height: var(--lh-body);
+}
+
+.agent-answer-prose .ai-message-markdown-table-cell {
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    overflow-wrap: normal;
+}
+
+.agent-answer-prose .ai-message-markdown-table-header {
+    background: var(--agent-surface-soft);
+    color: var(--agent-caption);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    word-break: keep-all;
+}
+
+.agent-answer-prose tbody tr + tr > td {
+    border-top: 1px solid var(--agent-surface-hover);
+}
+
 .agent-composer-wrap {
-    padding: var(--space-2) var(--space-4) var(--space-4);
+    padding: var(--space-2) var(--space-3) var(--space-3);
 }
 
 .agent-composer-surface {
-    padding: var(--space-4) var(--space-4) var(--space-3);
-    border-radius: var(--agent-radius-surface, var(--radius-xl));
-    background: var(--agent-surface-raised, var(--background));
+    padding: var(--space-1) var(--space-3) var(--space-2);
+    border: 1px solid color-mix(in srgb, var(--agent-ink) 12%, transparent);
+    border-radius: var(--r-2xl);
+    background: color-mix(in srgb, var(--agent-ink) 3%, var(--agent-material-solid));
 }
 
 .agent-composer-surface:focus-within {
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--agent-accent, var(--foreground)) 35%, transparent);
+    border-color: color-mix(in srgb, var(--agent-accent) 42%, var(--agent-surface-base));
+}
+
+/* 底部托盘：外壳与输入卡片同为一张卡，输入卡片嵌在上方，底部条直接落在托盘里；无分隔线、无间距。 */
+.agent-composer-shell[data-has-footer] {
+    border-radius: var(--r-2xl);
+    background: color-mix(in srgb, var(--agent-ink) 3%, var(--agent-material-solid, var(--background)));
+}
+
+.agent-media-batch-bar {
+    position: relative;
+    border: 0;
+    background: var(--agent-surface-soft, color-mix(in srgb, var(--foreground) 4%, transparent));
+}
+
+.agent-media-batch-progress {
+    transition: width var(--duration-normal, 200ms) ease-out;
+}
+
+/* 一格一个条目：40 条以内一眼看清哪些在跑、哪些失败。 */
+.agent-media-batch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(14px, 1fr));
+    gap: 4px;
+}
+
+.agent-media-batch-cell {
+    height: 10px;
+    border: 0;
+    border-radius: 3px;
+    padding: 0;
+    cursor: pointer;
+    transition:
+        background-color var(--duration-normal, 200ms) ease-out,
+        transform var(--duration-fast, 120ms) ease-out;
+}
+
+.agent-media-batch-cell:disabled {
+    cursor: default;
+}
+
+.agent-media-batch-cell:hover:not(:disabled) {
+    transform: scaleY(1.4);
+}
+
+.agent-media-batch-cell:focus-visible {
+    outline: 2px solid var(--ring, currentColor);
+    outline-offset: 1px;
+}
+
+.agent-media-batch-cell[data-status="submitted"] {
+    animation: agent-media-batch-running 1.4s ease-in-out infinite;
+}
+
+@keyframes agent-media-batch-running {
+    50% {
+        opacity: 0.45;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-media-batch-progress,
+    .agent-media-batch-cell {
+        transition: none;
+    }
+
+    .agent-media-batch-cell[data-status="submitted"] {
+        animation: none;
+    }
+}
+
+/* ---- 批量生成结果卡（时间线） ---- */
+
+.agent-media-result {
+    min-width: 0;
+    border-radius: var(--r-lg);
+}
+
+/* 封面与网格缩进到折叠行标题下方；右侧多留一格给叠层，不让它顶出滚动区。 */
+.agent-media-result-deck,
+.agent-media-result-grid {
+    --agent-media-result-inset: calc(var(--space-1) + var(--space-4) + var(--space-2));
+    margin: var(--space-1) calc(var(--space-3) + var(--space-2)) var(--space-2) var(--agent-media-result-inset);
+}
+
+/* 收起时的一叠封面：后面两层提示还有结果没展开，角标写明张数。
+   封面和叠层都脱离文档流，这一叠的大小只由宽度 × 4:3 决定，不会被大图撑高。 */
+.agent-media-result-deck {
+    position: relative;
+    display: block;
+    width: 50%;
+    min-width: 132px;
+    aspect-ratio: 4 / 3;
+    border: 0;
+    border-radius: var(--r-2xl);
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.agent-media-result-deck:focus-visible,
+.agent-media-result-open:focus-visible,
+.agent-media-result-locate:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: -2px;
+}
+
+/* 叠层用实色，不做毛玻璃：面板里任何 backdrop-filter 都会在画布变化时反复重模糊。 */
+.agent-media-result-deck-layer {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--agent-surface-raised);
+    transform-origin: left bottom;
+}
+
+.agent-media-result-deck-layer[data-layer="near"] {
+    transform: translateX(5px) rotate(2deg);
+}
+
+.agent-media-result-deck-layer[data-layer="far"] {
+    transform: translateX(10px) rotate(4deg);
+    opacity: 0.6;
+}
+
+.agent-media-result-cover {
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    object-fit: cover;
+}
+
+.agent-media-result-blank {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+    place-items: center;
+    color: var(--agent-caption);
+}
+
+/* 封面铺满所在的那一格；在收起的叠里它排在叠层之后，所以盖在最上面。 */
+.agent-media-result-deck > :is(.agent-media-result-cover, .agent-media-result-blank),
+.agent-media-result-tile > :is(.agent-media-result-cover, .agent-media-result-blank),
+.agent-media-result-video {
+    position: absolute;
+    inset: 0;
+}
+
+.agent-media-result-deck > :is(.agent-media-result-cover, .agent-media-result-blank) {
+    border-radius: inherit;
+    box-shadow: var(--shadow-md);
+}
+
+/* 压在画面上的角标、标题和定位按钮共用节点媒体标签的深色底与浅色字，不依赖毛玻璃也能读清。 */
+.agent-media-result-more {
+    position: absolute;
+    right: var(--space-2);
+    bottom: var(--space-2);
+    padding: 0 6px;
+    border-radius: var(--r-full);
+    background: var(--canvas-node-media-label-bg);
+    color: var(--canvas-node-media-label-ink);
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+}
+
+.agent-media-result-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--space-3);
+}
+
+.agent-media-result-tile {
+    position: relative;
+    overflow: hidden;
+    min-width: 0;
+    border-radius: var(--r-lg);
+    background: var(--agent-surface-hover);
+    box-shadow: var(--shadow-xs);
+}
+
+.agent-media-result-video {
+    object-fit: cover;
+}
+
+.agent-media-result-open {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    border-radius: inherit;
+    padding: 0;
+    background: transparent;
+    color: var(--canvas-node-media-label-ink);
+    cursor: pointer;
+}
+
+.agent-media-result-open:disabled,
+.agent-media-result-locate:disabled {
+    cursor: default;
+}
+
+/* 标题压在画面底部的渐变上；没有封面的图块一直显示，其余悬停或键盘聚焦时才出现。 */
+.agent-media-result-label {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    overflow: hidden;
+    padding: 20px var(--space-2) var(--space-1);
+    background: linear-gradient(to top, var(--canvas-node-media-label-bg), transparent);
+    font-size: var(--fs-ui);
+    line-height: 18px;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 150ms ease;
+}
+
+.agent-media-result-tile[data-cover] .agent-media-result-label,
+.agent-media-result-tile:is(:hover, :focus-within) .agent-media-result-label {
+    opacity: 1;
+}
+
+.agent-media-result-locate {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+    display: grid;
+    width: 24px;
+    height: 24px;
+    place-items: center;
+    border: 1px solid color-mix(in srgb, var(--canvas-node-media-label-ink) 28%, transparent);
+    border-radius: var(--r-md);
+    padding: 0;
+    background: var(--canvas-node-media-label-bg);
+    color: var(--canvas-node-media-label-ink);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 150ms ease;
+}
+
+.agent-media-result-tile:is(:hover, :focus-within) .agent-media-result-locate {
+    opacity: 1;
+}
+
+.agent-media-result-locate svg {
+    width: 14px;
+    height: 14px;
+}
+
+/* 触屏没有悬停：标题和定位按钮常显。 */
+@media (hover: none) {
+    .agent-media-result-label,
+    .agent-media-result-locate {
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-media-result-label,
+    .agent-media-result-locate {
+        transition: none;
+    }
 }
 
 .agent-plan-bar {
@@ -212,31 +1208,635 @@
 }
 
 .agent-question-bar {
+    display: grid;
+    grid-template-rows: auto minmax(40px, 1fr) auto;
+    min-height: 8rem;
+    max-height: 60%;
+    overflow-y: auto;
     border: 0;
     background: var(--agent-surface-raised, var(--background));
 }
 
-@container (max-width: 400px) {
-    .agent-panel-header {
-        gap: var(--space-2);
-        padding-inline: var(--space-4);
-    }
-    .agent-panel-status { white-space: nowrap; }
-    .agent-conversation { padding-inline: var(--space-4); }
-    .agent-welcome-actions button { padding-inline: var(--space-2); }
+/* 可点击的回复选项：Agent 回复末尾的编号选项。ask_user 的单选另有一张提问卡。 */
+.agent-reply-options {
+    display: grid;
+    margin-top: var(--space-3);
+    overflow: hidden;
+    border-radius: var(--r-lg);
+    background: var(--agent-surface-soft);
 }
 
-@media (max-width: 639px) {
-    .canvas-agent-panel { border-end-start-radius: 0; border-end-end-radius: 0; }
-    .agent-composer-wrap { padding-bottom: max(var(--space-4), env(safe-area-inset-bottom)); }
+.agent-reply-option {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    min-height: 40px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--agent-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 150ms ease;
 }
 
-@media (prefers-reduced-transparency: reduce) {
-    .canvas-agent-panel { background: var(--agent-material-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.agent-reply-option + .agent-reply-option {
+    border-top: 1px solid var(--agent-surface-hover);
+}
+
+.agent-reply-option:hover:not(:disabled),
+.agent-reply-option:focus-visible {
+    background: var(--agent-surface-hover);
+}
+
+.agent-reply-option:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: -2px;
+}
+
+.agent-reply-option:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.agent-reply-option-marker {
+    display: grid;
+    width: 22px;
+    height: 22px;
+    flex: none;
+    place-items: center;
+    border-radius: var(--r-xs);
+    background: var(--agent-surface-hover);
+    color: var(--agent-caption);
+    font-size: var(--fs-caption);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+}
+
+.agent-reply-option-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.agent-reply-option-title {
+    font-size: var(--fs-ui);
+    font-weight: 500;
+    line-height: var(--lh-body);
+    overflow-wrap: anywhere;
+}
+
+.agent-reply-option-detail {
+    color: var(--agent-caption);
+    font-size: var(--fs-caption);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.agent-reply-option-arrow {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--agent-caption);
+    opacity: 0.65;
+    transition: opacity 150ms ease;
+}
+
+.agent-reply-option:hover:not(:disabled) .agent-reply-option-arrow,
+.agent-reply-option:focus-visible .agent-reply-option-arrow {
+    opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .agent-welcome-actions button { transition: none; }
+    .agent-reply-option,
+    .agent-reply-option-arrow {
+        transition: none;
+    }
+}
+
+.agent-question-scroll {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+}
+
+.agent-question-scroll:focus-visible,
+.agent-question-scroll-controls button:focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: -2px;
+}
+
+.agent-question-scroll-controls {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.agent-question-scroll-controls button {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--agent-ink) 7%, transparent);
+    color: var(--agent-ink);
+    cursor: pointer;
+}
+
+.agent-question-scroll-controls button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.agent-question-section {
+    margin-top: 4px;
+    font-size: var(--fs-label);
+    font-weight: 600;
+    opacity: 0.7;
+}
+
+.agent-question-section:first-child {
+    margin-top: 0;
+}
+
+.agent-question-fields {
+    display: grid;
+    gap: 8px;
+}
+
+.agent-question-field {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+}
+
+.agent-question-field-label {
+    width: 58px;
+    flex: 0 0 58px;
+    color: var(--agent-caption);
+    font-size: 11px;
+    line-height: 28px;
+}
+
+.agent-question-options {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.agent-question-chip,
+.agent-question-input {
+    min-height: 28px;
+    border: 1px solid color-mix(in srgb, var(--agent-ink) 10%, transparent);
+    border-radius: 8px;
+    font-size: 11px;
+    transition:
+        border-color 150ms ease,
+        background-color 150ms ease,
+        color 150ms ease;
+}
+
+.agent-question-chip {
+    padding: 4px 8px;
+    cursor: pointer;
+}
+
+.agent-question-chip:hover,
+.agent-question-chip.is-selected {
+    border-color: color-mix(in srgb, var(--agent-accent) 50%, transparent);
+}
+
+.agent-question-input {
+    width: 100%;
+    padding: 4px 8px;
+    outline: none;
+    background: color-mix(in srgb, var(--agent-ink) 5%, transparent);
+    color: var(--agent-ink);
+}
+
+.agent-question-input:focus {
+    border-color: var(--agent-focus-ring);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--agent-accent) 15%, transparent);
+}
+
+.agent-question-textarea {
+    min-height: 48px;
+    resize: vertical;
+}
+
+.agent-question-validation {
+    color: #e06b6b;
+}
+
+.agent-question-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    padding-block-start: var(--space-1);
+}
+
+.agent-question-default,
+.agent-question-submit {
+    min-height: 28px;
+    border: 0;
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.agent-question-default {
+    background: color-mix(in srgb, var(--agent-ink) 7%, transparent);
+    color: var(--agent-ink);
+}
+
+.agent-question-default:hover {
+    background: color-mix(in srgb, var(--agent-ink) 12%, transparent);
+}
+
+.agent-question-submit:disabled,
+.agent-question-default:disabled,
+.agent-question-chip:disabled,
+.agent-question-input:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+@media (max-width: 520px) {
+    .agent-question-field {
+        display: block;
+    }
+
+    .agent-question-field-label {
+        display: block;
+        width: auto;
+        line-height: 20px;
+    }
+}
+
+/* ---- ask_user 单选提问卡 ---- */
+
+.agent-choice-question {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    max-height: 60%;
+    margin: 0 var(--space-3) var(--space-2);
+    overflow: hidden;
+    border: 1px solid var(--user-border);
+    border-radius: var(--agent-radius-surface);
+    background: var(--agent-surface-base);
+    box-shadow: var(--elevation-card);
+}
+
+.agent-choice-question-heading {
+    margin: 0;
+    padding: var(--space-4) var(--space-3) var(--space-3) var(--space-5);
+    color: var(--agent-ink);
+    font-size: var(--fs-body);
+    font-weight: 500;
+    line-height: var(--lh-body);
+    overflow-wrap: anywhere;
+}
+
+.agent-choice-question-options {
+    display: grid;
+    min-height: 0;
+    max-height: 350px;
+    gap: 2px;
+    padding-inline: var(--space-3);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.agent-choice-question-option {
+    display: flex;
+    min-width: 0;
+    min-height: 36px;
+    align-items: center;
+    gap: var(--space-2);
+    border: 0;
+    border-radius: var(--r-md);
+    padding: var(--space-2);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 150ms ease;
+}
+
+/* 悬停、键盘焦点落在这一行、以及当前选中的那一行共用同一层底色；选中与否由角标反白区分。 */
+.agent-choice-question-option:is(:hover, :focus-within, [aria-pressed="true"], [data-active]) {
+    background: var(--agent-surface-hover);
+}
+
+.agent-choice-question-option:is(:disabled, [data-disabled]) {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.agent-choice-question-badge {
+    display: grid;
+    width: 20px;
+    height: 20px;
+    flex: none;
+    place-items: center;
+    border-radius: var(--r-xs);
+    background: var(--agent-surface-hover);
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    font-weight: 500;
+    line-height: 16px;
+}
+
+.agent-choice-question-badge svg {
+    width: 12px;
+    height: 12px;
+}
+
+.agent-choice-question-option:is([aria-pressed="true"], [data-active]) .agent-choice-question-badge {
+    background: var(--agent-ink);
+    color: var(--agent-material-solid);
+}
+
+.agent-choice-question-option-copy {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 2px;
+}
+
+.agent-choice-question-option-text {
+    font-size: var(--fs-ui);
+    line-height: 20px;
+    overflow-wrap: anywhere;
+}
+
+.agent-choice-question-option-detail {
+    color: var(--agent-caption);
+    font-size: var(--fs-caption);
+    line-height: 18px;
+    overflow-wrap: anywhere;
+}
+
+/* 「其它」输入框不自带边框：聚焦时整行给内描边，只有里面真有内容才算选中。 */
+.agent-choice-question-free {
+    cursor: text;
+}
+
+.agent-choice-question-free:focus-within {
+    box-shadow: inset 0 0 0 1px var(--agent-focus-ring);
+}
+
+.agent-choice-question-input {
+    min-width: 0;
+    flex: 1;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: var(--fs-ui);
+    line-height: 20px;
+    outline: none;
+}
+
+.agent-choice-question-input::placeholder {
+    color: var(--agent-caption);
+}
+
+.agent-choice-question-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-1);
+    padding: var(--space-3);
+}
+
+.agent-choice-question-skip,
+.agent-choice-question-submit {
+    min-height: 32px;
+    border: 0;
+    border-radius: var(--r-md);
+    padding: 0 10px;
+    font-size: var(--fs-ui);
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+        background-color 150ms ease,
+        opacity 150ms ease;
+}
+
+.agent-choice-question-skip {
+    background: var(--agent-surface-hover);
+    color: var(--agent-ink);
+}
+
+.agent-choice-question-skip:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--agent-ink) 12%, transparent);
+}
+
+.agent-choice-question-submit:hover:not(:disabled) {
+    opacity: 0.88;
+}
+
+.agent-choice-question-option:focus-visible,
+.agent-choice-question-skip:focus-visible,
+.agent-choice-question-submit:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: -2px;
+}
+
+.agent-choice-question-skip:disabled,
+.agent-choice-question-submit:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-choice-question-option,
+    .agent-choice-question-skip,
+    .agent-choice-question-submit {
+        transition: none;
+    }
+}
+
+.agent-skill-presets {
+    min-width: 0;
+    flex-shrink: 0;
+    padding-block: var(--space-2);
+}
+
+/* 技能库中的组合入口：由用户打开技能库后主动选用。 */
+.agent-scene-capsules-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding-inline: var(--space-1);
+    color: var(--agent-ink);
+    font-size: var(--fs-caption);
+    font-weight: 600;
+}
+
+.agent-scene-capsules-heading svg {
+    width: var(--space-4);
+    height: var(--space-4);
+    color: var(--palette-node-skill);
+}
+
+.agent-scene-capsule {
+    --scene-color: var(--palette-node-config);
+    display: inline-flex;
+    min-height: 36px;
+    max-width: 100%;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--scene-color) 58%, var(--agent-ink));
+    border-radius: var(--r-full);
+    background: transparent;
+    color: color-mix(in srgb, var(--scene-color) 45%, var(--agent-ink));
+    font-size: var(--fs-caption);
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+        border-color 160ms ease,
+        color 160ms ease,
+        opacity 160ms ease;
+}
+
+.agent-scene-capsule[data-scene="frequent"] {
+    --scene-color: var(--palette-node-skill);
+}
+.agent-scene-capsule[data-scene="drama"] {
+    --scene-color: var(--palette-node-script);
+}
+.agent-scene-capsule[data-scene="ecommerce"] {
+    --scene-color: var(--palette-node-image);
+}
+.agent-scene-capsule[data-scene="creative"] {
+    --scene-color: var(--palette-node-frame);
+}
+.agent-scene-capsule[data-scene="social"] {
+    --scene-color: var(--palette-node-audio);
+}
+.agent-scene-capsule[data-scene="back"] {
+    --scene-color: var(--agent-ink);
+}
+
+.agent-scene-capsule svg {
+    width: var(--space-4);
+    height: var(--space-4);
+    flex: 0 0 auto;
+    stroke-width: 1.8;
+    color: color-mix(in srgb, var(--scene-color) 75%, var(--agent-ink));
+}
+
+.agent-scene-capsule-label {
+    min-width: 0;
+    max-width: 10rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 600;
+}
+
+.agent-scene-capsule-meta {
+    flex: 0 0 auto;
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
+}
+
+.agent-scene-capsule:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--scene-color) 82%, var(--agent-ink));
+    color: color-mix(in srgb, var(--scene-color) 70%, var(--agent-ink));
+}
+
+.agent-scene-capsule:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 2px;
+}
+
+.agent-scene-capsule:active:not(:disabled) {
+    opacity: 0.65;
+}
+
+.agent-scene-capsule:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+.agent-scene-capsules-note {
+    margin: 0;
+    padding-inline: var(--space-1);
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    line-height: 1.5;
+}
+
+.agent-scene-capsules-scroll {
+    scrollbar-width: thin;
+}
+
+.agent-scene-capsules-scroll::-webkit-scrollbar {
+    height: 4px;
+}
+
+.agent-scene-capsules-scroll::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--foreground) 14%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-scene-capsule {
+        transition: none;
+    }
+}
+
+/* 面板不够宽时上下文只显示环，把位置让给模型名、停止和主按钮；百分比点开明细可见。 */
+@container (max-width: 519px) {
+    .agent-context-ring {
+        min-width: 28px;
+        padding: 5px;
+        gap: 0;
+    }
+    .agent-context-meter-copy {
+        display: none;
+    }
+}
+@container (max-width: 400px) {
+    .agent-panel-header {
+        gap: var(--space-2);
+    }
+    .agent-context-panel-foot {
+        display: grid;
+    }
+}
+
+@media (max-width: 639px) {
+    .canvas-agent-panel {
+        border-end-start-radius: 0;
+        border-end-end-radius: 0;
+    }
+    .agent-composer-wrap {
+        padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+    }
 }
 
 /* Agent 浮窗高于普通画布层，模型菜单必须叠在对话窗之上；菜单本身与全站二级选择器同一套。 */
@@ -264,17 +1864,119 @@
     max-width: 100%;
 }
 
-/* 历史对话行：每一层都显式允许收缩，长预览只出省略号，时间和删除按钮必须留在面板内。 */
-.canvas-agent-history-item {
-    min-width: 0;
-    max-width: 100%;
+.canvas-agent-history-heading {
+    margin: 0;
+    font-size: var(--fs-heading);
+    font-weight: 600;
 }
 
-.canvas-agent-history-open,
-.canvas-agent-history-text {
+.canvas-agent-history-count,
+.canvas-agent-history-current {
+    flex: none;
+    padding-inline: var(--space-1);
+    border-radius: var(--r-xs);
+    background: var(--agent-surface-hover);
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+}
+
+.canvas-agent-history-toolbar {
+    padding: 0 var(--space-4) var(--space-3);
+}
+
+.canvas-agent-history-search.ant-input-affix-wrapper {
+    min-height: 34px;
+    gap: var(--space-1);
+    border-color: var(--user-border);
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--agent-caption);
+}
+
+.canvas-agent-history-search.ant-input-affix-wrapper:focus-within {
+    border-color: var(--agent-focus-ring);
+}
+
+.canvas-agent-history-scroll {
+    padding: 0 var(--space-3) var(--space-4);
+}
+
+.canvas-agent-history-notice {
+    display: flex;
+    align-items: start;
+    gap: var(--space-2);
+    margin: var(--space-2) var(--space-1);
+    color: var(--agent-caption);
+    font-size: var(--fs-caption);
+    overflow-wrap: anywhere;
+}
+
+.canvas-agent-history-group + .canvas-agent-history-group {
+    margin-top: var(--space-4);
+}
+
+.canvas-agent-history-group h3 {
+    margin: 0;
+    padding: var(--space-2);
+    color: var(--agent-caption);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+}
+
+.canvas-agent-history-group ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.canvas-agent-history-item {
+    position: relative;
+    display: flex;
     min-width: 0;
-    flex: 1 1 0%;
-    max-width: 100%;
+    align-items: center;
+    padding-inline: var(--space-2);
+    border-radius: var(--r-md);
+    transition: background-color var(--motion-state);
+}
+
+.canvas-agent-history-item:hover,
+.canvas-agent-history-item:focus-within {
+    background: var(--agent-surface-soft);
+}
+
+.canvas-agent-history-item[data-current] {
+    background: var(--agent-surface-hover);
+}
+
+.canvas-agent-history-open {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: var(--space-1);
+    padding-block: var(--space-3);
+    background: transparent;
+    text-align: start;
+    cursor: pointer;
+}
+
+.canvas-agent-history-open:focus-visible {
+    outline: var(--focus-ring-width) solid var(--agent-focus-ring);
+    outline-offset: 0;
+    border-radius: var(--r-md);
+}
+
+.canvas-agent-history-open:disabled {
+    cursor: default;
+}
+
+.canvas-agent-history-headline,
+.canvas-agent-history-subline {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: var(--space-2);
 }
 
 .canvas-agent-history-title,
@@ -284,9 +1986,55 @@
     white-space: nowrap;
 }
 
-.canvas-agent-history-time,
-.canvas-agent-history-delete {
-    flex: 0 0 auto;
+.canvas-agent-history-title {
+    color: var(--agent-ink);
+    font-size: var(--fs-body);
+    font-weight: 500;
+}
+
+.canvas-agent-history-subline,
+.canvas-agent-history-headline time {
+    color: var(--agent-caption);
+    font-size: var(--fs-caption);
+}
+
+.canvas-agent-history-headline time {
+    flex: none;
+    margin-inline-start: auto;
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
+}
+
+.canvas-agent-history-source svg {
+    width: 14px;
+    height: 14px;
+}
+.canvas-agent-history-source {
+    flex: none;
+}
+
+.canvas-agent-history-item mark {
+    background: var(--control-selected-bg);
+    color: var(--agent-ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.canvas-agent-history-delete.ant-btn {
+    position: absolute;
+    inset-inline-end: var(--space-1);
+    bottom: var(--space-2);
+    color: var(--agent-caption);
+}
+
+.canvas-agent-history-item:has(.canvas-agent-history-delete) .canvas-agent-history-subline {
+    padding-inline-end: var(--space-7);
+}
+
+@media (hover: hover) {
+    .canvas-agent-history-item:not(:hover):not(:focus-within) .canvas-agent-history-delete {
+        opacity: 0;
+    }
 }
 
 .canvas-agent-settings-scroll {
@@ -315,12 +2063,12 @@
     gap: 4px;
     margin-inline: 2px;
     border: 1px solid color-mix(in srgb, var(--workspace-accent) 30%, transparent);
-    border-radius: 6px;
+    border-radius: 8px;
     background: color-mix(in srgb, var(--workspace-accent) 10%, transparent);
-    padding: 2px 6px;
+    padding: 2px 8px;
     color: var(--workspace-accent);
     font-size: 0.88em;
-    font-weight: 550;
+    font-weight: 500;
     line-height: 1.2;
     vertical-align: baseline;
 }
@@ -331,93 +2079,636 @@
     line-height: 1;
 }
 
-.agent-tool-row {
-    /* 日志是事件流，不是连续卡片；只用间距和状态图标建立层次。 */
-    --agent-tool-accent: color-mix(in srgb, var(--foreground) 62%, transparent);
-    min-height: 36px;
-    border: 0;
+.agent-message-node-link {
+    display: inline-flex;
+    max-width: min(100%, 300px);
+    align-items: center;
+    gap: 8px;
+    margin: 1px 4px;
+    border: 1px solid color-mix(in srgb, var(--workspace-accent) 28%, transparent);
     border-radius: 8px;
-    background: transparent;
-    padding: 5px 2px;
-    transition: transform 160ms ease;
+    background: color-mix(in srgb, var(--workspace-accent) 9%, transparent);
+    padding: 4px 8px 4px 4px;
+    color: var(--foreground);
+    line-height: 1.15;
+    text-align: left;
+    text-decoration: none;
+    vertical-align: middle;
+    transition:
+        background-color 160ms ease,
+        border-color 160ms ease,
+        color 160ms ease,
+        transform 160ms ease;
 }
 
-/* 没有节点明细的“读取信息 / 操作画布”只保留时间线语义，不再撑成一张空卡片。 */
-.agent-tool-row--plain {
-    min-height: 28px;
-    border-color: transparent;
-    border-radius: 9px;
-    background: transparent;
-    padding: 3px 2px;
+.agent-message-node-link:hover {
+    border-color: color-mix(in srgb, var(--workspace-accent) 50%, transparent);
+    background: color-mix(in srgb, var(--workspace-accent) 16%, transparent);
+    color: var(--foreground);
+    text-decoration: none;
 }
 
-.agent-tool-row--read {
-    --agent-tool-accent: color-mix(in srgb, var(--foreground) 62%, transparent);
+.agent-message-node-link:focus-visible {
+    outline: 2px solid var(--agent-focus-ring, var(--workspace-accent));
+    outline-offset: 2px;
 }
 
-.agent-tool-row--create {
-    --agent-tool-accent: color-mix(in srgb, var(--foreground) 62%, transparent);
+.agent-message-node-link-preview,
+.agent-message-node-link-icon {
+    display: grid;
+    width: 25px;
+    height: 25px;
+    flex: 0 0 auto;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--workspace-accent) 16%, transparent);
+    color: var(--workspace-accent);
 }
 
-.agent-tool-row--operate {
-    --agent-tool-accent: color-mix(in srgb, var(--foreground) 62%, transparent);
+.agent-message-node-link-preview {
+    object-fit: cover;
 }
 
-.agent-tool-header {
+.agent-message-node-link-copy {
     display: flex;
     min-width: 0;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 7px;
-    line-height: 18px;
+    flex-direction: column;
+    gap: 1px;
 }
 
-.agent-tool-category {
-    display: inline-flex;
-    flex: 0 0 auto;
+.agent-message-node-link-kind,
+.agent-message-node-link-title {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agent-message-node-link-kind {
+    color: color-mix(in srgb, var(--foreground) 58%, transparent);
+    font-size: 11px;
+    font-weight: 500;
+}
+
+.agent-message-node-link-title {
+    color: var(--foreground);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-message-node-link {
+        transition: none;
+    }
+}
+
+.agent-activity,
+.agent-tool-row,
+.agent-tool-retry {
+    --agent-activity-ink: var(--agent-ink, var(--foreground));
+    --agent-tone: color-mix(in srgb, var(--agent-activity-ink) 55%, transparent);
+}
+
+:is(.agent-activity, .agent-tool-row, .agent-tool-retry)[data-agent-tone="think"] {
+    --agent-tone: color-mix(in srgb, var(--agent-reasoning-accent, var(--agent-accent, var(--agent-activity-ink))) 45%, var(--agent-activity-ink));
+}
+
+:is(.agent-activity, .agent-tool-row, .agent-tool-retry)[data-agent-tone="read"] {
+    --agent-tone: var(--palette-node-audio);
+}
+
+:is(.agent-activity, .agent-tool-row, .agent-tool-retry)[data-agent-tone="vision"] {
+    --agent-tone: var(--agent-accent, var(--palette-node-script));
+}
+
+:is(.agent-activity, .agent-tool-row, .agent-tool-retry)[data-agent-tone="create"] {
+    --agent-tone: var(--palette-node-image);
+}
+
+:is(.agent-activity, .agent-tool-row, .agent-tool-retry)[data-agent-tone="operate"] {
+    --agent-tone: var(--palette-node-frame);
+}
+
+:is(.agent-activity, .agent-tool-row, .agent-tool-retry)[data-agent-tone="other"] {
+    --agent-tone: var(--palette-node-config);
+}
+
+:is(.agent-activity, .agent-tool-row, .agent-tool-retry)[data-agent-tone="warning"] {
+    --agent-tone: var(--status-warning);
+}
+
+:is(.agent-activity, .agent-tool-row, .agent-tool-retry)[data-agent-tone="error"] {
+    --agent-tone: var(--status-error);
+}
+
+.agent-activity {
+    min-width: 0;
+    border-radius: var(--r-lg);
+}
+
+.agent-activity.is-open {
+    background: var(--agent-surface-soft);
+}
+
+.agent-activity-row {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 32px;
     align-items: center;
-    gap: 5px;
+    gap: var(--space-2);
     border: 0;
-    border-radius: 5px;
-    background: color-mix(in srgb, var(--agent-tool-accent) 9%, transparent);
-    padding: 2px 5px;
-    color: color-mix(in srgb, var(--foreground) 68%, transparent);
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.01em;
-    line-height: 15px;
+    border-radius: inherit;
+    background: transparent;
+    padding: var(--space-1);
+    color: var(--agent-caption);
+    font: inherit;
+    font-size: var(--fs-caption);
+    line-height: 18px;
+    text-align: left;
+    cursor: pointer;
+    user-select: none;
+    transition:
+        background-color 160ms var(--ease-product-enter),
+        color 160ms var(--ease-product-enter);
+}
+
+.agent-activity-row:hover {
+    background: var(--agent-surface-soft);
+}
+
+.agent-activity-row:focus-visible {
+    outline: 2px solid var(--agent-focus-ring, var(--ring));
+    outline-offset: -2px;
+}
+
+.agent-activity-glyph {
+    position: relative;
+    display: grid;
+    width: var(--space-4);
+    height: var(--space-4);
+    flex: none;
+    place-items: center;
+    color: color-mix(in srgb, var(--agent-tone) 80%, var(--agent-activity-ink));
+    font-size: var(--fs-heading);
+}
+
+/* 仍在推进的一段：图标块外圈缓慢呼吸，不让整行闪烁。 */
+.agent-activity.is-live .agent-activity-glyph::after {
+    position: absolute;
+    inset: -3px;
+    border: 1px solid color-mix(in srgb, var(--agent-tone) 40%, transparent);
+    border-radius: var(--r-md);
+    content: "";
+    animation: agent-activity-breathe 1.8s ease-in-out infinite;
+    pointer-events: none;
+}
+
+.agent-activity-title {
+    flex: none;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.agent-activity-detail {
+    min-width: 0;
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agent-activity-meta {
+    flex: none;
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+}
+
+.agent-activity-failures {
+    flex: none;
+    color: color-mix(in srgb, var(--status-error) 75%, var(--agent-activity-ink));
+    font-size: var(--fs-label);
+}
+
+.agent-activity-chevron {
+    width: 12px;
+    height: 12px;
+    flex: 0 0 12px;
+    color: var(--agent-caption);
+    transition: transform var(--motion-state) var(--motion-ease-out);
+}
+
+.agent-activity.is-open > .agent-activity-row .agent-activity-chevron,
+.agent-media-result[data-open] > .agent-activity-row .agent-activity-chevron,
+.agent-tool-retry[open] > summary .agent-activity-chevron {
+    transform: rotate(90deg);
+}
+
+.agent-thought-label {
+    color: var(--agent-ink);
+    font-weight: 500;
+}
+
+.agent-reasoning-text {
+    max-height: min(240px, 30vh);
+    min-width: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+    color: var(--agent-caption);
+    font-size: var(--fs-caption);
+    line-height: 1.7;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    scrollbar-width: thin;
+}
+
+/* ---- 操作记录 ---- */
+
+.agent-operation-list {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-2);
+    margin: 0 var(--space-3);
+    border-top: 1px solid var(--user-border);
+    padding: var(--space-2) 0 var(--space-3);
+    list-style: none;
+}
+
+/* 高于创作页 creative-agent-cards.css 的同名全局规则，避免带入分隔线和内边距。 */
+.agent-operation-list .agent-tool-row {
+    min-width: 0;
+    flex: 1 1 auto;
+    border: 0;
+    padding: 0;
+}
+
+.agent-tool-step {
+    display: flex;
+    min-width: 0;
+    min-height: 24px;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 3px 0;
+    color: color-mix(in srgb, var(--agent-activity-ink) 66%, transparent);
+    font-size: var(--fs-caption);
+    line-height: 18px;
+    list-style: none;
+}
+
+summary.agent-tool-step {
+    cursor: pointer;
+}
+
+summary.agent-tool-step::-webkit-details-marker {
+    display: none;
+}
+
+summary.agent-tool-step:hover {
+    color: var(--agent-activity-ink);
+}
+
+.agent-tool-step-glyph {
+    display: grid;
+    width: 14px;
+    height: 18px;
+    flex: 0 0 14px;
+    place-items: center;
+    color: color-mix(in srgb, var(--agent-tone) 80%, var(--agent-activity-ink));
+    font-size: 13px;
+}
+
+.agent-tool-step .agent-activity-chevron {
+    margin-top: 3px;
 }
 
 .agent-tool-summary {
     min-width: 0;
-    flex: 1 1 180px;
-    overflow: hidden;
-    color: color-mix(in srgb, currentColor 82%, transparent);
-    text-overflow: ellipsis;
+    flex: 0 1 auto;
+    overflow-wrap: anywhere;
+}
+
+.agent-tool-row.is-error .agent-tool-summary {
+    color: color-mix(in srgb, var(--status-error) 85%, var(--agent-activity-ink));
+}
+
+.agent-tool-label {
+    flex: 0 0 auto;
+    margin-top: 1px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--agent-tone) 12%, transparent);
+    padding: 0 6px;
+    color: color-mix(in srgb, var(--agent-tone) 85%, var(--agent-activity-ink));
+    font-size: var(--fs-label);
+    font-weight: 500;
+    line-height: 16px;
     white-space: nowrap;
+}
+
+.agent-tool-extra {
+    padding-left: 22px;
+}
+
+.agent-tool-extra:empty {
+    display: none;
+}
+
+.agent-page-trail {
+    align-self: stretch;
+    min-width: 0;
+    color: var(--agent-ink);
+}
+.agent-status-card {
+    margin: 6px 0 12px;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--workspace-accent, #8b5cf6) 24%, var(--border));
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--workspace-accent, #8b5cf6) 5%, var(--agent-surface, var(--background, #fff)));
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--workspace-accent, #8b5cf6) 8%, transparent);
+}
+.agent-status-card-heading {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 11px 12px 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--workspace-accent, #8b5cf6) 14%, var(--border));
+}
+.agent-status-card-icon {
+    display: grid;
+    width: 26px;
+    height: 26px;
+    place-items: center;
+    flex: 0 0 auto;
+    border-radius: 9px;
+    background: color-mix(in srgb, #22c55e 14%, transparent);
+    color: #16a34a;
+}
+.agent-status-card-icon svg {
+    width: 16px;
+    height: 16px;
+}
+.agent-status-card-heading > div {
+    display: grid;
+    min-width: 0;
+    gap: 1px;
+}
+.agent-status-card-heading strong {
+    font-size: var(--fs-ui);
+    font-weight: 650;
+    line-height: 1.3;
+}
+.agent-status-card-heading > div span {
+    color: var(--agent-caption);
+    font-size: var(--fs-caption);
+}
+.agent-status-card-badge {
+    margin-inline-start: auto;
+    border-radius: 999px;
+    background: color-mix(in srgb, #22c55e 13%, transparent);
+    padding: 3px 8px;
+    color: #15803d;
+    font-size: var(--fs-caption);
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+.agent-status-card-sections {
+    display: grid;
+    gap: 1px;
+}
+.agent-status-card-section {
+    padding: 10px 12px 11px;
+    background: color-mix(in srgb, var(--agent-surface, var(--background, #fff)) 72%, transparent);
+}
+.agent-status-card-section-title,
+.agent-page-control-group-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--agent-ink);
+    font-size: var(--fs-caption);
+}
+.agent-status-card-section-title svg {
+    width: 13px;
+    height: 13px;
+    color: var(--agent-caption);
+}
+.agent-status-card-section-title strong,
+.agent-page-control-group-title strong {
+    font-weight: 600;
+}
+.agent-status-card-items {
+    display: grid;
+    gap: 5px;
+    margin-top: 8px;
+}
+.agent-status-card-item {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 7px;
+    color: var(--agent-ink);
+    font-size: var(--fs-ui);
+    line-height: 1.45;
+}
+.agent-status-card-dot,
+.agent-page-control-group-dot {
+    width: 5px;
+    height: 5px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--agent-caption);
+}
+.agent-status-card-item[data-tone="success"] .agent-status-card-dot {
+    background: #22c55e;
+}
+.agent-status-card-item[data-tone="warning"] .agent-status-card-dot {
+    background: #f59e0b;
+}
+.agent-status-card-chip,
+.agent-page-control-chip {
+    display: inline-flex;
+    max-width: 100%;
+    align-items: center;
+    border: 1px solid color-mix(in srgb, var(--agent-caption) 18%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--agent-caption) 7%, transparent);
+    padding: 2px 7px;
+    color: var(--agent-caption);
+    font-size: var(--fs-caption);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.agent-status-card-item[data-tone="success"] .agent-status-card-chip {
+    border-color: color-mix(in srgb, #22c55e 24%, transparent);
+    background: color-mix(in srgb, #22c55e 9%, transparent);
+    color: #15803d;
+}
+.agent-status-card-item[data-tone="warning"] .agent-status-card-chip {
+    border-color: color-mix(in srgb, #f59e0b 24%, transparent);
+    background: color-mix(in srgb, #f59e0b 9%, transparent);
+    color: #a16207;
+}
+.agent-page-step-content {
+    min-width: 0;
+}
+.agent-page-control-summary {
+    margin: 8px 0 7px;
+    border: 1px solid color-mix(in srgb, var(--workspace-accent, #8b5cf6) 16%, var(--border));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--workspace-accent, #8b5cf6) 4%, transparent);
+    padding: 9px 10px;
+}
+.agent-page-control-summary-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--agent-ink);
+    font-size: var(--fs-caption);
+}
+.agent-page-control-summary-heading span {
+    margin-inline-start: auto;
+    color: var(--agent-caption);
+    font-size: var(--fs-tiny);
+}
+.agent-page-control-groups {
+    display: grid;
+    gap: 8px;
+    margin-top: 9px;
+}
+.agent-page-control-group {
+    min-width: 0;
+}
+.agent-page-control-group-title span:last-child {
+    margin-inline-start: auto;
+    color: var(--agent-caption);
+    font-size: var(--fs-tiny);
+    font-variant-numeric: tabular-nums;
+}
+.agent-page-control-group[data-tone="ready"] .agent-page-control-group-dot {
+    background: #22c55e;
+}
+.agent-page-control-group[data-tone="attention"] .agent-page-control-group-dot {
+    background: #f59e0b;
+}
+.agent-page-control-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 5px;
+}
+.agent-page-control-chip {
+    max-width: min(100%, 220px);
+}
+.agent-page-control-chip--more {
+    border-style: dashed;
+}
+
+.agent-page-trail-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 36px;
+    padding: 4px 6px;
+    border-radius: var(--radius-md);
+    text-align: start;
+}
+.agent-page-trail-heading:hover {
+    background: var(--agent-surface-soft);
+}
+.agent-page-trail-heading:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+}
+.agent-page-trail-heading svg {
+    width: 15px;
+    height: 15px;
+    color: var(--agent-caption);
+}
+.agent-page-trail-heading span {
+    margin-inline-start: auto;
+    font-size: var(--fs-caption);
+    color: var(--agent-caption);
+}
+.agent-page-trail-heading[aria-expanded="false"] svg:last-child {
+    transform: rotate(-90deg);
+}
+.agent-page-trail ol {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0 6px;
+}
+.agent-page-trail li {
+    display: grid;
+    grid-template-columns: 15px minmax(0, 1fr);
+    gap: 9px;
+    position: relative;
+    padding: 2px 0 12px;
+}
+.agent-page-trail li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: 7px;
+    top: 21px;
+    bottom: 0;
+    width: 1px;
+    background: var(--border);
+}
+.agent-page-step-mark {
+    color: var(--agent-caption);
+    padding-top: 3px;
+}
+.agent-page-step-mark svg {
+    width: 14px;
+    height: 14px;
+}
+.agent-page-trail li[data-failed] .agent-page-step-mark {
+    color: var(--status-error);
+}
+.agent-page-trail strong {
+    font-size: var(--fs-body);
+    font-weight: 550;
+}
+.agent-page-trail p {
+    margin: 2px 0 0;
+    color: var(--agent-caption);
+    font-size: var(--fs-ui);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+[data-agent-located] {
+    outline: 3px solid var(--ring) !important;
+    outline-offset: 3px;
 }
 
 .agent-tool-action-list {
     display: flex;
     min-width: 0;
     flex-direction: column;
-    align-items: stretch;
+    align-items: flex-start;
     gap: 4px;
-    margin-top: 8px;
+    margin: 2px 0 4px;
 }
 
 .agent-tool-action-link {
+    max-width: 100%;
     min-width: 0;
     border: 0;
-    border-radius: 8px;
-    background: var(--agent-surface-soft, color-mix(in srgb, var(--foreground) 3%, transparent));
-    padding: var(--space-2) var(--space-3);
-    color: color-mix(in srgb, currentColor 88%, transparent);
-    font-size: 11px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--agent-activity-ink) 5%, transparent);
+    padding: 3px 8px;
+    color: color-mix(in srgb, var(--agent-activity-ink) 74%, transparent);
+    font-size: var(--fs-label);
     line-height: 17px;
     overflow-wrap: anywhere;
     text-align: left;
-    transition: background-color 140ms ease, color 140ms ease;
+    transition:
+        background-color 150ms var(--ease-product-enter),
+        color 150ms var(--ease-product-enter);
 }
 
 .agent-tool-action-link:not(:disabled) {
@@ -425,36 +2716,101 @@
 }
 
 .agent-tool-action-link:not(:disabled):hover {
-    background: color-mix(in srgb, var(--foreground) 7%, transparent);
-    color: var(--foreground);
+    background: color-mix(in srgb, var(--agent-activity-ink) 9%, transparent);
+    color: var(--agent-activity-ink);
 }
 
-.agent-tool-action-link:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--foreground) 56%, transparent);
+.agent-tool-action-link:focus-visible,
+.agent-tool-more:focus-visible {
+    outline: 2px solid var(--agent-focus-ring, var(--ring));
     outline-offset: 1px;
 }
 
 .agent-tool-more {
-    align-self: flex-start;
     border: 0;
     background: transparent;
-    padding: 2px 2px 0;
-    color: color-mix(in srgb, currentColor 64%, transparent);
-    font-size: 11px;
+    padding: 1px 0;
+    color: color-mix(in srgb, var(--agent-activity-ink) 48%, transparent);
+    font-size: var(--fs-label);
     line-height: 17px;
     text-align: left;
 }
 
 .agent-tool-more:hover {
-    color: var(--foreground);
+    color: var(--agent-activity-ink);
     text-decoration: underline;
     text-decoration-style: dotted;
     text-underline-offset: 3px;
 }
 
+.agent-tool-note {
+    display: block;
+    margin-top: 2px;
+    color: color-mix(in srgb, var(--agent-activity-ink) 52%, transparent);
+    font-size: var(--fs-label);
+    line-height: 17px;
+    overflow-wrap: anywhere;
+}
+
+/* 自动纠正：与普通步骤同一行几何，展开后列出每次尝试。 */
+.agent-tool-retry {
+    min-width: 0;
+}
+
+.agent-tool-retry-list {
+    display: grid;
+    gap: 4px;
+    margin: 2px 0 4px 22px;
+    padding: 0;
+    color: color-mix(in srgb, var(--agent-activity-ink) 56%, transparent);
+    font-size: var(--fs-label);
+    line-height: 17px;
+    list-style: none;
+}
+
+.agent-tool-retry-list li {
+    display: flex;
+    min-width: 0;
+    gap: 8px;
+}
+
+.agent-tool-retry-index {
+    display: grid;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    place-items: center;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--agent-activity-ink) 6%, transparent);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+@keyframes agent-activity-breathe {
+    0%,
+    100% {
+        opacity: 0;
+        transform: scale(0.86);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .agent-tool-row,
-    .agent-tool-action-link { transition: none; }
+    .agent-activity-row,
+    .agent-activity-chevron,
+    .agent-tool-action-link {
+        transition: none;
+    }
+
+    .agent-activity.is-live .agent-activity-glyph::after {
+        animation: none;
+        opacity: 1;
+        transform: none;
+    }
 }
 
 .agent-composer-prompt-scroll {
@@ -464,12 +2820,29 @@
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-gutter: stable;
+    transition: height 180ms ease-out;
+}
+
+.agent-composer-surface:has(.agent-composer-resize-handle:active) .agent-composer-prompt-scroll {
+    transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-composer-prompt-scroll {
+        transition: none;
+    }
 }
 
 .agent-composer-prompt-scroll > [data-canvas-no-zoom] {
     min-height: 0;
     height: 100%;
     max-height: 100%;
+}
+
+.agent-composer-prompt-scroll [data-placeholder]::after,
+.agent-composer-prompt-scroll textarea::placeholder {
+    color: var(--agent-caption);
+    opacity: 1;
 }
 
 .agent-composer-resize-handle {
@@ -486,7 +2859,9 @@
     height: 3px;
     border-radius: 999px;
     background: color-mix(in srgb, currentColor 20%, transparent);
-    transition: background-color 140ms ease, width 140ms ease;
+    transition:
+        background-color 150ms ease,
+        width 150ms ease;
 }
 
 .agent-composer-resize-handle:hover > span,
@@ -501,15 +2876,396 @@
 }
 
 .agent-composer-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-    gap: 8px;
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.agent-composer-controls {
+    min-width: 0;
+    flex: 1 0 auto;
+    flex-wrap: nowrap;
+}
+
+.agent-composer-selection {
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+}
+
+.agent-composer-submit > .w-full {
+    width: auto;
+    min-width: 44px;
+    max-width: 18rem;
+    flex: 0 1 auto;
+}
+
+.agent-composer-model-trigger {
+    min-width: 0;
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--agent-ink);
+    font-size: var(--fs-caption);
+}
+
+.agent-composer-model-trigger:hover,
+.agent-composer-model-trigger[aria-expanded="true"] {
+    background: var(--agent-surface-hover);
+}
+
+.agent-composer-model-trigger .canvas-model-picker-label {
+    gap: var(--space-1);
+}
+
+/* 模型选择器触发器文案渐进收纳（仅画布 Agent 输入框）。
+   与同排「自动 / 技能 / 默认」以及上下文环同一套写法：纯容器查询，零 JS。
+   面板本身已是容器（.canvas-agent-panel { container-type: inline-size }），
+   因此这里直接按面板宽度分档，与上游 @container (max-width: 519px) 的既有做法一致。
+   两档阈值按「全量文案 + 左侧控件 + 右侧圆环/箭头」的实际占宽留出余量取整，
+   只拦真正放不下的宽度——面板再宽也不会无谓收起。 */
+@container (max-width: 700px) {
+    /* 放不下「· 渠道/模型名」→ 只留模型显示名。 */
+    .agent-composer-model-trigger .canvas-model-picker-trigger-secondary {
+        display: none;
+    }
+}
+
+@container (max-width: 520px) {
+    /* 文本已无可读宽度 → 只留图标，但保留向下箭头：它是「可点开选择」的唯一视觉提示。 */
+    .agent-composer-model-trigger .canvas-model-picker-trigger-text {
+        display: none;
+    }
+    /* 按内容自然收口（图标 + 间隙 + 箭头 + 内边距），不写死宽度：
+       图标在画布/工作台两套主题下尺寸不同。 */
+    .agent-composer-submit > .w-full {
+        flex: 0 0 auto;
+        width: auto;
+        min-width: 0;
+        max-width: fit-content;
+    }
+    .agent-composer-model-trigger {
+        justify-content: center;
+        padding-inline: var(--space-2);
+    }
+}
+
+.agent-composer-selection > button {
+    flex: 0 0 auto;
+}
+
+.agent-thinking-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--radius-full, 999px);
+    background: transparent;
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    white-space: nowrap;
+    cursor: pointer;
+}
+.agent-thinking-trigger:hover,
+.agent-thinking-trigger[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--agent-ink) 9%, transparent);
+    color: var(--agent-ink);
+}
+.agent-thinking-trigger:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 2px;
+}
+.agent-thinking-popover {
+    width: min(260px, calc(100vw - 64px));
+    padding: 4px;
 }
 
 .agent-composer-submit {
+    display: flex;
     min-width: 0;
-    justify-self: end;
+    max-width: 100%;
+    flex: 0 1 auto;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-1);
+    margin-inline-start: auto;
+}
+
+/* 停止是次要操作：描边圆形，红色只用在图标；悬浮只换底色，按压交给全局 0.97。 */
+.agent-composer-stop {
+    border: 1px solid color-mix(in srgb, var(--agent-ink) 16%, transparent);
+    background: transparent;
+    color: var(--status-error);
+    outline: none;
+    transition:
+        background-color 150ms ease,
+        border-color 150ms ease;
+}
+
+.agent-composer-stop:not(:disabled):hover {
+    border-color: color-mix(in srgb, var(--status-error) 45%, transparent);
+    background: color-mix(in srgb, var(--status-error) 8%, transparent);
+}
+
+.agent-composer-stop:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 2px;
+}
+
+.agent-composer-stop:disabled {
+    color: var(--agent-caption);
+}
+
+.agent-composer-send {
+    min-width: 28px;
+    padding-inline: var(--space-2);
+    border: 0;
+}
+
+.agent-composer-send[data-submit-mode="send"] {
+    width: 28px;
+    padding: 0;
+}
+
+.agent-composer-send-content {
+    display: inline-flex;
+    grid-area: 1 / 1;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.agent-composer-tray {
+    overflow: hidden;
+}
+
+/* 插话气泡上的小操作（撤回到队列、作为下一轮发送、编辑）。 */
+.agent-interjection-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1px 8px;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    color: inherit;
+    font-size: var(--fs-label);
+    line-height: 16px;
+    opacity: 0.8;
+    cursor: pointer;
+    transition: opacity 150ms ease;
+}
+
+.agent-interjection-action:not(:disabled):hover {
+    opacity: 1;
+}
+
+.agent-interjection-action:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 1px;
+}
+
+.agent-interjection-action:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+}
+
+/* 排队消息条：放在输入区外壳顶部，与输入卡片同一张卡；逐条可插话、编辑、移出。 */
+.agent-outbox {
+    border-radius: var(--agent-radius-surface) var(--agent-radius-surface) 0 0;
+    background: transparent;
+    color: var(--agent-ink);
+}
+
+.agent-outbox.is-paused {
+    background: color-mix(in srgb, var(--status-warning) 10%, transparent);
+}
+
+.agent-outbox-head {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--fs-label);
+}
+
+.agent-outbox-title {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agent-outbox-subtitle {
+    color: var(--agent-caption);
+    font-weight: 400;
+}
+
+.agent-outbox-list {
+    display: grid;
+    max-height: 132px;
+    gap: 2px;
+    margin: 0;
+    padding: 0 var(--space-1) var(--space-1);
+    overflow-y: auto;
+    list-style: none;
+}
+
+.agent-outbox-row {
+    display: flex;
+    overflow: hidden;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 34px;
+    padding: 4px var(--space-2);
+    border-radius: calc(var(--radius) * 1.5);
+    background: var(--agent-surface-soft);
+}
+
+.agent-outbox-row.is-failed {
+    background: color-mix(in srgb, var(--status-error) 9%, transparent);
+}
+
+.agent-outbox-index {
+    flex: none;
+    width: 14px;
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+.agent-outbox-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+}
+
+.agent-outbox-text {
+    overflow: hidden;
+    font-size: var(--fs-ui);
+    line-height: 1.45;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agent-outbox-meta {
+    min-height: 1.4em;
+    overflow: hidden;
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agent-outbox-row.is-failed .agent-outbox-meta {
+    color: var(--status-error);
+}
+
+.agent-outbox-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+}
+
+.agent-outbox-action,
+.agent-outbox-icon-action,
+.agent-outbox-head-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    outline: none;
+    transition:
+        background-color 150ms ease,
+        color 150ms ease,
+        border-color 150ms ease;
+}
+
+.agent-outbox-action {
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid color-mix(in srgb, var(--agent-ink) 14%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--agent-surface-base) 70%, transparent);
+    font-size: var(--fs-label);
+    white-space: nowrap;
+}
+
+.agent-outbox-icon-action {
+    width: 24px;
+    height: 24px;
+    border-radius: calc(var(--radius) * 1.5);
+    color: var(--agent-caption);
+}
+
+.agent-outbox-head-action {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: calc(var(--radius) * 1.5);
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    white-space: nowrap;
+}
+
+.agent-outbox-head-action.is-primary {
+    background: var(--agent-ink);
+    color: var(--agent-surface-base);
+}
+
+.agent-outbox-head-action.is-danger {
+    color: var(--status-error);
+}
+
+.agent-outbox-action:not(:disabled):hover,
+.agent-outbox-icon-action:not(:disabled):hover,
+.agent-outbox-head-action:not(:disabled):not(.is-primary):hover {
+    background: var(--agent-surface-hover);
+    color: var(--agent-ink);
+}
+
+.agent-outbox-action:focus-visible,
+.agent-outbox-icon-action:focus-visible,
+.agent-outbox-head-action:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 1px;
+}
+
+.agent-outbox-action:disabled,
+.agent-outbox-icon-action:disabled,
+.agent-outbox-head-action:disabled {
+    cursor: not-allowed;
+    opacity: 0.42;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-composer-stop,
+    .agent-interjection-action,
+    .agent-outbox-action,
+    .agent-outbox-icon-action,
+    .agent-outbox-head-action {
+        transition: none;
+    }
 }
 
 .canvas-agent-launcher {
@@ -520,7 +3276,7 @@
     border: 0;
     border-radius: 999px;
     background: transparent;
-    padding: 7px;
+    padding: 0;
     box-shadow: 0 16px 38px color-mix(in srgb, var(--canvas-agent-launcher-shadow) 64%, transparent);
     cursor: grab;
     touch-action: none;
@@ -530,6 +3286,25 @@
 
 .canvas-agent-launcher.is-dragging {
     cursor: grabbing;
+}
+
+@media (max-width: 767px) {
+    .canvas-agent-launcher .canvas-agent-launcher-label {
+        display: none;
+    }
+    body:has(.canvas-main-toolbar .canvas-toolbar-more-menu, .canvas-main-toolbar .aceternity-floating-panel, .canvas-context-panel, .canvas-entry-stage, .canvas-zoom-menu, .canvas-workspace-corner.is-expanded)
+        :is(.canvas-agent-launcher, .canvas-agent-launcher-toggle) {
+        visibility: hidden;
+    }
+}
+
+.canvas-agent-launcher > .fluid-orb {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 1;
+    margin: 0;
+    transform: translate(-50%, -50%);
 }
 
 .canvas-agent-launcher::before {
@@ -546,29 +3321,171 @@
 
 .canvas-agent-launcher-label {
     position: absolute;
-    bottom: -17px;
+    bottom: -34px;
     left: 50%;
-    padding: 3px 7px;
+    padding: 4px 8px;
     border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
     border-radius: 999px;
     background: color-mix(in srgb, var(--background) 92%, transparent);
     color: color-mix(in srgb, var(--foreground) 72%, transparent);
-    font-size: 10px;
-    font-weight: 680;
+    font-size: 11px;
+    font-weight: 600;
     line-height: 1;
     transform: translateX(-50%);
     white-space: nowrap;
     backdrop-filter: blur(10px);
 }
 
-.canvas-agent-launcher.canvas-agent-launcher-live2d {
+.canvas-agent-launcher.canvas-agent-launcher-live2d,
+.canvas-agent-launcher.is-loading {
     padding: 0;
     border-radius: var(--radius-lg);
     box-shadow: none;
 }
 
-.canvas-agent-launcher-live2d::before {
+.canvas-agent-launcher-live2d::before,
+.canvas-agent-launcher.is-loading::before {
     display: none;
+}
+
+.canvas-agent-launcher.canvas-agent-launcher-media {
+    position: fixed;
+    overflow: visible;
+    border-radius: 12px;
+    box-shadow: none;
+}
+
+.canvas-agent-launcher-media::before {
+    display: none;
+}
+
+.canvas-agent-launcher-media > img,
+.canvas-agent-launcher-media > .canvas-agent-keyed-video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+.canvas-agent-launcher-media > .canvas-agent-keyed-video,
+.canvas-agent-launcher-media > .canvas-agent-launcher-poster {
+    border-radius: 12px;
+    transform: scale(1.18);
+    transition: opacity var(--motion-dur-base) var(--motion-ease-out);
+}
+
+.canvas-agent-launcher-poster {
+    position: absolute;
+    inset: 0;
+}
+
+.canvas-agent-launcher-media.is-loading > .canvas-agent-keyed-video,
+.canvas-agent-launcher-media:not(.is-loading) > .canvas-agent-launcher-poster {
+    opacity: 0;
+}
+
+.canvas-agent-launcher-image {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    filter: drop-shadow(0 18px 24px rgb(0 0 0 / 18%));
+    animation: canvas-agent-image-breathe 4.8s ease-in-out infinite;
+    transform-origin: 50% 88%;
+}
+
+@keyframes canvas-agent-image-breathe {
+    0%,
+    100% {
+        transform: translateY(0) scale(1);
+    }
+    50% {
+        transform: translateY(-3px) scale(1.012);
+    }
+}
+
+.canvas-agent-launcher.is-reduced-motion > .canvas-agent-launcher-image {
+    animation: none;
+}
+
+.canvas-agent-launcher-loading {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    font-weight: 400;
+}
+
+.canvas-agent-launcher-loading-dots {
+    display: inline-flex;
+    gap: var(--space-1);
+}
+
+.canvas-agent-launcher-loading-dots > span {
+    width: var(--space-1);
+    height: var(--space-1);
+    border-radius: var(--r-full);
+    background: currentColor;
+    opacity: 0.4;
+    animation: agent-launcher-loading-pulse 1.4s ease-in-out infinite;
+}
+
+.canvas-agent-launcher-loading-dots > span:nth-child(2) {
+    animation-delay: 160ms;
+}
+
+.canvas-agent-launcher-loading-dots > span:nth-child(3) {
+    animation-delay: 320ms;
+}
+
+@keyframes agent-launcher-loading-pulse {
+    50% {
+        opacity: 1;
+    }
+}
+
+.canvas-agent-launcher.is-reduced-motion > .canvas-agent-keyed-video,
+.canvas-agent-launcher.is-reduced-motion > .canvas-agent-launcher-poster {
+    transition: none;
+}
+
+.canvas-agent-launcher.is-reduced-motion .canvas-agent-launcher-loading-dots > span {
+    animation: none;
+}
+
+/* 大形象外框不接收指针，透明处的点击落到页面按钮上；拖拽与点击由身体热区承接，内缩比例见组件。 */
+.canvas-agent-launcher.is-body-hit {
+    pointer-events: none;
+}
+
+.canvas-agent-launcher-hit {
+    position: absolute;
+    z-index: 2;
+    border-radius: 32%;
+    pointer-events: auto;
+    touch-action: none;
+}
+
+.canvas-agent-launcher.is-body-hit .canvas-agent-launcher-label,
+.canvas-agent-launcher.is-body-hit .canvas-agent-launcher-badge {
+    pointer-events: auto;
+}
+
+.canvas-agent-keyed-video {
+    position: absolute;
+    inset: 0;
+}
+
+.canvas-agent-video-source {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
 }
 
 .canvas-agent-launcher-status {
@@ -580,7 +3497,12 @@
     border: 2px solid var(--background);
     border-radius: 50%;
     background: #57b786;
-    box-shadow: 0 2px 7px rgba(23, 90, 61, .28);
+    box-shadow: 0 2px 7px rgba(23, 90, 61, 0.28);
+}
+
+.canvas-agent-launcher-media > .canvas-agent-launcher-status {
+    top: 28%;
+    right: 22%;
 }
 
 .canvas-agent-launcher-status.is-pending {
@@ -595,215 +3517,69 @@
     border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
     border-radius: 999px;
     background: color-mix(in srgb, var(--background) 94%, transparent);
-    padding: 5px 8px;
+    padding: 4px 8px;
     color: var(--foreground);
-    font-size: 10px;
-    font-weight: 650;
+    font-size: 11px;
+    font-weight: 600;
     line-height: 1;
     white-space: nowrap;
     box-shadow: 0 8px 22px color-mix(in srgb, var(--foreground) 10%, transparent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .canvas-agent-launcher { transition: none !important; }
+.canvas-agent-launcher.is-collapsed .canvas-agent-launcher-status {
+    top: 2px;
+    right: 2px;
 }
 
-.agent-composer-send-hint {
-    color: color-mix(in srgb, currentColor 52%, transparent);
-    font-size: var(--fs-tiny);
-    line-height: 16px;
-    white-space: nowrap;
-}
-
-/* 面板宽度包含内边距；默认 448px 面板放不下完整快捷键说明，窄态降级为短文案而不是隐藏提示本身。 */
-.agent-composer-send-hint .agent-composer-send-hint-compact {
-    display: none;
-}
-
-@container (max-width: 520px) {
-    .agent-composer-send-hint .agent-composer-send-hint-full {
-        display: none;
-    }
-
-    .agent-composer-send-hint .agent-composer-send-hint-compact {
-        display: inline;
-    }
-}
-
-.agent-tool-status {
+/* 收起 / 展开形象的小按钮：常驻半透明，悬停入口或聚焦时完全显示。 */
+.canvas-agent-launcher-toggle {
     display: grid;
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     place-items: center;
-}
-
-.agent-tool-label {
-    opacity: 0.75;
-    white-space: nowrap;
-}
-
-/*
- * 推理摘要不是普通的折叠文本：它是 Agent 工作流中的“过程层”，需要
- * 比工具日志更安静、比正文更有层次。使用当前画布主题的 accent，避免
- * 固定紫色的 AI 默认样式，同时把实时状态、摘要内容和展开动作分开。
- */
-.agent-reasoning {
-    min-width: 0;
-    color: color-mix(in srgb, var(--foreground) 64%, transparent);
-}
-
-.agent-reasoning-card {
-    min-width: 0;
-    overflow: hidden;
-    border: 0;
-    border-radius: 10px;
-    background: transparent;
-    box-shadow: none;
-    transition: background-color 160ms ease;
-}
-
-.agent-reasoning-card[open] {
-    background: var(--agent-surface-soft, color-mix(in srgb, var(--agent-reasoning-accent) 3.5%, var(--background)));
-}
-
-.agent-reasoning-summary {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 9px;
+    border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--background) 94%, transparent);
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--foreground) 12%, transparent);
     cursor: pointer;
-    list-style: none;
-    padding: 6px 4px;
-    color: color-mix(in srgb, var(--foreground) 72%, transparent);
-    user-select: none;
+    opacity: 0.55;
+    transition: opacity 0.16s ease;
+    backdrop-filter: blur(10px);
 }
 
-.agent-reasoning-summary::-webkit-details-marker {
-    display: none;
+.canvas-agent-launcher:hover + .canvas-agent-launcher-toggle,
+.canvas-agent-launcher:focus-visible + .canvas-agent-launcher-toggle,
+.canvas-agent-launcher-toggle:hover,
+.canvas-agent-launcher-toggle:focus-visible {
+    opacity: 1;
 }
 
-.agent-reasoning-summary:hover {
-    background: color-mix(in srgb, var(--agent-reasoning-accent) 4%, transparent);
-}
-
-.agent-reasoning-icon {
-    display: grid;
-    width: 25px;
-    height: 25px;
-    flex: 0 0 25px;
-    place-items: center;
-    border: 0;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--agent-reasoning-accent) 10%, transparent);
-    color: var(--agent-reasoning-accent);
-}
-
-.agent-reasoning-copy {
-    display: flex;
-    min-width: 0;
-    flex: 1 1 auto;
-    align-items: baseline;
-    gap: 7px;
-}
-
-.agent-reasoning-title {
-    min-width: 0;
-    overflow: hidden;
-    color: color-mix(in srgb, var(--foreground) 78%, transparent);
-    font-size: 12px;
-    font-weight: 650;
-    line-height: 17px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.agent-reasoning-subtitle {
-    min-width: 0;
-    overflow: hidden;
-    color: color-mix(in srgb, var(--foreground) 43%, transparent);
-    font-size: 11px;
-    line-height: 16px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.agent-reasoning-status {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 5px;
-    border: 0;
-    border-radius: 5px;
-    background: transparent;
-    padding: 2px 4px;
-    color: color-mix(in srgb, var(--foreground) 45%, transparent);
-    font-size: 10px;
-    font-weight: 600;
-    line-height: 15px;
-}
-
-.agent-reasoning-status.is-live {
-    background: color-mix(in srgb, var(--agent-reasoning-accent) 9%, transparent);
-    color: var(--agent-reasoning-accent);
-}
-
-.agent-reasoning-status-dot {
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: currentColor;
-    box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 13%, transparent);
-    animation: agent-reasoning-pulse 1.5s ease-in-out infinite;
-}
-
-.agent-reasoning-chevron {
-    display: grid;
-    width: 18px;
-    height: 18px;
-    flex: 0 0 18px;
-    place-items: center;
-    color: color-mix(in srgb, var(--foreground) 42%, transparent);
-    font-size: 17px;
-    line-height: 12px;
-    transform: translateY(-1px);
-    transition: color 160ms ease, transform 160ms ease;
-}
-
-.agent-reasoning-card[open] .agent-reasoning-chevron {
-    color: var(--agent-reasoning-accent);
-    transform: rotate(180deg) translateY(1px);
-}
-
-.agent-reasoning-content {
-    position: relative;
-    display: flex;
-    max-height: min(232px, 30vh);
-    gap: 0;
-    overflow: auto;
-    border-top: 0;
-    padding: 4px 10px 10px 38px;
-    scrollbar-gutter: stable;
-}
-
-.agent-reasoning-text {
-    min-width: 0;
-    color: color-mix(in srgb, var(--foreground) 58%, transparent);
-    font-size: 12px;
-    line-height: 1.75;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
-
-@keyframes agent-reasoning-pulse {
-    0%, 100% { opacity: .55; transform: scale(.82); }
-    50% { opacity: 1; transform: scale(1); }
+@media (hover: none) {
+    .canvas-agent-launcher-toggle {
+        opacity: 0.85;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .agent-reasoning-card,
-    .agent-reasoning-chevron { transition: none; }
+    .canvas-agent-launcher,
+    .canvas-agent-launcher-toggle,
+    .canvas-agent-launcher > .canvas-agent-keyed-video,
+    .canvas-agent-launcher > .canvas-agent-launcher-poster {
+        transition: none !important;
+    }
 
-    .agent-reasoning-status-dot { animation: none; }
+    .canvas-agent-launcher-loading-dots > span {
+        animation: none;
+    }
+}
+
+/* 系统行、错误行和审批卡保留一个窄图标列，但不再向左挂出一条公共竖轨。 */
+.agent-timeline-marker {
+    display: flex;
+    width: 20px;
+    flex: 0 0 20px;
+    align-self: stretch;
+    justify-content: center;
 }
 
 .agent-working-indicator {
@@ -813,7 +3589,7 @@
     gap: 8px;
     border-radius: 999px;
     background: color-mix(in srgb, var(--foreground) 5%, transparent);
-    padding: 4px 10px 4px 7px;
+    padding: 4px 8px 4px 8px;
     font-size: var(--fs-label);
 }
 
@@ -841,26 +3617,29 @@
 .canvas-agent-approval-card {
     --agent-approval-blue: #2563eb;
     --agent-approval-blue-hover: #1d4ed8;
-    border: 0;
-    border-radius: var(--agent-radius-surface, var(--radius-xl));
+    border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
+    border-radius: 16px;
     background: var(--agent-surface-raised, color-mix(in srgb, var(--foreground) 4%, var(--background)));
-    padding: var(--space-5);
+    padding: 16px 16px 16px;
+    box-shadow:
+        0 1px 2px color-mix(in srgb, color-mix(in srgb, #000 12%, transparent) 50%, transparent),
+        0 10px 28px color-mix(in srgb, #000 12%, transparent);
 }
 
 .canvas-agent-approval-header {
     display: flex;
     min-width: 0;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
 }
 
 .canvas-agent-approval-icon {
     display: grid;
-    width: 30px;
-    height: 30px;
-    flex: 0 0 30px;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
     place-items: center;
-    border-radius: 9px;
+    border-radius: 8px;
     background: color-mix(in srgb, var(--agent-approval-blue) 12%, transparent);
     color: var(--agent-approval-blue);
 }
@@ -869,9 +3648,9 @@
     min-width: 0;
     flex: 1;
     margin: 0;
-    font-size: 14px;
-    font-weight: 650;
-    line-height: 20px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
 }
 
 .canvas-agent-approval-badge {
@@ -882,32 +3661,32 @@
     color: var(--agent-approval-blue);
     font-size: 11px;
     font-weight: 600;
-    line-height: 16px;
+    line-height: 15px;
 }
 
 .canvas-agent-approval-description {
-    margin: 12px 0 0;
-    font-size: 13px;
-    line-height: 20px;
+    margin: 8px 0 0;
+    font-size: 12px;
+    line-height: 18px;
 }
 
 .canvas-agent-approval-items {
     display: grid;
     gap: 8px;
-    max-height: min(360px, 42vh);
-    margin-top: 12px;
+    max-height: min(280px, 30vh);
+    margin-top: 8px;
     overflow-y: auto;
     padding-right: 2px;
 }
 
 .canvas-agent-approval-item {
     display: grid;
-    gap: 6px;
+    gap: 4px;
     min-width: 0;
     border: 0;
-    border-radius: 10px;
+    border-radius: 8px;
     background: color-mix(in srgb, var(--foreground) 3%, transparent);
-    padding: 9px 10px;
+    padding: 8px 8px;
 }
 
 .canvas-agent-approval-item-main,
@@ -916,40 +3695,107 @@
     display: flex;
     min-width: 0;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
 }
 
 .canvas-agent-approval-operation {
     flex: 0 0 auto;
-    border-radius: 5px;
-    padding: 2px 6px;
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 16px;
+    border-radius: 4px;
+    padding: 1px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 15px;
 }
 
-.canvas-agent-approval-operation-add_node { background: #dcfce7; color: #166534; }
-.canvas-agent-approval-operation-update_node { background: #dbeafe; color: #1d4ed8; }
-.canvas-agent-approval-operation-connect_nodes { background: #fef3c7; color: #92400e; }
-.canvas-agent-approval-operation-arrange_nodes { background: #ccfbf1; color: #115e59; }
-.canvas-agent-approval-operation-generate_media { background: #f3e8ff; color: #7e22ce; }
+.canvas-agent-approval-operation-add_node {
+    background: #dcfce7;
+    color: #166534;
+}
+
+/* 创建节点的卡片突出“新增对象 + 初始内容”，不再重复展示同一条摘要。 */
+.canvas-agent-approval-item-add_node {
+    border: 1px solid color-mix(in srgb, #22c55e 18%, transparent);
+    background: color-mix(in srgb, #22c55e 5%, transparent);
+}
+
+.canvas-agent-approval-item-add_node .canvas-agent-approval-item-main {
+    gap: 8px;
+}
+
+.canvas-agent-approval-item-add_node .canvas-agent-approval-node-summary {
+    gap: 8px;
+}
+
+.canvas-agent-approval-item-add_node .canvas-agent-approval-node-title {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.canvas-agent-approval-item-add_node.canvas-agent-approval-item-has-fields .canvas-agent-approval-summary {
+    display: none;
+}
+.canvas-agent-approval-operation-update_node {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+.canvas-agent-approval-operation-connect_nodes {
+    background: #fef3c7;
+    color: #92400e;
+}
+.canvas-agent-approval-operation-arrange_nodes {
+    background: #ccfbf1;
+    color: #115e59;
+}
+.canvas-agent-approval-operation-generate_media {
+    background: #f3e8ff;
+    color: #7e22ce;
+}
+.canvas-agent-approval-operation-plan_step {
+    background: color-mix(in srgb, var(--foreground) 8%, transparent);
+    color: color-mix(in srgb, var(--foreground) 62%, transparent);
+}
+.canvas-agent-approval-operation-previs_scene_create,
+.canvas-agent-approval-operation-previs_apply_patch {
+    background: #e0e7ff;
+    color: #3730a3;
+}
+
+/* 计划步骤是确认卡里的高频信息，压成一行，避免重复标签占满对话区。 */
+.canvas-agent-approval-item-plan_step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.canvas-agent-approval-item-plan_step .canvas-agent-approval-item-main {
+    flex: 0 0 auto;
+}
+
+.canvas-agent-approval-item-plan_step .canvas-agent-approval-node-summary {
+    display: none;
+}
+
+.canvas-agent-approval-item-plan_step .canvas-agent-approval-summary {
+    min-width: 0;
+    flex: 1;
+}
 
 .canvas-agent-approval-node,
 .canvas-agent-approval-node-button {
     display: inline-flex;
     min-width: 0;
     align-items: center;
-    gap: 6px;
-    border-radius: 6px;
+    gap: 4px;
+    border-radius: 8px;
     color: var(--foreground);
-    font-size: 12px;
-    line-height: 18px;
+    font-size: 11px;
+    line-height: 17px;
     text-align: left;
 }
 
 .canvas-agent-approval-node-button {
     cursor: pointer;
-    padding: 2px 5px;
+    padding: 1px 4px;
 }
 
 .canvas-agent-approval-node-button:hover {
@@ -970,10 +3816,10 @@
     flex: 0 0 auto;
     border-radius: 4px;
     background: color-mix(in srgb, var(--foreground) 8%, transparent);
-    padding: 1px 5px;
+    padding: 1px 4px;
     color: color-mix(in srgb, var(--foreground) 58%, transparent);
-    font-size: 10px;
-    line-height: 15px;
+    font-size: 11px;
+    line-height: 13px;
 }
 
 .canvas-agent-approval-arrow,
@@ -994,21 +3840,21 @@
 .canvas-agent-approval-empty {
     color: color-mix(in srgb, var(--foreground) 62%, transparent);
     font-size: 11px;
-    line-height: 17px;
+    line-height: 15px;
 }
 
 .canvas-agent-approval-field-list,
 .canvas-agent-approval-detail-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 5px;
+    gap: 4px;
 }
 
 .canvas-agent-approval-field-list span,
 .canvas-agent-approval-detail-list span {
     border-radius: 4px;
     background: color-mix(in srgb, var(--foreground) 7%, transparent);
-    padding: 2px 5px;
+    padding: 1px 4px;
 }
 
 .canvas-agent-approval-summary {
@@ -1017,20 +3863,47 @@
     white-space: nowrap;
 }
 
+.canvas-agent-approval-shot-details {
+    color: var(--foreground);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.canvas-agent-approval-shot-details > summary {
+    cursor: pointer;
+    width: fit-content;
+}
+
+.canvas-agent-approval-shot-details > summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+}
+
+.canvas-agent-approval-shot-details > div {
+    max-height: min(44dvh, 360px);
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+
+.canvas-agent-approval-shot-details p {
+    margin-block: 8px;
+    white-space: pre-wrap;
+}
+
 .canvas-agent-approval-empty {
     margin-top: 12px;
     border-radius: 8px;
     background: color-mix(in srgb, #f59e0b 10%, transparent);
-    padding: 8px 10px;
+    padding: 8px 8px;
 }
 
 .canvas-agent-approval-reason-toggle {
     display: inline-flex;
-    margin-top: 10px;
-    border-radius: 5px;
-    padding: 3px 1px;
+    margin-top: 8px;
+    border-radius: 4px;
+    padding: 2px 1px;
     color: var(--agent-approval-blue);
-    font-size: 12px;
+    font-size: 11px;
 }
 
 .canvas-agent-approval-reason-toggle:hover {
@@ -1038,32 +3911,35 @@
 }
 
 .canvas-agent-approval-reason {
-    margin-top: 6px;
+    margin-top: 8px;
 }
 
 .canvas-agent-approval-actions {
     display: flex;
     justify-content: flex-end;
     gap: 8px;
-    margin-top: 12px;
+    margin-top: 8px;
 }
 
 .canvas-agent-approval-actions button {
     display: inline-flex;
-    min-height: 36px;
+    min-height: 32px;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    border-radius: 9px;
-    padding: 0 14px;
-    font-size: 13px;
+    gap: 8px;
+    border-radius: 8px;
+    padding: 0 12px;
+    font-size: 12px;
     font-weight: 600;
-    transition: background-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+    transition:
+        background-color 150ms ease,
+        box-shadow 150ms ease,
+        opacity 150ms ease;
 }
 
 .canvas-agent-approval-actions button:focus-visible,
 .canvas-agent-approval-reason-toggle:focus-visible {
-    outline: 2px solid var(--agent-approval-blue);
+    outline: 2px solid var(--agent-focus-ring, var(--ring));
     outline-offset: 2px;
 }
 
@@ -1083,27 +3959,38 @@
     background: color-mix(in srgb, var(--foreground) 7%, transparent);
 }
 
+/* 「同意执行」是这张卡的主要命令：与发送按钮同为墨色反白，不用彩色和投影。 */
 .canvas-agent-approval-approve {
     min-width: 116px;
-    border: 1px solid var(--agent-approval-blue);
-    background: var(--agent-approval-blue);
-    color: #fff;
+    border: 1px solid var(--agent-ink, var(--foreground));
+    background: var(--agent-ink, var(--foreground));
+    color: var(--agent-surface-base, var(--background));
 }
 
 .canvas-agent-approval-approve:not(:disabled):hover {
-    border-color: var(--agent-approval-blue-hover);
-    background: var(--agent-approval-blue-hover);
-    box-shadow: 0 4px 12px color-mix(in srgb, var(--agent-approval-blue) 25%, transparent);
+    border-color: color-mix(in srgb, var(--agent-ink, var(--foreground)) 86%, var(--agent-surface-base, var(--background)));
+    background: color-mix(in srgb, var(--agent-ink, var(--foreground)) 86%, var(--agent-surface-base, var(--background)));
 }
 
 @media (max-width: 420px) {
-    .canvas-agent-approval-badge { display: none; }
-    .canvas-agent-approval-actions button { flex: 1; }
+    .canvas-agent-approval-badge {
+        display: none;
+    }
+    .canvas-agent-approval-actions button {
+        flex: 1;
+    }
 }
 
 @keyframes agent-working-pulse {
-    0%, 100% { transform: scale(0.65); opacity: 0.45; }
-    50% { transform: scale(1); opacity: 1; }
+    0%,
+    100% {
+        transform: scale(0.65);
+        opacity: 0.45;
+    }
+    50% {
+        transform: scale(1);
+        opacity: 1;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1198,11 +4085,52 @@
 .canvas-agent-skill-library-categories {
     display: flex;
     min-height: 0;
+    min-width: 0;
     flex-direction: column;
     gap: var(--space-1);
     overflow-y: auto;
     padding: var(--space-1);
     overscroll-behavior: contain;
+}
+
+.canvas-agent-skill-library-categories > .skill-curation-browser {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+    border-bottom: 1px solid var(--border);
+    padding: 0 var(--space-3) var(--space-4);
+}
+
+.canvas-agent-skill-library-categories .skill-curation-browser-label {
+    color: var(--muted-foreground);
+    font-size: var(--fs-caption);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+.canvas-agent-skill-library-categories .skill-curation-browser-select {
+    width: 100%;
+    min-width: 0;
+}
+
+.canvas-agent-skill-library-category-group {
+    display: grid;
+    gap: var(--space-1);
+}
+
+.canvas-agent-skill-library-category-group + .canvas-agent-skill-library-category-group {
+    margin-top: var(--space-4);
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-4);
+}
+
+.canvas-agent-skill-library-category-heading {
+    padding: 0 var(--space-3) var(--space-1);
+    color: var(--muted-foreground);
+    font-size: var(--fs-caption);
+    font-weight: 600;
+    letter-spacing: 0.04em;
 }
 
 .canvas-agent-skill-library-tab {
@@ -1218,7 +4146,9 @@
     font-size: var(--fs-body-lg);
     text-align: left;
     overflow-wrap: anywhere;
-    transition: background-color var(--motion-dur-fast) ease, color var(--motion-dur-fast) ease;
+    transition:
+        background-color var(--motion-dur-fast) ease,
+        color var(--motion-dur-fast) ease;
 }
 
 .canvas-agent-skill-library-tab::before {
@@ -1245,11 +4175,21 @@
 
 .canvas-agent-skill-library-tab.is-active {
     color: var(--foreground);
-    font-weight: 650;
 }
 
 .canvas-agent-skill-library-tab.is-active::before {
     opacity: 1;
+}
+
+.canvas-agent-skill-library-tab.has-icon::before {
+    display: none;
+}
+
+.canvas-agent-skill-library-platform-branch {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-1);
+    border: 0;
 }
 
 .canvas-agent-skill-library-content {
@@ -1273,7 +4213,7 @@
 .canvas-agent-skill-library-header h2 {
     margin: 0;
     font-size: var(--fs-title);
-    font-weight: 650;
+    font-weight: 600;
 }
 
 .canvas-agent-skill-library-count {
@@ -1281,7 +4221,7 @@
     border: 0;
     border-radius: var(--r-full);
     background: var(--library-surface);
-    padding: var(--space-2-half) var(--space-4);
+    padding: var(--space-2) var(--space-4);
     color: var(--foreground);
     font-size: var(--fs-caption);
     font-variant-numeric: tabular-nums;
@@ -1325,18 +4265,18 @@
     min-width: 0;
     border: 0;
     border-radius: var(--r-2xl);
-    transition: transform var(--motion-state) var(--motion-ease-out), background-color var(--motion-state) ease;
+    transition:
+        transform var(--motion-state) var(--motion-ease-out),
+        background-color var(--motion-state) ease;
 }
 
 .canvas-agent-skill-card:hover,
 .canvas-agent-skill-card:focus-within {
-    transform: translateY(var(--library-hover-offset));
     background: var(--library-surface-hover);
 }
 
 .canvas-agent-skill-card:hover .canvas-agent-skill-card-cover img,
 .canvas-agent-skill-card:focus-within .canvas-agent-skill-card-cover img {
-    transform: scale(1.025);
 }
 
 .canvas-agent-skill-card-cover {
@@ -1406,7 +4346,25 @@
     min-width: 0;
     flex-direction: column;
     gap: var(--space-2);
-    padding-top: var(--space-3);
+    padding: var(--space-4) var(--space-2) var(--space-2);
+}
+
+.canvas-agent-skill-card-body.is-text-only {
+    min-height: 204px;
+    border-radius: var(--r-2xl);
+    background: var(--library-surface);
+    padding: var(--space-5);
+}
+
+.canvas-agent-skill-card-category.is-inline {
+    position: static;
+    display: inline-flex;
+    width: fit-content;
+    max-width: 100%;
+    align-self: flex-start;
+    background: var(--library-surface-hover);
+    color: var(--muted-foreground);
+    backdrop-filter: none;
 }
 
 .canvas-agent-skill-card-title-row {
@@ -1418,15 +4376,18 @@
 }
 
 .canvas-agent-skill-card-title-row h3 {
+    display: -webkit-box;
     min-width: 0;
     overflow: hidden;
     margin: 0;
     color: inherit;
     font-size: var(--fs-heading);
-    font-weight: 650;
+    font-weight: 600;
     line-height: 1.5;
     text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
 }
 
 .canvas-agent-skill-card-body > p {
@@ -1438,8 +4399,12 @@
     font-size: var(--fs-body);
     line-height: 1.65;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
     overflow-wrap: anywhere;
+}
+
+.canvas-agent-skill-card-body.is-text-only > p {
+    -webkit-line-clamp: 5;
 }
 
 .canvas-agent-skill-card-meta {
@@ -1461,27 +4426,10 @@
     flex: 0 0 auto;
 }
 
+/* 卡片上的“使用 / 加入”是统一的紧凑次要按钮（与技能库卡片一致）；已启用由 aria-pressed 的软选中态表达，
+   不再把每张卡片的操作都画成墨色胶囊。 */
 .canvas-agent-skill-card-action .ant-btn {
     min-width: var(--space-16);
-    height: var(--space-8);
-    border: 0;
-    border-radius: var(--r-full);
-    background: var(--primary);
-    padding-inline: var(--space-3);
-    color: var(--primary-foreground);
-    box-shadow: none;
-    font-size: var(--fs-body);
-}
-
-.canvas-agent-skill-card-action .ant-btn:not(:disabled):hover {
-    background: color-mix(in srgb, var(--primary) 85%, var(--background));
-    color: var(--primary-foreground);
-}
-
-.canvas-agent-skill-card-action .ant-btn.is-selected,
-.canvas-agent-skill-card-action .ant-btn.is-selected:not(:disabled):hover {
-    background: var(--control-selected-bg);
-    color: var(--control-selected-fg);
 }
 
 .canvas-agent-skill-card-action .ant-btn:disabled {
@@ -1557,9 +4505,51 @@
 
     .canvas-agent-skill-library-categories {
         flex-direction: row;
-        gap: var(--space-1);
+        gap: var(--space-3);
         overflow-x: auto;
         overscroll-behavior-x: contain;
+    }
+
+    .canvas-agent-skill-library-categories > .skill-curation-browser {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: var(--space-2);
+        margin-bottom: 0;
+        border-right: 1px solid var(--border);
+        border-bottom: 0;
+        padding: 0 var(--space-3) 0 var(--space-2);
+    }
+
+    .canvas-agent-skill-library-categories .skill-curation-browser-label {
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
+
+    .canvas-agent-skill-library-categories .skill-curation-browser-select {
+        width: 156px;
+        flex: 0 0 156px;
+    }
+
+    .canvas-agent-skill-library-category-group {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: var(--space-1);
+    }
+
+    .canvas-agent-skill-library-category-group + .canvas-agent-skill-library-category-group {
+        margin-top: 0;
+        border-top: 0;
+        border-left: 1px solid var(--border);
+        padding-top: 0;
+        padding-left: var(--space-3);
+    }
+
+    .canvas-agent-skill-library-category-heading {
+        flex: 0 0 auto;
+        padding: 0 var(--space-2);
+        font-size: var(--fs-caption);
     }
 
     .canvas-agent-skill-library-tab {
@@ -1618,5 +4608,487 @@
     .canvas-agent-panel [data-agent-drag-handle] {
         cursor: default;
         touch-action: auto;
+    }
+}
+
+/* ---- 输入框「+」、上下文行、附件状态与字数（P0-2） ---- */
+.agent-composer-add {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--agent-surface-soft);
+    color: var(--agent-caption);
+    cursor: pointer;
+    transition:
+        background-color 150ms ease,
+        color 150ms ease;
+}
+
+.agent-composer-add:not(:disabled):hover,
+.agent-composer-add[aria-expanded="true"] {
+    background: var(--agent-surface-hover);
+    color: var(--agent-ink);
+}
+
+.agent-composer-add:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 2px;
+}
+
+.agent-composer-add:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.agent-composer-canvas-selection {
+    display: flex;
+    min-width: 0;
+    height: var(--space-6);
+    margin-bottom: var(--space-2);
+}
+
+.agent-composer-context {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin-bottom: var(--space-2);
+}
+
+.agent-context-chip {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 4px 0 8px;
+    border-radius: 999px;
+    background: var(--agent-surface-soft);
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    line-height: 1;
+}
+
+.agent-context-chip.is-off {
+    opacity: 0.72;
+}
+
+.agent-context-chip.is-warning {
+    background: color-mix(in srgb, var(--status-warning) 14%, transparent);
+    color: var(--agent-ink);
+}
+
+.agent-context-chip-action {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    height: 20px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--agent-ink);
+    font-size: var(--fs-label);
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 150ms ease;
+}
+
+.agent-context-chip-action:hover {
+    background: var(--agent-surface-hover);
+}
+
+.agent-context-chip-action:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 1px;
+}
+
+.agent-attachments {
+    display: flex;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+    padding-bottom: 2px;
+    overflow-x: auto;
+}
+
+.agent-attachment {
+    position: relative;
+    display: flex;
+    width: 80px;
+    flex: none;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.agent-attachment-thumb {
+    position: relative;
+    display: block;
+    width: 80px;
+    height: 80px;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: var(--agent-surface-soft);
+    color: var(--agent-caption);
+    cursor: zoom-in;
+}
+
+.agent-attachment-thumb:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 2px;
+}
+
+/* 失败描边画在图片上面：内阴影会被图片盖住。 */
+.agent-attachment.is-failed .agent-attachment-thumb::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--status-error) 75%, transparent);
+    content: "";
+    pointer-events: none;
+}
+
+/* 移除按钮叠在缩略图右上角：悬停或键盘聚焦时出现；失败时和触屏上常显。 */
+.agent-attachment-remove {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--agent-ink) 12%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--agent-surface-base) 86%, transparent);
+    color: var(--agent-ink);
+    cursor: pointer;
+    opacity: 0;
+    transition:
+        opacity 150ms ease,
+        background-color 150ms ease;
+}
+
+.agent-attachment:hover .agent-attachment-remove,
+.agent-attachment:focus-within .agent-attachment-remove,
+.agent-attachment.is-failed .agent-attachment-remove {
+    opacity: 1;
+}
+
+.agent-attachment-remove:hover {
+    background: var(--agent-surface-base);
+}
+
+.agent-attachment-remove:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 1px;
+}
+
+@media (hover: none) {
+    .agent-attachment-remove {
+        opacity: 1;
+    }
+}
+
+.agent-attachment-label {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--agent-caption);
+    font-size: var(--fs-tiny);
+    line-height: 1.3;
+    cursor: pointer;
+}
+
+.agent-attachment-label:hover {
+    color: var(--agent-ink);
+}
+
+.agent-attachment-label:focus-visible {
+    border-radius: 4px;
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 1px;
+}
+
+.agent-attachment-veil {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 2px;
+    background: color-mix(in srgb, var(--agent-surface-base) 62%, transparent);
+    color: var(--agent-ink);
+    font-size: var(--fs-tiny);
+    font-variant-numeric: tabular-nums;
+}
+
+.agent-attachment-veil.is-failed {
+    color: var(--status-error);
+}
+
+/* 失败原因最多两行，完整原因在悬停提示里；有原文件时下面给「重试」。 */
+.agent-attachment-error {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+    color: var(--status-error);
+    font-size: var(--fs-tiny);
+    line-height: 1.3;
+}
+
+.agent-attachment-error > span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.agent-attachment-retry {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--agent-ink);
+    font-size: var(--fs-tiny);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+.agent-attachment-retry:focus-visible {
+    border-radius: 4px;
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 1px;
+}
+
+.agent-composer-count {
+    text-align: right;
+    flex: none;
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.agent-composer-count.is-over {
+    color: var(--status-error);
+    font-weight: 600;
+}
+
+/* 拖入面板时的落点层：只换背景和描边，不做位移动画。 */
+.agent-drop-overlay {
+    position: absolute;
+    inset: 8px;
+    z-index: 30;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    border: 1.5px dashed color-mix(in srgb, var(--agent-accent) 70%, transparent);
+    border-radius: var(--agent-radius-surface);
+    background: color-mix(in srgb, var(--agent-surface-base) 88%, transparent);
+    color: var(--agent-ink);
+    font-size: var(--fs-ui);
+    text-align: center;
+    pointer-events: none;
+}
+
+/* ---- 时间线：回到底部与消息复制 ---- */
+.agent-conversation-frame {
+    position: relative;
+    display: flex;
+    min-height: 0;
+    flex: 1 1 0%;
+    flex-direction: column;
+    overflow: clip;
+}
+
+.agent-scroll-latest {
+    position: absolute;
+    bottom: var(--space-3);
+    left: 50%;
+    z-index: 5;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 12px;
+    border: 1px solid color-mix(in srgb, var(--agent-ink) 10%, transparent);
+    border-radius: 999px;
+    background: var(--agent-material-solid);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--agent-shadow-color) 60%, transparent);
+    color: var(--agent-ink);
+    font-size: var(--fs-label);
+    cursor: pointer;
+    transform: translateX(-50%);
+    transition: background-color 150ms ease;
+}
+
+.agent-scroll-latest:hover {
+    background: var(--agent-surface-raised);
+}
+
+.agent-scroll-latest:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 2px;
+}
+
+.agent-message-actions {
+    display: flex;
+    flex: none;
+    opacity: 0;
+    transition: opacity 150ms ease;
+}
+
+.agent-message-row:hover .agent-message-actions,
+.agent-message-actions:focus-within {
+    opacity: 1;
+}
+
+/* 触屏没有悬停：操作常显。 */
+@media (hover: none) {
+    .agent-message-actions {
+        opacity: 1;
+    }
+}
+
+.agent-message-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 22px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--agent-caption);
+    font-size: var(--fs-label);
+    cursor: pointer;
+    transition:
+        background-color 150ms ease,
+        color 150ms ease;
+}
+
+.agent-message-action:hover {
+    background: var(--agent-surface-hover);
+    color: var(--agent-ink);
+}
+
+.agent-message-action:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 1px;
+}
+
+/* ---- 权限胶囊、状态圆点、「更多」里的快捷键 ---- */
+.agent-permission-trigger {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--agent-permission-color, var(--agent-ink)) 12%, transparent);
+    color: var(--agent-ink);
+    font-size: var(--fs-label);
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 150ms ease;
+}
+
+.agent-permission-trigger > svg {
+    color: var(--agent-permission-color, currentColor);
+}
+
+.agent-permission-trigger:hover,
+.agent-permission-trigger[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--agent-permission-color, var(--agent-ink)) 20%, transparent);
+}
+
+.agent-permission-trigger:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 2px;
+}
+
+@container (max-width: 519px) {
+    .agent-permission-trigger,
+    .agent-thinking-trigger {
+        width: 28px;
+        justify-content: center;
+        padding: 0;
+    }
+    .agent-skills-trigger {
+        min-width: 28px;
+        justify-content: center;
+        padding-inline: var(--space-1);
+    }
+    .agent-permission-label,
+    .agent-thinking-label,
+    .agent-skills-label {
+        display: none;
+    }
+}
+
+.agent-panel-status-dot {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: 999px;
+    background: currentColor;
+}
+
+.agent-panel-status-dot[data-live] {
+    animation: agent-status-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes agent-status-breathe {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.35;
+    }
+}
+
+.agent-menu-shortcut {
+    display: flex;
+    min-width: 200px;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+}
+
+.agent-menu-shortcut-keys {
+    display: inline-flex;
+    gap: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-message-actions,
+    .agent-composer-add,
+    .agent-scroll-latest,
+    .agent-message-action,
+    .agent-attachment-remove,
+    .agent-permission-trigger {
+        transition: none;
+    }
+    .agent-panel-status-dot[data-live] {
+        animation: none;
     }
 }

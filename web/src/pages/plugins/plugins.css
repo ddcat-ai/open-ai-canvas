@@ -26,14 +26,21 @@
     display: grid;
     width: min(var(--product-content-max), calc(100% - 64px));
     margin: 24px auto 0;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 220px minmax(0, 1fr);
     align-items: start;
+    gap: 28px;
 }
 
 .plugins-sidebar {
-    position: static;
+    position: sticky;
+    top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
     min-width: 0;
     min-height: 0;
+    max-height: calc(100dvh - 120px);
+    overflow: hidden;
     padding: 0;
 }
 
@@ -45,8 +52,8 @@
 .plugins-sidebar-kicker {
     color: var(--workspace-accent);
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-    font-size: 10px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
     letter-spacing: 0.08em;
 }
 
@@ -54,7 +61,7 @@
     margin-top: var(--space-2);
     color: var(--foreground);
     font-size: var(--fs-title);
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.3;
 }
 
@@ -67,13 +74,18 @@
 
 .plugins-sidebar-nav {
     display: flex;
-    overflow-x: auto;
-    gap: var(--space-1);
+    flex-direction: column;
+    align-items: stretch;
+    min-height: 0;
+    overflow: auto;
+    padding-right: 4px;
+    scrollbar-width: thin;
+    gap: 2px;
 }
 
 .plugins-sidebar-item {
     display: flex;
-    width: auto;
+    width: 100%;
     flex-shrink: 0;
     white-space: nowrap;
     min-height: 36px;
@@ -110,7 +122,6 @@
     border-radius: var(--user-radius-control);
     background: var(--user-surface-muted);
     color: var(--user-ink);
-    font-weight: 600;
     box-shadow: none;
 }
 
@@ -118,7 +129,7 @@
     min-width: 22px;
     border-radius: var(--r-sm);
     background: transparent;
-    padding: 2px 5px;
+    padding: 2px 4px;
     color: color-mix(in srgb, var(--foreground) 36%, transparent);
     font-size: var(--fs-label);
     font-variant-numeric: tabular-nums;
@@ -221,7 +232,7 @@
 .plugin-section-heading h2 {
     color: var(--foreground);
     font-size: var(--fs-body-lg);
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.35;
 }
 
@@ -247,10 +258,17 @@
 
 .plugins-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: stretch;
     gap: var(--space-3);
     margin-top: var(--space-3);
+}
+
+/* The shared product shell owns the library auto-fill rule. Keep this page's
+   desktop rhythm explicit so the directory remains a deliberate two-column
+   reading layout at wide widths. */
+.app-product-workspace .plugins-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .plugin-section-empty-hint {
@@ -273,13 +291,15 @@
     flex-direction: column;
     padding: var(--space-3);
     border-radius: var(--plugins-card-radius);
-    border: 1px solid var(--user-border);
+    border: 0;
     background: var(--user-surface);
     transition: background-color var(--motion-state) ease-out;
 }
 
+/* 与其他内容卡同一状态合同：hover 只把表面压深一级，不位移不描边。 */
 .plugin-card:hover,
 .plugin-card:focus-within {
+    background: var(--user-card-hover);
     transform: none;
 }
 
@@ -358,7 +378,7 @@
     overflow: hidden;
     color: var(--foreground);
     font-size: var(--fs-body-lg);
-    font-weight: 650;
+    font-weight: 600;
     line-height: 1.35;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -504,7 +524,7 @@
 .plugin-upload-tabs-nav {
     display: inline-flex;
     align-items: center;
-    padding: 3px;
+    padding: 4px;
     border-radius: var(--r-md);
     background: color-mix(in srgb, var(--foreground) 6%, transparent);
     gap: 2px;
@@ -513,16 +533,19 @@
 .plugin-upload-tab-btn {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 12px;
+    gap: 8px;
+    padding: 4px 12px;
     border: none;
     border-radius: var(--r-sm);
     background: transparent;
     color: color-mix(in srgb, var(--foreground) 60%, transparent);
     font-size: var(--fs-label);
-    font-weight: 550;
+    font-weight: 500;
     cursor: pointer;
-    transition: all 0.18s ease;
+    transition:
+        color 180ms var(--motion-ease-out),
+        background-color 180ms var(--motion-ease-out),
+        box-shadow 180ms var(--motion-ease-out);
 }
 
 .plugin-upload-tab-btn:hover {
@@ -538,7 +561,7 @@
 .plugin-upload-badge {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     font-size: var(--fs-caption);
     color: color-mix(in srgb, var(--foreground) 50%, transparent);
 }
@@ -547,14 +570,16 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 4px 10px;
+    padding: 4px 8px;
     border: 1px solid var(--workspace-border);
     border-radius: var(--r-sm);
     background: transparent;
     color: color-mix(in srgb, var(--foreground) 75%, transparent);
     font-size: var(--fs-caption);
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition:
+        color 150ms var(--motion-ease-out),
+        border-color 150ms var(--motion-ease-out);
 }
 
 .plugin-upload-copy-btn:hover {
@@ -577,7 +602,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 8px;
     font-size: var(--fs-label);
     color: color-mix(in srgb, var(--foreground) 45%, transparent);
     margin-top: var(--space-1);
@@ -660,7 +685,7 @@
 .plugin-upload-panel-heading h2 {
     color: var(--foreground);
     font-size: var(--fs-body-lg);
-    font-weight: 700;
+    font-weight: 600;
 }
 
 .plugin-upload-panel-heading p {
@@ -708,7 +733,7 @@
 .plugin-upload-dropzone .ant-upload-text {
     color: var(--foreground);
     font-size: var(--fs-body);
-    font-weight: 650;
+    font-weight: 600;
 }
 
 .plugin-upload-dropzone .ant-upload-hint {
@@ -754,7 +779,7 @@
 .plugin-markdown h2,
 .plugin-markdown h3 {
     color: var(--foreground);
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.35;
 }
 
@@ -801,13 +826,13 @@
 
 .plugin-markdown strong {
     color: var(--foreground);
-    font-weight: 650;
+    font-weight: 600;
 }
 
 .plugin-markdown code {
     border-radius: var(--r-sm);
     background: color-mix(in srgb, var(--foreground) 7%, transparent);
-    padding: 2px 5px;
+    padding: 2px 4px;
     color: color-mix(in srgb, var(--workspace-accent) 78%, var(--foreground));
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     font-size: 0.92em;
@@ -856,7 +881,7 @@
 .plugin-markdown th {
     background: color-mix(in srgb, var(--foreground) 5%, transparent);
     color: var(--foreground);
-    font-weight: 650;
+    font-weight: 600;
     white-space: nowrap;
 }
 
@@ -866,7 +891,7 @@
 
 .plugin-markdown blockquote {
     margin: var(--space-3) 0;
-    border-left: 3px solid var(--workspace-accent);
+    border-radius: var(--r-md);
     background: color-mix(in srgb, var(--workspace-accent) 7%, transparent);
     padding: var(--space-2) var(--space-3);
     color: color-mix(in srgb, var(--foreground) 64%, transparent);
@@ -901,7 +926,7 @@
 .plugin-settings-heading h4 {
     color: var(--foreground);
     font-size: var(--fs-body);
-    font-weight: 650;
+    font-weight: 600;
 }
 
 .plugin-settings-heading p,
@@ -983,6 +1008,9 @@
 
     .plugins-sidebar {
         position: static;
+        display: block;
+        max-height: none;
+        overflow: visible;
         min-height: 0;
         border-right: 0;
         padding: 0;
@@ -1001,8 +1029,11 @@
 
     .plugins-sidebar-nav {
         display: flex;
+        flex-direction: row;
         gap: var(--space-1);
         overflow-x: auto;
+        overflow-y: hidden;
+        padding-right: 0;
         padding-bottom: var(--space-3);
     }
 
@@ -1030,6 +1061,11 @@
         justify-content: flex-start;
     }
 
+    .plugins-grid,
+    .app-product-workspace .plugins-grid {
+        grid-template-columns: 1fr;
+    }
+
     .plugin-upload-layout {
         grid-template-columns: 1fr;
     }
@@ -1044,7 +1080,9 @@
 }
 
 @media (max-width: 640px) {
-    .plugins-page-layout { width: calc(100% - 24px); }
+    .plugins-page-layout {
+        width: calc(100% - 24px);
+    }
     .plugins-page-content {
         padding-inline: 0;
     }
@@ -1065,7 +1103,8 @@
         grid-column: 1 / -1;
     }
 
-    .plugins-grid {
+    .plugins-grid,
+    .app-product-workspace .plugins-grid {
         grid-template-columns: 1fr;
     }
 
@@ -1121,4 +1160,41 @@
     .plugin-icon-tile {
         transition: none;
     }
+}
+
+/* Studio Aurora material for the plugin directory. */
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .plugins-page {
+    background: transparent;
+}
+:root:not([data-skin="longying-ink"]) .plugins-sidebar-item.is-active {
+    background: var(--user-surface-muted);
+    color: var(--user-ink);
+    box-shadow: none;
+}
+:root:not([data-skin="longying-ink"]) .plugin-card {
+    border: 0;
+    background: var(--user-surface);
+    box-shadow: none;
+    transform: none;
+}
+:root:not([data-skin="longying-ink"]) .plugin-card:hover,
+:root:not([data-skin="longying-ink"]) .plugin-card:focus-within {
+    border: 0;
+    background: var(--user-card-hover);
+    box-shadow: none;
+    transform: none;
+}
+:root:not([data-skin="longying-ink"]) .plugin-card:hover .plugin-icon-tile,
+:root:not([data-skin="longying-ink"]) .plugin-card:focus-within .plugin-icon-tile {
+    background: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .plugin-icon-tile.is-trusted {
+    background: var(--user-surface-muted);
+    color: var(--status-success);
+    box-shadow: none;
+}
+:root:not([data-skin="longying-ink"]) .plugin-card-tags span {
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--user-surface-muted);
 }

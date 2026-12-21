@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -29,7 +29,7 @@ func TestModelCatalogAlwaysSerializesCollectionsAsArrays(t *testing.T) {
 				}
 			}
 
-			catalog, err := svc.ModelCatalog(nil)
+			catalog, err := svc.ModelCatalog(testGroupAccess(svc), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

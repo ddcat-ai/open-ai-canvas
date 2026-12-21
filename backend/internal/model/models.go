@@ -68,12 +68,17 @@ const (
 	ChannelInterfaceVolcengineJiMengImage       ChannelInterfaceType = "volcengine-jimeng-image"
 	ChannelInterfaceGeminiImage                 ChannelInterfaceType = "gemini-image"
 	ChannelInterfaceOpenAIAudio                 ChannelInterfaceType = "openai-audio"
+	ChannelInterfaceMiniMaxSpeech               ChannelInterfaceType = "minimax-speech"
+	ChannelInterfaceEvoLinkSeedAudio            ChannelInterfaceType = "evolink-seed-audio"
+	ChannelInterfaceEvoLinkQwenAudioTTS         ChannelInterfaceType = "evolink-qwen-audio-tts"
+	ChannelInterfaceDoubaoStreamingTTS          ChannelInterfaceType = "doubao-streaming-tts"
 	ChannelInterfaceAsyncAudio                  ChannelInterfaceType = "async-audio"
 	ChannelInterfaceNewAPIVideo                 ChannelInterfaceType = "newapi"
 	ChannelInterfaceNewAPIChannel1              ChannelInterfaceType = "newapi-channel-1"
 	ChannelInterfaceNewAPIChannel2              ChannelInterfaceType = "newapi-channel-2"
 	ChannelInterfaceXAIVideo                    ChannelInterfaceType = "xai-video"
 	ChannelInterfaceVolcengineArkVideo          ChannelInterfaceType = "volcengine-ark-video"
+	ChannelInterfaceVolcengineArkSeedance25     ChannelInterfaceType = "volcengine-ark-seedance-25"
 	ChannelInterfaceVolcengineArkAgentPlanVideo ChannelInterfaceType = "volcengine-ark-agent-plan-video"
 	ChannelInterfaceVolcengineJiMengVideo       ChannelInterfaceType = "volcengine-jimeng-video"
 	ChannelInterfaceGeminiVeo                   ChannelInterfaceType = "gemini-veo"
@@ -98,6 +103,10 @@ const (
 	PlaybackStatusReady      = "ready"
 	PlaybackStatusFailed     = "failed"
 
+	ThumbnailStatusNone   = "none"
+	ThumbnailStatusReady  = "ready"
+	ThumbnailStatusFailed = "failed"
+
 	ResourceDeletionStatusPending    ResourceDeletionStatus = "pending"
 	ResourceDeletionStatusProcessing ResourceDeletionStatus = "processing"
 
@@ -120,6 +129,7 @@ const (
 	CreditLedgerSignupBonus  CreditLedgerType = "signup_bonus"
 	CreditLedgerCheckinBonus CreditLedgerType = "checkin_bonus"
 	CreditLedgerPaymentTopup CreditLedgerType = "payment_topup"
+	CreditLedgerReferral     CreditLedgerType = "referral_commission"
 
 	RedeemCodeUnused   RedeemCodeStatus = "unused"
 	RedeemCodeRedeemed RedeemCodeStatus = "redeemed"
@@ -142,12 +152,17 @@ const (
 	ProjectUnitStatusDraft     ProjectUnitStatus = "draft"
 	ProjectUnitStatusReady     ProjectUnitStatus = "ready"
 	ProjectUnitStatusCompleted ProjectUnitStatus = "completed"
+	// ProjectUnitStatusReserved 是短剧导入时没有选中的原著章节：原文已保存，但不参与资产提取、分集与改编，
+	// 用户在制作台把它加入制作后变为 ready。
+	ProjectUnitStatusReserved ProjectUnitStatus = "reserved"
 
 	AssetCategoryCharacter   AssetCategory = "character"
 	AssetCategoryEnvironment AssetCategory = "environment"
 	AssetCategoryProp        AssetCategory = "prop"
 	AssetCategoryMaterial    AssetCategory = "material"
 	AssetCategoryOther       AssetCategory = "other"
+	// AssetCategoryArk 是方舟认证素材：方舟素材组审核通过后由服务端移入，用户不能手动选择。
+	AssetCategoryArk AssetCategory = "ark"
 
 	AssetVersionStatusDraft     AssetVersionStatus = "draft"
 	AssetVersionStatusReview    AssetVersionStatus = "review"

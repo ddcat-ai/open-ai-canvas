@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"infinite-canvas/backend/internal/auth"
-	"infinite-canvas/backend/internal/database"
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
-	"infinite-canvas/backend/internal/service"
+	"yingce/backend/internal/auth"
+	"yingce/backend/internal/database"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
+	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/sqlite"
@@ -107,7 +107,7 @@ func TestAssetBatchDeleteHTTP(t *testing.T) {
 	}
 	assertAssets(1)
 
-	// The existing DELETE endpoint uses the same purge policy for non-archived assets.
+	// DELETE /assets/:id 与批量删除是同一个「彻底删除」契约：引用不拦截，任务记录保留。
 	resource := model.Resource{ID: "single-resource", UserID: "batch-user", Provider: "unsupported-test-provider", ObjectKey: "single.png"}
 	payload := `{"url":"/api/resources/single-resource/file"}`
 	for _, record := range []any{
@@ -123,4 +123,8 @@ func TestAssetBatchDeleteHTTP(t *testing.T) {
 		t.Fatalf("single referenced delete: %d %s", w.Code, w.Body.String())
 	}
 	assertAssets(1)
+	var tasks int64
+	if err := db.Model(&model.Task{}).Where("id = ?", "running-task").Count(&tasks).Error; err != nil || tasks != 1 {
+		t.Fatalf("task history must be kept: count=%d err=%v", tasks, err)
+	}
 }

@@ -1,11 +1,13 @@
-import { App, Button, Form, Input, Popconfirm, Select, Tabs } from "antd";
+import { App, Button, Form, Input, Popconfirm, Tabs } from "antd";
 import { Callout } from "@/pages/admin/ui/controls";
 import type { ColumnsType } from "antd/es/table";
-import { Braces, Copy, FileJson, FileText, Plus, Power, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { Braces, Copy, Plus, Power, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
+import { AdminSearchInput } from "../components/admin-search-input";
 
 import { AdminDrawer } from "@/pages/admin/ui/overlays";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "@/pages/admin/ui/record";
 import { PromptCodeEditor, type PromptCodeEditorHandle } from "@/components/prompt/prompt-code-editor";
 import {
     createAdminPromptTemplate,
@@ -17,6 +19,7 @@ import {
 } from "@/services/api/auth";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminDataTable, AdminRowActions, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
+import { Select } from "@/components/ui/base/select";
 
 type PromptFormValues = { name: string; enabled?: boolean };
 type DraftBaseline = { operation: string; name: string; enabled: boolean; content: string };
@@ -166,18 +169,35 @@ export default function StoryboardPromptsPage() {
     };
 
     const columns: ColumnsType<PromptTemplate> = [
-        { title: "模板类型", dataIndex: "operation", width: 180, render: (operation: string) => { const definition = definitionByOperation.get(operation); return <div><div className="font-medium">{definition?.label || operation}</div><div className="mt-1 text-xs text-foreground/45">{definition?.category || "--"}</div></div>; } },
-        { title: "版本", dataIndex: "name", render: (_, template) => <div><div className="font-medium">{template.name}</div><div className="mt-1 text-xs text-foreground/45">v{template.version} · {template.content.length} 字符</div></div> },
-        { title: "输出", dataIndex: "outputType", width: 120, align: "center", render: (outputType: string, template) => <span className="inline-flex items-center gap-1.5 text-xs text-foreground/65">{outputType === "json" ? <FileJson className="size-3.5" /> : <FileText className="size-3.5" />}{outputType === "json" ? definitionByOperation.get(template.operation)?.schemaKey || "JSON" : "文本"}</span> },
+        {
+            title: "版本",
+            dataIndex: "name",
+            render: (_, template) => <AdminRecordCell primary={template.name} secondary={`v${template.version} · ${template.content.length.toLocaleString()} 字符`} />,
+        },
         { title: "状态", dataIndex: "enabled", width: 100, align: "center", render: (enabled) => <AdminStatusBadge label={enabled ? "启用中" : "历史版"} tone={enabled ? "success" : "neutral"} /> },
-        { title: "更新时间", dataIndex: "updatedAt", width: 180, align: "center", render: formatTime },
-        { title: "操作", width: 310, align: "center", render: (_, template) => <AdminRowActions visibleActionCount={2} primary={{ label: "基于此版本新建", icon: <Copy className="size-3.5" />, onClick: () => openDrawer(template) }} actions={[{ key: "activate", label: "启用版本", icon: <Power className="size-3.5" />, disabled: template.enabled, confirm: { title: "启用这个提示词版本？", description: "只会替换同类型的当前版本，其他模板类型不受影响。", okText: "确认启用" }, onClick: () => activate(template) }, { key: "delete", label: "删除版本", icon: <Trash2 className="size-3.5" />, danger: true, disabled: template.enabled, confirm: { title: "删除这个历史版本？", description: "删除后不可恢复，启用中的版本不能删除。", okText: "确认删除" }, onClick: () => remove(template) }]} /> },
+        {
+            title: "模板类型",
+            dataIndex: "operation",
+            width: 180,
+            render: (operation: string) => {
+                const definition = definitionByOperation.get(operation);
+                return <AdminRecordCell primary={definition?.label || operation} secondary={definition?.category} />;
+            },
+        },
+        {
+            title: "输出",
+            dataIndex: "outputType",
+            width: 135,
+            render: (value: string, template) => <AdminFieldTag>{value === "json" ? definitionByOperation.get(template.operation)?.schemaKey || "JSON" : "文本"}</AdminFieldTag>,
+        },
+        { title: "更新时间", dataIndex: "updatedAt", width: 116, render: (value: string) => value ? <AdminRecordTime value={value} /> : "—" },
+        { title: "操作", width: 180, align: "right", render: (_, template) => <AdminRowActions visibleActionCount={0} primary={{ label: "基于此版本新建", icon: <Copy className="size-3.5" />, onClick: () => openDrawer(template) }} actions={[{ key: "activate", label: "启用版本", icon: <Power className="size-3.5" />, disabled: template.enabled, confirm: { title: "启用这个提示词版本？", description: "只会替换同类型的当前版本，其他模板类型不受影响。", okText: "确认启用" }, onClick: () => activate(template) }, { key: "delete", label: "删除版本", icon: <Trash2 className="size-3.5" />, danger: true, disabled: template.enabled, confirm: { title: "删除这个历史版本？", description: "删除后不可恢复，启用中的版本不能删除。", okText: "确认删除" }, onClick: () => remove(template) }]} /> },
     ];
 
     return (
         <AdminPageFrame title="提示词模板" description="平台创作策略与版本管理" actions={<Button type="primary" icon={<Plus className="size-4" />} disabled={!definitions.length} onClick={() => openDrawer()}>新建版本</Button>}>
             <AdminDataTable
-                toolbar={<Input allowClear className="app-list-search" prefix={<Search className="size-4 text-foreground/40" />} value={keyword} aria-label="搜索提示词模板" placeholder="搜索模板或内容" onChange={(event) => updateUrl({ filter: event.target.value })} />}
+                toolbar={<AdminSearchInput allowClear className="app-list-search" prefix={<Search className="size-4 text-foreground/40" />} value={keyword} aria-label="搜索提示词模板" placeholder="搜索模板或内容" onValueChange={(value) => updateUrl({ filter: value })} />}
                 toolbarActive={hasFilters}
                 toolbarFilters={<><Select aria-label="筛选提示词类型" className="w-40" value={operationFilter} onChange={(value) => updateUrl({ operation: value })} options={[{ label: "全部类型", value: "all" }, ...definitions.map((item) => ({ label: item.label, value: item.operation }))]} /><Select aria-label="筛选提示词状态" className="w-32" value={status} onChange={(value) => updateUrl({ status: value })} options={[{ label: "全部状态", value: "all" }, { label: "启用中", value: "enabled" }, { label: "历史版本", value: "disabled" }]} /></>}
                 onReset={() => updateUrl({ filter: "", operation: "all", status: "all" })}
@@ -255,5 +275,3 @@ export default function StoryboardPromptsPage() {
         </AdminPageFrame>
     );
 }
-
-function formatTime(value?: string) { return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "--"; }

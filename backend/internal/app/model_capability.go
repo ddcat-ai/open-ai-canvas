@@ -4,20 +4,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
-	"strconv"
+	"slices"
 	"strings"
-	"unicode/utf8"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
+	protocolcontract "yingce/backend/internal/protocol"
 )
 
 // ModelCapabilityConfig 是模型能力声明，不包含供应商字段名；协议适配器负责把统一参数映射到上游请求。
 type ModelCapabilityConfig struct {
-	Version int                    `json:"version"`
-	Text    *TextCapabilityConfig  `json:"text,omitempty"`
-	Image   *ImageCapabilityConfig `json:"image,omitempty"`
-	Video   *VideoCapabilityConfig `json:"video,omitempty"`
+	MediaTransport *ReferenceMediaTransport `json:"mediaTransport,omitempty"`
+	Version        int                      `json:"version"`
+	Text           *TextCapabilityConfig    `json:"text,omitempty"`
+	Image          *ImageCapabilityConfig   `json:"image,omitempty"`
+	Video          *VideoCapabilityConfig   `json:"video,omitempty"`
 }
 
 type TextCapabilityConfig struct {
@@ -30,6 +30,8 @@ type TextCapabilityConfig struct {
 	// MaxOutputTokens is the provider's maximum completion/reasoning budget.
 	MaxOutputTokens int                 `json:"maxOutputTokens"`
 	References      TextReferenceConfig `json:"references"`
+	// Thinking 声明模型支持的思考档位和上游写法；为空时按协议沿用开关语义，见 text_thinking.go。
+	Thinking *TextThinkingConfig `json:"thinking,omitempty"`
 }
 
 type TextReferenceConfig struct {
@@ -41,13 +43,30 @@ type TextReferenceConfig struct {
 }
 
 type ImageCapabilityConfig struct {
-	References            ImageReferenceConfig `json:"references"`
-	Size                  ImageSizeConfig      `json:"size"`
-	Quality               ImageQualityConfig   `json:"quality"`
-	TransparentBackground VideoBooleanConfig   `json:"transparentBackground"`
-	ResponseFormat        ParameterSupport     `json:"responseFormat"`
-	OutputFormat          ParameterSupport     `json:"outputFormat"`
-	MaxOutputs            int                  `json:"maxOutputs"`
+	Parameters         []protocolcontract.ImageParameter `json:"parameters"`
+	References         ImageReferenceConfig              `json:"references"`
+	Size               ImageSizeConfig                   `json:"size"`
+	Resolution         ImageResolutionConfig             `json:"resolution"`
+	Quality            ImageQualityConfig                `json:"quality"`
+	Interactions       ParameterSupport                  `json:"interactions,omitempty"`
+	LayeredGeneration  ImageLayeringCapabilityConfig     `json:"layeredGeneration,omitempty"`
+	LayerDecomposition ImageLayeringCapabilityConfig     `json:"layerDecomposition,omitempty"`
+	// ResolutionUsesQuality is reserved for protocols whose documented quality
+	// values are actually resolution tiers (for example Gemini imageSize).
+	ResolutionUsesQuality bool               `json:"resolutionUsesQuality,omitempty"`
+	TransparentBackground VideoBooleanConfig `json:"transparentBackground"`
+	ResponseFormat        ParameterSupport   `json:"responseFormat"`
+	OutputFormat          ParameterSupport   `json:"outputFormat"`
+	MaxOutputs            int                `json:"maxOutputs"`
+}
+
+// ImageLayeringCapabilityConfig exposes prompt-driven raster layer output only on
+// channel models whose provider and billing configuration have been verified.
+type ImageLayeringCapabilityConfig struct {
+	Supported     bool `json:"supported"`
+	MinLayers     int  `json:"minLayers"`
+	MaxLayers     int  `json:"maxLayers"`
+	DefaultLayers int  `json:"defaultLayers"`
 }
 
 type ImageReferenceConfig struct {
@@ -63,6 +82,7 @@ type ImageSizeConfig struct {
 	Default     string            `json:"default"`
 	AllowCustom bool              `json:"allowCustom"`
 	Presets     []ImageSizePreset `json:"presets,omitempty"`
+	DefaultTier string            `json:"defaultTier,omitempty"`
 }
 
 type ImageSizePreset struct {
@@ -79,35 +99,96 @@ type ImageQualityConfig struct {
 	Default   string   `json:"default"`
 }
 
+type ImageResolutionConfig struct {
+	Supported bool     `json:"supported"`
+	Values    []string `json:"values"`
+	Default   string   `json:"default"`
+}
+
 type ParameterSupport struct {
-	Supported bool `json:"supported"`
+	Supported bool   `json:"supported"`
+	Default   string `json:"default,omitempty"`
 }
 
 type VideoCapabilityConfig struct {
-	References        VideoReferenceConfig `json:"references"`
-	Duration          VideoDurationConfig  `json:"duration"`
-	DurationSupported *bool                `json:"durationSupported,omitempty"`
-	Ratios            []string             `json:"ratios"`
-	DefaultRatio      string               `json:"defaultRatio"`
-	Resolutions       []string             `json:"resolutions"`
-	DefaultResolution string               `json:"defaultResolution"`
-	GenerateAudio     VideoBooleanConfig   `json:"generateAudio"`
-	Watermark         VideoBooleanConfig   `json:"watermark"`
-	Operations        []string             `json:"operations"`
-	DefaultOperation  string               `json:"defaultOperation"`
+	providerID        string
+	providerModel     string
+	referenceContract *protocolcontract.VideoReferenceContract
+	attachmentsOnly   bool
+	References        VideoReferenceConfig                       `json:"references"`
+	Duration          VideoDurationConfig                        `json:"duration"`
+	DurationSupported *bool                                      `json:"durationSupported,omitempty"`
+	Ratios            []string                                   `json:"ratios"`
+	DefaultRatio      string                                     `json:"defaultRatio"`
+	Resolutions       []string                                   `json:"resolutions"`
+	DefaultResolution string                                     `json:"defaultResolution"`
+	FixedScreenSpec   *VideoScreenSpecConfig                     `json:"fixedScreenSpec,omitempty"`
+	GenerateAudio     VideoBooleanConfig                         `json:"generateAudio"`
+	Watermark         VideoBooleanConfig                         `json:"watermark"`
+	Operations        []string                                   `json:"operations"`
+	DefaultOperation  string                                     `json:"defaultOperation"`
+	ModeLimits        map[string]protocolcontract.VideoModeLimit `json:"modeLimits,omitempty"`
+	Draft             *protocolcontract.VideoDraftCapability     `json:"draft,omitempty"`
+	// Processing 只用于 kind=processing 的视频处理 provider（如画质增强），
+	// 生成类模型保持 nil。
+	Processing *VideoProcessingConfig `json:"processing,omitempty"`
+}
+
+func (video *VideoCapabilityConfig) maxImagesFor(operation string) int {
+	capacity := video.References.MaxImages
+	if limit, ok := video.ModeLimits[operation]; ok {
+		capacity = min(capacity, limit.MaxImages)
+	}
+	if limit, limited := video.referenceContract.ImageLimit(video.providerModel, operation); limited {
+		return min(capacity, limit)
+	}
+	return capacity
+}
+
+const (
+	ImageOperationLayeredGeneration = "layered_generation"
+	ImageOperationDecomposition     = "layer_decomposition"
+	ImageOptionLayerCount           = "layerCount"
+
+	VideoProcessingFPSKeepSource = "keep_source"
+	VideoProcessingFPSUserSelect = "user_select"
+	// 轮询上限固定 1 小时，按大模型画质增强 RTF≈20 估算，源视频默认不超过 180 秒。
+	DefaultVideoProcessingMaxSourceSeconds = 180
+	// VideoProcessingOperationEnhance 是画质增强任务的 operation，前后端与价格档共用。
+	VideoProcessingOperationEnhance = "enhance"
+	VideoProcessingOperationDepth   = "depth"
+	MediaKitDepthMaxSourceSeconds   = 600
+	// VolcengineMediaKitEnhanceVideoProtocol 是官方插件 volcengine-mediakit 的画质增强 provider。
+	VolcengineMediaKitEnhanceVideoProtocol = "volcengine-mediakit-enhance-video"
+	VolcengineMediaKitVideoDepthProtocol   = "volcengine-mediakit-video-depth"
+)
+
+// VideoProcessingConfig 是视频处理工具的后台配置：帧率策略决定用户是否选择帧率，
+// 价格档通过 vquality + fpsBand 选择，按秒计费时按源时长预扣、按实际输出时长结算。
+type VideoProcessingConfig struct {
+	FPSPolicy        string `json:"fpsPolicy"`
+	FPSOptions       []int  `json:"fpsOptions,omitempty"`
+	MaxSourceSeconds int    `json:"maxSourceSeconds,omitempty"`
+}
+
+type VideoScreenSpecConfig struct {
+	Ratios            []string `json:"ratios"`
+	DefaultRatio      string   `json:"defaultRatio"`
+	Resolutions       []string `json:"resolutions"`
+	DefaultResolution string   `json:"defaultResolution"`
 }
 
 type VideoReferenceConfig struct {
-	PromptMaxChars   int   `json:"promptMaxChars"`
-	MinImages        int   `json:"minImages"`
-	MaxImages        int   `json:"maxImages"`
-	MaxImageBytes    int64 `json:"maxImageBytes"`
-	MaxVideos        int   `json:"maxVideos"`
-	MaxVideoBytes    int64 `json:"maxVideoBytes"`
-	MaxVideoDuration int   `json:"maxVideoDurationSeconds"`
-	MaxAudios        int   `json:"maxAudios"`
-	MaxAudioBytes    int64 `json:"maxAudioBytes"`
-	MaxAudioDuration int   `json:"maxAudioDurationSeconds"`
+	PromptMaxChars        int   `json:"promptMaxChars"`
+	MinImages             int   `json:"minImages"`
+	MaxImages             int   `json:"maxImages"`
+	MaxImageBytes         int64 `json:"maxImageBytes"`
+	MaxVideos             int   `json:"maxVideos"`
+	MaxVideoBytes         int64 `json:"maxVideoBytes"`
+	MaxTotalVideoDuration *int  `json:"maxTotalVideoDurationSeconds,omitempty"`
+	MaxAudios             int   `json:"maxAudios"`
+	MaxAudioBytes         int64 `json:"maxAudioBytes"`
+	MaxTotalAudioDuration *int  `json:"maxTotalAudioDurationSeconds,omitempty"`
 }
 
 // DefaultVideoPromptMaxChars 是普通视频模型提示词字符数的默认上限。
@@ -129,157 +210,6 @@ type VideoBooleanConfig struct {
 	Default   bool `json:"default"`
 }
 
-func DefaultModelCapabilityConfig(protocol string) *ModelCapabilityConfig {
-	return DefaultModelCapabilityConfigForModel(protocol, "")
-}
-
-func videoDurationSupported(value *VideoCapabilityConfig) bool {
-	return value == nil || value.DurationSupported == nil || *value.DurationSupported
-}
-
-func DefaultImageCapabilityConfig(protocol string, modelName string) *ImageCapabilityConfig {
-	image := &ImageCapabilityConfig{
-		References:            ImageReferenceConfig{PromptMaxChars: 32000, MaxImages: 16, MaxImageBytes: 30 * 1024 * 1024, MaskSupported: true},
-		Size:                  ImageSizeConfig{Parameter: "size", Values: defaultImageSizeValues(), Default: "1:1", AllowCustom: true},
-		Quality:               ImageQualityConfig{Supported: true, Values: []string{"auto", "low", "medium", "high"}, Default: "auto"},
-		TransparentBackground: VideoBooleanConfig{Supported: true, Default: false},
-		ResponseFormat:        ParameterSupport{Supported: true},
-		OutputFormat:          ParameterSupport{Supported: true},
-		MaxOutputs:            15,
-	}
-	switch model.ChannelInterfaceType(protocol) {
-	case model.ChannelInterfaceGrokImage:
-		image.References.MaxImages = 1
-		image.References.MaskSupported = false
-		// grok2api / xAI Imagine：size→aspect_ratio，quality→resolution(1k/2k)。
-		image.Size = ImageSizeConfig{Parameter: "aspect_ratio", Values: []string{"1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2"}, Default: "1:1", AllowCustom: false}
-		image.Quality = ImageQualityConfig{Supported: true, Values: []string{"1k", "2k"}, Default: "2k"}
-		image.TransparentBackground = VideoBooleanConfig{Supported: false, Default: false}
-		image.ResponseFormat = ParameterSupport{Supported: true}
-		image.OutputFormat = ParameterSupport{Supported: false}
-		image.MaxOutputs = 1
-	case model.ChannelInterfaceVolcengineArkImage, model.ChannelInterfaceVolcengineArkAgentPlanImage:
-		image.References.MaskSupported = false
-		image.Quality.Supported = false
-		image.TransparentBackground.Supported = false
-		image.ResponseFormat.Supported = false
-		image.OutputFormat.Supported = false
-	case model.ChannelInterfaceVolcengineJiMengImage:
-		image.References.MaxImages = 14
-		image.References.MaskSupported = false
-		image.Quality.Supported = false
-		image.TransparentBackground.Supported = false
-		image.ResponseFormat.Supported = false
-		image.OutputFormat.Supported = false
-	case model.ChannelInterfaceGeminiImage:
-		image.References.MaskSupported = false
-		// Gemini Images uses imageConfig.aspectRatio, not the OpenAI-style pixel size field.
-		image.Size = ImageSizeConfig{Parameter: "aspect_ratio", Values: []string{"auto", "1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"}, Default: "1:1", AllowCustom: false}
-		image.TransparentBackground.Supported = false
-		image.ResponseFormat.Supported = false
-		image.OutputFormat.Supported = false
-		image.MaxOutputs = 4
-	}
-	if model.ChannelInterfaceType(protocol) != model.ChannelInterfaceGrokImage && strings.HasPrefix(strings.ToLower(strings.TrimSpace(modelName)), "grok-imagine-image") {
-		image.References.MaxImages = 0
-		image.References.MaskSupported = false
-		image.Size = ImageSizeConfig{Parameter: "aspect_ratio", Values: []string{"1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2"}, Default: "1:1", AllowCustom: false}
-		image.Quality = ImageQualityConfig{Supported: true, Values: []string{"1k", "2k"}, Default: "2k"}
-		image.TransparentBackground = VideoBooleanConfig{Supported: false, Default: false}
-		image.ResponseFormat = ParameterSupport{Supported: true}
-		image.OutputFormat = ParameterSupport{Supported: false}
-		image.MaxOutputs = 1
-	}
-	return image
-}
-
-func defaultImageSizeValues() []string {
-	return []string{
-		"auto", "1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "21:9", "9:16",
-		"1024x1024", "1360x1024", "1024x1360", "1536x1024", "1024x1536", "1024x1280", "1280x1024", "2048x878", "1824x1024", "1024x1824",
-		"2048x2048", "2304x1728", "1728x2304", "2496x1664", "1664x2496", "1792x2240", "2240x1792", "3136x1344", "2752x1536", "1536x2752",
-		"2880x2880", "3264x2448", "2448x3264", "3504x2336", "2336x3504", "2560x3200", "3200x2560", "3808x1632", "3840x2160", "2160x3840",
-	}
-}
-
-// legacyImageSizeValues 用于修复旧数据中仅保存了 "*" 的图片尺寸能力。
-// 这组值是前后台共同展示的基础预设，不能让历史通配符配置继续污染用户生成参数。
-func legacyImageSizeValues() []string {
-	return []string{
-		"1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "21:9", "9:16",
-		"1024x1024", "1536x1024", "1024x1536",
-	}
-}
-
-func DefaultModelCapabilityConfigForModel(protocol string, modelName string) *ModelCapabilityConfig {
-	// 文本模型是否支持视觉输入不能从协议或模型名可靠推断，默认关闭，由管理员按真实上游能力开启。
-	streaming := true
-	text := &TextCapabilityConfig{Streaming: &streaming, ContextWindowTokens: 128000, MaxOutputTokens: 16384, References: TextReferenceConfig{PromptMaxChars: 32000}}
-	video := &VideoCapabilityConfig{
-		References:        VideoReferenceConfig{PromptMaxChars: DefaultVideoPromptMaxChars, MinImages: 0, MaxImages: 9, MaxImageBytes: 30 * 1024 * 1024, MaxVideos: 0, MaxVideoBytes: 0, MaxVideoDuration: 0, MaxAudios: 0, MaxAudioBytes: 0, MaxAudioDuration: 0},
-		Duration:          VideoDurationConfig{Selection: "range", Min: 1, Max: 15, Step: 1, Default: 6},
-		Ratios:            []string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"},
-		DefaultRatio:      "16:9",
-		Resolutions:       []string{"480p", "720p", "1080p", "1440p", "2160p"},
-		DefaultResolution: "720p",
-		GenerateAudio:     VideoBooleanConfig{Supported: false, Default: false},
-		Watermark:         VideoBooleanConfig{Supported: false, Default: false},
-		Operations:        []string{"text_to_video", "image_to_video"},
-		DefaultOperation:  "text_to_video",
-	}
-	switch model.ChannelInterfaceType(protocol) {
-	case model.ChannelInterfaceVolcengineJiMengVideo:
-		video.Duration = VideoDurationConfig{Selection: "enum", Values: []int{5, 10}, Default: 5}
-		video.Resolutions = []string{"720p"}
-	case model.ChannelInterfaceGeminiVeo:
-		video.Duration = VideoDurationConfig{Selection: "enum", Values: []int{4, 6, 8}, Default: 6}
-		video.Resolutions = []string{"720p", "1080p"}
-	case model.ChannelInterfaceVolcengineArkVideo, model.ChannelInterfaceVolcengineArkAgentPlanVideo:
-		video.Operations = append(video.Operations, "reference_to_video", "audio_to_video")
-		video.References.MaxVideos, video.References.MaxAudios = 3, 3
-		video.References.MaxVideoBytes, video.References.MaxAudioBytes = 200*1024*1024, 15*1024*1024
-		video.References.MaxVideoDuration, video.References.MaxAudioDuration = 15, 15
-		video.GenerateAudio = VideoBooleanConfig{Supported: true, Default: true}
-		video.Watermark = VideoBooleanConfig{Supported: true, Default: false}
-		video.Resolutions = []string{"480p", "720p", "1080p"}
-	case model.ChannelInterfaceNewAPIChannel1, model.ChannelInterfaceNewAPIChannel2:
-		video.References.MaxVideos, video.References.MaxAudios = 3, 3
-		video.References.MaxVideoBytes, video.References.MaxAudioBytes = 200*1024*1024, 15*1024*1024
-		video.References.MaxVideoDuration, video.References.MaxAudioDuration = 15, 15
-		video.GenerateAudio = VideoBooleanConfig{Supported: true, Default: true}
-		if model.ChannelInterfaceType(protocol) == model.ChannelInterfaceNewAPIChannel1 {
-			video.Resolutions = []string{"480p", "720p", "1080p"}
-		}
-	case model.ChannelInterfaceNewAPIVideo, model.ChannelInterfaceXAIVideo:
-		video.GenerateAudio = VideoBooleanConfig{Supported: false, Default: false}
-	case model.ChannelInterfaceNovitaVideo:
-		video.References.MaxImages, video.References.MaxImageBytes = 1, 10*1024*1024
-		video.Duration = VideoDurationConfig{Selection: "enum", Values: []int{5, 10}, Default: 5}
-		video.Ratios = []string{"16:9", "9:16", "1:1"}
-		video.Resolutions = []string{"1080p"}
-		video.DefaultResolution = "1080p"
-	case model.ChannelInterfaceMiniMaxVideo:
-		video.Operations = append(video.Operations, "reference_to_video")
-		video.References.MaxImages = 9
-		video.References.MaxImageBytes = 30 * 1024 * 1024
-		video.References.MaxVideos = 3
-		video.References.MaxVideoBytes = 50 * 1024 * 1024
-		video.References.MaxVideoDuration = 15
-		video.References.MaxAudios = 3
-		video.References.MaxAudioBytes = 15 * 1024 * 1024
-		video.References.MaxAudioDuration = 15
-		video.Duration = VideoDurationConfig{Selection: "enum", Values: []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}, Default: 5}
-		video.Ratios = []string{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
-		video.DefaultRatio = "16:9"
-		video.Resolutions = []string{"768P", "2K"}
-		video.DefaultResolution = "768P"
-		video.Watermark = VideoBooleanConfig{Supported: true, Default: false}
-	case model.ChannelInterfaceAgnesVideo:
-		video = applyModelSpecificVideoCapability(video, protocol, modelName)
-	}
-	return &ModelCapabilityConfig{Version: 1, Text: text, Image: DefaultImageCapabilityConfig(protocol, modelName), Video: video}
-}
-
 func DecodeModelCapabilityConfig(raw string) (*ModelCapabilityConfig, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, nil
@@ -291,37 +221,69 @@ func DecodeModelCapabilityConfig(raw string) (*ModelCapabilityConfig, error) {
 	return &value, nil
 }
 
-// normalizedChannelModelCapability 从持久化记录恢复渠道模型的权威能力合同。
-// 目录读取可以选择隔离损坏记录；任务创建等写路径必须把错误向上返回并失败关闭。
-func normalizedChannelModelCapability(channelModel *model.ChannelModel) (*ModelCapabilityConfig, error) {
+// normalizedChannelModelCapability 按渠道模型绑定的插件版本读取能力配置。
+func normalizedChannelModelCapability(channelModel *model.ChannelModel, registries ...*protocolcontract.Registry) (*ModelCapabilityConfig, error) {
 	if channelModel == nil {
 		return nil, errors.New("渠道模型为空")
 	}
-	capability := normalizeCapability(channelModel.Capability)
-	if capability == "audio" {
-		return nil, nil
+	var registry *protocolcontract.Registry
+	if len(registries) > 0 && registries[0] != nil {
+		release, err := selectModelRelease(registries[0], string(channelModel.Protocol), channelModel.ProtocolRelease)
+		if err != nil {
+			return nil, err
+		}
+		registry = release.Registry
 	}
-	if capability != "text" && capability != "image" && capability != "video" {
-		return nil, fmt.Errorf("不支持的渠道模型能力：%s", channelModel.Capability)
+	if channelModel.Capability == "audio" {
+		return nil, nil
 	}
 	config, err := DecodeModelCapabilityConfig(channelModel.CapabilityConfigJSON)
 	if err != nil {
 		return nil, fmt.Errorf("解析渠道模型能力配置失败：%w", err)
 	}
-	normalized, err := NormalizeModelCapabilityConfigForModel(capability, string(channelModel.Protocol), firstNonEmpty(channelModel.ProviderModelKey, channelModel.ModelKey), config)
-	if err != nil {
-		return nil, err
-	}
-	return normalized, nil
+	return NormalizeModelCapabilityConfigForModel(normalizeCapability(channelModel.Capability), string(channelModel.Protocol), firstNonEmpty(channelModel.ProviderModelKey, channelModel.ModelKey), config, registry)
 }
 
 func NormalizeModelCapabilityConfig(capability string, protocol string, input *ModelCapabilityConfig) (*ModelCapabilityConfig, error) {
 	return NormalizeModelCapabilityConfigForModel(capability, protocol, "", input)
 }
 
-func NormalizeModelCapabilityConfigForModel(capability string, protocol string, modelName string, input *ModelCapabilityConfig) (*ModelCapabilityConfig, error) {
-	if capability != "text" && capability != "image" && capability != "video" {
+func customMediaCapability(mode string, config providerConfig, registry *protocolcontract.Registry) (*ModelCapabilityConfig, error) {
+	profile := config.CapabilityConfig
+	switch mode {
+	case "image":
+		if profile == nil || profile.Image == nil {
+			profile = &ModelCapabilityConfig{Image: DefaultImageCapabilityConfig(config.InterfaceType, config.Model)}
+		}
+	case "video":
+		if profile == nil || profile.Video == nil {
+			if config.InterfaceType != string(model.ChannelInterfaceAgnesVideo) {
+				return nil, nil
+			}
+			profile = DefaultModelCapabilityConfigForModel(config.InterfaceType, config.Model)
+		}
+	}
+	return NormalizeModelCapabilityConfigForModel(mode, config.InterfaceType, config.Model, profile, registry)
+}
+
+func NormalizeModelCapabilityConfigForModel(capability string, protocol string, modelName string, input *ModelCapabilityConfig, registries ...*protocolcontract.Registry) (*ModelCapabilityConfig, error) {
+	if capability == "audio" {
 		return nil, nil
+	}
+	if capability != "text" && capability != "image" && capability != "video" {
+		return nil, BadAuthRequest("不支持的渠道模型能力：" + capability)
+	}
+	var registry *protocolcontract.Registry
+	if len(registries) > 0 {
+		registry = registries[0]
+	}
+	var transport *ReferenceMediaTransport
+	if input != nil {
+		var err error
+		transport, err = normalizeReferenceMediaTransport(input.MediaTransport)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if capability == "text" {
 		if input == nil || input.Text == nil {
@@ -338,17 +300,47 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 		if text.MaxOutputTokens == 0 {
 			text.MaxOutputTokens = 16384
 		}
-		value := &ModelCapabilityConfig{Version: 1, Text: &text}
+		value := &ModelCapabilityConfig{Version: 1, MediaTransport: transport, Text: &text}
 		if err := validateTextCapabilityConfig(value.Text); err != nil {
 			return nil, err
 		}
+		thinking, err := normalizeTextThinkingConfig(text.Thinking, thinkingWireForProtocol(protocol, registry), text.MaxOutputTokens)
+		if err != nil {
+			return nil, err
+		}
+		value.Text.Thinking = thinking
 		return value, nil
 	}
 	if capability == "image" {
 		if input == nil || input.Image == nil {
 			return nil, BadAuthRequest("请配置图片模型能力参数")
 		}
-		value := &ModelCapabilityConfig{Version: 1, Image: input.Image}
+		image := *input.Image
+		image.Size.Values = slices.Clip(image.Size.Values)
+		if image.Parameters == nil {
+			normalizeLegacyImageResolutionConfig(protocol, &image)
+		}
+		var adapter protocolcontract.Adapter
+		if registry != nil {
+			adapter, _ = registry.Resolve(protocol)
+		}
+		if adapter != nil {
+			metadata := adapter.Metadata()
+			if err := resolveImageCapabilityParameters(&image, metadata.ImageParameters, modelName, metadata.Create); err != nil {
+				return nil, err
+			}
+		} else if err := protocolcontract.ValidateImageParameters(image.Parameters); err != nil {
+			return nil, BadAuthRequest(err.Error())
+		}
+		if image.Parameters != nil {
+			projectImageParameters(&image)
+		} else {
+			image.ResolutionUsesQuality = strings.TrimSpace(protocol) == string(model.ChannelInterfaceGeminiImage)
+			fillMissingImageSizePresets(&image, protocol)
+		}
+		normalizeImageLayeringCapabilityBounds(&image.LayeredGeneration)
+		normalizeImageLayeringCapabilityBounds(&image.LayerDecomposition)
+		value := &ModelCapabilityConfig{Version: 1, MediaTransport: transport, Image: &image}
 		if err := validateImageCapabilityConfig(value.Image); err != nil {
 			return nil, err
 		}
@@ -357,11 +349,187 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 	if input == nil || input.Video == nil {
 		return nil, BadAuthRequest("请配置视频模型能力参数")
 	}
-	value := &ModelCapabilityConfig{Version: 1, Video: applyModelSpecificVideoCapability(input.Video, protocol, modelName)}
+	// 已保存和提交的能力由管理员决定；型号建议只用于构造默认配置。
+	video := input.Video
+	if strings.TrimSpace(protocol) == "autodl-comfyui" {
+		var err error
+		video, err = normalizeAutoDLVideoScreenSpec(video, modelName)
+		if err != nil {
+			return nil, err
+		}
+	}
+	resolvedVideo := *video
+	if resolvedVideo.References.MaxTotalVideoDuration == nil || resolvedVideo.References.MaxTotalAudioDuration == nil {
+		if preset := officialVideoPreset(strings.TrimSpace(protocol), modelName); preset != nil && strings.TrimSpace(protocol) != "manchuang-seedance" {
+			if resolvedVideo.References.MaxTotalVideoDuration == nil {
+				resolvedVideo.References.MaxTotalVideoDuration = preset.References.MaxTotalVideoDuration
+			}
+			if resolvedVideo.References.MaxTotalAudioDuration == nil {
+				resolvedVideo.References.MaxTotalAudioDuration = preset.References.MaxTotalAudioDuration
+			}
+		}
+	}
+	resolvedVideo.ModeLimits = nil
+	resolvedVideo.Draft = nil
+	resolvedVideo.attachmentsOnly = false
+	resolvedVideo.providerID, resolvedVideo.providerModel = protocol, modelName
+	if registry != nil {
+		if adapter, ok := registry.Resolve(protocol); ok {
+			metadata := adapter.Metadata()
+			resolvedVideo.referenceContract = metadata.VideoReferences
+			resolvedVideo.attachmentsOnly = metadata.VideoReferences == nil
+			resolvedVideo.ModeLimits = metadata.VideoModes[modelName]
+			if draft, ok := metadata.VideoDrafts[modelName]; ok {
+				draft.Resolution = videoResolutionNameRequest(&resolvedVideo, draft.Resolution)
+				finalResolutions := make([]string, 0, len(draft.FinalResolutions))
+				for _, resolution := range draft.FinalResolutions {
+					if allowed := videoResolutionNameRequest(&resolvedVideo, resolution); allowed != "" && allowed != draft.Resolution && !slices.Contains(finalResolutions, allowed) {
+						finalResolutions = append(finalResolutions, allowed)
+					}
+				}
+				draft.FinalResolutions = finalResolutions
+				if draft.Resolution != "" && len(finalResolutions) > 0 {
+					resolvedVideo.Draft = &draft
+				}
+			}
+			if err := validateDeclaredVideoProfile(&resolvedVideo, metadata, modelName); err != nil {
+				return nil, err
+			}
+		}
+	}
+	value := &ModelCapabilityConfig{Version: 1, MediaTransport: transport, Video: &resolvedVideo}
 	if err := validateVideoCapabilityConfig(value.Video); err != nil {
 		return nil, err
 	}
 	return value, nil
+}
+
+func normalizeImageLayeringCapabilityBounds(value *ImageLayeringCapabilityConfig) {
+	if value == nil || !value.Supported {
+		return
+	}
+	value.MinLayers = max(3, value.MinLayers)
+	value.MaxLayers = min(6, max(value.MinLayers, value.MaxLayers))
+	value.DefaultLayers = min(value.MaxLayers, max(value.MinLayers, value.DefaultLayers))
+}
+
+func validateDeclaredVideoProfile(video *VideoCapabilityConfig, metadata protocolcontract.Metadata, modelName string) error {
+	if len(metadata.VideoModes) == 0 {
+		return nil
+	}
+	if len(video.ModeLimits) == 0 {
+		return BadAuthRequest("当前插件版本未声明视频型号 " + modelName)
+	}
+	for _, operation := range video.Operations {
+		if _, ok := video.ModeLimits[operation]; !ok {
+			return BadAuthRequest("当前插件版本的该型号不支持生成模式 " + operation)
+		}
+	}
+	allowedRatios := make(map[string]bool)
+	rawAudioAllowed := false
+	for _, mode := range video.ModeLimits {
+		for _, ratio := range mode.Ratios {
+			allowedRatios[ratio] = true
+		}
+		rawAudioAllowed = rawAudioAllowed || mode.InputRoles == nil || containsCapabilityString(mode.InputRoles, "reference_audio")
+	}
+	if !rawAudioAllowed && video.References.MaxAudios > 0 {
+		return BadAuthRequest("当前插件版本的该型号不接受音频文件引用")
+	}
+	for _, ratio := range video.Ratios {
+		if !allowedRatios[ratio] {
+			return BadAuthRequest("当前插件版本的该型号不支持画面比例 " + ratio)
+		}
+	}
+	output, ok := metadata.VideoOutputs[modelName]
+	if !ok {
+		return nil
+	}
+	if output.GenerateAudio != nil && !*output.GenerateAudio && video.GenerateAudio.Supported {
+		return BadAuthRequest("当前插件版本的该型号不提供生成声音开关")
+	}
+	for _, resolution := range video.Resolutions {
+		if !containsCapabilityString(output.Resolutions, resolution) {
+			return BadAuthRequest("当前插件版本的该型号不支持分辨率 " + resolution)
+		}
+	}
+	seconds := video.Duration.Values
+	if video.Duration.Selection == "range" {
+		seconds = []int{video.Duration.Min, video.Duration.Max}
+	}
+	for _, value := range seconds {
+		if value < output.MinSeconds || value > output.MaxSeconds {
+			return BadAuthRequest(fmt.Sprintf("当前插件版本的该型号支持 %d–%d 秒", output.MinSeconds, output.MaxSeconds))
+		}
+	}
+	return nil
+}
+
+// normalizeLegacyImageResolutionConfig projects legacy values only for protocols whose
+// shipped contracts prove that these exact quality values represented resolution tiers.
+// The projection is in-memory; persisted capabilities and historical task inputs are untouched.
+func normalizeLegacyImageResolutionConfig(protocol string, image *ImageCapabilityConfig) {
+	if image == nil || image.Resolution.Supported || !image.Quality.Supported {
+		return
+	}
+	allowed := legacyImageResolutionTiers(protocol)
+	if len(allowed) == 0 {
+		return
+	}
+	values := make([]string, 0, len(image.Quality.Values))
+	for _, value := range image.Quality.Values {
+		value = strings.ToLower(strings.TrimSpace(value))
+		if !allowed[value] {
+			return
+		}
+		values = append(values, value)
+	}
+	defaultValue := strings.ToLower(strings.TrimSpace(image.Quality.Default))
+	if len(values) == 0 || !allowed[defaultValue] || !containsCapabilityString(values, defaultValue) {
+		return
+	}
+	image.Resolution = ImageResolutionConfig{Supported: true, Values: values, Default: defaultValue}
+	image.Quality = ImageQualityConfig{Supported: false, Values: []string{}, Default: "auto"}
+}
+
+func legacyImageResolutionProtocol(protocol string) bool {
+	return len(legacyImageResolutionTiers(protocol)) > 0
+}
+
+func legacyImageResolutionTiers(protocol string) map[string]bool {
+	switch strings.TrimSpace(protocol) {
+	case string(model.ChannelInterfaceGrokImage):
+		return map[string]bool{"1k": true, "2k": true}
+	case "agnes-image":
+		return map[string]bool{"1k": true, "2k": true, "4k": true}
+	case "km-kemei-seedream":
+		return map[string]bool{"1k": true, "1.5k": true, "2k": true}
+	default:
+		return nil
+	}
+}
+
+// normalizeLegacyImageResolutionRequest adapts only old request fields for the same
+// proven protocols. Other plugins retain their own quality semantics.
+func normalizeLegacyImageResolutionRequest(protocol string, capability *ModelCapabilityConfig, config map[string]any) string {
+	if capability == nil || capability.Image == nil || !capability.Image.Resolution.Supported || capability.Image.Quality.Supported {
+		return ""
+	}
+	imageResolutionProtocol := strings.TrimSpace(protocol) == string(model.ChannelInterfaceGrokImage) || strings.TrimSpace(protocol) == "agnes-image" || strings.Contains(strings.TrimSpace(protocol), "seedream")
+	if !imageResolutionProtocol {
+		return ""
+	}
+	legacy := strings.TrimSpace(metadataString(config, "quality"))
+	if !containsCapabilityString(capability.Image.Resolution.Values, legacy) {
+		return ""
+	}
+	if strings.TrimSpace(metadataString(config, "imageResolution")) != "" {
+		delete(config, "quality")
+		return ""
+	}
+	config["imageResolution"] = legacy
+	delete(config, "quality")
+	return legacy
 }
 
 func applyModelSpecificVideoCapability(profile *VideoCapabilityConfig, protocol string, modelName string) *VideoCapabilityConfig {
@@ -379,14 +547,11 @@ func applyModelSpecificVideoCapability(profile *VideoCapabilityConfig, protocol 
 	value.References.MaxVideos = 3
 	value.References.MaxAudios = 3
 	value.References.MaxVideoBytes = 200 * 1024 * 1024
-	value.References.MaxVideoDuration = 15
 	value.References.MaxAudioBytes = 15 * 1024 * 1024
-	value.References.MaxAudioDuration = 15
 	if flash {
 		value.References.MaxImages = 5
 		value.References.MaxVideos = 0
 		value.References.MaxVideoBytes = 0
-		value.References.MaxVideoDuration = 0
 	}
 	value.Duration = VideoDurationConfig{Selection: "range", Min: 4, Max: 12, Step: 1, Default: 5}
 	value.Ratios = []string{"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
@@ -442,6 +607,14 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 		if image.Size.Parameter != "none" {
 			spec.Options["size"] = imageSizeOptionConstraint(image.Size)
 			spec.ImageSize = capabilityImageSizeFromConfig(image.Size)
+			if image.Parameters != nil && !image.Resolution.Supported {
+				size := image.Size
+				size.Presets = activeImageSizePresets(image)
+				spec.ImageSize = capabilityImageSizeFromConfig(size)
+			}
+		}
+		if image.Resolution.Supported {
+			spec.Options["imageResolution"] = anyValues(image.Resolution.Values)
 		}
 		if image.Quality.Supported {
 			spec.Options["quality"] = anyValues(image.Quality.Values)
@@ -452,6 +625,16 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 			spec.Options["transparentBackground"] = boolValues(false)
 		}
 		spec.Options["count"] = numericRange(1, float64(image.MaxOutputs), 1)
+		if image.LayeredGeneration.Supported {
+			spec.Operations = append(spec.Operations, "image", ImageOperationLayeredGeneration)
+		}
+		if image.Parameters != nil {
+			spec.Options = imageParameterConstraints(image.Parameters)
+			spec.ImageParameters = publicImageParameters(image.Parameters)
+		}
+		if image.LayeredGeneration.Supported {
+			spec.Options[ImageOptionLayerCount] = numericRange(float64(image.LayeredGeneration.MinLayers), float64(image.LayeredGeneration.MaxLayers), 1)
+		}
 	case "video":
 		if config.Video == nil {
 			return spec, BadAuthRequest("渠道视频模型尚未配置能力参数")
@@ -461,18 +644,28 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 		addInputConstraint(spec.Inputs, "image", video.References.MinImages, video.References.MaxImages)
 		addInputConstraint(spec.Inputs, "video", 0, video.References.MaxVideos)
 		addInputConstraint(spec.Inputs, "audio", 0, video.References.MaxAudios)
-		if video.Duration.Selection == "enum" {
-			values := make([]any, 0, len(video.Duration.Values))
-			for _, value := range video.Duration.Values {
-				values = append(values, value)
-			}
-			spec.Options["videoSeconds"] = OptionConstraint{Values: values}
-		} else {
-			spec.Options["videoSeconds"] = numericRange(float64(video.Duration.Min), float64(video.Duration.Max), float64(video.Duration.Step))
+		if len(video.Ratios) > 0 {
+			spec.Options["size"] = anyValues(video.Ratios)
 		}
-		spec.Options["size"] = anyValues(video.Ratios)
 		if len(video.Resolutions) > 0 {
 			spec.Options["vquality"] = anyValues(video.Resolutions)
+		}
+		if video.Processing != nil {
+			// 处理类模型的 videoSeconds 是服务端测得的源时长，fpsBand 只用于价格档选择。
+			spec.Options["videoSeconds"] = numericRange(1, float64(videoProcessingMaxSourceSeconds(video)), 1)
+			if video.DefaultOperation != VideoProcessingOperationDepth {
+				spec.Options["fpsBand"] = anyValues(videoProcessingFPSBands)
+			}
+		} else if videoDurationSupported(video) {
+			if video.Duration.Selection == "enum" {
+				values := make([]any, 0, len(video.Duration.Values))
+				for _, value := range video.Duration.Values {
+					values = append(values, value)
+				}
+				spec.Options["videoSeconds"] = OptionConstraint{Values: values}
+			} else {
+				spec.Options["videoSeconds"] = numericRange(float64(video.Duration.Min), float64(video.Duration.Max), float64(video.Duration.Step))
+			}
 		}
 		if video.GenerateAudio.Supported {
 			spec.Options["videoGenerateAudio"] = boolValues(true)
@@ -527,7 +720,7 @@ func capabilityImageSizeFromConfig(size ImageSizeConfig) *CapabilityImageSize {
 		tier := strings.ToLower(strings.TrimSpace(preset.Tier))
 		ratio := strings.TrimSpace(preset.Ratio)
 		value := strings.TrimSpace(preset.Size)
-		if tier == "" || ratio == "" || value == "" {
+		if ratio == "" || value == "" {
 			continue
 		}
 		result.Presets = append(result.Presets, CapabilityImageSizePreset{
@@ -542,537 +735,4 @@ func addInputConstraint(inputs map[string]InputConstraint, name string, min int,
 		return
 	}
 	inputs[name] = InputConstraint{Min: min, Max: max}
-}
-
-func validateTextCapabilityConfig(value *TextCapabilityConfig) error {
-	if value.ContextWindowTokens < 4096 || value.ContextWindowTokens > 10000000 {
-		return BadAuthRequest("文本模型上下文窗口必须在 4096-10000000 Token 之间")
-	}
-	if value.MaxOutputTokens < 256 || value.MaxOutputTokens > 1000000 || value.MaxOutputTokens >= value.ContextWindowTokens {
-		return BadAuthRequest("文本模型最大输出 Token 必须小于上下文窗口且在 256-1000000 之间")
-	}
-	if value.References.PromptMaxChars < 1 || value.References.PromptMaxChars > 1000000 {
-		return BadAuthRequest("提示词最大字符数必须在 1-1000000 之间")
-	}
-	for name, number := range map[string]int{"最大图片引用数": value.References.MaxImages, "最大视频引用数": value.References.MaxVideos} {
-		if number < 0 || number > 100 {
-			return BadAuthRequest(name + "必须在 0-100 之间")
-		}
-	}
-	if value.References.MaxImageBytes < 0 || value.References.MaxVideoBytes < 0 {
-		return BadAuthRequest("引用素材大小限制不能小于 0")
-	}
-	return nil
-}
-
-func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
-	if value.References.PromptMaxChars < 1 || value.References.PromptMaxChars > 1000000 {
-		return BadAuthRequest("提示词最大字符数必须在 1-1000000 之间")
-	}
-	if value.References.MaxImages < 0 || value.References.MaxImages > 100 || value.References.MaxImageBytes < 0 {
-		return BadAuthRequest("图片引用限制无效")
-	}
-	if value.MaxOutputs < 1 || value.MaxOutputs > 100 {
-		return BadAuthRequest("单次图片数量必须在 1-100 之间")
-	}
-	switch value.Size.Parameter {
-	case "none":
-		value.Size.Values = []string{}
-		value.Size.Presets = nil
-		value.Size.Default = "auto"
-		value.Size.AllowCustom = false
-	case "size", "aspect_ratio":
-		if strings.TrimSpace(value.Size.Default) == "" {
-			return BadAuthRequest("请配置默认图片尺寸或比例")
-		}
-		if !value.Size.AllowCustom && !containsCapabilityString(value.Size.Values, value.Size.Default) {
-			return BadAuthRequest("默认图片尺寸必须属于支持值")
-		}
-	default:
-		return BadAuthRequest("尺寸参数仅支持不发送、size 或 aspect_ratio")
-	}
-	seenPresets := make(map[string]bool)
-	for _, preset := range value.Size.Presets {
-		if preset.Tier != "1k" && preset.Tier != "2k" && preset.Tier != "4k" {
-			return BadAuthRequest("图片分辨率档位仅支持 1K、2K、4K")
-		}
-		parts := strings.Split(preset.Ratio, ":")
-		if len(parts) != 2 {
-			return BadAuthRequest("图片预设比例格式无效")
-		}
-		w, ew := strconv.Atoi(parts[0])
-		h, eh := strconv.Atoi(parts[1])
-		if ew != nil || eh != nil || w <= 0 || h <= 0 || w > 100000 || h > 100000 || max(w, h) > min(w, h)*3 {
-			return BadAuthRequest("图片预设比例无效")
-		}
-		if preset.Width <= 0 || preset.Height <= 0 || max(preset.Width, preset.Height) > 3840 || max(preset.Width, preset.Height) > min(preset.Width, preset.Height)*3 || preset.Width*preset.Height < 655360 || preset.Width*preset.Height > 8294400 || preset.Size != fmt.Sprintf("%dx%d", preset.Width, preset.Height) {
-			return BadAuthRequest("图片预设像素尺寸无效")
-		}
-		// 容许像素取整误差，但不能将横屏尺寸标记成竖屏或其他比例。
-		difference := preset.Width*h - preset.Height*w
-		if difference < 0 {
-			difference = -difference
-		}
-		if difference*1000 > preset.Height*w*25 {
-			return BadAuthRequest("图片预设像素尺寸与宽高比不一致")
-		}
-		a, b := w, h
-		for b != 0 {
-			a, b = b, a%b
-		}
-		key := fmt.Sprintf("%s:%d:%d", preset.Tier, w/a, h/a)
-		if seenPresets[key] {
-			return BadAuthRequest("图片尺寸预设重复")
-		}
-		seenPresets[key] = true
-		requestValue := preset.Size
-		if value.Size.Parameter == "aspect_ratio" {
-			requestValue = preset.Ratio
-		}
-		if !containsCapabilityString(value.Size.Values, requestValue) {
-			return BadAuthRequest("图片预设必须包含在尺寸支持值中")
-		}
-	}
-	if value.Quality.Supported {
-		if len(value.Quality.Values) == 0 || strings.TrimSpace(value.Quality.Default) == "" || !containsCapabilityString(value.Quality.Values, value.Quality.Default) {
-			return BadAuthRequest("请配置图片质量支持值和默认值")
-		}
-	} else {
-		value.Quality.Values = []string{}
-		value.Quality.Default = "auto"
-	}
-	if err := validateImagePresetSelection(value, value.Quality.Default, value.Size.Default); err != nil {
-		return BadAuthRequest("默认图片分辨率与宽高比不在已配置的组合中")
-	}
-	if !value.TransparentBackground.Supported {
-		value.TransparentBackground.Default = false
-	}
-	return nil
-}
-
-func validateVideoCapabilityConfig(value *VideoCapabilityConfig) error {
-	if value.References.PromptMaxChars < 1 || value.References.PromptMaxChars > 1000000 {
-		return BadAuthRequest("提示词最大字符数必须在 1-1000000 之间")
-	}
-	for name, number := range map[string]int{"最少图片引用数": value.References.MinImages, "最大图片引用数": value.References.MaxImages, "最大视频引用数": value.References.MaxVideos, "最大音频引用数": value.References.MaxAudios} {
-		if number < 0 || number > 100 {
-			return BadAuthRequest(name + "必须在 0-100 之间")
-		}
-	}
-	if value.References.MinImages > value.References.MaxImages {
-		return BadAuthRequest("最少图片引用数不能超过最大图片引用数")
-	}
-	if value.References.MaxImageBytes < 0 || value.References.MaxVideoBytes < 0 || value.References.MaxAudioBytes < 0 || value.References.MaxVideoDuration < 0 || value.References.MaxAudioDuration < 0 {
-		return BadAuthRequest("引用素材限制不能小于 0")
-	}
-	if err := validateVideoDuration(value.Duration); err != nil {
-		return err
-	}
-	if len(value.Ratios) == 0 {
-		if strings.TrimSpace(value.DefaultRatio) != "" {
-			return BadAuthRequest("未配置画面比例时不能设置默认比例")
-		}
-	} else if strings.TrimSpace(value.DefaultRatio) == "" || !containsCapabilityString(value.Ratios, value.DefaultRatio) {
-		return BadAuthRequest("默认画面比例必须属于支持值")
-	}
-	if len(value.Resolutions) == 0 {
-		if strings.TrimSpace(value.DefaultResolution) != "" {
-			return BadAuthRequest("未配置输出分辨率时不能设置默认分辨率")
-		}
-	} else if strings.TrimSpace(value.DefaultResolution) == "" || !containsCapabilityString(value.Resolutions, value.DefaultResolution) {
-		return BadAuthRequest("默认输出分辨率必须属于支持值")
-	}
-	if len(value.Operations) == 0 || strings.TrimSpace(value.DefaultOperation) == "" || !containsCapabilityString(value.Operations, value.DefaultOperation) {
-		return BadAuthRequest("请至少配置一个生成模式，并选择默认模式")
-	}
-	return nil
-}
-
-func validateVideoDuration(value VideoDurationConfig) error {
-	switch value.Selection {
-	case "range":
-		if value.Min < 1 || value.Max < value.Min || value.Max > 3600 || value.Step < 1 || value.Default < value.Min || value.Default > value.Max || (value.Default-value.Min)%value.Step != 0 {
-			return BadAuthRequest("视频时长范围或默认值无效")
-		}
-	case "enum":
-		if len(value.Values) == 0 || len(value.Values) > 100 {
-			return BadAuthRequest("视频固定时长至少需要一个选项")
-		}
-		values := append([]int(nil), value.Values...)
-		sort.Ints(values)
-		for index, item := range values {
-			if item < 1 || item > 3600 || (index > 0 && values[index-1] == item) {
-				return BadAuthRequest("视频固定时长选项无效或重复")
-			}
-		}
-		if !containsInt(values, value.Default) {
-			return BadAuthRequest("视频默认时长必须属于固定时长选项")
-		}
-	default:
-		return BadAuthRequest("视频时长选择方式仅支持范围或固定值")
-	}
-	return nil
-}
-
-func (s *Service) ValidateTaskCapability(input map[string]any) error {
-	encoded, err := json.Marshal(input)
-	if err != nil {
-		return BadAuthRequest("任务输入格式无效")
-	}
-	var taskInput canvasGenerationInput
-	if err := json.Unmarshal(encoded, &taskInput); err != nil || (taskInput.Mode != "image" && taskInput.Mode != "video" && taskInput.Mode != "audio") {
-		return nil
-	}
-	if isWorkflowProviderInterface(taskInput.Config.InterfaceType) {
-		if err := validateWorkflowProviderPromptLength(taskInput); err != nil {
-			return err
-		}
-		return validateWorkflowProviderConfig(taskInput.Mode, taskInput.Config)
-	}
-	// 普通音频模型沿用主线的能力校验路径；当前专用能力表只覆盖图片和视频。
-	if taskInput.Mode == "audio" {
-		return nil
-	}
-	channelID := strings.TrimSpace(taskInput.Config.ChannelID)
-	if channelID == "" {
-		channelID = systemChannelIDFromBaseURL(taskInput.Config.BaseURL)
-	}
-	if channelID == "" {
-		if taskInput.Mode == "image" {
-			profile := DefaultImageCapabilityConfig(taskInput.Config.InterfaceType, taskInput.Config.Model)
-			if taskInput.Config.CapabilityConfig != nil && taskInput.Config.CapabilityConfig.Image != nil {
-				profile = taskInput.Config.CapabilityConfig.Image
-			}
-			return validateImageTask(profile, taskInput)
-		}
-		profile := taskInput.Config.CapabilityConfig
-		if profile == nil || profile.Video == nil {
-			if taskInput.Config.InterfaceType != string(model.ChannelInterfaceAgnesVideo) {
-				return nil
-			}
-			profile = DefaultModelCapabilityConfigForModel(taskInput.Config.InterfaceType, taskInput.Config.Model)
-		}
-		normalized, normalizeErr := NormalizeModelCapabilityConfigForModel("video", taskInput.Config.InterfaceType, taskInput.Config.Model, profile)
-		if normalizeErr != nil || normalized == nil || normalized.Video == nil {
-			return BadAuthRequest("当前视频模型能力参数无效")
-		}
-		return validateVideoTask(normalized.Video, taskInput)
-	}
-	item, err := s.repo.ChannelModelByKey(channelID, providerChannelModelKey(taskInput.Config))
-	if err != nil {
-		return BadAuthRequest("当前系统渠道模型未配置或已停用")
-	}
-	profile, err := DecodeModelCapabilityConfig(item.CapabilityConfigJSON)
-	if taskInput.Mode == "image" {
-		if err != nil {
-			return BadAuthRequest("当前图片模型能力参数无效")
-		}
-		imageProfile := DefaultImageCapabilityConfig(string(item.Protocol), firstNonEmpty(item.ProviderModelKey, item.ModelKey))
-		if profile != nil && profile.Image != nil {
-			imageProfile = profile.Image
-		}
-		return validateImageTask(applyModelSpecificImageCapability(imageProfile, string(item.Protocol), firstNonEmpty(item.ProviderModelKey, item.ModelKey), taskInput.Config.APIFormat), taskInput)
-	}
-	if err != nil || profile == nil || profile.Video == nil {
-		return BadAuthRequest("当前视频模型尚未配置能力参数")
-	}
-	normalized, normalizeErr := NormalizeModelCapabilityConfigForModel("video", string(item.Protocol), firstNonEmpty(item.ProviderModelKey, item.ModelKey), profile)
-	if normalizeErr != nil || normalized == nil || normalized.Video == nil {
-		return BadAuthRequest("当前视频模型能力参数无效")
-	}
-	applyFixedVideoResolution(&taskInput, normalized.Video)
-	if config, ok := input["config"].(map[string]any); ok {
-		config["vquality"] = taskInput.Config.VQuality
-	}
-	return validateVideoTask(normalized.Video, taskInput)
-}
-
-// applyModelSpecificImageCapability is retained as a narrow normalization hook
-// for provider-specific image validation. The stored capability profile is
-// already normalized when the channel model is saved, so no second override is
-// needed here.
-func applyModelSpecificImageCapability(profile *ImageCapabilityConfig, _ string, _ string, _ string) *ImageCapabilityConfig {
-	return profile
-}
-
-// applyFixedVideoResolution 让单档位 SKU 的预扣、恢复和上游请求保持同一分辨率。
-func applyFixedVideoResolution(input *canvasGenerationInput, profile *VideoCapabilityConfig) {
-	if input == nil || profile == nil || len(profile.Resolutions) != 1 {
-		return
-	}
-	if resolution := videoResolutionNameRequest(profile, profile.Resolutions[0]); resolution != "" {
-		input.Config.VQuality = resolution
-	}
-}
-
-func validateVideoTask(profile *VideoCapabilityConfig, input canvasGenerationInput) error {
-	if profile == nil {
-		return BadAuthRequest("当前视频模型能力参数无效")
-	}
-	if err := validateModelPromptLength("视频", input.Prompt, profile.References.PromptMaxChars); err != nil {
-		return err
-	}
-	if len(input.ReferenceImages) > profile.References.MaxImages || len(input.ReferenceVideos) > profile.References.MaxVideos || len(input.ReferenceAudios) > profile.References.MaxAudios {
-		return BadAuthRequest("参考素材数量超过当前模型限制")
-	}
-	if model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(input.Config.InterfaceType)) && len(input.ReferenceAudios) > 0 && len(input.ReferenceImages) == 0 && len(input.ReferenceVideos) == 0 {
-		return BadAuthRequest("火山方舟全模态参考不支持纯音频或文本+音频，请同时添加参考图片或参考视频")
-	}
-	if len(input.ReferenceImages) < profile.References.MinImages {
-		return BadAuthRequest(fmt.Sprintf("当前视频模型至少需要 %d 张参考图", profile.References.MinImages))
-	}
-	for _, media := range input.ReferenceImages {
-		if profile.References.MaxImageBytes > 0 && media.Bytes > profile.References.MaxImageBytes {
-			return BadAuthRequest("参考图片文件超过当前模型大小限制")
-		}
-	}
-	for _, media := range input.ReferenceVideos {
-		if profile.References.MaxVideoBytes > 0 && media.Bytes > profile.References.MaxVideoBytes {
-			return BadAuthRequest("参考视频文件超过当前模型大小限制")
-		}
-		if profile.References.MaxVideoDuration > 0 && media.DurationMs > int64(profile.References.MaxVideoDuration)*1000 {
-			return BadAuthRequest("参考视频时长超过当前模型限制")
-		}
-	}
-	for _, media := range input.ReferenceAudios {
-		if profile.References.MaxAudioBytes > 0 && media.Bytes > profile.References.MaxAudioBytes {
-			return BadAuthRequest("参考音频文件超过当前模型大小限制")
-		}
-		if profile.References.MaxAudioDuration > 0 && media.DurationMs > int64(profile.References.MaxAudioDuration)*1000 {
-			return BadAuthRequest("参考音频时长超过当前模型限制")
-		}
-	}
-	seconds, err := strconv.Atoi(strings.TrimSpace(input.Config.VideoSeconds))
-	if err != nil || !videoDurationAllowed(profile.Duration, seconds) {
-		return BadAuthRequest("视频时长不在当前模型支持范围内")
-	}
-	if input.Config.Size != "" && !videoRatioAllowed(profile.Ratios, input.Config.Size) {
-		return BadAuthRequest("画面比例不在当前模型支持范围内")
-	}
-	if len(profile.Resolutions) > 0 && !isAutomaticVideoResolution(input.Config.VQuality) && videoResolutionNameRequest(profile, input.Config.VQuality) == "" {
-		return BadAuthRequest("输出分辨率不在当前模型支持范围内")
-	}
-	operation := metadataString(input.Metadata, "videoEditOperation")
-	if operation == "" {
-		if len(input.ReferenceImages) > 0 {
-			operation = "image_to_video"
-		} else {
-			operation = profile.DefaultOperation
-		}
-	}
-	if !containsCapabilityString(profile.Operations, operation) {
-		return BadAuthRequest("当前视频模型不支持该生成模式")
-	}
-	return nil
-}
-
-func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInput) error {
-	if profile == nil {
-		return nil
-	}
-	modelName := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(input.Config.Model)), "models/")
-	if input.Config.InterfaceType == string(model.ChannelInterfaceGrokImage) && modelName == "grok-imagine-image-quality" {
-		const maxPromptBytes = 8000
-		promptBytes := len(withSystemPrompt(input.Config, input.Prompt))
-		if promptBytes > maxPromptBytes {
-			return BadAuthRequest(fmt.Sprintf("Grok 图片完整提示词为 %d UTF-8 字节，超过上游 %d 字节限制。系统不会自动删改；请精简当前输入、连线文本、角色卡、画风或模板内容后重试", promptBytes, maxPromptBytes))
-		}
-	}
-	if len(input.ReferenceImages) > profile.References.MaxImages {
-		return BadAuthRequest(fmt.Sprintf("当前图片模型最多支持 %d 张参考图", profile.References.MaxImages))
-	}
-	for _, media := range input.ReferenceImages {
-		if profile.References.MaxImageBytes > 0 && media.Bytes > profile.References.MaxImageBytes {
-			return BadAuthRequest("参考图片文件超过当前模型大小限制")
-		}
-	}
-	if input.Mask != nil && !profile.References.MaskSupported {
-		return BadAuthRequest("当前图片模型不支持蒙版编辑")
-	}
-	if profile.Size.Parameter != "none" && !profile.Size.AllowCustom && strings.TrimSpace(input.Config.Size) != "" && !containsCapabilityString(profile.Size.Values, input.Config.Size) {
-		return BadAuthRequest("图片尺寸不在当前模型支持范围内")
-	}
-	if profile.Size.Parameter == "size" && profile.Size.AllowCustom && strings.HasPrefix(modelName, "gpt-image-2") && !containsCapabilityString(profile.Size.Values, input.Config.Size) {
-		if err := validateGPTImage2CustomSize(input.Config.Size); err != nil {
-			return BadAuthRequest(err.Error())
-		}
-	}
-	quality := strings.TrimSpace(input.Config.Quality)
-	if profile.Quality.Supported && quality != "" && !strings.EqualFold(quality, "auto") && !strings.EqualFold(quality, "any") && !containsCapabilityString(profile.Quality.Values, quality) {
-		return BadAuthRequest("图片质量不在当前模型支持范围内")
-	}
-	if err := validateImagePresetSelection(profile, qualityForImageValidation(quality, profile.Quality.Default), firstNonEmpty(input.Config.Size, profile.Size.Default)); err != nil {
-		return err
-	}
-	count, err := strconv.Atoi(strings.TrimSpace(input.Config.Count))
-	if err == nil && count > profile.MaxOutputs {
-		return BadAuthRequest(fmt.Sprintf("当前图片模型单次最多生成 %d 张", profile.MaxOutputs))
-	}
-	return nil
-}
-
-func qualityForImageValidation(quality string, fallback string) string {
-	if strings.EqualFold(quality, "auto") || strings.EqualFold(quality, "any") {
-		return fallback
-	}
-	return firstNonEmpty(quality, fallback)
-}
-
-func validateImagePresetSelection(profile *ImageCapabilityConfig, quality, ratio string) error {
-	if profile.Size.Parameter != "aspect_ratio" || profile.Size.AllowCustom || len(profile.Size.Presets) == 0 || ratio == "auto" {
-		return nil
-	}
-	tier := imageResolutionTier(quality)
-	if tier == "" {
-		return nil
-	}
-	for _, preset := range profile.Size.Presets {
-		if preset.Tier == tier && preset.Ratio == ratio {
-			return nil
-		}
-	}
-	return BadAuthRequest("当前分辨率不支持所选图片宽高比")
-}
-
-func imageResolutionTier(quality string) string {
-	switch strings.ToLower(strings.TrimSpace(quality)) {
-	case "1k", "low":
-		return "1k"
-	case "2k", "medium":
-		return "2k"
-	case "4k", "high":
-		return "4k"
-	default:
-		return ""
-	}
-}
-
-func validateWorkflowProviderPromptLength(input canvasGenerationInput) error {
-	profile := input.Config.CapabilityConfig
-	if input.Mode != "video" || profile == nil || profile.Video == nil {
-		return nil
-	}
-	return validateModelPromptLength("视频", input.Prompt, profile.Video.References.PromptMaxChars)
-}
-
-func validateModelPromptLength(label string, prompt string, maxChars int) error {
-	if maxChars <= 0 {
-		return nil
-	}
-	actualChars := utf8.RuneCountInString(prompt)
-	if actualChars <= maxChars {
-		return nil
-	}
-	return BadAuthRequest(fmt.Sprintf("当前%s模型提示词最多 %d 个字符，完整提示词为 %d 个字符。系统不会自动截断，请精简当前输入、连线内容或技能上下文后重试", label, maxChars, actualChars))
-}
-
-func validateGPTImage2CustomSize(value string) error {
-	value = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(value, "×", "x")))
-	if value == "" || value == "auto" {
-		return nil
-	}
-	parts := strings.Split(value, "x")
-	if len(parts) != 2 {
-		return errors.New("自定义图片尺寸请使用宽x高，例如 3840x1920")
-	}
-	width, widthErr := strconv.Atoi(parts[0])
-	height, heightErr := strconv.Atoi(parts[1])
-	if widthErr != nil || heightErr != nil || width <= 0 || height <= 0 {
-		return errors.New("图片尺寸必须是正整数")
-	}
-	if width%16 != 0 || height%16 != 0 {
-		return errors.New("图片尺寸宽高必须是 16 的倍数")
-	}
-	if max(width, height) > 3840 {
-		return errors.New("图片尺寸最长边不能超过 3840px")
-	}
-	if max(width, height) > min(width, height)*3 {
-		return errors.New("图片宽高比不能超过 3:1")
-	}
-	pixels := int64(width) * int64(height)
-	if pixels < 655360 || pixels > 8294400 {
-		return errors.New("图片总像素需在 655360 到 8294400 之间")
-	}
-	return nil
-}
-
-func videoDurationAllowed(value VideoDurationConfig, seconds int) bool {
-	if value.Selection == "enum" {
-		return containsInt(value.Values, seconds)
-	}
-	return seconds >= value.Min && seconds <= value.Max && value.Step > 0 && (seconds-value.Min)%value.Step == 0
-}
-
-func videoRatioAllowed(options []string, value string) bool {
-	value = strings.TrimSpace(strings.ToLower(strings.ReplaceAll(value, "×", "x")))
-	if containsCapabilityString(options, value) {
-		return true
-	}
-	parts := strings.Split(value, "x")
-	if len(parts) != 2 {
-		return false
-	}
-	width, widthErr := strconv.ParseFloat(parts[0], 64)
-	height, heightErr := strconv.ParseFloat(parts[1], 64)
-	if widthErr != nil || heightErr != nil || width <= 0 || height <= 0 {
-		return false
-	}
-	actual := width / height
-	for _, option := range options {
-		candidate := ratioValue(option)
-		if candidate > 0 && absFloat(candidate-actual)/candidate < 0.01 {
-			return true
-		}
-	}
-	return false
-}
-
-func ratioValue(value string) float64 {
-	parts := strings.Split(strings.TrimSpace(value), ":")
-	if len(parts) != 2 {
-		return 0
-	}
-	width, widthErr := strconv.ParseFloat(parts[0], 64)
-	height, heightErr := strconv.ParseFloat(parts[1], 64)
-	if widthErr != nil || heightErr != nil || width <= 0 || height <= 0 {
-		return 0
-	}
-	return width / height
-}
-
-func normalizeResolution(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	value = strings.TrimSuffix(value, "p")
-	if value == "2k" {
-		return "1440p"
-	}
-	if value == "4k" {
-		return "2160p"
-	}
-	return value + "p"
-}
-
-func containsCapabilityString(values []string, target string) bool {
-	for _, value := range values {
-		if strings.EqualFold(strings.TrimSpace(value), strings.TrimSpace(target)) {
-			return true
-		}
-	}
-	return false
-}
-
-func containsInt(values []int, target int) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
-}
-
-func absFloat(value float64) float64 {
-	if value < 0 {
-		return -value
-	}
-	return value
 }

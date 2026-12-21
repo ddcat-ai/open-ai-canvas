@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/platform"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/platform"
 )
 
 const newAPIChannel2TaskSyncMaxAge = 5 * time.Minute
@@ -34,29 +34,25 @@ func (s *Service) taskWorker() *taskWorkerCoordinator {
 	return newTaskWorkerCoordinator(s)
 }
 
+// wakeTaskDispatcher lets newly persisted work enter execution immediately;
+// the periodic scan remains the cross-process and missed-notification recovery path.
+func (s *Service) wakeTaskDispatcher() {
+	if s == nil || s.taskDispatcherWake == nil {
+		return
+	}
+	select {
+	case s.taskDispatcherWake <- struct{}{}:
+	default:
+	}
+}
+
 func (w *taskWorkerCoordinator) start(ctx context.Context) {
 	s := w.service
 	s.startTextReplayCleanup(ctx)
+	s.startCanvasMutationReceiptCleanup(ctx)
+	s.startSiteTrafficCleanup(ctx)
 	s.startProviderCancellationReconciliation(ctx)
 	s.startBillingReviewAudit(ctx)
-	s.startAgentMemoryCompactScheduler()
-	s.runWorkerLoop(func(ctx context.Context) {
-		ticker := time.NewTicker(2 * time.Second)
-		defer ticker.Stop()
-		for {
-			if ctx.Err() != nil {
-				return
-			}
-			if !s.IsDraining() {
-				s.advanceCloudAgents()
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	})
 	s.runWorkerLoop(func(ctx context.Context) {
 		slots := make(chan struct{}, maxChannelConcurrencyLimit)
 		dispatch := func() {
@@ -90,10 +86,15 @@ func (w *taskWorkerCoordinator) start(ctx context.Context) {
 				}
 				slots <- struct{}{}
 				started := s.runWorkerTask(func() {
-					defer func() { <-slots; globalSlot.Release() }()
+					defer func() {
+						<-slots
+						globalSlot.Release()
+						s.wakeTaskDispatcher()
+					}()
 					if err := w.processClaimedTask(task, globalSlot); err != nil {
 						_ = s.log(task.UserID, task.ID, "error", "后台任务处理失败", err.Error())
 					}
+					s.wakeDramaAfterTask(task.ID, task.InputJSON)
 				})
 				if !started {
 					<-slots
@@ -111,6 +112,8 @@ func (w *taskWorkerCoordinator) start(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
+			case <-s.taskDispatcherWake:
+				dispatch()
 			case <-ticker.C:
 				dispatch()
 			}
@@ -168,7 +171,10 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		}
 	}()
 	defer close(leaseDone)
-	_ = s.log(task.UserID, task.ID, "info", "后端任务开始处理", "")
+	// 回查已提交的上游任务（分离式回查每 15 秒领取一次）不再重复记“开始处理”，避免淹没任务日志。
+	if task.ProviderRequestID == "" || task.PollStage != "poll" {
+		_ = s.log(task.UserID, task.ID, "info", "后端任务开始处理", "")
+	}
 	s.registerActiveTask(task.ID, cancel)
 	defer s.unregisterActiveTask(task.ID)
 	// 取消请求可能在任务领取和注册 worker context 之间到达；再次读取终态
@@ -190,14 +196,77 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		return s.finishTaskMediaRecovery(task, result, recoveryErr)
 	}
 
+	// Creation and manual retry admission can precede execution by a long time.
+	// Re-read the feature policy before preparing or dispatching a model route.
+	decryptedInput, err := s.decryptTaskInputJSON(task.InputJSON)
+	if err != nil {
+		return err
+	}
+	var admissionInput map[string]any
+	if err := json.Unmarshal([]byte(decryptedInput), &admissionInput); err != nil {
+		return err
+	}
+	if task.ProviderRequestID == "" && task.PollStage != "accepted" && task.PollStage != "poll" {
+		if teamID, ok := model.TeamIDFromContentKey(task.UserID); ok {
+			if err := s.authorizeQueuedTeamTask(task, teamID); err != nil {
+				return terminal.markPreparationFailure(task, "团队授权不可用", err, task.Attempts > 1, "团队授权已失效")
+			}
+		}
+		if featureErr := s.requireTaskGenerationFeatures(task.UserID, task.ProjectID, task.Type, task.Operation, task.WorkbenchKind, admissionInput); featureErr != nil {
+			attempts, readErr := s.repo.RouteAttempts(task.ID, task.RouteRun)
+			if readErr != nil {
+				return readErr
+			}
+			submitted := false
+			for _, attempt := range attempts {
+				if attempt.DispatchState == "accepted" || attempt.DispatchState == "submission_unknown" {
+					submitted = true
+				}
+			}
+			// Submitted work keeps its original polling and result-persistence path.
+			if !submitted {
+				uncertain := s.taskBilling().BillingFailureRequiresReview(task.BillingOrderID, task.ID, featureErr)
+				if len(attempts) == 0 && task.RouteRun <= 1 && task.Attempts > 1 {
+					uncertain = true
+				}
+				return terminal.markPreparationFailure(task, "功能暂未开放", featureErr, uncertain, "功能已关闭，上游请求未发出")
+			}
+		}
+	}
+	if err := s.requireCustomChannelsForTaskInput(admissionInput); err != nil {
+		// A reclaimed task may already have submitted upstream. Keep the existing
+		// review path for that evidence; only an unsent reservation is refundable.
+		attempts, readErr := s.repo.RouteAttempts(task.ID, task.RouteRun)
+		uncertain := readErr != nil || task.ProviderRequestID != "" || s.taskBilling().BillingFailureRequiresReview(task.BillingOrderID, task.ID, err)
+		for _, attempt := range attempts {
+			if attempt.DispatchState == "accepted" || attempt.DispatchState == "submission_unknown" {
+				uncertain = true
+			}
+		}
+		// Legacy tasks without an explicit new retry run retain their conservative
+		// submission handling, as in createDirectTaskAttempt.
+		if len(attempts) == 0 && task.RouteRun <= 1 && task.Attempts > 1 {
+			uncertain = true
+		}
+		return terminal.markPreparationFailure(task, "渠道不可用", errors.Join(err, readErr), uncertain, "自定义渠道已关闭，上游请求未发出")
+	}
+
 	s.markAgentMemoryCompactRunning(*task)
+	// 回查已提交的上游任务：领取时保留了上一轮的上游阶段与进度，这里不重置为“作品创作中”。
+	resumedStage, resumedProgress := "", task.Progress
+	if task.ProviderRequestID != "" {
+		resumedStage = strings.TrimSpace(task.Stage)
+	}
 	task.Stage = "调用生成模型"
 	task.Progress = 35
 	if taskUsesUpstreamReportedProgress(task.Type) {
 		// 图片/视频百分比只能来自供应商状态响应。连接和提交阶段只展示文案，
 		// 不能再用统一的 35% 冒充真实生成进度。
-		task.Stage = "正在连接上游"
+		task.Stage = "作品创作中"
 		task.Progress = 0
+	}
+	if resumedStage != "" {
+		task.Stage, task.Progress = resumedStage, resumedProgress
 	}
 	if err := s.repo.UpdateTaskProgressForLease(task.ID, task.LeaseOwner, task.Stage, task.Progress); err != nil {
 		return fmt.Errorf("更新任务进度失败，任务暂未调用上游：%w", err)
@@ -207,7 +276,11 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		return terminal.markPreparationFailure(task, "路由准备失败", err, isRouteDispatchUncertain(err), "路由准备失败，上游请求未发出")
 	}
 	if err := s.taskBilling().MarkBillingRunning(task.BillingOrderID); err != nil {
-		return terminal.markPreparationFailure(task, "计费准备失败", err, false, "计费准备失败，上游请求未发出")
+		uncertain := task.ProviderRequestID != "" || s.taskBilling().BillingFailureRequiresReview(task.BillingOrderID, task.ID, err)
+		if routeAttempt != nil && (routeAttempt.DispatchState == "accepted" || routeAttempt.DispatchState == "submission_unknown") {
+			uncertain = true
+		}
+		return terminal.markPreparationFailure(task, "计费准备失败", err, uncertain, "计费准备失败，上游请求未发出")
 	}
 	routeResult, stateErr := s.routeExecutor().execute(ctx, task, routeAttempt)
 	if stateErr != nil {
@@ -224,6 +297,7 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		return readErr
 	}
 	task.MediaRecoveryJSON, task.MediaStage = latestMedia.MediaRecoveryJSON, latestMedia.MediaStage
+	task.ProviderRequestID, task.PollStage = latestMedia.ProviderRequestID, latestMedia.PollStage
 	var deliveryFailure *mediaRecoveryError
 	if task.MediaRecoveryJSON != "" || errors.As(err, &deliveryFailure) {
 		return s.finishTaskMediaRecovery(task, result, err)
@@ -250,28 +324,50 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		default:
 		}
 		decryptedInput, decryptErr := s.decryptTaskInputJSON(task.InputJSON)
-		if decryptErr == nil && s.shouldDeferVideoProviderTask(*task, decryptedInput, err) {
+		if decryptErr == nil && s.shouldDeferProviderTask(*task, decryptedInput, err) {
 			stage := "后台仍在生成"
-			message := "前台等待结束，上游视频仍在生成，将继续回查原任务"
+			message := "前台等待结束，上游任务仍在生成，将继续回查原任务"
+			if strings.HasPrefix(task.Type, "canvas_image") {
+				stage = "后台仍在生成图片"
+				message = "前台等待结束，上游图片仍在生成，将继续回查原任务"
+			}
+			delay := detachedProviderPollDelay
 			var pendingErr providerStatePendingError
 			if errors.As(err, &pendingErr) {
 				stage = "等待上游任务同步"
 				message = "上游任务状态暂未同步，将继续回查原任务"
+				if pendingErr.Detached {
+					stage = firstNonEmpty(pendingErr.Stage, "上游排队中")
+					message = ""
+					if pendingErr.PollDelay > 0 {
+						delay = pendingErr.PollDelay
+					}
+				}
 			}
-			if deferErr := s.repo.DeferRunningTaskForProviderPoll(task.ID, task.LeaseOwner, stage, 15*time.Second); deferErr != nil {
+			if deferErr := s.repo.DeferRunningTaskForProviderPoll(task.ID, task.LeaseOwner, stage, delay); deferErr != nil {
 				return deferErr
 			}
-			_ = s.log(task.UserID, task.ID, "info", message, task.PollStage)
+			// 分离式回查每 15 秒一轮，逐轮写日志会淹没任务日志；只记录首次进入排队。
+			if message != "" || task.PollStage == "accepted" {
+				_ = s.log(task.UserID, task.ID, "info", firstNonEmpty(message, "上游已收单，排队期间释放执行位，按间隔回查原任务"), stage)
+			}
 			return nil
 		}
-		if newAPIChannel2TaskSyncExpired(*task, err, time.Now()) {
+		var detachedErr providerStatePendingError
+		if errors.As(err, &detachedErr) && detachedErr.Detached {
+			if providerTaskWaitExpired(*task, time.Now()) {
+				err = fmt.Errorf("上游任务等待超过 %d 小时仍未完成，已停止自动查询，请在渠道侧确认任务 %s 的状态。", int(detachedProviderTaskMaxAge.Hours()), detachedErr.TaskID)
+			} else {
+				err = fmt.Errorf("上游已受理，但宿主无法继续回查，请在原渠道核对任务 %s；请勿重复提交。", detachedErr.TaskID)
+			}
+		} else if isVideoTaskType(task.Type) && newAPIChannel2TaskSyncExpired(*task, err, time.Now()) {
 			err = errors.New("上游任务长时间未同步，已停止自动查询，请确认渠道任务状态后重试。")
 		}
 		if errors.Is(err, context.DeadlineExceeded) || deadlineExpired {
 			// 画布 Agent 的单步超时是可恢复事件（运行期会关思考重试同一步），
 			// 因此必须与"任务执行超时"区分开，否则只能整轮判死。
 			if cloudAgentModelOperation(task) {
-				err = errors.New(cloudAgentStepTimeoutError + "，已中止这一步")
+				err = agentModelFailure(agentModelFailureStepTimeout, errors.New(cloudAgentStepTimeoutError+"，已中止这一步"))
 			} else {
 				err = errors.New(taskTimeoutMessage(task.Type))
 			}
@@ -316,7 +412,11 @@ func taskFailureMessage(err error) string {
 	if err == nil {
 		return "任务处理失败"
 	}
-	return truncateRunes(err.Error(), 2_000)
+	message := err.Error()
+	if denied := speechResourceDeniedUserMessage(message); denied != "" {
+		return denied
+	}
+	return truncateRunes(redactUpstreamAddress(message), 2_000)
 }
 
 // taskLeaseRenewContext 给续租单独一份"不继承父 context 取消/时限"的上下文（仅 5 秒上限）。
@@ -331,7 +431,7 @@ func taskLeaseRenewContext(parent context.Context) (context.Context, context.Can
 // taskExecutionTimeout 解析一次任务的执行墙钟：画布 Agent 的单步调用可以配秒级超时
 // （AgentStepTimeoutSeconds），没配时沿用文本任务超时。秒级粒度是必要的——一轮里每一步
 // 都是分钟级的调用，分钟粒度改不动"某一步卡住"的体验。
-// 超时的表现是任务错误里带 cloudAgentStepTimeoutError 标记，运行期据此关思考重试同一步，
+// 超时会记录单步超时原因，运行期据此关思考重试同一步，
 // 而不是把整轮判死（见 cloud_agent_step_timeout.go）。
 func taskExecutionTimeout(task *model.Task, policy RuntimeTaskPolicy) time.Duration {
 	if task != nil && cloudAgentModelOperation(task) && policy.AgentStepTimeoutSeconds > 0 {
@@ -364,15 +464,20 @@ func taskExecutionTimeoutWithPolicy(taskType string, policy RuntimeTaskPolicy) t
 	}
 }
 
-func (s *Service) shouldDeferVideoProviderTask(task model.Task, decryptedInput string, err error) bool {
+func (s *Service) shouldDeferProviderTask(task model.Task, decryptedInput string, err error) bool {
 	providerRequestID := strings.TrimSpace(task.ProviderRequestID)
-	if providerRequestID == "" || (!strings.HasPrefix(task.Type, "canvas_video") && !strings.HasPrefix(task.Type, "video_")) {
+	if providerRequestID == "" {
 		return false
 	}
 	deferSignal := errors.Is(err, context.DeadlineExceeded)
 	var pendingErr providerStatePendingError
+	detachedPending := false
 	if errors.As(err, &pendingErr) {
-		deferSignal = strings.TrimSpace(pendingErr.TaskID) == providerRequestID && !newAPIChannel2TaskSyncExpired(task, err, time.Now())
+		deferSignal = strings.TrimSpace(pendingErr.TaskID) == providerRequestID
+		detachedPending = pendingErr.Detached
+		if deferSignal && isVideoTaskType(task.Type) && !detachedPending {
+			deferSignal = !newAPIChannel2TaskSyncExpired(task, err, time.Now())
+		}
 	}
 	if !deferSignal {
 		return false
@@ -381,8 +486,40 @@ func (s *Service) shouldDeferVideoProviderTask(task model.Task, decryptedInput s
 	if json.Unmarshal([]byte(decryptedInput), &input) != nil {
 		return false
 	}
-	resolved, resolveErr := s.resolveProviderConfig(input.Config)
-	return resolveErr == nil && resolved.InterfaceType == string(model.ChannelInterfaceNewAPIChannel2)
+	resolved, resolveErr := s.resolveProviderConfig(input.Config, &task)
+	if resolveErr != nil {
+		return false
+	}
+	adapter, installed := resolved.registry.Resolve(resolved.InterfaceType)
+	if installed && adapter.Metadata().DetachedPolling {
+		// 分离式回查只看总等待时长：上游候车/出片中按间隔回查，超过上限才交给失败处理。
+		return !providerTaskWaitExpired(task, time.Now())
+	}
+	if detachedPending {
+		return false
+	}
+	if isVideoTaskType(task.Type) || input.Mode == "video" {
+		// 总等待时长与分离式回查共用上限，上游丢单时不会无限回查。
+		canResume := installed && adapter.Metadata().Execution == "declarative" && adapter.Metadata().Poll != "" || !resolved.pinned && resolved.InterfaceType == string(model.ChannelInterfaceNewAPIChannel2)
+		return canResume && !providerTaskWaitExpired(task, time.Now())
+	}
+	if input.Mode != "image" && !strings.HasPrefix(task.Type, "canvas_image") {
+		return false
+	}
+	return installed && adapter.Metadata().Poll != "" || !resolved.pinned && (isVolcengineJiMengProtocol(resolved.InterfaceType) || isRunningHubInterface(resolved.InterfaceType))
+}
+
+func providerTaskWaitExpired(task model.Task, now time.Time) bool {
+	return task.StartedAt != nil && !now.Before(task.StartedAt.Add(detachedProviderTaskMaxAge))
+}
+
+func isVideoTaskType(taskType string) bool {
+	return strings.HasPrefix(taskType, "canvas_video") || strings.HasPrefix(taskType, "video_")
+}
+
+// shouldDeferVideoProviderTask 保留给旧测试和内部调用方；新逻辑统一覆盖视频与异步图片。
+func (s *Service) shouldDeferVideoProviderTask(task model.Task, decryptedInput string, err error) bool {
+	return s.shouldDeferProviderTask(task, decryptedInput, err)
 }
 
 func newAPIChannel2TaskSyncExpired(task model.Task, err error, now time.Time) bool {

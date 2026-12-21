@@ -9,6 +9,7 @@ type AppError struct {
 	Message   string
 	Retryable bool
 	Cause     error
+	Details   map[string]any
 }
 
 func (e *AppError) Error() string {
@@ -41,6 +42,14 @@ func RateLimited(message string) *AppError {
 
 func QuotaExceeded(message string) *AppError {
 	return &AppError{Status: CodeForbidden, Code: CodeQuotaExceeded, Reason: ReasonQuotaExceeded, Message: message}
+}
+
+func StorageCapacityExceeded(message string) *AppError {
+	return &AppError{Status: CodeForbidden, Code: CodeQuotaExceeded, Reason: ReasonStorageCapacityExceeded, Message: message}
+}
+
+func StorageReadOnly(message string, details map[string]any) *AppError {
+	return &AppError{Status: CodeForbidden, Code: CodeStorageReadOnly, Reason: ReasonStorageReadOnly, Message: message, Details: details}
 }
 
 func BadAuthRequest(message string) *AppError {

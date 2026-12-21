@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "updated": "2026-11-25",
+  "presets": [
+    {
+      "presetId": "short-drama-starter",
+      "name": "小说改短剧与资产准备",
+      "scene": "drama",
+      "skillIds": ["yingce-short-drama-workflow", "laoli-script-adaptation", "zen-drama-assets"],
+      "rationale": "把已选章节改成分集和场次，再从剧本提取角色、场景和道具约束。影策工作流负责将定稿和参考素材组织到画布。",
+      "source": "hand-curated",
+      "evidence": "E4"
+    },
+    {
+      "presetId": "drama-story-pitch",
+      "name": "竖屏选题与分集悬念",
+      "scene": "drama",
+      "skillIds": ["emma-topic-development", "kunka-character-arc", "emma-episode-hooks"],
+      "rationale": "拿一个故事构思先做竖屏选题提案，选出会迫使主角改变做法的冲突，再把每集结尾的悬念和下集兑现写成对照表。适合立项和分集大纲阶段。",
+      "source": "hand-curated",
+      "evidence": "E4"
+    },
+    {
+      "presetId": "drama-shot-design",
+      "name": "导演拆镜与视频提示词",
+      "scene": "drama",
+      "skillIds": ["laoli-camera-decisions", "zen-drama-storyboard", "zen-drama-video-prompts"],
+      "rationale": "拿一场已定稿的戏先确定镜头看谁、何时移动，再拆成首尾可衔接的镜头，把动作、运镜和声音写进逐镜视频提示词。",
+      "source": "hand-curated",
+      "evidence": "E4"
+    },
+    {
+      "presetId": "h3-video",
+      "name": "MiniMax H3 导演提示词",
+      "scene": "drama",
+      "skillIds": ["laoli-camera-decisions", "laoli-h3-director"],
+      "rationale": "已有场景或分镜，且目标模型为 MiniMax H3 时使用。先确认机位和调度意图，再把素材引用、时间、表演和声音组织成 H3 可用的片段提示词。",
+      "source": "hand-curated",
+      "evidence": "E4"
+    },
+    {
+      "presetId": "drama-edit-review",
+      "name": "对白配音、精剪与审片",
+      "scene": "drama",
+      "skillIds": ["drama-dialogue-audio", "zen-drama-edit", "zen-drama-review"],
+      "rationale": "拿一场已拍的对话戏，先分配角色台词、字幕与声音轨，再核对镜头入出点和对白能否说完。审片时用镜号或时间码列返修项，并写明通过条件。",
+      "source": "hand-curated",
+      "evidence": "E4"
+    },
+    {
+      "presetId": "ad-full-chain",
+      "name": "商品卖点短视频",
+      "scene": "ecommerce",
+      "skillIds": ["commerce-three-second-hook", "commerce-selling-storyboard", "commerce-product-shots"],
+      "rationale": "用商品实物和可证实的卖点写前三秒开场，排出带时码的销售分镜，再为展示细节的镜头编写产品运镜提示词。",
+      "source": "hand-curated",
+      "evidence": "E4"
+    },
+    {
+      "presetId": "ecom-image",
+      "name": "商品主图与展示镜头",
+      "scene": "ecommerce",
+      "skillIds": ["commerce-product-image", "commerce-product-shots"],
+      "rationale": "有商品图时，先规划主图中需要保留的外观和展示角度，再把选定画面写成短视频镜头。适合需要同时交付主图和展示视频提示词的商品。",
+      "source": "hand-curated",
+      "evidence": "E4"
+    }
+  ]
+}

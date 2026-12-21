@@ -3,11 +3,27 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <meta name="description" content="AI 影视与短剧创作工作台" />
-        <!-- 不写内置品牌资源：首屏必须品牌中性，favicon 由 use-appearance-store 解析出外观后写入。
-             空 data URL 只是为了不让浏览器去请求 /favicon.ico（那会是一条 404）。 -->
-        <link rel="icon" href="data:," />
-        <title>正在加载</title>
+        <!-- 这一段由后端按后台「站点及外观」渲染后替换（见 backend/internal/handler/site_index.go）。
+             搜索引擎爬虫不执行前端 JS，所以标题、描述、OG、canonical 和图标必须出现在静态 HTML 里；
+             块内保留的是内置「影策」默认值，用于后端不可用或直接预览 dist 时的降级。 -->
+        <!--site-metadata:start-->
+        <meta name="description" content="影策，面向 AI 影视与短剧创作的工作台。" />
+        <meta name="robots" content="index,follow" />
+        <meta property="og:type" content="website" />
+        <meta property="og:title" content="影策" />
+        <meta property="og:description" content="影策，面向 AI 影视与短剧创作的工作台。" />
+        <meta property="og:site_name" content="影策" />
+        <meta name="twitter:card" content="summary" />
+        <meta name="twitter:title" content="影策" />
+        <meta name="twitter:description" content="影策，面向 AI 影视与短剧创作的工作台。" />
+        <link rel="canonical" href="/" vite-ignore />
+        <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+        <link rel="icon" href="/favicon.ico" sizes="32x32" />
+        <link rel="icon" href="/favicon-16x16.png" type="image/png" sizes="16x16" />
+        <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        <title>影策</title>
+        <!--site-metadata:end-->
         <style>
             /* Fix layer order before production chunks can register utilities ahead of base. */
             @layer theme, base, components, utilities;
@@ -17,55 +33,181 @@
                 margin: 0;
                 background: #ffffff;
             }
+            /* 与 globals.css 的 .dark --background 一致；暗色主题下切页或首屏不透出白底。 */
+            html.dark,
+            html.dark body {
+                background: #0f0f11;
+            }
+            #boot-recovery {
+                position: fixed;
+                inset-inline: 24px;
+                top: calc(50% + 32px);
+                text-align: center;
+                font: 16px/1.6 sans-serif;
+                color: #171717;
+            }
+            #boot-recovery button {
+                padding: 8px 16px;
+                border: 1px solid currentColor;
+                border-radius: 8px;
+                background: transparent;
+                color: inherit;
+                font: inherit;
+                cursor: pointer;
+            }
+            html.dark #boot-recovery {
+                color: #f5f5f5;
+            }
             #root:empty {
                 min-height: 100vh;
             }
+            /* 启动信号是 FullScreenLoader 里 .loading-signal 的镜像：同尺寸、同位置、同节奏，
+               并按同一 performance.now() 时钟对齐相位（见 body 内脚本），React 接管时扫光原地继续。
+               只用中性墨色，首屏保持品牌中性；改动时与 globals.css 的 .loading-signal 一起改。 */
             #root:empty::before {
+                --boot-signal-ink: rgba(23, 23, 23, 0.8);
                 content: "";
                 position: fixed;
                 left: 50%;
                 top: 50%;
-                width: 12px;
-                height: 12px;
-                margin: -6px 0 0 -6px;
-                background: rgba(255, 255, 255, 0.84);
+                width: 112px;
+                height: 2px;
+                margin: -1px 0 0 -56px;
                 border-radius: 999px;
-                box-shadow: 0 0 0 7px rgba(255, 255, 255, 0.08);
-                animation: appearance-bootstrap-pulse 1.8s ease-in-out infinite;
+                background:
+                    linear-gradient(90deg, transparent, var(--boot-signal-ink) 25%, var(--boot-signal-ink) 75%, transparent) -66.667% 0 / 40% 100% no-repeat,
+                    rgba(16, 16, 20, 0.1);
+                animation: boot-signal-sweep 1500ms cubic-bezier(0.35, 0.05, 0.65, 0.95) calc(-1 * var(--boot-signal-clock, 0ms)) infinite;
             }
-            #root:empty::after {
-                content: "";
-                position: fixed;
-                left: 50%;
-                top: 50%;
-                width: 82px;
-                height: 82px;
-                margin: -42px 0 0 -42px;
-                border: 1px solid rgba(255, 255, 255, 0.14);
-                border-right-color: transparent;
-                border-radius: 999px;
-                animation: appearance-bootstrap-orbit 2.8s linear infinite;
+            html.dark #root:empty::before {
+                --boot-signal-ink: rgba(245, 245, 245, 0.8);
+                background-color: rgba(244, 244, 246, 0.1);
             }
-            @keyframes appearance-bootstrap-pulse { 0%, 100% { opacity: .62; transform: scale(.82); } 50% { opacity: 1; transform: scale(1.08); } }
-            @keyframes appearance-bootstrap-orbit { to { transform: rotate(360deg); } }
+            @keyframes boot-signal-sweep {
+                from {
+                    background-position: -66.667% 0;
+                }
+                to {
+                    background-position: 166.667% 0;
+                }
+            }
+            @keyframes boot-signal-breathe {
+                0%,
+                100% {
+                    opacity: 0.35;
+                }
+                50% {
+                    opacity: 1;
+                }
+            }
             @media (prefers-reduced-motion: reduce) {
-                #root:empty::before,
-                #root:empty::after {
-                    animation: none;
+                #root:empty::before {
+                    background-position: 50% 0;
+                    animation-name: boot-signal-breathe;
+                    animation-timing-function: ease-in-out;
                 }
             }
         </style>
         <script>
             try {
-                var s = JSON.parse(localStorage.getItem("infinite-canvas:theme_store") || "{}");
+                var s = JSON.parse(localStorage.getItem("yingce:theme_store") || "{}");
                 var t = s.state && s.state.theme === "dark" ? "dark" : "light";
                 document.documentElement.classList.toggle("dark", t === "dark");
                 document.documentElement.style.colorScheme = t;
             } catch (e) {}
         </script>
     </head>
-    <body class="bg-background text-foreground antialiased" style="background:#ffffff">
+    <body class="bg-background text-foreground antialiased">
         <div id="root"></div>
+        <section id="boot-recovery" role="status" aria-live="polite">
+            <p>正在打开创作空间</p>
+            <button type="button" hidden>重新加载</button>
+        </section>
+        <script>
+            // 放在 #root 之后：外链样式加载完、首帧绘制前才执行，启动信号从这一刻对齐 performance.now()。
+            (() => {
+                const bootRoot = document.getElementById("root");
+                bootRoot.style.setProperty("--boot-signal-clock", performance.now() + "ms");
+                const notice = document.getElementById("boot-recovery");
+                const message = notice.querySelector("p");
+                const retry = notice.querySelector("button");
+                const entrySelector = 'script[type="module"][src]';
+                let failed = false;
+                let slow = false;
+                let checkedVersion = false;
+
+                function reload() {
+                    var url = new URL(location.href);
+                    url.searchParams.set("__chunk_recovery", String(Date.now()));
+                    location.replace(url.toString());
+                }
+
+                function updateMessage() {
+                    const offline = navigator.onLine === false;
+                    message.textContent = offline ? "网络连接中断，请检查连接。" : failed ? "启动资源加载失败，请重试。" : slow ? "加载较慢，仍在继续…" : "正在打开创作空间";
+                    retry.hidden = !offline && !failed;
+                }
+
+                async function showFailure(status) {
+                    if (bootRoot.childNodes.length) return;
+                    failed = true;
+                    updateMessage();
+                    if (checkedVersion || (status !== 404 && status !== 410) || new URL(location.href).searchParams.has("__chunk_recovery")) return;
+                    checkedVersion = true;
+                    try {
+                        const current = document.querySelector(entrySelector);
+                        if (!current) return;
+                        const response = await fetch(location.href, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+                        if (!response.ok) return;
+                        const latest = new DOMParser().parseFromString(await response.text(), "text/html").querySelector(entrySelector);
+                        if (!latest) return;
+                        const entry = new URL(latest.getAttribute("src"), response.url || location.href);
+                        if (!bootRoot.childNodes.length && entry.origin === new URL(location.href).origin && /^\/assets\/[^/]+\.js$/.test(entry.pathname) && entry.href !== current.src) reload();
+                    } catch {
+                        // 版本检查失败时保留手动恢复入口。
+                    }
+                }
+
+                function onStartupFailure(event) {
+                    void showFailure(event.detail.status);
+                }
+
+                async function onScriptFailure(event) {
+                    const entry = document.querySelector(entrySelector);
+                    if (!entry || event.target !== entry || bootRoot.childNodes.length) return;
+                    let status;
+                    try {
+                        const response = await fetch(entry.src, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(5000) });
+                        status = response.status;
+                    } catch {
+                        // 原生模块报错可能来自下游依赖，只有确认缺失才检查版本。
+                    }
+                    await showFailure(status);
+                }
+
+                retry.onclick = reload;
+                addEventListener("online", updateMessage);
+                addEventListener("offline", updateMessage);
+                addEventListener("starai:startup-load-failure", onStartupFailure);
+                addEventListener("error", onScriptFailure, true);
+                updateMessage();
+                const bootTimer = setTimeout(() => {
+                    slow = true;
+                    updateMessage();
+                }, 20000);
+                const bootObserver = new MutationObserver(() => {
+                    if (!bootRoot.childNodes.length) return;
+                    clearTimeout(bootTimer);
+                    bootObserver.disconnect();
+                    removeEventListener("online", updateMessage);
+                    removeEventListener("offline", updateMessage);
+                    removeEventListener("starai:startup-load-failure", onStartupFailure);
+                    removeEventListener("error", onScriptFailure, true);
+                    notice.remove();
+                });
+                bootObserver.observe(bootRoot, { childList: true });
+            })();
+        </script>
         <script type="module" src="/src/main.tsx"></script>
     </body>
 </html>

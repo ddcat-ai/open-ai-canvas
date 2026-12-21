@@ -5,21 +5,21 @@ import (
 	"strings"
 	"time"
 
-	"infinite-canvas/backend/internal/assets"
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/assets"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 
 	"gorm.io/gorm"
 )
 
 type AdminResourceQuery struct {
-	Keyword  string
-	Kind     string
-	Status   string
-	Provider string
-	UserID   string
-	Page     int
-	Limit    int
+	Keyword   string
+	Kind      string
+	Status    string
+	Provider  string
+	UserQuery string
+	Page      int
+	Limit     int
 }
 
 type AdminStorageResourceView struct {
@@ -53,6 +53,8 @@ type AdminStorageStats struct {
 	repository.ResourceStorageSummary
 	ByKind     []repository.ResourceKindStat     `json:"byKind"`
 	ByProvider []repository.ResourceProviderStat `json:"byProvider"`
+	// Offload 是对象存储写入失败后先保存在本地、等待补传的生成作品。
+	Offload repository.ResourceOffloadSummary `json:"offload"`
 }
 
 func (s *Service) AdminResourcePage(actor *model.User, query AdminResourceQuery) (*AdminResourcePage, error) {
@@ -110,7 +112,11 @@ func (s *Service) AdminStorageStats(actor *model.User) (*AdminStorageStats, erro
 	if err != nil {
 		return nil, err
 	}
-	return &AdminStorageStats{ResourceStorageSummary: summary, ByKind: byKind, ByProvider: byProvider}, nil
+	offload, err := s.repo.ResourceOffloadSummary()
+	if err != nil {
+		return nil, err
+	}
+	return &AdminStorageStats{ResourceStorageSummary: summary, ByKind: byKind, ByProvider: byProvider, Offload: offload}, nil
 }
 
 func (s *Service) OpenResourceRangeAsAdmin(actor *model.User, id string, rangeHeader string) (*ResourceStream, error) {
@@ -149,13 +155,13 @@ func (s *Service) PrepareResourceDeliveryAsAdmin(actor *model.User, id string, o
 func normalizeAdminResourceQuery(query AdminResourceQuery) (repository.AdminResourceFilter, int, int, error) {
 	page, limit := normalizeAdminPage(query.Page, query.Limit)
 	filter := repository.AdminResourceFilter{
-		Keyword:  strings.TrimSpace(query.Keyword),
-		Kind:     strings.ToLower(strings.TrimSpace(query.Kind)),
-		Status:   strings.ToLower(strings.TrimSpace(query.Status)),
-		Provider: strings.ToLower(strings.TrimSpace(query.Provider)),
-		UserID:   strings.TrimSpace(query.UserID),
-		Limit:    limit,
-		Offset:   (page - 1) * limit,
+		Keyword:   strings.TrimSpace(query.Keyword),
+		Kind:      strings.ToLower(strings.TrimSpace(query.Kind)),
+		Status:    strings.ToLower(strings.TrimSpace(query.Status)),
+		Provider:  strings.ToLower(strings.TrimSpace(query.Provider)),
+		UserQuery: strings.TrimSpace(query.UserQuery),
+		Limit:     limit,
+		Offset:    (page - 1) * limit,
 	}
 	if filter.Kind != "" && !oneOf(filter.Kind, "image", "video", "audio", "file", "live2d") {
 		return repository.AdminResourceFilter{}, 0, 0, BadAuthRequest("资源类型筛选无效")
@@ -163,10 +169,10 @@ func normalizeAdminResourceQuery(query AdminResourceQuery) (repository.AdminReso
 	if filter.Status != "" && !oneOf(filter.Status, string(model.ResourceStatusPending), string(model.ResourceStatusReady), string(model.ResourceStatusFailed), string(model.ResourceStatusDeleted)) {
 		return repository.AdminResourceFilter{}, 0, 0, BadAuthRequest("资源状态筛选无效")
 	}
-	if filter.Provider != "" && !oneOf(filter.Provider, "local", aliyunOSSProvider, tencentCOSProvider, qiniuKodoProvider, s3Provider) {
+	if filter.Provider != "" && filter.Provider != "local" && !supportedOSSProvider(filter.Provider) {
 		return repository.AdminResourceFilter{}, 0, 0, BadAuthRequest("资源存储位置筛选无效")
 	}
-	if len(filter.Keyword) > 200 || len(filter.UserID) > 64 {
+	if len(filter.Keyword) > 200 || len(filter.UserQuery) > 160 {
 		return repository.AdminResourceFilter{}, 0, 0, BadAuthRequest("资源筛选条件过长")
 	}
 	return filter, page, limit, nil

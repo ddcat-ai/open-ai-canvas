@@ -137,7 +137,7 @@ func TestCloudAgentUnlimitedBudgetKeepsGenerationTools(t *testing.T) {
 		req.Budget.MaxGenerationTasks = limit
 		req.Budget.MaxVideoSeconds = limit * 100
 		for i := 0; i < 12; i++ {
-			req.SkillIDs = append(req.SkillIDs, strings.Repeat("s", i+1))
+			req.PinnedSkillIDs = append(req.PinnedSkillIDs, strings.Repeat("s", i+1))
 		}
 		if err := validateCloudAgentRequest(&req); err != nil {
 			t.Fatal(err)
@@ -163,7 +163,8 @@ func TestCloudAgentUnlimitedBudgetKeepsGenerationTools(t *testing.T) {
 }
 
 func TestCloudAgentSkillsLoadOnDemandAndPage(t *testing.T) {
-	s, _, _, _ := creationTestService(t)
+	s, db, _, _ := creationTestService(t)
+	skillAdministratorFixture(t, db, "user")
 	var ids []string
 	for i := 0; i < 10; i++ {
 		skill, err := s.CreateSkill("user", SkillMutationRequest{SkillName: strings.Repeat("s", i+1), Description: "test", Instruction: "# Test\n\nDescription\n\n" + strings.Repeat("中文", 10000), Tag: "others", IsPrivate: true})
@@ -172,16 +173,19 @@ func TestCloudAgentSkillsLoadOnDemandAndPage(t *testing.T) {
 		}
 		ids = append(ids, skill.SkillID)
 	}
-	snapshots, err := s.cloudAgentSkills("user", ids)
+	pool, err := s.cloudAgentBuildSkillPool("user", "写一个故事", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, skill := range snapshots {
-		if skill.Instruction != "" || skill.Files[cloudAgentSkillEntryPath] != "" {
-			t.Fatal("eager skill content")
+	for _, id := range ids {
+		if pool.Versions[id] == "" {
+			t.Fatalf("installed skill missing from the run pool: %s", id)
 		}
 	}
-	state := cloudAgentRuntime{Skills: snapshots}
+	if strings.Contains(pool.Hints, "中文中文") {
+		t.Fatal("eager skill content in dynamic hints")
+	}
+	state := cloudAgentRuntime{SkillVersions: pool.Versions}
 	call := skillFeedbackCall(ids[0], cloudAgentSkillEntryPath)
 	result, err := cloudAgentReadTool(nil, "user", &state, call, s)
 	if err != nil {
@@ -197,11 +201,59 @@ func TestCloudAgentSkillsLoadOnDemandAndPage(t *testing.T) {
 	if err != nil || result.(map[string]any)["hasMore"] != false {
 		t.Fatalf("continuation failed: %v", err)
 	}
-	if _, err := cloudAgentReadTool(nil, "other-user", &cloudAgentRuntime{Skills: snapshots}, skillFeedbackCall(ids[0], cloudAgentSkillEntryPath), s); err == nil {
+	if _, err := cloudAgentReadTool(nil, "other-user", &cloudAgentRuntime{SkillVersions: pool.Versions}, skillFeedbackCall(ids[0], cloudAgentSkillEntryPath), s); err == nil {
 		t.Fatal("cross-user skill read")
 	}
-	snapshots[0].Hash = "changed"
-	if _, err := cloudAgentReadTool(nil, "user", &cloudAgentRuntime{Skills: snapshots}, skillFeedbackCall(ids[0], cloudAgentSkillEntryPath), s); err == nil {
+	changed := map[string]string{ids[0]: "changed-version"}
+	if _, err := cloudAgentReadTool(nil, "user", &cloudAgentRuntime{SkillVersions: changed}, skillFeedbackCall(ids[0], cloudAgentSkillEntryPath), s); err == nil {
 		t.Fatal("mixed skill version")
+	}
+	if _, err := cloudAgentReadTool(nil, "user", &cloudAgentRuntime{SkillVersions: map[string]string{}}, skillFeedbackCall(ids[0], cloudAgentSkillEntryPath), s); err == nil {
+		t.Fatal("skill outside the frozen run pool was readable")
+	}
+}
+
+func TestCloudAgentCompactsSupersededCanvasReadWithoutBreakingToolPairs(t *testing.T) {
+	old := cloudAgentCall{ID: "old-read"}
+	old.Function.Name, old.Function.Arguments = "canvas_get_state", `{"offset":0}`
+	current := cloudAgentCall{ID: "current-read"}
+	current.Function.Name, current.Function.Arguments = "canvas_get_state", `{"offset":0}`
+	oldResult, _ := json.Marshal(map[string]any{
+		"snapshotHash": "old-snapshot",
+		"nodes":        []any{map[string]any{"id": "n1", "content": strings.Repeat("正文", 200), "generation": map[string]any{"taskId": "task-1"}}},
+		"connections":  []any{map[string]any{"fromNodeId": "n1", "toNodeId": "n2"}},
+	})
+	currentResult, _ := json.Marshal(map[string]any{
+		"snapshotHash": "new-snapshot",
+		"nodes":        []any{map[string]any{"id": "n1", "content": "最新正文"}},
+	})
+	state := &cloudAgentRuntime{
+		Calls: []cloudAgentCall{current},
+		Canonical: canonicalAgentRequest{Messages: []map[string]any{
+			{"role": "assistant", "content": "", "tool_calls": []cloudAgentCall{old}},
+			{"role": "tool", "tool_call_id": old.ID, "content": string(oldResult)},
+			{"role": "assistant", "content": "", "tool_calls": []cloudAgentCall{current}},
+			{"role": "tool", "tool_call_id": current.ID, "content": string(currentResult)},
+		}},
+	}
+
+	cloudAgentCompactSupersededReadResult(state, current)
+	messages := state.Canonical.Messages
+	if len(messages) != 4 || stringValue(messages[1]["tool_call_id"]) != old.ID || stringValue(messages[3]["tool_call_id"]) != current.ID {
+		t.Fatalf("tool pairing changed: %+v", messages)
+	}
+	var compacted map[string]any
+	if err := json.Unmarshal([]byte(stringValue(messages[1]["content"])), &compacted); err != nil {
+		t.Fatal(err)
+	}
+	if compacted["snapshotHash"] != "old-snapshot" || compacted["nodes"] != nil || compacted["connections"] != nil || compacted["contextCompacted"] != true {
+		t.Fatalf("old canvas body was not compacted safely: %#v", compacted)
+	}
+	facts, ok := compacted["observedFacts"].([]any)
+	if !ok || len(facts) != 1 || facts[0].(map[string]any)["generation"].(map[string]any)["taskId"] != "task-1" {
+		t.Fatalf("execution facts were lost: %#v", compacted["observedFacts"])
+	}
+	if stringValue(messages[3]["content"]) != string(currentResult) {
+		t.Fatal("latest canvas read was compacted")
 	}
 }

@@ -2,8 +2,11 @@ export type AgentPanelLayout = { left: number; top: number; width: number; heigh
 export type AgentPanelViewport = { width: number; height: number };
 export type AgentPanelGesture = "move" | "north" | "west" | "northwest";
 
-export const AGENT_PANEL_LAYOUT_KEY = "canvas:agent-panel-layout:v1";
+// v2：默认窗口改为拉满顶栏下方的可用高度；v1 里每位用户都存过旧的 640px 窗口，换键让新默认生效。
+export const AGENT_PANEL_LAYOUT_KEY = "canvas:agent-panel-layout:v2";
 const MARGIN = 12;
+/** 默认窗口从顶栏下方开始，不压住画布顶栏。 */
+const DEFAULT_TOP = 72;
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
 export function clampAgentPanelLayout(layout: AgentPanelLayout, viewport: AgentPanelViewport): AgentPanelLayout {
@@ -20,7 +23,7 @@ export function clampAgentPanelLayout(layout: AgentPanelLayout, viewport: AgentP
 }
 
 export function restoreAgentPanelLayout(raw: string | null, viewport: AgentPanelViewport): AgentPanelLayout {
-    const fallback = { width: 448, height: 720, left: viewport.width - 464, top: viewport.height - 732 };
+    const fallback = defaultAgentPanelLayout(viewport);
     if (!raw) return clampAgentPanelLayout(fallback, viewport);
     try {
         const parsed: unknown = JSON.parse(raw);
@@ -31,6 +34,12 @@ export function restoreAgentPanelLayout(raw: string | null, viewport: AgentPanel
         // UI 偏好损坏不影响对话或服务端数据，恢复可见的默认窗口。
     }
     return clampAgentPanelLayout(fallback, viewport);
+}
+
+export function defaultAgentPanelLayout(viewport: AgentPanelViewport): AgentPanelLayout {
+    const width = 420;
+    const height = viewport.height - DEFAULT_TOP - MARGIN;
+    return clampAgentPanelLayout({ width, height, left: viewport.width - width - MARGIN, top: DEFAULT_TOP }, viewport);
 }
 
 export function changeAgentPanelLayout(start: AgentPanelLayout, gesture: AgentPanelGesture, dx: number, dy: number, viewport: AgentPanelViewport): AgentPanelLayout {

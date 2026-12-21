@@ -1,0 +1,167 @@
+name: Release yingce-bridge
+
+on:
+  push:
+    tags:
+      - "bridge-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-core-and-desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            goos: darwin
+            goarch: arm64
+            target: aarch64-apple-darwin
+            desktop: true
+          - os: macos-latest
+            goos: darwin
+            goarch: amd64
+            target: x86_64-apple-darwin
+            desktop: true
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            target: x86_64-pc-windows-msvc
+            ext: .exe
+            desktop: true
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            target: x86_64-unknown-linux-gnu
+            desktop: false
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache-dependency-path: yingce-bridge/go.sum
+
+      - name: Test Go core
+        working-directory: yingce-bridge
+        run: go test ./...
+
+      - name: Build Go core binary / sidecar
+        working-directory: yingce-bridge
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p ../yingce-bridge-desktop/src-tauri/binaries ../dist-bridge
+          go build -trimpath -ldflags="-s -w" -o "../yingce-bridge-desktop/src-tauri/binaries/yingce-bridge-${{ matrix.target }}${{ matrix.ext }}" ./cmd/yingce-bridge
+          cp "../yingce-bridge-desktop/src-tauri/binaries/yingce-bridge-${{ matrix.target }}${{ matrix.ext }}" "../dist-bridge/"
+
+      - name: Package headless Linux archive
+        if: matrix.goos == 'linux'
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#bridge-v}"
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.1"; fi
+          mkdir -p stage-linux
+          cp "dist-bridge/yingce-bridge-${{ matrix.target }}" stage-linux/yingce-bridge
+          tar -czf "dist-bridge/yingce-bridge_${VERSION}_linux_amd64.tar.gz" -C stage-linux yingce-bridge
+
+      - name: Package headless macOS/Windows archive
+        if: matrix.goos != 'linux'
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#bridge-v}"
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.1"; fi
+          if [[ "${{ matrix.goos }}" == "windows" ]]; then
+            cp "dist-bridge/yingce-bridge-${{ matrix.target }}.exe" "dist-bridge/yingce-bridge_${VERSION}_windows_amd64.exe"
+          else
+            mkdir -p stage-mac
+            cp "dist-bridge/yingce-bridge-${{ matrix.target }}" stage-mac/yingce-bridge
+            tar -czf "dist-bridge/yingce-bridge_${VERSION}_darwin_${{ matrix.goarch }}.tar.gz" -C stage-mac yingce-bridge
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.desktop
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: matrix.desktop
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install desktop frontend dependencies
+        if: matrix.desktop
+        working-directory: yingce-bridge-desktop
+        run: bun install
+
+      - name: Build Tauri 2 installer
+        if: matrix.desktop
+        working-directory: yingce-bridge-desktop
+        env:
+          # Commercial signing secrets are optional for internal alpha builds.
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [[ "${{ matrix.goos }}" == "darwin" ]]; then
+            bun run tauri build --target ${{ matrix.target }} --bundles app
+          else
+            bun run tauri build --target ${{ matrix.target }}
+          fi
+
+      - name: Package macOS DMG without Finder AppleScript
+        if: matrix.goos == 'darwin'
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#bridge-v}"
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.1"; fi
+          APP_PATH="yingce-bridge-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/Yingce Bridge.app"
+          STAGE_DIR="$(mktemp -d)"
+          if [[ -z "${APPLE_SIGNING_IDENTITY:-}" ]]; then
+            codesign --force --deep --sign - "$APP_PATH"
+          fi
+          cp -R "$APP_PATH" "$STAGE_DIR/Yingce Bridge.app"
+          ln -s /Applications "$STAGE_DIR/Applications"
+          DMG_ARCH="${{ matrix.goarch }}"
+          if [[ "$DMG_ARCH" == "arm64" ]]; then DMG_ARCH="aarch64"; fi
+          if [[ "$DMG_ARCH" == "amd64" ]]; then DMG_ARCH="x64"; fi
+          hdiutil create -volname "Yingce Bridge" -srcfolder "$STAGE_DIR" -ov -format UDZO "dist-bridge/Yingce-Bridge_${VERSION}_${DMG_ARCH}.dmg"
+          rm -rf "$STAGE_DIR"
+
+      - name: Collect desktop installers
+        if: matrix.desktop && matrix.goos == 'windows'
+        shell: bash
+        run: |
+          find yingce-bridge-desktop/src-tauri/target/${{ matrix.target }}/release/bundle -type f -name "*-setup.exe" -exec cp {} dist-bridge/ \;
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bridge-${{ matrix.target }}
+          path: dist-bridge/*
+
+  publish-release:
+    needs: build-core-and-desktop
+    if: startsWith(github.ref, 'refs/tags/bridge-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Copy install scripts and generate SHA256SUMS
+        run: |
+          cp scripts/bridge/install.sh scripts/bridge/install.ps1 release-assets/
+          cd release-assets
+          sha256sum * > SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

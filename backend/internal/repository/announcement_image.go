@@ -4,13 +4,13 @@ import (
 	"errors"
 	"time"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 
 	"gorm.io/gorm"
 )
 
-var ErrAnnouncementImageDraftUnavailable = errors.New("announcement image draft unavailable")
-var ErrAnnouncementImageReferenced = errors.New("announcement image is still referenced")
+var ErrAnnouncementImageDraftUnavailable = errors.New("公告图片草稿已失效，请重新上传")
+var ErrAnnouncementImageReferenced = errors.New("公告图片仍被引用，无法删除")
 
 func (r *Repository) CreateAnnouncementImageDraft(draft *model.AnnouncementImageDraft) error {
 	return r.db.Create(draft).Error
@@ -46,7 +46,7 @@ func (r *Repository) CreateAnnouncementWithImage(announcement *model.Announcemen
 	})
 }
 
-func (r *Repository) UpdateAnnouncementWithImage(announcement *model.Announcement, draftUserID string, newDraftResourceID string, oldResource *model.Resource, deletionJob *model.ResourceDeletionJob) error {
+func (r *Repository) UpdateAnnouncementWithImage(announcement *model.Announcement, draftUserID string, newDraftResourceID string, oldResource *model.Resource, deletionJobs []model.ResourceDeletionJob) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := consumeAnnouncementImageDraft(tx, draftUserID, newDraftResourceID); err != nil {
 			return err
@@ -94,14 +94,14 @@ func (r *Repository) UpdateAnnouncementWithImage(announcement *model.Announcemen
 		if deleted.RowsAffected != 1 {
 			return gorm.ErrRecordNotFound
 		}
-		if deletionJob != nil {
-			return tx.Create(deletionJob).Error
+		if len(deletionJobs) > 0 {
+			return tx.Create(&deletionJobs).Error
 		}
 		return nil
 	})
 }
 
-func (r *Repository) DiscardAnnouncementImageDraft(userID string, resource *model.Resource, deletionJob *model.ResourceDeletionJob) error {
+func (r *Repository) DiscardAnnouncementImageDraft(userID string, resource *model.Resource, deletionJobs []model.ResourceDeletionJob) error {
 	if resource == nil {
 		return gorm.ErrRecordNotFound
 	}
@@ -130,8 +130,8 @@ func (r *Repository) DiscardAnnouncementImageDraft(userID string, resource *mode
 		if err := tx.Delete(&draft).Error; err != nil {
 			return err
 		}
-		if deletionJob != nil {
-			return tx.Create(deletionJob).Error
+		if len(deletionJobs) > 0 {
+			return tx.Create(&deletionJobs).Error
 		}
 		return nil
 	})

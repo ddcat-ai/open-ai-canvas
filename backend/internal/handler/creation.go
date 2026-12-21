@@ -2,11 +2,12 @@ package handler
 
 import (
 	"github.com/gin-gonic/gin"
-	"infinite-canvas/backend/internal/service"
 	"net/http"
+	"yingce/backend/internal/service"
 )
 
 func RegisterCreationRoutes(r *gin.RouterGroup, svc *service.Service) {
+	registerCreationHistoryRoutes(r, svc)
 	read := func(action string) gin.HandlerFunc {
 		return func(c *gin.Context) {
 			user, err := currentUser(c, svc)
@@ -37,7 +38,15 @@ func RegisterCreationRoutes(r *gin.RouterGroup, svc *service.Service) {
 				failService(c, err)
 				return
 			}
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
+			bodyLimit := int64(2 << 20)
+			if action == "commit" {
+				policy, available := loadRuntimePolicy(c, svc)
+				if !available {
+					return
+				}
+				bodyLimit = (policy.Resource.StructuredDataMB + 1) << 20
+			}
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, bodyLimit)
 			var req service.CreationRequest
 			if err = c.ShouldBindJSON(&req); err != nil {
 				fail(c, http.StatusBadRequest, err)

@@ -1,0 +1,85 @@
+{
+  "sources": {
+    "photos": { "repo": "xianyu110/ecommerce-image-skills", "ref": "main", "commit": "f4566fdc812584425728862ad8e08c90883d81ee", "licenseSha256": "afb520f330a5123b6e276ecfa42e737f342fde64f29a7d60206c90a0d0e085e2" },
+    "visuals": { "repo": "dlazy-ai/ecommerce-skills", "ref": "main", "commit": "3e92db6449a05fce89e4b258807b4c18d89da1d0", "licenseSha256": "3014abe31252b56757c23b5bb0a70ebe39802c7798d08a24454e011c811d64d1" }
+  },
+  "skills": [
+    {
+      "id": "ecom-amazon-white-background", "name": "亚马逊白底商品主图", "group": "商品摄影", "domain": "KB06",
+      "description": "给定实拍图和本次销售的 SKU，识别形状、包装、印字与配件，输出白底主图构图和一份逐项对照的保真清单。适用于主图和白底图。",
+      "input": "商品正面或侧前方实拍、实际售卖件数、是否连同包装销售、目标画幅。",
+      "method": "先列商品身份卡，区分商品原有印字和背景装饰。再根据轮廓选择正面或侧前三分之四视角。没有实拍时标明为概念图。",
+      "output": "一条白底主图提示词和轮廓、颜色、件数、商标四项核对表。",
+      "imageRule": "让商品完整入框，四周留白、光源统一、阴影接触地面。保留原有印字，不加营销文字和非售卖配件。",
+      "review": "按输入照片逐项核对外轮廓、色差、标识和套装数量，无法从参考图确认的细节留空。",
+      "source": "photos", "sourcePath": "skills/amazon-white-background/SKILL.md", "sourceSha256": "e48de25e0d72a42a68af7a06c86c96cde470233a3b9a9a16aa6bde8427359c62", "sections": ["Step 1 · Product identity lock (always first)"],
+      "types": ["white", "main"], "platforms": ["amazon"], "pureProduct": true, "priority": 18
+    },
+    {
+      "id": "ecom-selling-point-infographic", "name": "商品卖点主图与信息图", "group": "信息排版", "domain": "KB04",
+      "description": "把实拍商品、已证实的卖点和已确认的促销文案排成一张可在列表缩略图中读懂的商业主图。也可用于详情页的单卖点副图。",
+      "input": "商品实拍、一至三个卖点及其佐证、允许展示的精确文案、平台与画幅。",
+      "method": "按购买问题选一个主卖点，给这个卖点配可观察的局部或使用证据，再划分商品区、文案区和可选促销角标。平台不允许叠字的主图保留纯商品构图。",
+      "output": "主标题、证据画面、文案落位及一条成图提示词。未给出优惠时去掉角标。",
+      "imageRule": "图文分区清楚，使缩略图首先显示商品，再显示一个主利益点。引用文案逐字排版，图示价格和功效不得套用到本商品。",
+      "review": "还原缩略尺寸检查识别和阅读顺序。核对角标条件、卖点证据和图片内每个数字。",
+      "source": "visuals", "sourcePath": "skills/item-selling-point/skill.md", "sourceSha256": "93c389891a231e11b27581cee117ec72681b755e6a840705a2402628bf7f297e", "sections": ["3、主图版式的三个区"],
+      "types": ["main", "selling", "feature", "detail", "secondary"], "needsText": true, "priority": 13
+    },
+    {
+      "id": "ecom-taobao-detail-long-image", "name": "中文商品详情逐屏策划", "group": "整套叙事", "domain": "KB04",
+      "description": "用商品资料、实拍与指定屏数编排中文详情页，让首屏、卖点、细节和规格各回答一个购买问题，并为每屏给出可执行的画面和文案。",
+      "input": "目标平台、详情页屏数、商品实拍与角度、已核实规格、可引用文案以及布局参考。",
+      "method": "先列购买者要确认的问题，按问题分屏。把每条商品事实绑定到实拍、标签或规格记录，再为每屏指定画面重心、短标题和需要的特写。",
+      "output": "按屏排序的任务表，每行给出页面作用、视觉证据、文字原文、留白位置和独立图片提示词。",
+      "imageRule": "跨屏沿用字体、光线与 SKU。文字逐字引用，纯图模式改用主体与局部构图展示同一证据。",
+      "review": "逐屏核对信息是否重复、相邻画面是否可辨、规格是否有据、文案在手机宽度下是否清晰。",
+      "source": "visuals", "sourcePath": "skills/item-detail/skill.md", "sourceSha256": "ad7c89ea8b32b30313d1019994884a44cdac00bac18ea630aaf3d0b06386afd5", "sections": ["3、中文排版能出对的四个条件"],
+      "types": ["detail"], "platforms": ["taobao", "tmall", "pdd", "jd", "douyin"], "priority": 18
+    },
+    {
+      "id": "ecom-multi-angle-set", "name": "同款多视角商品套图", "group": "商品摄影", "domain": "KB06",
+      "description": "根据已提供的商品视角和目标张数，规划正面、侧面、背面或微距等不重复镜位，形成同一 SKU 的套图或三视图。",
+      "input": "同一 SKU 的参考照片、已知部件、必须展示的角度和张数。",
+      "method": "列出每张参考图能证明的结构，再把主轮廓、侧面厚度、背部或材质分别分配给镜位。缺失视角只记录待补拍，不推测接口与结构。",
+      "output": "逐张列出的机位、可见特征、共用灯光与该张图的提示词。",
+      "imageRule": "全套保持商品朝向基准、光源方向、背景、标识位置和色温。三视图仅展示商品，按本轮实际张数取舍角度。",
+      "review": "并排对照轮廓、尺寸关系、缝线和标识位置，避免重复视角或把镜像当作另一面。",
+      "source": "photos", "sourcePath": "skills/multi-angle-set/SKILL.md", "sourceSha256": "8988794d73e6ffa62972bfe661d5167518ff37f50dde4287c72f75788583dbad", "sections": ["Shot list (default 6)", "Set lock (prepend to every shot)"],
+      "types": ["set", "sku", "three-view"], "pureProduct": true, "priority": 16
+    },
+    {
+      "id": "ecom-model-try-on", "name": "服饰上身与版型展示", "group": "商品摄影", "domain": "KB07",
+      "description": "用平铺或挂拍的服装和授权的人物参考，规划能展示领口、肩线、衣长与垂感的上身图，适用于允许出镜的服饰场景。",
+      "input": "衣物正面实拍、可选背面和面料近照、授权模特或虚拟模特要求、目标姿势。",
+      "method": "分别提取衣物和人物参考的职责，记录衣长、领口、纹样方向，再挑一个能体现版型的自然姿势。看不到的面料成分和尺码不作推断。",
+      "output": "版型观察点、模特与服装参考分工、主视角和局部展示提示词。",
+      "imageRule": "保留面料纹理、穿着比例与品牌标识，让手和头发避开关键剪裁位置。人物、露肤和裁切服从本轮配置。",
+      "review": "检查肩线、褶皱、扣位、花纹连续性与实拍相符，人物参考有权使用。",
+      "source": "photos", "sourcePath": "skills/model-try-on/SKILL.md", "sourceSha256": "9401170b3393d1717f05a886fa5a217113f391bd0e4ffa3e70a7b01c912a66e9", "sections": ["Inputs"],
+      "categories": ["apparel"], "needsPeople": true, "priority": 16
+    },
+    {
+      "id": "ecom-product-shots-ad-creative", "name": "商品广告分镜与静帧", "group": "营销策划", "domain": "KB04",
+      "description": "面向商品海报、投放素材和社媒创意，把用户问题、商品证据与收尾行动拆成一组广告静帧。每帧可单独交给影策图片模型。",
+      "input": "受众与投放位置、真实卖点、允许使用的对比素材、活动条件及画面数量。",
+      "method": "用具体场景引出问题，以特写证明一个卖点，再安排使用场景与收尾图。单图任务从中选一个核心瞬间，多图任务让每张承担不同职责。",
+      "output": "镜号、要传达的信息、证据画面、商品位置、已确认的短文案与各帧提示词。",
+      "imageRule": "每帧只讲一个卖点。连续画面保持商品、灯光和色调一致，优惠数据只从已确认资料中引用。视频示例中的时间仅帮助安排叙事顺序，本次只生成静帧。",
+      "review": "逐帧核对卖点、证据和收尾行动是否对应，并确认未增加未授权背书、优惠、配件或使用效果。",
+      "source": "visuals", "sourcePath": "skills/product-video-ad/skill.md", "sourceSha256": "c279bcc0a10d8fb3be17adc622ea71d0fcf299a254a88c9ebbb4efc3a57d017f", "sections": ["二、分镜结构"],
+      "types": ["marketing", "poster", "social"], "priority": 18
+    },
+    {
+      "id": "ecom-amazon-a-plus", "name": "亚马逊 A+ 品牌模块", "group": "整套叙事", "domain": "KB04",
+      "description": "把同一品牌的商品实拍、已核实功能与可比型号，编排为 A+ 头图、卖点、场景和细节模块，共用一套视觉规范。",
+      "input": "品牌色和字体、主商品、已授权实拍、允许比较的型号和确认规格、所需模块数。",
+      "method": "先确定模块顺序与每块回答的问题，再锁定品牌色、灯光、字体和画面重心。缺少同系列对照资料时用细节模块替代比较卡。",
+      "output": "模块名、信息职责、已确认标题、视觉规范及独立图片提示词。",
+      "imageRule": "按本轮画幅和张数分配模块。标题与图片留白一致，举例的模块尺寸和数量以用户当前要求为准。",
+      "review": "逐模块复核品牌用色、型号、规格以及跨模块一致性，检查移动端阅读顺序。",
+      "source": "photos", "sourcePath": "skills/amazon-a-plus/SKILL.md", "sourceSha256": "50577f871d4da42d2af1ebaa7aeb0d860ebd249a7d6a4542309d90c15f3ab94b", "sections": ["Step B · Campaign style lock (paste into every module prompt)"],
+      "types": ["amazon-a-plus"], "platforms": ["amazon"], "priority": 18
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 
 export type AdminDrawerProps = DrawerProps & {
     flush?: boolean;
+    detail?: boolean;
 };
 
 export type AdminModalProps = ModalProps & {
@@ -29,10 +30,20 @@ function mergeFlushStyles(resolved: unknown, flush: boolean, kind: "drawer" | "m
     };
 }
 
-export function AdminDrawer({ flush = false, destroyOnHidden = true, styles, className, rootClassName, ...props }: AdminDrawerProps) {
+export function AdminDrawer({ flush = false, detail = false, destroyOnHidden = true, styles, className, rootClassName, ...props }: AdminDrawerProps) {
     const mergedStyles = typeof styles === "function" ? (info: { props: DrawerProps }) => mergeFlushStyles(styles(info), flush, "drawer") : mergeFlushStyles(styles, flush, "drawer");
 
-    return <Drawer destroyOnHidden={destroyOnHidden} className={cn("admin-drawer-panel", className)} rootClassName={cn("admin-drawer", rootClassName)} {...props} styles={mergedStyles as DrawerProps["styles"]} />;
+    return (
+        <Drawer
+            destroyOnHidden={destroyOnHidden}
+            size={detail ? "var(--admin-detail-width)" : undefined}
+            closable={detail ? { placement: "end" } : undefined}
+            className={cn("admin-drawer-panel", className)}
+            rootClassName={cn("admin-drawer", detail && "admin-record-drawer", rootClassName)}
+            {...props}
+            styles={mergedStyles as DrawerProps["styles"]}
+        />
+    );
 }
 
 export function AdminModal({ flush = false, destroyOnHidden = true, styles, className, rootClassName, ...props }: AdminModalProps) {

@@ -4,7 +4,7 @@ import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-res
 import { selectCanvasVisibleNodes } from "@/lib/canvas/canvas-node-visibility";
 import { buildCanvasSpatialIndex, canvasNodeBounds } from "@/lib/canvas/canvas-spatial-index";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
-import { markCanvasTaskRecoveryUnconfirmed, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
+import { isInterruptedCanvasPreparation, markCanvasTaskRecoveryUnconfirmed, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 
 const image = (id: string, x = 0): CanvasNodeData => ({ id, type: CanvasNodeType.Image, title: id, position: { x, y: 0 }, width: 20, height: 20, metadata: { taskId: `task-${id}`, status: "loading" } });
 
@@ -14,14 +14,8 @@ describe("canvas synchronous editor state", () => {
         const snapshots: string[][] = [];
         const write = createCanvasStateWriter(ref, (value) => snapshots.push(value));
         let calls = 0;
-        write((current) => {
-            calls++;
-            return [...current, "first"];
-        });
-        write((current) => {
-            calls++;
-            return [...current, "second"];
-        });
+        write((current) => { calls++; return [...current, "first"]; });
+        write((current) => { calls++; return [...current, "second"]; });
         expect(calls).toBe(2);
         expect(ref.current).toEqual(["first", "second"]);
         expect(snapshots).toEqual([["first"], ["first", "second"]]);
@@ -38,9 +32,21 @@ describe("canvas synchronous editor state", () => {
 });
 
 describe("canvas generation node commits", () => {
+    test("only an unbound preparation is safe to unlock after task discovery", () => {
+        const base = image("pending");
+        const interrupted: CanvasNodeData = { ...base, type: CanvasNodeType.Video, metadata: { status: "loading", taskStage: "正在准备参考素材" } };
+        expect(isInterruptedCanvasPreparation(interrupted)).toBe(true);
+        expect(isInterruptedCanvasPreparation({ ...interrupted, metadata: { ...interrupted.metadata, taskId: "running-task" } })).toBe(false);
+        expect(isInterruptedCanvasPreparation({ ...interrupted, metadata: { status: "loading", taskStage: "submission_unknown" } })).toBe(false);
+    });
     test("task lookup errors preserve unknown state and cannot undo success or a new binding", () => {
         const pending = image("a");
         expect(markCanvasTaskRecoveryUnconfirmed(pending, "task-a", "network unavailable").metadata).toMatchObject({ status: "loading", taskId: "task-a", errorDetails: "network unavailable" });
+        const unsubmitted: CanvasNodeData = { ...pending, id: "unsubmitted", metadata: { status: "loading", taskStage: "正在准备参考素材", taskCreatedAt: "2026-01-01T00:00:00Z" } };
+        const recovered = markCanvasTaskRecoveryUnconfirmed(unsubmitted, undefined, "任务未提交");
+        expect(recovered.metadata).toMatchObject({ status: "error", errorDetails: "任务未提交" });
+        expect(recovered.metadata?.taskStage).toBeUndefined();
+        expect(recovered.metadata?.taskCreatedAt).toBeUndefined();
         expect(markCanvasTaskRecoveryUnconfirmed(pending, "old-task", "missing")).toBe(pending);
         const success: CanvasNodeData = { ...pending, metadata: { ...pending.metadata, status: "success", storageKey: "resource:a" } };
         expect(markCanvasTaskRecoveryUnconfirmed(success, "task-a", "missing")).toBe(success);
@@ -51,13 +57,11 @@ describe("canvas generation node commits", () => {
         const before = Array.from({ length: 5 }, (_, i) => image(String(i)));
         const ref = { current: [...before, image("new")] };
         const write = createCanvasStateWriter(ref, () => {});
-        await Promise.all(
-            before.map(async (node, i) => {
-                await Promise.resolve();
-                const result: CanvasNodeData = { ...node, metadata: { ...node.metadata, status: i < 2 ? "success" : "error", storageKey: i < 2 ? `resource:${i}` : undefined } };
-                write((current) => commitCanvasGenerationResult(current, node, result, `task-${i}`));
-            }),
-        );
+        await Promise.all(before.map(async (node, i) => {
+            await Promise.resolve();
+            const result: CanvasNodeData = { ...node, metadata: { ...node.metadata, status: i < 2 ? "success" : "error", storageKey: i < 2 ? `resource:${i}` : undefined } };
+            write((current) => commitCanvasGenerationResult(current, node, result, `task-${i}`));
+        }));
         expect(ref.current.filter((node) => node.metadata?.status === "success")).toHaveLength(2);
         expect(ref.current.filter((node) => node.metadata?.status === "error")).toHaveLength(3);
         expect(ref.current.at(-1)?.id).toBe("new");
@@ -87,17 +91,7 @@ describe("canvas viewport selection", () => {
         const nodeById = new Map(nodes.map((node) => [node.id, node]));
         const view = { left: 0, top: 0, right: 100, bottom: 100 };
         const retain = { ...view, left: -200, right: 200 };
-        const selected = selectCanvasVisibleNodes({
-            index,
-            nodeById,
-            view,
-            enter: retain,
-            retain,
-            hiddenIds: new Set(nodes.filter((node) => node.id.startsWith("hidden")).map((node) => node.id)),
-            retainedIds: new Set(),
-            forcedIds: new Set(["forced"]),
-            budget: 280,
-        });
+        const selected = selectCanvasVisibleNodes({ index, nodeById, view, enter: retain, retain, hiddenIds: new Set(nodes.filter((node) => node.id.startsWith("hidden")).map((node) => node.id)), retainedIds: new Set(), forcedIds: new Set(["forced"]), budget: 280 });
         expect(selected).toHaveLength(1001);
         expect(selected.filter((node) => node.id.startsWith("visible"))).toHaveLength(1000);
         expect(selected.at(-1)?.id).toBe("forced");

@@ -13,24 +13,147 @@
   <a href="SECURITY.md">安全策略</a>
 </p>
 
-影策是一个开源的 AI 影视与短剧创作工作台：用自由画布组织创作，用结构化工作流管理剧本、角色、场景和分镜，并通过统一的任务系统完成图片、视频、音频与文本生成。
+影策是一个开源的 AI 影视与短剧创作工作台。上传一本小说，流水线会完成改编、拆集、建角色、出分镜，再逐段生成视频并合成成片；需要自由发挥时，可以在无限画布上用节点组织图片、视频、文本和世界引擎场景，也可以让 Agent 直接在画布上动手。模型渠道、技能、插件、素材和计费都可以自部署、自管理。
+
+<p align="center">
+  <img src="assets/screenshots/storyboard.jpg" alt="短剧制作：分镜视图，每段显示镜头、台词、参考图和视频生成状态" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://yingce.tv"><strong>在线演示 yingce.tv</strong></a>（账号/密码：test/test123456） ·
+  <a href="#快速开始">本地启动</a>
+</p>
 
 > 项目仍在快速开发，数据结构和外部接口可能调整。默认适合个人、本地或可信环境部署；未经安全配置，不要直接作为公网多人服务使用。
 
-在线演示：[https://ddcat.pronhubcn.com](https://ddcat.pronhubcn.com)
+## 下个版本：影策世界引擎（内测中）
 
-账号/密码：test/test123456
+在 3D 世界里搭场景、排机位、做动画：天气、布景、建筑、花木和角色直接摆进场景，在地面标记 A、B 点后，用一句话告诉 Agent「将角色从 B 点跑步移动到 A 点」，它会补问细节并生成关键帧。镜头可在时间轴上编排推拉摇移、环绕、跟拍和希区柯克变焦等运镜，也可以让 Agent 按大师手法复现；人物御剑飞行时镜头能一路跟随升空。场景可导出白模和深度画面作为视频生成的参考。
 
-## 核心能力
+<p align="center">
+  <img src="assets/screenshots/3d.png" alt="影策世界引擎：古代集市 3D 场景、A/B 标记点、主摄影机、时间轴与 Agent 对话面板" width="100%">
+</p>
 
-- **自由画布**：节点、连线、框选、缩放、小地图、撤销重做、导入导出和只读分享。
-- **影视创作工作流**：剧本、角色、场景、风格板、参考素材、结构化分镜和 3D 导演台。
-- **多媒体生成**：文本、图片、视频、音频任务，支持参考图、首尾帧、运镜、续写、局部修改和批量生成。
-- **任务与素材管理**：异步队列、进度与日志、取消/重试、素材库、资源引用校验和登录后的跨设备同步。
-- **时间线剪辑**：片段编排、拆分、修剪、字幕转写和服务端成片导出，并支持插件化编辑面板。
-- **云端 Agent**：支持持久化对话、画布摘要和流式事件回放；当前为只读阶段，真实环境能力以文档和验收清单为准。
-- **Agent 技能生态**：内置技能覆盖生产流程；社区技能库 [judian-skills](https://github.com/itsWyatt-K/judian-skills) 提供 34 个场景域包索引，完整卡片通过 GitHub 安装后按需读取。安装：技能页 → 安装技能 → GitHub 标签 → 仓库地址填 `https://github.com/itsWyatt-K/judian-skills`，子目录填 `skills/drama/story-structure-engine` 这类域包路径。
-- **管理与渠道**：系统渠道、逻辑模型、用量/积分、功能开关、对象存储、响应拦截和管理后台。
+## 赞助商
+
+感谢以下赞助商对影策项目的支持：
+
+| LOGO | 类型 | 赞助商名称 | 说明 | 网站 |
+| --- | --- | --- | --- | --- |
+| <img src="assets/artdance.png" alt="ArtDance" width="160"> | 商业 | ArtDance | 影策项目天使投资人 - `关门人·克里斯` | [artbox.top](https://artbox.top) |
+| <img src="assets/metaso.png" alt="秘塔" width="160"> | 企业 | 秘塔 | 提供 MiniMax H3 视频生成 API，支持原生 2K、音画同步和 OpenAI 兼容协议。`影策官方H3模型唯一合作伙伴！` | [metaso.cn](https://metaso.cn/minimax-h3/?s=dd) |
+| <img src="assets/tack2ai.svg" alt="源点动力" width="160"> | 商业 | 源点动力 | 专注 Seedance、Wan 等视频模型 API，以更优惠的价格降低成本。部分模型个人三折，企业二折，做人民用得起的供应商。 | [ai.tack2ai.cn](https://ai.tack2ai.cn) |
+| <img src="assets/panda.jpg" alt="panda AI" width="160"> | 团队 | panda AI | API接口平台，面向个人开发者、技术团队与企业，稳定提供GPT、Gemini、grok等图片视频模型 | [api.pandatk.com](https://api.pandatk.com) |
+| <img src="assets/bbkingBra.jpg" alt="bbkingBra API" width="160"> | 商业 | bbkingBra API | 以稳定算力，承载漫剧每一段故事 | [newapi.bobby707.xyz](https://newapi.bobby707.xyz) |
+| <img src="assets/Yuxi.jpg" alt="Yuxi AI" width="160"> | 商业 | Yuxi AI | 面向个人创作者、漫剧工作室、企业，提供稳定 Seedance 等视频模型 API，做漫剧创作者高性价比的视频供应方。 | [yuxibox.xyz](https://yuxibox.xyz) |
+| <img src="assets/yingxi-ai.svg" alt="应汐 AI" width="160"> | 企业 | 应汐 AI | 运营主体为宁波应汐网络科技有限公司，面向个人创作者、漫剧工作室与开发者，提供文本、图片及视频模型 API，服务于 AI 绘图、分镜设计与视频创作。 | [yingxi.org](https://yingxi.org) |
+
+--------
+
+| LOGO | 类型 | 赞助商名称 | 说明 | 网站 |
+| --- | --- | --- | --- | --- |
+| <img src="assets/soonstudio.jpg" alt="soonstudio" width="160"> | 商业 | soonstudio | API 一站式网站，自研系统，非 New API；支持手机、短信接码，覆盖国内外几乎所有模型 API 接口，并发高、稳定性强。源于开源，步入 AI 领域，感谢开源。 | [soonstudio.ai](https://soonstudio.ai/) |
+| <img src="assets/sponsor1.svg" alt="快乐机艺术小组" width="160"> | 团队 | 快乐机艺术小组 | 一支跨学科的艺术创作团队，持续探索数字与艺术的全新表达形式。 | 暂无 |
+| <img src="assets/fruivision.png" alt="浮瑞万相AI" width="160"> | 企业 | 浮瑞万相AI | 一家专注于AI视听的AI Native公司 | 暂无 |
+| <img src="assets/yuyutech.jpg" alt="羽宇科技" width="160"> | 企业 | 羽宇科技 | 一站式AI应用平台。提供模型算力入口、AI短剧视频制作（Studio）、企业数字员工（Agent）及内容出海（OPC）全栈解决方案。 | 暂无 |
+
+## 产品一览
+
+### 从小说到成片：短剧制作流水线
+
+上传小说或粘贴正文，影策按集拆分剧本，提取角色、道具和场景，生成结构化分镜，再按剧情段逐段生成视频。第 2 段起自动以上一段最后一帧作为首帧，镜头之间保持连贯。每一步都可以人工接管：改写台词、锁定角色形象、单段重新生成。
+
+<table>
+<tr>
+<td width="50%"><img src="assets/screenshots/script.jpg" alt="剧本视图：本集梗概、开场钩子、结尾悬念，镜头逐条对照小说原文"></td>
+<td width="50%"><img src="assets/screenshots/cast.jpg" alt="设定视图：角色三视图、别名、外貌描述和声线，可锁定形象"></td>
+</tr>
+<tr>
+<td><b>剧本</b>：本集梗概、开场钩子和结尾悬念一目了然；每个镜头标注景别、运镜和时长，右侧对照小说原文。</td>
+<td><b>设定</b>：角色、道具、场景统一管理。角色有三视图、别名、外貌和声线，锁定后整部剧沿用同一形象。</td>
+</tr>
+</table>
+
+### 一句话开始创作
+
+创作首页把视频、图片、文本和 Agent 放在同一个输入框里。选模型、调比例和清晰度、加参考图，然后直接生成；灵感大厅收录可复用的提示词案例，点开即可继续创作。
+
+<table>
+<tr>
+<td width="50%"><img src="assets/screenshots/create.jpg" alt="创作首页：视频、图片、文本、Agent 四种模式与灵感大厅"></td>
+<td width="50%"><img src="assets/screenshots/agent.jpg" alt="Agent 模式：新建画布并与 Agent 协作"></td>
+</tr>
+<tr>
+<td><b>创作首页</b>：最近画布、快捷入口和灵感大厅集中在一页。</td>
+<td><b>画布 Agent</b>：Agent 结合素材、技能和画布上下文直接在画布上生成和修改，生成操作仍需经过审批和额度检查。</td>
+</tr>
+</table>
+
+### 无限画布
+
+节点、连线、框选、小地图、撤销重做、导入第三方画布和只读分享都已就绪。图片、视频、文本、音频和世界引擎节点可以互相引用，适合做角色设定、场景概念和镜头实验。
+
+<p align="center">
+  <img src="assets/screenshots/canvas.jpg" alt="无限画布：角色三视图节点与连线" width="100%">
+</p>
+
+### 图片与视频工作台
+
+按出品目标选模板（如商品白底图、广告英雄出场），上传参考素材，描述画面，确认参数后生成。进行中的任务和历史结果都在右侧。
+
+<p align="center">
+  <img src="assets/screenshots/image-studio.jpg" alt="图片生成工作台：出品目标模板、参考素材、生成结果与历史" width="100%">
+</p>
+
+### 技能、插件与素材
+
+<table>
+<tr>
+<td width="50%"><img src="assets/screenshots/skills.jpg" alt="技能库：短剧影视、电商营销、创意设计等分类技能"></td>
+<td width="50%"><img src="assets/screenshots/plugins.jpg" alt="插件中心：文本、图片、视频、音频、支付协议和应用插件"></td>
+</tr>
+<tr>
+<td><b>技能库</b>：把分镜方法、角色设计、广告导演思路等沉淀成技能，在对话里用 <code>@技能</code> 调用，也可以从 GitHub 安装社区技能。</td>
+<td><b>插件中心</b>：模型协议以插件形式接入，覆盖主流文本、图片、视频、音频供应商，另有支付协议和应用插件。</td>
+</tr>
+<tr>
+<td><img src="assets/screenshots/assets.jpg" alt="素材库：按类型和业务分类管理生成结果与上传素材"></td>
+<td><img src="assets/screenshots/tasks.jpg" alt="创作历史：任务状态、模型、所属项目和积分消耗"></td>
+</tr>
+<tr>
+<td><b>素材库</b>：文本、图片、视频、音频和 3D 模型统一归档，按角色、场景、道具分类，删除前检查引用。</td>
+<td><b>创作历史</b>：所有生成任务的状态、模型、所属项目和积分消耗，可按画布、类型和模型筛选。</td>
+</tr>
+</table>
+
+### 自部署管理后台
+
+<table>
+<tr>
+<td width="50%"><img src="assets/screenshots/admin-overview.jpg" alt="运行总览：活跃用户、生成任务、服务质量、P95 耗时与费用统计"></td>
+<td width="50%"><img src="assets/screenshots/admin-channels.jpg" alt="系统渠道：渠道列表、模型管理、请求协议和规格售价"></td>
+</tr>
+<tr>
+<td><b>运行总览</b>：任务量、服务质量、P95 耗时、成本与收入，异常请求单独列出。</td>
+<td><b>渠道与模型</b>：接入多个上游渠道，为每个模型配置请求协议、规格成本和售价。</td>
+</tr>
+</table>
+
+后台还包括用户管理、登录日志、系统公告、提示词模板、存储资源、积分运营、兑换码和支付充值。
+
+### 更多能力
+
+- **时间线剪辑**：片段编排、拆分、修剪、字幕转写和服务端成片导出，支持插件化编辑面板。
+- **世界引擎**：从画布镜头节点打开，提供摆场、姿态、动画、摄影机运镜与时间轴，可输出构图截图、白模视频和深度图。
+- **任务系统**：异步队列、进度与日志、取消和重试，登录后跨设备同步。
+- **存储**：媒体可存放在后端数据目录、阿里云 OSS 或腾讯云 COS。
+- **明暗主题**：工作台支持明暗主题切换。
+- **社区技能**：短剧导演、运镜、分镜、H3 视频提示词和电商出图方法随安装提供。技能页可查看来源、选择 GitHub 子目录，并同步后续版本。[内置技能与更新](docs/content/docs/backend/skill-curation.mdx)
+- **灵感大厅**：沿用现有安装或升级流程即可获得配套内容包，管理员也可以单独更新图库。[灵感内容更新](docs/content/docs/overview/inspiration-content.mdx)
+
+<p align="center">
+  <img src="assets/screenshots/storyboard-dark.jpg" alt="暗色主题下的短剧分镜视图" width="100%">
+</p>
 
 完整功能以[功能清单](docs/content/docs/overview/features.mdx)为准。
 
@@ -40,7 +163,7 @@
 
 - [Bun](https://bun.sh/)：前端和文档站
 - [Go 1.25](https://go.dev/)：后端
-- Docker Compose：仅在使用容器开发或部署时需要
+- Docker Compose：仅在使用容器开发时需要
 
 ### 宿主机启动
 
@@ -75,6 +198,8 @@ Windows PowerShell 用户可在仓库根目录执行：
 
 ### Docker 开发与本地构建
 
+以下命令用于本地开发或试运行。
+
 源码热更新：
 
 ```bash
@@ -88,7 +213,7 @@ LOCAL_UID=$(id -u) LOCAL_GID=$(id -g) \
 docker compose -f docker-compose.local.yml up -d --build
 ```
 
-默认前端端口为 `3000`、后端端口为 `8080`；端口冲突时可通过 `CANVAS_WEB_HOST_PORT` 和 `CANVAS_BACKEND_HOST_PORT` 覆盖。
+热更新开发默认前端端口为 `3000`、后端端口为 `8080`；端口冲突时可通过 `CANVAS_WEB_HOST_PORT` 和 `CANVAS_BACKEND_HOST_PORT` 覆盖。本地构建编排只暴露 web 的 `3000`，后端留在容器网络内。
 
 更多本地开发说明（包括时间线字幕转写）见[本地开发文档](docs/content/docs/backend/local-development.mdx)。
 
@@ -109,36 +234,6 @@ docker compose -f docker-compose.local.yml up -d --build
 ```
 
 前端业务 API 统一经 `web/src/services/api/request.ts` 调用。生产环境由 Nginx 托管前端并代理后端，公网只需暴露 web 入口；SSE 仅在明确的流式路径关闭代理缓冲。
-
-## 服务器部署
-
-### 源码构建（推荐）
-
-适用于 Linux 云服务器。脚本会安装 Docker、拉取源码、生成受保护的 `.env`，并启动 PostgreSQL、Redis、后端和网页：
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/ddcat-ai/open-ai-canvas/main/scripts/install-server.sh | sudo bash
-```
-
-默认访问 `http://服务器IP:3000`。更新或排查：
-
-```bash
-cd /opt/open-ai-canvas
-sudo docker compose --env-file .env \
-  -f docker-compose.deploy.yml -f docker-compose.build.yml ps
-sudo docker compose --env-file .env \
-  -f docker-compose.deploy.yml -f docker-compose.build.yml logs -f --tail=200
-```
-
-### 使用 GHCR 镜像
-
-不需要源码时，可使用镜像部署脚本：
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/ddcat-ai/open-ai-canvas/main/scripts/install-server-image.sh | sudo bash
-```
-
-生产环境请在 `/opt/open-ai-canvas/.env` 中将 `CANVAS_IMAGE_TAG` 固定为具体 Release，不要使用 `latest`。更新流程、数据库迁移、备份和回退说明见[系统更新文档](docs/content/docs/backend/system-update.mdx)。
 
 ## 安全边界
 
@@ -163,7 +258,7 @@ curl -fsSL https://raw.githubusercontent.com/ddcat-ai/open-ai-canvas/main/script
 - [画布操作手册](docs/content/docs/canvas/canvas-node-manual.mdx)
 - [插件系统](docs/content/docs/plugins/plugin-system.mdx)
 - [待办与待测试](docs/content/docs/progress/todo.mdx) · [待测试清单](docs/content/docs/progress/pending-test.mdx)
-- [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [上游声明](NOTICE)
+- [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 
 ### 验证命令
 
@@ -180,244 +275,233 @@ cd backend && go test ./...
 cd docs && bun run types:check
 ```
 
-## 交流与反馈
+## 许可证
 
-Issue 反馈、技术讨论和产品升级建议可以在微信交流群中沟通；群内也会不定期组织 AI 学习与培训交流会。
-
-<p align="center">
-  <img src="assets/wx.jpg" alt="影策 微信交流群" width="100%">
-</p>
-
-## 许可证和上游
-
-本项目采用 [MIT](LICENSE) 协议。影策基于 [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas) 的早期版本进行二次开发，上游作者和贡献者保留其对应代码的权利与署名。
+本项目采用 [MIT](LICENSE) 协议。项目特定代码的版权归 Open AI Canvas 贡献者所有；第三方组件按各自附带的许可证和版权声明使用。
 
 ---
 
-## 赞助商
-
-感谢以下赞助商对影策项目的支持：
-
-| LOGO | 类型 | 赞助商名称 | 说明 | 网站 |
-| --- | --- | --- | --- | --- |
-| <img src="assets/artdance.png" alt="ArtDance" width="160"> | 商业 | ArtDance | 本项目 Seedance 模型的天使投资人。 | [artbox.top](https://artbox.top) |
-| <img src="assets/soonstudio.jpg" alt="soonstudio" width="160"> | 商业 | soonstudio | API 一站式网站，自研系统，非 New API；支持手机、短信接码，覆盖国内外几乎所有模型 API 接口，并发高、稳定性强。源于开源，步入 AI 领域，感谢开源。 | [soonstudio.ai](https://soonstudio.ai/) |
-| <img src="assets/sponsor1.svg" alt="快乐机艺术小组" width="160"> | 团队 | 快乐机艺术小组 | 一支跨学科的艺术创作团队，持续探索数字与艺术的全新表达形式。 | 暂无 |
-| <img src="assets/metaso.png" alt="秘塔" width="160"> | 企业 | 秘塔 | 提供 MiniMax H3 视频生成 API，支持原生 2K、音画同步和 OpenAI 兼容协议。 | [metaso.cn](https://metaso.cn/minimax-h3/?s=dd) |
-| <img src="assets/fruivision.png" alt="浮瑞万相AI" width="160"> | 企业 | 浮瑞万相AI | 一家专注于AI视听的AI Native公司 | 暂无 |
-| <img src="assets/xmzm.png" alt="喜马抓马" width="160"> | 团队 | 喜马抓马 | 中国AI视听先锋厂牌/AI 视听全链路综合服务平台 | [himadrama.com](https://himadrama.com) |
-| <img src="assets/yuyutech.jpg" alt="羽宇科技" width="160"> | 企业 | 羽宇科技 | 一站式AI应用平台。提供模型算力入口、AI短剧视频制作（Studio）、企业数字员工（Agent）及内容出海（OPC）全栈解决方案。 | 暂无 |
-
 ## 贡献者与团队
 
-感谢参与产品设计、开发、测试、内容和社区建设的成员。以下为紧凑展示，完整保留每位成员的头像、昵称、联系方式和个性签名：
+感谢参与产品设计、开发、测试、内容和社区建设的成员。
 
 <table>
 <tr>
-<td width="50%" valign="top">
-  <img src="assets/user-ddcat.jpg" alt="ddCat" width="56" align="left">
-  <strong>ddCat<br><sub>项目发起者 · 微信：ddcat0829</sub></strong><br>
-  <a href="mailto:ddcat666@126.com">ddcat666@126.com</a><br>
-  <em>在计算机里头没有任何黑魔法，所有的东西只不过是我现在不知道而已，总有一天我会把所有的细节、所有的内部的东西全搞明白的。</em>
-  <br clear="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-sikongyue.png" alt="爱笑的毛毛虫" width="72" height="72"><br>
+  <strong>爱笑的毛毛虫</strong><br>
+  <sub>用户名：sikongyue</sub><br>
+  <sub><a href="mailto:315515767@qq.com">315515767@qq.com</a></sub><br>
+  <sub><em>正在啃 main 分支，争取下次 merge 的时候变成蝴蝶</em></sub>
 </td>
-<td width="50%" valign="top">
-  <img src="assets/user-sikongyue.png" alt="爱笑的毛毛虫" width="56" align="left">
-  <strong>爱笑的毛毛虫<br><sub>用户名：sikongyue</sub></strong><br>
-  <a href="mailto:315515767@qq.com">315515767@qq.com</a><br>
-  <em>正在啃 main 分支，争取下次 merge 的时候变成蝴蝶</em>
-  <br clear="left">
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-  <img src="assets/user-delve.jpg" alt="delve-s" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-delve.jpg" alt="delve-s" width="72" height="72"><br>
   <strong>delve-s</strong><br>
-  <a href="mailto:3013141136@qq.com">3013141136@qq.com</a><br>
-  <em>我亦无他，惟手熟尔</em>
-  <br clear="left">
+  <sub><a href="mailto:3013141136@qq.com">3013141136@qq.com</a></sub><br>
+  <sub><em>我亦无他，惟手熟尔</em></sub>
 </td>
-<td width="50%" valign="top">
-  <img src="assets/user-CyrusAuyeung.jpg" alt="CyrusAuyeung" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-CyrusAuyeung.jpg" alt="CyrusAuyeung" width="72" height="72"><br>
   <strong>CyrusAuyeung</strong><br>
-  <a href="mailto:cyrusauyeungho@gmail.com">cyrusauyeungho@gmail.com</a><br>
-  <em>HKUST(GZ) UG</em>
-  <br clear="left">
+  <sub><a href="mailto:cyrusauyeungho@gmail.com">cyrusauyeungho@gmail.com</a></sub><br>
+  <sub><em>HKUST(GZ) UG</em></sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-  <img src="assets/user-nz.jpg" alt="奶大佬" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-nz.jpg" alt="奶大佬" width="72" height="72"><br>
   <strong>奶大佬</strong><br>
-  <a href="mailto:1304634970@qq.com">1304634970@qq.com</a><br>
-  <em>人生就是要不断的探索</em>
-  <br clear="left">
+  <sub><a href="mailto:1304634970@qq.com">1304634970@qq.com</a></sub><br>
+  <sub><em>人生就是要不断的探索</em></sub>
 </td>
-<td width="50%" valign="top">
-  <img src="assets/user-dyh.jpg" alt="dyh" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-dyh.jpg" alt="dyh" width="72" height="72"><br>
   <strong>dyh</strong><br>
-  <a href="mailto:1613203335@qq.com">1613203335@qq.com</a><br>
-  <em>无</em>
-  <br clear="left">
+  <sub><a href="mailto:1613203335@qq.com">1613203335@qq.com</a></sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-  <img src="assets/user-kyori.jpg" alt="kyori" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-kyori.jpg" alt="kyori" width="72" height="72"><br>
   <strong>kyori</strong><br>
-  <a href="mailto:1771634408@qq.com">1771634408@qq.com</a><br>
-  <em>励志成为未来最好用的画布仓库的贡献者</em>
-  <br clear="left">
+  <sub><a href="mailto:1771634408@qq.com">1771634408@qq.com</a></sub><br>
+  <sub><em>励志成为未来最好用的画布仓库的贡献者</em></sub>
 </td>
-<td width="50%" valign="top">
-  <img src="assets/user-bowen.jpg" alt="Bowen" width="56" align="left">
+</tr>
+<tr>
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-bowen.jpg" alt="Bowen" width="72" height="72"><br>
   <strong>Bowen</strong><br>
-  <a href="mailto:admin@bowen.games">admin@bowen.games</a><br>
-  <em>剑走偏峰，雷厉风行。</em>
-  <br clear="left">
+  <sub><a href="mailto:admin@bowen.games">admin@bowen.games</a></sub><br>
+  <sub><em>剑走偏峰，雷厉风行。</em></sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-  <img src="assets/user-ken.jpg" alt="ken" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-ken.jpg" alt="ken" width="72" height="72"><br>
   <strong>ken</strong><br>
-  <a href="mailto:2506802@qq.com">2506802@qq.com</a><br>
-  <em>走自己的路</em>
-  <br clear="left">
+  <sub><a href="mailto:2506802@qq.com">2506802@qq.com</a></sub><br>
+  <sub><em>走自己的路</em></sub>
 </td>
-<td width="50%" valign="top">
-  <img src="assets/user-fish.png.jpg" alt="fish" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-fish.png.jpg" alt="fish" width="72" height="72"><br>
   <strong>fish</strong><br>
-  <a href="mailto:cihai.sea@gmail.com">cihai.sea@gmail.com</a><br>
-  <em>AI 界热于助人的拖油瓶</em>
-  <br clear="left">
+  <sub><a href="mailto:cihai.sea@gmail.com">cihai.sea@gmail.com</a></sub><br>
+  <sub><em>AI 界热于助人的拖油瓶</em></sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-  <img src="assets/user-QAyong.jpg" alt="QAyong" width="56" align="left">
-  <strong>QAyong<br><sub>ID：QAyong<br>B站：QAyong</sub></strong><br>
-  <a href="mailto:2110491559@qq.com">2110491559@qq.com</a><br>
-  <em>AI 短剧合规，资产确权</em>
-  <br clear="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-QAyong.jpg" alt="QAyong" width="72" height="72"><br>
+  <strong>QAyong</strong><br>
+  <sub>ID / B站：QAyong</sub><br>
+  <sub><a href="mailto:2110491559@qq.com">2110491559@qq.com</a></sub><br>
+  <sub><em>AI 短剧合规，资产确权</em></sub>
 </td>
-<td width="50%" valign="top">
-  <img src="assets/user-K37ix.jpg" alt="_K37ix." width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-K37ix.jpg" alt="_K37ix." width="72" height="72"><br>
   <strong>_K37ix.</strong><br>
-  <a href="mailto:2773843782@qq.com">2773843782@qq.com</a><br>
-  <em>Making things that think</em>
-  <br clear="left">
+  <sub><a href="mailto:2773843782@qq.com">2773843782@qq.com</a></sub><br>
+  <sub><em>Making things that think</em></sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-  <img src="assets/user-rou.jpg" alt="Rou" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-rou.jpg" alt="Rou" width="72" height="72"><br>
   <strong>Rou</strong><br>
-  <a href="mailto:rou325089@163.com">rou325089@163.com</a><br>
-  <em>上善若水</em>
-  <br clear="left">
-</td>
-<td width="50%" valign="top">
-  <img src="assets/user-vv.jpg" alt="vv" width="56" align="left">
-  <strong>vv<br><sub>dy/xhs：荣灵</sub></strong><br>
-  <a href="mailto:2838033228@qq.com">2838033228@qq.com</a><br>
-  <em>就是水水</em>
-  <br clear="left">
+  <sub><a href="mailto:rou325089@163.com">rou325089@163.com</a></sub><br>
+  <sub><em>上善若水</em></sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-  <img src="assets/user-dominic1556.jpg" alt="Dominic1556" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-vv.jpg" alt="vv" width="72" height="72"><br>
+  <strong>vv</strong><br>
+  <sub>dy/xhs：荣灵</sub><br>
+  <sub><a href="mailto:2838033228@qq.com">2838033228@qq.com</a></sub><br>
+  <sub><em>就是水水</em></sub>
+</td>
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-dominic1556.jpg" alt="Dominic1556" width="72" height="72"><br>
   <strong>Dominic1556</strong><br>
-  <a href="mailto:184026530@qq.com">184026530@qq.com</a><br>
-  <em>Done is better than perfect</em>
-  <br clear="left">
+  <sub><a href="mailto:184026530@qq.com">184026530@qq.com</a></sub><br>
+  <sub><em>Done is better than perfect</em></sub>
 </td>
-<td width="50%" valign="top">
-  <img src="assets/user-yuxi.jpg" alt="宇熙" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-yuxi.jpg" alt="宇熙" width="72" height="72"><br>
   <strong>宇熙</strong><br>
-  <a href="mailto:53121904@qq.com">53121904@qq.com</a><br>
-  <em>年轻的时候不狂，老了拿什么回忆</em>
-  <br clear="left">
+  <sub><a href="mailto:53121904@qq.com">53121904@qq.com</a></sub><br>
+  <sub><em>年轻的时候不狂，老了拿什么回忆</em></sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-  <img src="assets/user-yingzi.png" alt="影子" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-yingzi.png" alt="影子" width="72" height="72"><br>
   <strong>影子</strong><br>
-  <a href="mailto:305818148@qq.com">305818148@qq.com</a><br>
-  <em>年纪大佬才明白人要顺势而为。</em>
-  <br clear="left">
+  <sub><a href="mailto:305818148@qq.com">305818148@qq.com</a></sub><br>
+  <sub><em>年纪大佬才明白人要顺势而为。</em></sub>
 </td>
-<td width="50%" valign="top">
-  <img src="assets/user-ray.jpg" alt="Ray" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-ray.jpg" alt="Ray" width="72" height="72"><br>
   <strong>Ray</strong><br>
-  <a href="mailto:cnraylee@qq.com">cnraylee@qq.com</a><br>
-  <em>AI时代的全栈落地工，欢迎找我聊需求</em>
-  <br clear="left">
+  <sub><a href="mailto:cnraylee@qq.com">cnraylee@qq.com</a></sub><br>
+  <sub><em>AI时代的全栈落地工，欢迎找我聊需求</em></sub>
+</td>
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-bjsg.jpg" alt="不见山谷" width="72" height="72"><br>
+  <strong>不见山谷</strong><br>
+  <sub>VV：yu170718</sub><br>
+  <sub><a href="mailto:1762202553@qq.com">1762202553@qq.com</a></sub><br>
+  <sub><em>空山不见人，但闻人语响</em></sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-  <img src="assets/user-bjsg.jpg" alt="不见山谷" width="56" align="left">
-  <strong>不见山谷<br><sub>VV：yu170718</sub></strong><br>
-  <a href="mailto:1762202553@qq.com">1762202553@qq.com</a><br>
-  <em>空山不见人，但闻人语响</em>
-  <br clear="left">
-</td>
-<td width="50%" valign="top">
-  <img src="assets/user-yep.jpg" alt="yep" width="56" align="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-yep.jpg" alt="yep" width="72" height="72"><br>
   <strong>yep</strong><br>
-  <a href="mailto:1239738103@qq.com">1239738103@qq.com</a><br>
-  <em>思考，坚持</em>
-  <br clear="left">
+  <sub><a href="mailto:1239738103@qq.com">1239738103@qq.com</a></sub><br>
+  <sub><em>思考，坚持</em></sub>
+</td>
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-hamburger.jpg" alt="汉堡爸爸" width="72" height="72"><br>
+  <strong>汉堡爸爸</strong><br>
+  <sub>VV：jxs62888</sub><br>
+  <sub><a href="mailto:309151651@qq.com">309151651@qq.com</a></sub><br>
+  <sub><em>没什么大不了</em></sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-  <img src="assets/user-hamburger.jpg" alt="汉堡爸爸" width="56" align="left">
-  <strong>汉堡爸爸<br><sub>VV：jxs62888</sub></strong><br>
-  <a href="mailto:309151651@qq.com">309151651@qq.com</a><br>
-  <em>没什么大不了</em>
-  <br clear="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-daqzia.jpg" alt="daqzia" width="72" height="72"><br>
+  <strong>daqzia</strong><br>
+  <sub>VV：wangzhiwei-8234</sub><br>
+  <sub><a href="mailto:wzwzcb@gmail.com">wzwzcb@gmail.com</a></sub><br>
+  <sub><em>NullPointerException</em></sub>
 </td>
-<td width="50%" valign="top">
-  <img src="assets/user-bensharp.jpg" alt="bensharp" width="56" align="left">
-  <strong>bensharp<br><sub>VV：jiahezuiai</sub></strong><br>
-  <a href="mailto:275008147@qq.com">275008147@qq.com</a><br>
-  <em>在哪跌倒，就在哪睡一觉</em>
-  <br clear="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-xingmeng.jpg" alt="醒梦" width="72" height="72"><br>
+  <strong>醒梦</strong><br>
+  <sub>VV：love-is-heart-is</sub><br>
+  <sub><a href="mailto:1948863412@qq.com">1948863412@qq.com</a></sub><br>
+  <sub><em>Always believe that good things will happen</em></sub>
 </td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-  <img src="assets/user-daqzia.jpg" alt="daqzia" width="56" align="left">
-  <strong>daqzia<br><sub>VV：wangzhiwei-8234</sub></strong><br>
-  <a href="mailto:wzwzcb@gmail.com">wzwzcb@gmail.com</a><br>
-  <em>NullPointerException</em>
-  <br clear="left">
-</td>
-<td width="50%" valign="top">
-  <img src="assets/user-xingmeng.jpg" alt="醒梦" width="56" align="left">
-  <strong>醒梦<br><sub>VV：love-is-heart-is</sub></strong><br>
-  <a href="mailto:1948863412@qq.com">1948863412@qq.com</a><br>
-  <em>Always believe that good things will happen</em>
-  <br clear="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-morrow.jpg" alt="morrow" width="72" height="72"><br>
+  <strong>morrow</strong><br>
+  <sub>VV：morrow0127</sub><br>
+  <sub><a href="mailto:3201190041@qq.com">3201190041@qq.com</a></sub><br>
+  <sub><em>最难不过坚持</em></sub>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-  <img src="assets/user-morrow.jpg" alt="morrow" width="56" align="left">
-  <strong>morrow<br><sub>VV：morrow0127</sub></strong><br>
-  <a href="mailto:3201190041@qq.com">3201190041@qq.com</a><br>
-  <em>最难不过坚持</em>
-  <br clear="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-chunqiu.jpg" alt="春秋" width="72" height="72"><br>
+  <strong>春秋</strong><br>
+  <sub>Agent 记忆核心贡献者 · VV：A13068788886</sub><br>
+  <sub><a href="mailto:558328@qq.com">558328@qq.com</a></sub>
 </td>
-<td width="50%" valign="top">
-  <img src="assets/user-chunqiu.jpg" alt="春秋" width="56" align="left">
-  <strong>春秋<br><sub>Agent记忆核心贡献者 · VV：A13068788886</sub></strong><br>
-  <a href="mailto:558328@qq.com">558328@qq.com</a><br>
-  <br clear="left">
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-song.jpg" alt="亿媒网老宋" width="72" height="72"><br>
+  <strong>亿媒网老宋</strong><br>
+  <sub><a href="https://em8.top">亿媒网 em8.top</a> · <a href="mailto:61731514@qq.com">61731514@qq.com</a></sub><br>
+  <sub><em>全国10W+媒体、自媒体，助力企业品牌传播</em></sub>
 </td>
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-Wyatt_K.png" alt="Wyatt_K" width="72" height="72"><br>
+  <strong>Wyatt_K</strong><br>
+  <sub><em>千里之行，始于足下。</em></sub>
+</td>
+</tr>
+<tr>
+<td align="center" valign="top" width="33%">
+  <img src="assets/user-aleyn.jpg" alt="Aleyn" width="72" height="72"><br>
+  <strong>Aleyn<br>微信：Aleyn_X</strong><br>
+  <sub><a href="mailto:cslin5277@163.com">cslin5277@163.com</a></sub>
+</td>
+</tr>
+</table>
+
+## 世界引擎赞助用户
+
+感谢以下用户赞助世界引擎的开发。
+
+<table>
+<tr>
+<td align="center" width="20%"><a href="https://github.com/TripsCoder"><img src="https://github.com/TripsCoder.png?size=128" width="64" height="64" alt="TripsCoder"><br><sub><strong>@TripsCoder</strong></sub></a></td>
+<td align="center" width="20%"><a href="https://github.com/sugtex"><img src="https://github.com/sugtex.png?size=128" width="64" height="64" alt="sugtex"><br><sub><strong>@sugtex</strong></sub></a></td>
+<td align="center" width="20%"><a href="https://github.com/Leyi813"><img src="https://github.com/Leyi813.png?size=128" width="64" height="64" alt="Leyi813"><br><sub><strong>@Leyi813</strong></sub></a></td>
+<td align="center" width="20%"><a href="https://github.com/daoge05178"><img src="https://github.com/daoge05178.png?size=128" width="64" height="64" alt="daoge05178"><br><sub><strong>@daoge05178</strong></sub></a></td>
+<td align="center" width="20%"><a href="https://github.com/AetherNo2332"><img src="https://github.com/AetherNo2332.png?size=128" width="64" height="64" alt="AetherNo2332"><br><sub><strong>@AetherNo2332</strong></sub></a></td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td align="center" width="20%"><strong>vv</strong><br><sub>2838033228@qq.com</sub></td>
+<td align="center" width="20%"><strong>克里斯</strong><br><sub><a href="https://artbox.top">artbox.top</a></sub></td>
+<td align="center" width="20%"><strong>宇熙</strong><br><sub>53121904@qq.com</sub></td>
+<td align="center" width="20%"><strong>落羽</strong><br><sub>luoyv66@gmail.com</sub></td>
+<td align="center" width="20%"><strong>今夕何在</strong><br><sub>809321478@qq.com</sub></td>
+</tr>
+<tr>
+<td align="center" width="20%"><strong>Alpha-M·Break</strong><br><sub>15739564793@qq.com</sub></td>
+<td align="center" width="20%"><strong>不吃鸭梨</strong><br><sub>elio02519@gmail.com</sub></td>
+<td align="center" width="20%"><strong>九月</strong><br><sub>563641352@qq.com</sub></td>
+<td align="center" width="20%"><strong>A</strong><br><sub>jiaboxuan1205@gmail.com</sub></td>
+<td align="center" width="20%"><strong>fochaobaby</strong><br><sub>leoxie.design@gmail.com</sub></td>
 </tr>
 </table>

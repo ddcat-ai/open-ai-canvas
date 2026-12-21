@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"infinite-canvas/backend/internal/assets"
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/assets"
+	"yingce/backend/internal/model"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -204,7 +204,15 @@ func (s *Service) AuthenticatePublicAPIKey(authorization string) (*model.PublicA
 }
 
 func (s *Service) PublicGenerationModels(key *model.PublicAPIKey) ([]PublicGenerationModel, error) {
-	items, err := s.PublicLogicalModels(nil)
+	var access *userGroupAccess
+	if key != nil && strings.TrimSpace(key.UserID) != "" {
+		var err error
+		access, err = s.userGroupAccess(key.UserID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	items, err := s.PublicLogicalModels(access, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +252,11 @@ func (s *Service) CreatePublicGeneration(userID string, key *model.PublicAPIKey,
 	}
 	submissionID := uuid.NewSHA1(uuid.NameSpaceOID, []byte(key.ID+"\n"+endpoint+"\n"+idemHash)).String()
 	intent := ModelRequestIntentFromTaskInput(input, taskType, operation)
-	models, err := s.PublicLogicalModels(&intent)
+	access, err := s.userGroupAccess(userID)
+	if err != nil {
+		return nil, err
+	}
+	models, err := s.PublicLogicalModels(access, &intent)
 	if err != nil {
 		return nil, err
 	}

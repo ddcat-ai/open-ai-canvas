@@ -1,10 +1,11 @@
 package repository
 
 import (
+	"encoding/json"
 	"errors"
 	"time"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -17,8 +18,8 @@ type LogicalModelGraph struct {
 	ChannelModels []model.ChannelModel
 }
 
-var ErrLogicalModelInUse = errors.New("logical model is in use")
-var ErrLogicalModelUnavailable = errors.New("logical model is unavailable")
+var ErrLogicalModelInUse = errors.New("该模型正在被使用，无法删除或停用")
+var ErrLogicalModelUnavailable = errors.New("所选模型已停用或不可用，请重新选择")
 
 func (r *Repository) LogicalModels(includeDisabled bool) ([]model.LogicalModel, error) {
 	var items []model.LogicalModel
@@ -278,31 +279,42 @@ func (r *Repository) RouteAttempts(taskID string, routeRun int) ([]model.RouteAt
 
 // SwitchTaskLogicalRoute 同时更新任务执行目标和账单。跟随供应价格时会原子调整预留积分，
 // 保证明确未创建上游任务后的故障切线不会沿用上一条线路的价格快照。
-func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID string, routeID string, inputJSON string, billingOrderID string, channelID string, channelModelID string, replacement *model.BillingOrder, cost model.BillingCostSnapshot) error {
+func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID string, routeID string, inputJSON string, billingOrderID string, channelID string, channelModelID string, replacement *model.BillingOrder, cost model.BillingCostSnapshot, binding string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		updated := tx.Model(&model.Task{}).
 			Where("id = ? AND status = ? AND route_id = ?", taskID, model.TaskStatusRunning, expectedRouteID).
-			Updates(map[string]any{"route_id": routeID, "channel_model_id": channelModelID, "input_json": inputJSON, "updated_at": time.Now()})
+			Updates(map[string]any{"route_id": routeID, "channel_model_id": channelModelID, "input_json": inputJSON, "protocol_binding_json": binding, "updated_at": time.Now()})
 		if updated.Error != nil {
 			return updated.Error
 		}
 		if updated.RowsAffected != 1 {
 			return ErrTaskStateConflict
 		}
+		if err := New(tx).resyncTaskResourceReferences(taskID); err != nil {
+			return err
+		}
 		if billingOrderID == "" {
 			return nil
 		}
 		var order model.BillingOrder
-		if err := tx.First(&order, "id = ? AND task_id = ? AND status IN ?", billingOrderID, taskID, []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning}).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, "id = ? AND task_id = ? AND status IN ?", billingOrderID, taskID, []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning}).Error; err != nil {
 			return err
 		}
 		now := time.Now()
 		updates := map[string]any{"channel_id": channelID, "channel_model_id": channelModelID, "updated_at": now}
 		updates["cost_configured"] = cost.CostPricing.Configured
+		costImagePricing, err := json.Marshal(cost.CostPricing.ImagePricing)
+		if err != nil {
+			return err
+		}
+		updates["cost_image_pricing"] = string(costImagePricing)
 		updates["cost_unit_price_microcredits"] = cost.CostPricing.UnitPriceMicrocredits
 		updates["cost_input_token_price_microcredits"] = cost.CostPricing.InputTokenPriceMicrocredits
 		updates["cost_output_token_price_microcredits"] = cost.CostPricing.OutputTokenPriceMicrocredits
 		updates["cost_cached_token_price_microcredits"] = cost.CostPricing.CachedTokenPriceMicrocredits
+		updates["cost_cache_write_token_price_microcredits"] = cost.CostPricing.CacheWriteTokenPriceMicrocredits
+		updates["cost_reference_video_unit_price_microcredits"] = cost.CostPricing.ReferenceVideoUnitPriceMicrocredits
+		updates["cost_reference_video_output_token_price_microcredits"] = cost.CostPricing.ReferenceVideoOutputTokenPriceMicrocredits
 		updates["cost_billing_mode"] = cost.CostBillingMode
 		updates["cost_quantity"] = cost.CostQuantity
 		updates["cost_video_formula_tokens"] = cost.CostVideoFormulaTokens
@@ -320,31 +332,9 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 				reserved = order.AmountMicrocredits
 			}
 			delta := replacement.AmountMicrocredits - reserved
-			accountUpdates := map[string]any{"version": gorm.Expr("version + 1"), "updated_at": now}
-			accountQuery := tx.Model(&model.CreditAccount{}).Where("user_id = ?", order.UserID)
-			if delta > 0 {
-				accountQuery = accountQuery.Where("available_microcredits >= ?", delta)
-				accountUpdates["available_microcredits"] = gorm.Expr("available_microcredits - ?", delta)
-				accountUpdates["reserved_microcredits"] = gorm.Expr("reserved_microcredits + ?", delta)
-			} else if delta < 0 {
-				release := -delta
-				accountQuery = accountQuery.Where("reserved_microcredits >= ?", release)
-				accountUpdates["available_microcredits"] = gorm.Expr("available_microcredits + ?", release)
-				accountUpdates["reserved_microcredits"] = gorm.Expr("reserved_microcredits - ?", release)
-			}
 			if delta != 0 {
-				accountUpdated := accountQuery.Updates(accountUpdates)
-				if accountUpdated.Error != nil {
-					return accountUpdated.Error
-				}
-				if accountUpdated.RowsAffected != 1 {
-					if delta > 0 {
-						return ErrInsufficientCredits
-					}
-					return errors.New("reserved credit balance is inconsistent")
-				}
-				var account model.CreditAccount
-				if err := tx.First(&account, "user_id = ?", order.UserID).Error; err != nil {
+				account, resDelta, newRes, err := adjustOrderReservation(tx, order, reserved, replacement.AmountMicrocredits)
+				if err != nil {
 					return err
 				}
 				entryType := model.CreditLedgerReserve
@@ -353,15 +343,25 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 				}
 				if err := tx.Create(&model.CreditLedgerEntry{
 					ID: newRepositoryID(), UserID: order.UserID, Type: entryType,
-					AvailableDeltaMicrocredits: -delta, ReservedDeltaMicrocredits: delta,
+					AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
+					AvailableDeltaMicrocredits: -resDelta.General, ReservedDeltaMicrocredits: resDelta.General,
 					AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits,
 					BillingOrderID: order.ID, Model: order.Model, ChannelID: channelID, Scene: order.Scene,
 					Note: "备用供应线路价格调整",
 				}).Error; err != nil {
 					return err
 				}
+				updates["image_reserved_microcredits"] = newRes.Image
+				updates["video_reserved_microcredits"] = newRes.Video
 			}
 			updates["billing_mode"] = replacement.BillingMode
+			imagePricing, err := json.Marshal(replacement.ImagePricing)
+			if err != nil {
+				return err
+			}
+			updates["image_pricing"] = string(imagePricing)
+			updates["image_input_images"] = replacement.ImageInputImages
+			updates["image_max_output_images"] = replacement.ImageMaxOutputImages
 			updates["price_version"] = replacement.PriceVersion
 			updates["price_tier_id"] = replacement.PriceTierID
 			updates["price_tier_version"] = replacement.PriceTierVersion
@@ -373,6 +373,14 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 			updates["input_token_price_microcredits"] = replacement.InputTokenPriceMicrocredits
 			updates["output_token_price_microcredits"] = replacement.OutputTokenPriceMicrocredits
 			updates["cached_token_price_microcredits"] = replacement.CachedTokenPriceMicrocredits
+			updates["cache_write_token_price_microcredits"] = replacement.CacheWriteTokenPriceMicrocredits
+			updates["token_price_rules_json"] = replacement.TokenPriceRulesJSON
+			// 结算按这些快照判断：公式用量、参考视频是否计费与计入的毫秒数必须跟着新线路的单价一起换，
+			// 否则新单价会配上旧线路的参考视频口径（如带参考视频单价却不计参考视频秒数）。
+			updates["video_formula_tokens"] = replacement.VideoFormulaTokens
+			updates["reference_video_count"] = replacement.ReferenceVideoCount
+			updates["reference_video_millis"] = replacement.ReferenceVideoMillis
+			updates["reference_video_billed"] = replacement.ReferenceVideoBilled
 		}
 		billingUpdated := tx.Model(&model.BillingOrder{}).
 			Where("id = ? AND task_id = ? AND status IN ?", billingOrderID, taskID, []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning}).
@@ -388,6 +396,10 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 }
 
 func (r *Repository) SaveLogicalModelBundle(item *model.LogicalModel, revision *model.LogicalModelRevision, routes []model.LogicalModelRoute, creating bool) error {
+	imagePricing, err := json.Marshal(item.ImagePricing)
+	if err != nil {
+		return err
+	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if creating {
 			if err := tx.Create(item).Error; err != nil {
@@ -395,22 +407,24 @@ func (r *Repository) SaveLogicalModelBundle(item *model.LogicalModel, revision *
 			}
 		} else {
 			result := tx.Model(&model.LogicalModel{}).Where("id = ?", item.ID).Updates(map[string]any{
-				"code":                      item.Code,
-				"name":                      item.Name,
-				"icon":                      item.Icon,
-				"description":               item.Description,
-				"capability":                item.Capability,
-				"enabled":                   item.Enabled,
-				"sort_order":                item.SortOrder,
-				"source_channel_model_id":   item.SourceChannelModelID,
-				"price_policy":              item.PricePolicy,
-				"billing_mode":              item.BillingMode,
-				"unit_price_microcredits":   item.UnitPriceMicrocredits,
-				"input_price_microcredits":  item.InputPriceMicrocredits,
-				"output_price_microcredits": item.OutputPriceMicrocredits,
-				"cached_price_microcredits": item.CachedPriceMicrocredits,
-				"legacy_model_ids_json":     item.LegacyModelIDsJSON,
-				"updated_at":                item.UpdatedAt,
+				"code":                           item.Code,
+				"name":                           item.Name,
+				"icon":                           item.Icon,
+				"description":                    item.Description,
+				"capability":                     item.Capability,
+				"enabled":                        item.Enabled,
+				"sort_order":                     item.SortOrder,
+				"source_channel_model_id":        item.SourceChannelModelID,
+				"price_policy":                   item.PricePolicy,
+				"billing_mode":                   item.BillingMode,
+				"unit_price_microcredits":        item.UnitPriceMicrocredits,
+				"input_price_microcredits":       item.InputPriceMicrocredits,
+				"output_price_microcredits":      item.OutputPriceMicrocredits,
+				"cached_price_microcredits":      item.CachedPriceMicrocredits,
+				"cache_write_price_microcredits": item.CacheWritePriceMicrocredits,
+				"image_pricing":                  string(imagePricing),
+				"legacy_model_ids_json":          item.LegacyModelIDsJSON,
+				"updated_at":                     item.UpdatedAt,
 			})
 			if result.Error != nil {
 				return result.Error

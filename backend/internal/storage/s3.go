@@ -3,20 +3,21 @@ package storage
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"infinite-canvas/backend/internal/kernel"
-	"infinite-canvas/backend/internal/outbound"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+	"yingce/backend/internal/kernel"
+	"yingce/backend/internal/outbound"
 
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/aws/awserr"
 	"github.com/aws/aws-sdk-go/aws/credentials"
+	"github.com/aws/aws-sdk-go/aws/request"
 	"github.com/aws/aws-sdk-go/aws/session"
+	awsv4 "github.com/aws/aws-sdk-go/aws/signer/v4"
 	awss3 "github.com/aws/aws-sdk-go/service/s3"
 )
 
@@ -58,15 +59,22 @@ func NewS3Client(setting Settings, timeout time.Duration) (*awss3.S3, error) {
 		return nil, err
 	}
 	if setting.Region == "" || setting.Bucket == "" || setting.AccessKeyID == "" || setting.AccessKeySecret == "" {
-		return nil, errors.New("S3 Region、Bucket 或访问密钥不完整")
+		return nil, fmt.Errorf("%s Region、Bucket 或访问密钥不完整", s3ServiceName(setting))
+	}
+	forcePathStyle := setting.PathStyle || !StandardAWSS3Endpoint(endpoint.String())
+	sessionToken := setting.SessionToken
+	if setting.Provider == volcengineTOSProvider {
+		// TOS 的 S3 兼容域名按 virtual-hosted 访问 Bucket；平台只保存长期 AK/SK。
+		forcePathStyle = false
+		sessionToken = ""
 	}
 	httpClient := outbound.OutboundHTTPClient(timeout)
 	config := aws.NewConfig().
 		WithRegion(setting.Region).
 		WithEndpoint(endpoint.String()).
-		WithCredentials(credentials.NewStaticCredentials(setting.AccessKeyID, setting.AccessKeySecret, setting.SessionToken)).
+		WithCredentials(credentials.NewStaticCredentials(setting.AccessKeyID, setting.AccessKeySecret, sessionToken)).
 		WithHTTPClient(httpClient).
-		WithS3ForcePathStyle(setting.PathStyle || !StandardAWSS3Endpoint(endpoint.String())).
+		WithS3ForcePathStyle(forcePathStyle).
 		WithDisableSSL(endpoint.Scheme == "http")
 	sess, err := session.NewSession(config)
 	if err != nil {
@@ -76,7 +84,12 @@ func NewS3Client(setting Settings, timeout time.Duration) (*awss3.S3, error) {
 }
 
 func PutS3Object(setting Settings, objectKey string, mimeType string, size int64, body io.Reader) (string, error) {
-	client, err := NewS3Client(setting, 2*time.Minute)
+	return putS3Object(context.Background(), setting, objectKey, mimeType, size, body)
+}
+
+func putS3Object(ctx context.Context, setting Settings, objectKey string, mimeType string, size int64, body io.Reader) (string, error) {
+	setting = NormalizeSettings(setting)
+	client, err := NewS3Client(setting, transferTimeout(setting))
 	if err != nil {
 		return "", err
 	}
@@ -84,16 +97,16 @@ func PutS3Object(setting Settings, objectKey string, mimeType string, size int64
 	if reader, ok := body.(io.ReadSeeker); ok {
 		seekable = reader
 	} else {
-		limit := size + 1
-		if limit <= 0 {
-			limit = 64 << 20
+		limit := maxBufferedUploadSize(setting) + 1
+		if size >= 0 && size < limit {
+			limit = size + 1
 		}
 		data, readErr := io.ReadAll(io.LimitReader(body, limit))
 		if readErr != nil {
 			return "", readErr
 		}
 		if size >= 0 && int64(len(data)) != size {
-			return "", errors.New("S3 上传内容长度与资源记录不一致")
+			return "", fmt.Errorf("%s 上传内容长度与资源记录不一致", s3ServiceName(setting))
 		}
 		seekable = bytes.NewReader(data)
 	}
@@ -104,15 +117,20 @@ func PutS3Object(setting Settings, objectKey string, mimeType string, size int64
 	if size >= 0 {
 		input.ContentLength = aws.Int64(size)
 	}
-	output, err := client.PutObjectWithContext(context.Background(), input)
+	output, err := client.PutObjectWithContext(ctx, input)
 	if err != nil {
-		return "", fmt.Errorf("S3 上传失败：%w", err)
+		return "", fmt.Errorf("%s 上传失败：%w", s3ServiceName(setting), err)
 	}
 	return strings.Trim(aws.StringValue(output.ETag), `"`), nil
 }
 
 func GetS3ObjectRange(setting Settings, objectKey string, rangeHeader string) (*ObjectStream, error) {
-	client, err := NewS3Client(setting, 2*time.Minute)
+	return getS3ObjectRange(context.Background(), setting, objectKey, rangeHeader)
+}
+
+func getS3ObjectRange(ctx context.Context, setting Settings, objectKey string, rangeHeader string) (*ObjectStream, error) {
+	setting = NormalizeSettings(setting)
+	client, err := NewS3Client(setting, transferTimeout(setting))
 	if err != nil {
 		return nil, err
 	}
@@ -120,39 +138,57 @@ func GetS3ObjectRange(setting Settings, objectKey string, rangeHeader string) (*
 	if rangeHeader != "" {
 		input.Range = aws.String(rangeHeader)
 	}
-	output, err := client.GetObjectWithContext(context.Background(), input)
+	output, err := client.GetObjectWithContext(ctx, input)
 	if err != nil {
 		if requestFailure, ok := err.(awserr.RequestFailure); ok && requestFailure.StatusCode() == http.StatusRequestedRangeNotSatisfiable {
 			return &ObjectStream{Body: io.NopCloser(bytes.NewReader(nil)), StatusCode: http.StatusRequestedRangeNotSatisfiable, AcceptRanges: "bytes"}, nil
 		}
-		return nil, fmt.Errorf("S3 读取失败：%w", err)
+		return nil, fmt.Errorf("%s 读取失败：%w", s3ServiceName(setting), err)
 	}
 	status := http.StatusOK
 	if rangeHeader != "" && aws.StringValue(output.ContentRange) != "" {
 		status = http.StatusPartialContent
 	}
-	return &ObjectStream{Body: output.Body, StatusCode: status, ContentLength: aws.Int64Value(output.ContentLength), ContentRange: aws.StringValue(output.ContentRange), AcceptRanges: kernel.FirstNonEmpty(aws.StringValue(output.AcceptRanges), "bytes")}, nil
+	return &ObjectStream{Body: output.Body, ETag: aws.StringValue(output.ETag), StatusCode: status, ContentLength: aws.Int64Value(output.ContentLength), ContentRange: aws.StringValue(output.ContentRange), AcceptRanges: kernel.FirstNonEmpty(aws.StringValue(output.AcceptRanges), "bytes")}, nil
 }
 
 func SignedS3ObjectURL(setting Settings, objectKey string, expiresAt time.Time) (string, error) {
-	client, err := NewS3Client(setting, 2*time.Minute)
+	return signedS3ObjectURL(setting, objectKey, objectURLSigning{ExpiresAt: expiresAt})
+}
+
+func signedS3ObjectURL(setting Settings, objectKey string, signing objectURLSigning) (string, error) {
+	setting = NormalizeSettings(setting)
+	client, err := NewS3Client(setting, transferTimeout(setting))
 	if err != nil {
 		return "", err
 	}
-	duration := time.Until(expiresAt)
-	if duration <= 0 {
-		return "", errors.New("S3 签名有效期必须晚于当前时间")
+	if !signing.ExpiresAt.After(time.Now()) {
+		return "", fmt.Errorf("%s 签名有效期必须晚于当前时间", s3ServiceName(setting))
 	}
-	req, _ := client.GetObjectRequest(&awss3.GetObjectInput{Bucket: aws.String(setting.Bucket), Key: aws.String(strings.TrimLeft(objectKey, "/"))})
-	value, err := req.Presign(duration)
+	input := &awss3.GetObjectInput{Bucket: aws.String(setting.Bucket), Key: aws.String(strings.TrimLeft(objectKey, "/"))}
+	if signing.CacheControl != "" {
+		input.ResponseCacheControl = aws.String(signing.CacheControl)
+	}
+	if signing.ContentDisposition != "" {
+		input.ResponseContentDisposition = aws.String(signing.ContentDisposition)
+	}
+	req, _ := client.GetObjectRequest(input)
+	signedAt := signingTime(signing.SignedAt)
+	// SDK 默认以 time.Now 作为 X-Amz-Date；替换为对齐后的签名时间，保证同一窗口内地址稳定。
+	// DisableURIPathEscaping 与 SDK 为 S3 注册的默认签名器保持一致。
+	req.Handlers.Sign.Swap(awsv4.SignRequestHandler.Name, request.NamedHandler{Name: awsv4.SignRequestHandler.Name, Fn: func(r *request.Request) {
+		awsv4.SignSDKRequestWithCurrentTime(r, func() time.Time { return signedAt }, func(s *awsv4.Signer) { s.DisableURIPathEscaping = true })
+	}})
+	value, err := req.Presign(sigV4PresignTTL(signedAt, signing.ExpiresAt))
 	if err != nil {
-		return "", fmt.Errorf("S3 下载地址签名失败：%w", err)
+		return "", fmt.Errorf("%s 下载地址签名失败：%w", s3ServiceName(setting), err)
 	}
 	return value, nil
 }
 
 func DeleteS3Object(setting Settings, objectKey string) error {
-	client, err := NewS3Client(setting, 2*time.Minute)
+	setting = NormalizeSettings(setting)
+	client, err := NewS3Client(setting, transferTimeout(setting))
 	if err != nil {
 		return err
 	}
@@ -161,7 +197,7 @@ func DeleteS3Object(setting Settings, objectKey string) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("删除 S3 对象失败：%w", err)
+		return fmt.Errorf("删除 %s 对象失败：%w", s3ServiceName(setting), err)
 	}
 	return nil
 }

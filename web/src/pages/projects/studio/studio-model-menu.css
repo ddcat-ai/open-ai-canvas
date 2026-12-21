@@ -1,0 +1,223 @@
+.studio-model-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    max-width: clamp(9.5rem, 19vw, 16rem);
+    height: var(--button-height);
+    padding-inline: var(--space-3);
+    border: 0;
+    border-radius: var(--r-full);
+    background: var(--button-tonal-bg);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--button-font-size);
+    font-weight: 550;
+    cursor: pointer;
+}
+
+.studio-model-trigger-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.studio-model-trigger-chevron {
+    flex: none;
+    width: var(--button-icon-size-sm);
+    height: var(--button-icon-size-sm);
+    color: var(--text-secondary);
+}
+
+.studio-model-trigger:hover,
+.studio-model-trigger[aria-expanded="true"] {
+    background: var(--button-tonal-hover-bg);
+}
+
+.studio-model-trigger[aria-expanded="true"] .studio-model-trigger-chevron {
+    transform: rotate(180deg);
+}
+
+@media (max-width: 720px) {
+    .studio-model-trigger {
+        max-width: min(60vw, 16rem);
+    }
+
+    .studio-model-panel .canvas-model-picker-trigger-secondary {
+        display: none;
+    }
+}
+
+@container drama-studio (max-width: 360px) {
+    .studio-model-trigger {
+        gap: var(--space-1);
+        padding-inline: var(--space-1);
+    }
+}
+
+.studio-model-popover .studio-model-surface {
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-xl);
+    box-shadow: none;
+    background: var(--popover);
+}
+
+.studio-model-panel {
+    display: flex;
+    flex-direction: column;
+    width: min(26rem, calc(100vw - var(--space-6)));
+    max-height: calc(100dvh - var(--space-12) - var(--space-6));
+    padding: var(--space-5);
+    gap: var(--space-4);
+    border-radius: var(--radius-xl);
+    color: var(--text-primary);
+    background: var(--popover);
+    outline: none;
+}
+
+.studio-model-panel header h2 {
+    margin: 0;
+    font-size: var(--fs-body);
+    font-weight: 650;
+}
+
+.studio-model-panel header span,
+.studio-model-panel legend,
+.studio-model-message {
+    color: var(--text-secondary);
+    font-size: var(--fs-label);
+}
+
+.studio-model-scroll {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.studio-model-panel fieldset {
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+}
+
+.studio-model-panel fieldset + fieldset {
+    margin-top: var(--space-5);
+}
+
+.studio-model-panel legend {
+    margin-bottom: var(--space-1);
+    font-weight: 600;
+}
+
+.studio-model-row {
+    display: grid;
+    grid-template-columns: minmax(4.5rem, 0.85fr) minmax(0, 2.15fr);
+    align-items: center;
+    gap: var(--space-2);
+    padding-block: calc(var(--space-3) / 2);
+}
+
+.studio-model-row-label {
+    display: grid;
+    justify-items: start;
+    font-size: var(--button-font-size);
+    font-weight: 550;
+}
+
+.studio-model-panel .studio-model-row .drama-model-picker.canvas-composer-model-picker {
+    height: var(--button-height);
+    width: 100%;
+    min-width: 0;
+    padding-inline: var(--space-3);
+    border: 0;
+    border-radius: var(--r-full);
+    box-shadow: none;
+    background: var(--button-tonal-bg);
+    color: inherit;
+}
+
+.studio-model-panel .studio-model-row .drama-model-picker.canvas-composer-model-picker:is(:hover, [aria-expanded="true"]) {
+    background: var(--button-tonal-hover-bg);
+}
+
+@layer utilities {
+    :root body .studio-model-options.creation-model-picker-popover .creation-model-picker-surface.canvas-composer-popover-surface {
+        box-shadow: none !important;
+    }
+}
+
+.studio-model-panel .studio-model-inherit,
+.studio-model-message button {
+    width: fit-content;
+    padding: var(--space-1) 0;
+    border: 0;
+    background: none;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: var(--fs-label);
+    cursor: pointer;
+}
+
+.studio-model-inherit:not(:disabled):hover,
+.studio-model-message button:hover {
+    text-decoration: underline;
+}
+
+.studio-model-panel .studio-model-inherit:disabled {
+    cursor: default;
+}
+
+.studio-model-message {
+    margin: var(--space-3) 0 0;
+    overflow-wrap: anywhere;
+}
+
+.studio-model-message[role="alert"] {
+    color: var(--destructive);
+}
+
+.studio-model-panel footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+}
+
+.studio-model-panel footer button {
+    height: var(--button-height);
+    padding-inline: var(--space-4);
+    border: 0;
+    border-radius: var(--r-full);
+    background: var(--button-tonal-bg);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--button-font-size);
+    cursor: pointer;
+}
+
+.studio-model-panel footer button:hover {
+    background: var(--button-tonal-hover-bg);
+}
+
+.studio-model-panel footer .studio-model-save {
+    background: var(--button-primary-bg);
+    color: var(--button-primary-fg);
+}
+
+.studio-model-panel footer .studio-model-save:hover {
+    background: var(--button-primary-hover-bg);
+}
+
+.studio-model-panel footer button:disabled {
+    opacity: 0.46;
+    cursor: default;
+}
+
+.studio-model-trigger:focus-visible,
+.studio-model-panel button:focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: 2px;
+}

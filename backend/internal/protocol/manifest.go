@@ -2,20 +2,17 @@ package protocol
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
-	"strconv"
 	"strings"
 )
 
 type ManifestOperation struct {
 	Method              string             `json:"method"`
 	Path                string             `json:"path"`
+	IntervalSeconds     *int               `json:"intervalSeconds,omitempty"`
 	PathTemplate        any                `json:"pathTemplate,omitempty"`
 	OriginPath          bool               `json:"originPath,omitempty"`
 	ContentType         string             `json:"contentType,omitempty"`
@@ -25,6 +22,28 @@ type ManifestOperation struct {
 	Body                any                `json:"body,omitempty"`
 	Fields              map[string]string  `json:"fields,omitempty"`
 	Files               []ManifestFilePart `json:"files,omitempty"`
+}
+
+// ManifestUpload 声明“先上传素材、再按上游素材 ID 引用”的前置步骤。宿主在 create 之前
+// 对 Kinds 内的每个输入媒体执行一次该请求（模板里可用 media.* 引用当前媒体），
+// 用 ID 表达式从响应取出上游素材 ID，写入 media.uploadId 供 create 模板引用。
+// 恢复已有上游任务时不会重复上传。
+type ManifestUpload struct {
+	ManifestOperation
+	Kinds []string `json:"kinds"`
+	ID    any      `json:"id"`
+}
+
+type ManifestReceipt struct {
+	ManifestOperation
+	ReceiptPolicy
+	TaskID any `json:"taskId"`
+	State  any `json:"state"`
+}
+
+type ReceiptPolicy struct {
+	PendingConflictCode string `json:"pendingConflictCode,omitempty"`
+	RetryAfterNotFound  bool   `json:"retryAfterNotFound,omitempty"`
 }
 
 type ManifestFilePart struct {
@@ -48,15 +67,22 @@ type ManifestResponse struct {
 	// BinaryPayload 表示 create 同步返回二进制媒体（如 /audio/speech 的音频流）。
 	// 声明式解析会把整个响应体包装为对应能力的单个媒体结果，不做 JSON 路径提取。
 	BinaryPayload bool `json:"binaryPayload,omitempty"`
-	TaskID        any  `json:"taskId,omitempty"`
-	Status        any  `json:"status,omitempty"`
-	Message       any  `json:"message,omitempty"`
-	Text          any  `json:"text,omitempty"`
-	Reasoning     any  `json:"reasoning,omitempty"`
-	Images        any  `json:"images,omitempty"`
-	Videos        any  `json:"videos,omitempty"`
-	Audios        any  `json:"audios,omitempty"`
-	Usage         any  `json:"usage,omitempty"`
+	// StreamedJSONAudio 表示 create 返回由连续 JSON 对象组成的 HTTP chunked 音频流；
+	// 每个对象可携带 data（Base64 音频片段）、code/message 和 usage。
+	StreamedJSONAudio bool `json:"streamedJsonAudio,omitempty"`
+	TaskID            any  `json:"taskId,omitempty"`
+	Status            any  `json:"status,omitempty"`
+	Message           any  `json:"message,omitempty"`
+	// Stage 映射上游可读的排队/生成阶段文案，宿主只用于任务进度展示。
+	Stage any `json:"stage,omitempty"`
+	// QueueAhead 映射排在本任务前面的条数；分离式回查据此拉长回查间隔，减少长队列下的无效查询。
+	QueueAhead any `json:"queueAhead,omitempty"`
+	Text       any `json:"text,omitempty"`
+	Reasoning  any `json:"reasoning,omitempty"`
+	Images     any `json:"images,omitempty"`
+	Videos     any `json:"videos,omitempty"`
+	Audios     any `json:"audios,omitempty"`
+	Usage      any `json:"usage,omitempty"`
 }
 
 // ManifestAgentResponse describes the provider response shape for a
@@ -162,29 +188,37 @@ type metadataAdapter struct {
 }
 
 func (a metadataAdapter) Metadata() Metadata { return a.metadata }
+
 func (a metadataAdapter) AgentAvailable() bool {
 	capability, ok := a.delegate.(AgentCapability)
 	return ok && capability.AgentAvailable()
 }
+
 func (a metadataAdapter) ResultAvailable() bool {
 	capability, ok := a.delegate.(ResultCapability)
 	return ok && capability.ResultAvailable()
 }
+
 func (a metadataAdapter) BuildCreate(ctx context.Context, c RequestContext) (RequestSpec, error) {
 	return a.delegate.BuildCreate(ctx, c)
 }
+
 func (a metadataAdapter) ParseCreate(ctx context.Context, body []byte) (CreateResult, error) {
 	return a.delegate.ParseCreate(ctx, body)
 }
+
 func (a metadataAdapter) BuildPoll(ctx context.Context, c PollContext) (RequestSpec, error) {
 	return a.delegate.BuildPoll(ctx, c)
 }
+
 func (a metadataAdapter) ParsePoll(ctx context.Context, c PollContext, body []byte) (PollResult, error) {
 	return a.delegate.ParsePoll(ctx, c, body)
 }
+
 func (a metadataAdapter) BuildCancel(ctx context.Context, c PollContext) (RequestSpec, error) {
 	return a.delegate.BuildCancel(ctx, c)
 }
+
 func (a metadataAdapter) BuildResult(ctx context.Context, c PollContext) (RequestSpec, error) {
 	adapter, ok := a.delegate.(ResultAdapter)
 	if !ok {
@@ -192,6 +226,7 @@ func (a metadataAdapter) BuildResult(ctx context.Context, c PollContext) (Reques
 	}
 	return adapter.BuildResult(ctx, c)
 }
+
 func (a metadataAdapter) BuildAgent(ctx context.Context, c AgentRequestContext) (RequestSpec, error) {
 	adapter, ok := a.delegate.(AgentAdapter)
 	if !ok {
@@ -199,6 +234,7 @@ func (a metadataAdapter) BuildAgent(ctx context.Context, c AgentRequestContext) 
 	}
 	return adapter.BuildAgent(ctx, c)
 }
+
 func (a metadataAdapter) ParseAgent(ctx context.Context, body []byte) (AgentResult, error) {
 	adapter, ok := a.delegate.(AgentAdapter)
 	if !ok {
@@ -283,8 +319,33 @@ func ValidateManifest(manifest Manifest) error {
 			return fmt.Errorf("duplicate provider contribution %q", provider.ID)
 		}
 		providerIDs[provider.ID] = struct{}{}
+		if err := ValidateImageParameters(provider.ImageParameters); err != nil {
+			return fmt.Errorf("provider %q image parameters: %w", provider.ID, err)
+		}
+		if rule := provider.VideoReferences; rule != nil {
+			if !hasCapability(provider.Capabilities, CapabilityVideo) || !rule.valid() {
+				return fmt.Errorf("provider %q has an invalid videoReferences contract", provider.ID)
+			}
+		}
+		for _, parameter := range provider.ImageParameters {
+			if parameter.Binding == "" {
+				return fmt.Errorf("provider %q image parameter %s requires a binding", provider.ID, parameter.Name)
+			}
+			if strings.HasPrefix(parameter.Binding, "providerOptions.") && !strings.HasPrefix(parameter.Binding, "providerOptions."+provider.ID+".") {
+				return fmt.Errorf("provider %q image parameter %s must use its own namespace", provider.ID, parameter.Name)
+			}
+		}
 		if len(provider.Capabilities) == 0 || len(provider.Scopes) == 0 {
 			return fmt.Errorf("provider contribution %q requires capabilities and scopes", provider.ID)
+		}
+		switch provider.Kind {
+		case "", ProviderKindGeneration:
+		case ProviderKindProcessing:
+			if len(provider.Capabilities) != 1 || provider.Capabilities[0] == CapabilityText {
+				return fmt.Errorf("processing provider %q must declare exactly one media capability", provider.ID)
+			}
+		default:
+			return fmt.Errorf("unsupported provider kind %q", provider.Kind)
 		}
 		for _, capability := range provider.Capabilities {
 			if capability != CapabilityText && capability != CapabilityImage && capability != CapabilityVideo && capability != CapabilityAudio {
@@ -298,11 +359,19 @@ func ValidateManifest(manifest Manifest) error {
 				return fmt.Errorf("unsupported protocol scope %q", scope)
 			}
 		}
-		if err := validateManifestOperation(provider.Create); err != nil {
+		if err := validateManifestOperation(provider.Create, false); err != nil {
 			return fmt.Errorf("provider %q create operation: %w", provider.ID, err)
 		}
+		if receipt := provider.Receipt; receipt != nil {
+			if !provider.IdempotentCreate || provider.Poll == nil || !strings.EqualFold(receipt.Method, http.MethodGet) || receipt.TaskID == nil || receipt.State == nil {
+				return fmt.Errorf("provider %q receipt requires idempotentCreate, poll, GET, taskId and state mappings", provider.ID)
+			}
+			if err := validateManifestOperation(receipt.ManifestOperation, false); err != nil {
+				return fmt.Errorf("provider %q receipt operation: %w", provider.ID, err)
+			}
+		}
 		if provider.Agent != nil {
-			if err := validateManifestOperation(*provider.Agent); err != nil {
+			if err := validateManifestOperation(*provider.Agent, false); err != nil {
 				return fmt.Errorf("provider %q agent operation: %w", provider.ID, err)
 			}
 			if provider.AgentResponse == nil {
@@ -310,19 +379,81 @@ func ValidateManifest(manifest Manifest) error {
 			}
 		}
 		if provider.Poll != nil {
-			if err := validateManifestOperation(*provider.Poll); err != nil {
+			backend := strings.TrimSpace(manifest.Runtime.Backend)
+			allowInterval := (backend == "" || backend == "declarative") && !provider.DetachedPolling && hasCapability(provider.Capabilities, CapabilityVideo)
+			if err := validateManifestOperation(*provider.Poll, allowInterval); err != nil {
 				return fmt.Errorf("provider %q poll operation: %w", provider.ID, err)
 			}
 		}
+		if provider.DetachedPolling && provider.Poll == nil {
+			return fmt.Errorf("provider %q detachedPolling requires a poll operation", provider.ID)
+		}
+		if provider.Upload != nil {
+			if err := validateManifestOperation(provider.Upload.ManifestOperation, false); err != nil {
+				return fmt.Errorf("provider %q upload operation: %w", provider.ID, err)
+			}
+			if provider.Upload.ID == nil || len(provider.Upload.Kinds) == 0 {
+				return fmt.Errorf("provider %q upload operation requires kinds and id mapping", provider.ID)
+			}
+			for _, kind := range provider.Upload.Kinds {
+				if kind != "image" && kind != "video" && kind != "audio" {
+					return fmt.Errorf("provider %q upload kind %q is unsupported", provider.ID, kind)
+				}
+			}
+		}
 		if provider.Cancel != nil {
-			if err := validateManifestOperation(*provider.Cancel); err != nil {
+			if err := validateManifestOperation(*provider.Cancel, false); err != nil {
 				return fmt.Errorf("provider %q cancel operation: %w", provider.ID, err)
 			}
 		}
 		if provider.Result != nil {
-			if err := validateManifestOperation(*provider.Result); err != nil {
+			if err := validateManifestOperation(*provider.Result, false); err != nil {
 				return fmt.Errorf("provider %q result operation: %w", provider.ID, err)
 			}
+		}
+		bindingNames := make(map[string]bool, len(provider.RequestBindings))
+		if provider.FinalizeDraft != nil {
+			if len(provider.VideoDrafts) == 0 {
+				return fmt.Errorf("provider %q must declare video drafts to override finalization", provider.ID)
+			}
+			if err := validateManifestOperation(*provider.FinalizeDraft, false); err != nil {
+				return fmt.Errorf("provider %q draft finalization: %w", provider.ID, err)
+			}
+		}
+		for modelID, draft := range provider.VideoDrafts {
+			if strings.TrimSpace(modelID) == "" || !hasCapability(provider.Capabilities, CapabilityVideo) ||
+				strings.TrimSpace(draft.Resolution) == "" || len(draft.FinalResolutions) == 0 {
+				return fmt.Errorf("provider %q has invalid video draft limits for %q", provider.ID, modelID)
+			}
+			seen := map[string]bool{strings.ToLower(strings.TrimSpace(draft.Resolution)): true}
+			for _, resolution := range draft.FinalResolutions {
+				key := strings.ToLower(strings.TrimSpace(resolution))
+				if key == "" || seen[key] {
+					return fmt.Errorf("provider %q has invalid final video resolution for %q", provider.ID, modelID)
+				}
+				seen[key] = true
+			}
+		}
+		for modelID, output := range provider.VideoOutputs {
+			if len(provider.VideoModes[modelID]) == 0 || output.MinSeconds < 1 || output.MaxSeconds < output.MinSeconds || len(output.Resolutions) == 0 {
+				return fmt.Errorf("provider %q has invalid video output limits for %q", provider.ID, modelID)
+			}
+		}
+		for modelID, modes := range provider.VideoModes {
+			if strings.TrimSpace(modelID) == "" || len(modes) == 0 || !hasCapability(provider.Capabilities, CapabilityVideo) {
+				return fmt.Errorf("provider %q has invalid video modes for %q", provider.ID, modelID)
+			}
+			for operation, limits := range modes {
+				if strings.TrimSpace(operation) == "" || limits.MaxImages < 0 || limits.Ratios == nil {
+					return fmt.Errorf("provider %q has invalid video mode %q for %q", provider.ID, operation, modelID)
+				}
+			}
+		}
+		for _, binding := range provider.RequestBindings {
+			if strings.TrimSpace(binding.Name) == "" || strings.ContainsAny(binding.Name, ".[] ") || binding.Value == nil || bindingNames[binding.Name] {
+				return fmt.Errorf("provider %q has invalid or duplicate request binding %q", provider.ID, binding.Name)
+			}
+			bindingNames[binding.Name] = true
 		}
 		for ruleIndex, rule := range provider.Validations {
 			if rule.Assert == nil || strings.TrimSpace(rule.Message) == "" {
@@ -366,8 +497,48 @@ func validatePaymentProviderContributions(manifest Manifest) error {
 				return fmt.Errorf("payment provider contribution %q has invalid notification response status", provider.ID)
 			}
 		}
+		methods := make(map[string]struct{}, len(provider.Methods))
+		for _, method := range provider.Methods {
+			if !ValidPaymentMethodID(method.ID) || strings.TrimSpace(method.Label) == "" {
+				return fmt.Errorf("payment provider contribution %q has invalid method %q", provider.ID, method.ID)
+			}
+			if _, exists := methods[method.ID]; exists {
+				return fmt.Errorf("payment provider contribution %q has duplicate method %q", provider.ID, method.ID)
+			}
+			methods[method.ID] = struct{}{}
+		}
+		if field := strings.TrimSpace(provider.MethodsField); field != "" && !manifestHasConfigField(manifest, field) {
+			return fmt.Errorf("payment provider contribution %q methods field %q is not a configuration field", provider.ID, field)
+		}
 	}
 	return nil
+}
+
+// ValidPaymentMethodID 限定支付方式 ID 为 1-32 位小写字母、数字、- 或 _，且以字母或数字开头；
+// 该值会原样作为渠道下单参数，宿主据此拒绝任意字符串。
+func ValidPaymentMethodID(value string) bool {
+	if len(value) == 0 || len(value) > 32 {
+		return false
+	}
+	for index, char := range value {
+		if (char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') {
+			continue
+		}
+		if index > 0 && (char == '-' || char == '_') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func manifestHasConfigField(manifest Manifest, name string) bool {
+	for _, field := range manifest.Configuration.Fields {
+		if field.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeManifest(manifest *Manifest) error {
@@ -386,17 +557,42 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 		return fmt.Errorf("plugin provider contribution is missing")
 	}
 	provider := manifest.Contributes.Providers[index]
+	manifest.Metadata.PluginID = manifest.Metadata.ID
 	manifest.Metadata.ID = provider.ID
 	manifest.Metadata.Categories = provider.Capabilities
 	manifest.Metadata.Scopes = provider.Scopes
 	manifest.Metadata.Parameters = provider.Parameters
+	manifest.Metadata.ImageParameters = provider.ImageParameters
+	manifest.Metadata.VideoReferences = provider.VideoReferences
+	manifest.Metadata.VideoModes = provider.VideoModes
+	manifest.Metadata.VideoOutputs = provider.VideoOutputs
+	manifest.Metadata.VideoDrafts = provider.VideoDrafts
 	manifest.Metadata.Create = operationSummary(provider.Create)
+	manifest.Metadata.Agent = operationSummaryPtr(provider.Agent)
 	manifest.Metadata.Poll = operationSummaryPtr(provider.Poll)
+	manifest.Metadata.PollIntervalSeconds = 0
+	if provider.Poll != nil && provider.Poll.IntervalSeconds != nil {
+		manifest.Metadata.PollIntervalSeconds = *provider.Poll.IntervalSeconds
+	}
 	manifest.Metadata.Cancel = operationSummaryPtr(provider.Cancel)
 	manifest.Metadata.ContentType = provider.Create.ContentType
+	manifest.Metadata.TextWire, manifest.Metadata.AgentWire = "", ""
+	if hasCapability(provider.Capabilities, CapabilityText) {
+		manifest.Metadata.TextWire = TextWireForPath(provider.Create.Path)
+		if provider.Agent != nil {
+			manifest.Metadata.AgentWire = TextWireForPath(provider.Agent.Path)
+		}
+	}
+	manifest.Metadata.Auth = provider.Auth
 	manifest.Metadata.RequiresPublicMediaURLs = provider.RequiresPublicMediaURLs
+	manifest.Metadata.DetachedPolling = provider.DetachedPolling
+	manifest.Metadata.IdempotentCreate = provider.IdempotentCreate
+	manifest.Metadata.Kind = provider.Kind
 	manifest.Metadata.Execution = manifest.Runtime.Backend
 	manifest.Create = provider.Create
+	manifest.FinalizeDraft = provider.FinalizeDraft
+	manifest.Receipt = provider.Receipt
+	manifest.Upload = provider.Upload
 	manifest.Agent = provider.Agent
 	manifest.Poll = provider.Poll
 	manifest.Cancel = provider.Cancel
@@ -405,6 +601,7 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	manifest.AgentResponse = provider.AgentResponse
 	manifest.Auth = provider.Auth
 	manifest.Validations = provider.Validations
+	manifest.RequestBindings = provider.RequestBindings
 	return nil
 }
 
@@ -428,7 +625,15 @@ func operationSummaryPtr(operation *ManifestOperation) string {
 	return operationSummary(*operation)
 }
 
-func validateManifestOperation(operation ManifestOperation) error {
+func validateManifestOperation(operation ManifestOperation, allowPollInterval bool) error {
+	if seconds := operation.IntervalSeconds; seconds != nil {
+		if !allowPollInterval {
+			return fmt.Errorf("intervalSeconds is only supported on a non-detached declarative video poll operation")
+		}
+		if *seconds < 5 || *seconds > 300 {
+			return fmt.Errorf("intervalSeconds must be between 5 and 300")
+		}
+	}
 	method := strings.ToUpper(strings.TrimSpace(operation.Method))
 	if method != http.MethodGet && method != http.MethodPost && method != http.MethodDelete && method != http.MethodPut {
 		return fmt.Errorf("unsupported HTTP method %q", operation.Method)
@@ -451,890 +656,6 @@ func validateManifestOperation(operation ManifestOperation) error {
 		}
 	}
 	return nil
-}
-
-type manifestAdapter struct{ manifest Manifest }
-
-func (a manifestAdapter) Metadata() Metadata { return a.manifest.Metadata }
-func (a manifestAdapter) AgentAvailable() bool {
-	return a.manifest.Agent != nil && a.manifest.AgentResponse != nil
-}
-func (a manifestAdapter) ResultAvailable() bool { return a.manifest.ResultOperation != nil }
-func (a manifestAdapter) BuildCreate(_ context.Context, c RequestContext) (RequestSpec, error) {
-	if len(a.manifest.Contributes.Providers) == 0 {
-		return RequestSpec{}, fmt.Errorf("plugin %s does not provide a provider", a.manifest.Metadata.ID)
-	}
-	if err := validateManifestRequest(a.manifest.Validations, c.Request); err != nil {
-		return RequestSpec{}, err
-	}
-	return buildManifestOperation(a.manifest.Create, a.manifest.Auth, c.Request, "")
-}
-func (a manifestAdapter) BuildAgent(_ context.Context, c AgentRequestContext) (RequestSpec, error) {
-	if a.manifest.Agent == nil {
-		return RequestSpec{}, fmt.Errorf("protocol %s has no agent operation", a.manifest.Metadata.ID)
-	}
-	request := GenerationRequest{Model: c.Model, Extra: map[string]any{"agent": c.Request}}
-	return buildManifestOperation(*a.manifest.Agent, a.manifest.Auth, request, "")
-}
-func (a manifestAdapter) ParseAgent(_ context.Context, body []byte) (AgentResult, error) {
-	if a.manifest.AgentResponse == nil {
-		return AgentResult{}, fmt.Errorf("protocol %s has no agent response mapping", a.manifest.Metadata.ID)
-	}
-	payload, err := decodeObject(body)
-	if err != nil {
-		return AgentResult{}, err
-	}
-	response := a.manifest.AgentResponse
-	result := AgentResult{Text: firstPathValue(payload, response.TextPaths...), Reasoning: firstPathValue(payload, response.ReasoningPaths...)}
-	if response.ToolCallsPath == "" {
-		return result, nil
-	}
-	for index, item := range arrayValue(pathValue(payload, response.ToolCallsPath)) {
-		object, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		call := AgentToolCall{
-			ID:               firstPathValue(object, response.ToolCallIDPaths...),
-			Name:             firstPathValue(object, response.ToolCallNamePaths...),
-			Arguments:        firstPathJSONValue(object, response.ToolCallArgsPaths...),
-			ThoughtSignature: firstPathValue(object, response.ToolCallSignaturePaths...),
-		}
-		if strings.TrimSpace(call.Name) != "" {
-			if strings.TrimSpace(call.ID) == "" {
-				call.ID = syntheticAgentToolCallID(body, index)
-			}
-			result.ToolCalls = append(result.ToolCalls, call)
-		}
-	}
-	return result, nil
-}
-
-func syntheticAgentToolCallID(body []byte, index int) string {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s#%d", body, index)))
-	return fmt.Sprintf("call_%x", sum[:8])
-}
-func (a manifestAdapter) ParseCreate(_ context.Context, body []byte) (CreateResult, error) {
-	if a.manifest.Response.BinaryPayload {
-		return binaryPayloadCreateResult(a.manifest.Response.ResultKind, body)
-	}
-	payload, err := decodeObject(body)
-	if err != nil {
-		return CreateResult{}, err
-	}
-	return a.parse(payload, PollContext{}), nil
-}
-
-// binaryPayloadCreateResult 把同步二进制响应包装为单个媒体结果。MIME 以响应内容探测为准，
-// 空响应必须失败，不能把空内容伪装成生成成功。
-func binaryPayloadCreateResult(resultKind string, body []byte) (CreateResult, error) {
-	if len(body) == 0 {
-		return CreateResult{}, fmt.Errorf("binary payload response is empty")
-	}
-	mimeType := strings.ToLower(strings.TrimSpace(strings.Split(http.DetectContentType(body), ";")[0]))
-	reference := MediaReference{DataURL: "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(body), MIMEType: mimeType}
-	result := &Result{}
-	switch resultKind {
-	case "audio":
-		result.Audios = []MediaReference{reference}
-	case "image":
-		result.Images = []MediaReference{reference}
-	case "video":
-		result.Videos = []MediaReference{reference}
-	default:
-		return CreateResult{}, fmt.Errorf("binary payload response requires resultKind image, video or audio, got %q", resultKind)
-	}
-	return CreateResult{Status: StatusSucceeded, Result: result}, nil
-}
-func (a manifestAdapter) BuildPoll(_ context.Context, c PollContext) (RequestSpec, error) {
-	if a.manifest.Poll == nil {
-		return RequestSpec{}, fmt.Errorf("protocol %s has no poll operation", a.manifest.Metadata.ID)
-	}
-	request := c.Request
-	request.Model = c.Model
-	return buildManifestOperation(*a.manifest.Poll, a.manifest.Auth, request, c.TaskID)
-}
-func (a manifestAdapter) ParsePoll(_ context.Context, c PollContext, body []byte) (PollResult, error) {
-	payload, err := decodeObject(body)
-	if err != nil {
-		return PollResult{}, err
-	}
-	result := a.parse(payload, c)
-	return PollResult{TaskID: result.TaskID, Status: result.Status, Result: result.Result, Message: result.Message}, nil
-}
-func (a manifestAdapter) BuildCancel(_ context.Context, c PollContext) (RequestSpec, error) {
-	if a.manifest.Cancel == nil {
-		return RequestSpec{}, fmt.Errorf("protocol %s does not support cancellation", a.manifest.Metadata.ID)
-	}
-	request := c.Request
-	request.Model = c.Model
-	return buildManifestOperation(*a.manifest.Cancel, a.manifest.Auth, request, c.TaskID)
-}
-
-func (a manifestAdapter) BuildResult(_ context.Context, c PollContext) (RequestSpec, error) {
-	if a.manifest.ResultOperation == nil {
-		return RequestSpec{}, fmt.Errorf("protocol %s has no result operation", a.manifest.Metadata.ID)
-	}
-	request := c.Request
-	request.Model = c.Model
-	return buildManifestOperation(*a.manifest.ResultOperation, a.manifest.Auth, request, c.TaskID)
-}
-
-func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResult {
-	response := a.manifest.Response
-	env := map[string]any{"response": payload, "taskId": c.TaskID, "request": manifestRequestValues(c.Request)}
-	id := manifestResponseString(response.TaskID, env)
-	if id == "" {
-		id = firstPathValue(payload, response.TaskIDPaths...)
-	}
-	if id == "" {
-		id = c.TaskID
-	}
-	statusText := manifestResponseString(response.Status, env)
-	if statusText == "" {
-		statusText = firstPathValue(payload, response.StatusPaths...)
-	}
-	status := normalizeStatus(statusText)
-	if status == "" {
-		status = StatusPending
-	}
-	message := manifestResponseString(response.Message, env)
-	if message == "" {
-		message = firstPathValue(payload, response.MessagePaths...)
-	}
-	if manifestError(payload, response.ErrorPaths...) {
-		status = StatusFailed
-	}
-	result := &Result{
-		Text:      manifestResponseString(response.Text, env),
-		Reasoning: manifestResponseString(response.Reasoning, env),
-	}
-	if result.Text == "" {
-		result.Text = firstPathValue(payload, response.TextPaths...)
-	}
-	if result.Reasoning == "" {
-		result.Reasoning = firstPathValue(payload, response.ReasoningPaths...)
-	}
-	result.Images = manifestResponseMedia(response.Images, env, "image", response.ResultEphemeral)
-	result.Videos = manifestResponseMedia(response.Videos, env, "video", response.ResultEphemeral)
-	result.Audios = manifestResponseMedia(response.Audios, env, "audio", response.ResultEphemeral)
-	if response.Usage != nil {
-		if value, err := evaluateManifestValue(response.Usage, env); err == nil {
-			result.Usage = manifestObject(value)
-		}
-	}
-	paths := append([]string{}, a.manifest.Response.ResultURLPaths...)
-	paths = append(paths, a.manifest.Response.ResultPaths...)
-	for _, path := range paths {
-		for _, value := range mediaPathValues(payload, path) {
-			item := MediaReference{URL: value, Kind: a.manifest.Response.ResultKind, Ephemeral: a.manifest.Response.ResultEphemeral}
-			switch a.manifest.Response.ResultKind {
-			case "image":
-				result.Images = append(result.Images, item)
-			case "audio":
-				result.Audios = append(result.Audios, item)
-			default:
-				result.Videos = append(result.Videos, item)
-			}
-		}
-	}
-	if status == StatusPending && (result.Text != "" || len(result.Images) > 0 || len(result.Videos) > 0 || len(result.Audios) > 0) {
-		status = StatusSucceeded
-	}
-	if result.Text == "" && result.Reasoning == "" && len(result.Images) == 0 && len(result.Videos) == 0 && len(result.Audios) == 0 {
-		result = nil
-	}
-	return CreateResult{TaskID: id, Status: status, Result: result, Message: message}
-}
-
-func validateManifestRequest(rules []ManifestValidation, request GenerationRequest) error {
-	if len(rules) == 0 {
-		return nil
-	}
-	env := map[string]any{"request": manifestRequestValues(request)}
-	for _, rule := range rules {
-		value, err := evaluateManifestValue(rule.Assert, env)
-		if err != nil {
-			return fmt.Errorf("协议参数校验表达式错误：%w", err)
-		}
-		if !manifestTruthy(value) {
-			return fmt.Errorf("%s", strings.TrimSpace(rule.Message))
-		}
-	}
-	return nil
-}
-
-func manifestResponseString(template any, env map[string]any) string {
-	if template == nil {
-		return ""
-	}
-	value, err := evaluateManifestValue(template, env)
-	if err != nil {
-		return ""
-	}
-	items := manifestArray(value)
-	parts := make([]string, 0, len(items))
-	for _, item := range items {
-		if text := strings.TrimSpace(manifestString(item)); text != "" {
-			parts = append(parts, text)
-		}
-	}
-	return strings.Join(parts, "")
-}
-
-func manifestResponseMedia(template any, env map[string]any, kind string, ephemeral bool) []MediaReference {
-	if template == nil {
-		return nil
-	}
-	value, err := evaluateManifestValue(template, env)
-	if err != nil {
-		return nil
-	}
-	return mediaReferencesFromManifestValue(value, kind, ephemeral)
-}
-
-func mediaReferencesFromManifestValue(value any, kind string, ephemeral bool) []MediaReference {
-	result := make([]MediaReference, 0)
-	for _, item := range manifestArray(value) {
-		switch typed := item.(type) {
-		case string:
-			trimmed := strings.TrimSpace(typed)
-			if trimmed == "" {
-				continue
-			}
-			reference := MediaReference{Kind: kind, Ephemeral: ephemeral}
-			if strings.HasPrefix(trimmed, "data:") {
-				reference.DataURL = trimmed
-			} else {
-				reference.URL = trimmed
-			}
-			result = append(result, reference)
-		case map[string]any:
-			reference := MediaReference{
-				ID: manifestString(typed["id"]), URL: manifestString(typed["url"]), DataURL: manifestString(typed["dataUrl"]),
-				Kind: defaultValue(manifestString(typed["kind"]), kind), Role: manifestString(typed["role"]), MIMEType: manifestString(typed["mimeType"]),
-				Name: manifestString(typed["name"]), Order: manifestInt(typed["order"]), Weight: manifestFloat(typed["weight"]), Ephemeral: ephemeral || manifestTruthy(typed["ephemeral"]),
-			}
-			if reference.URL == "" {
-				reference.URL = firstString(typed, "file_url", "fileUrl", "image_url", "imageUrl", "video_url", "videoUrl", "audio_url", "audioUrl", "uri")
-			}
-			if reference.DataURL == "" {
-				reference.DataURL = firstString(typed, "data_url", "b64_json")
-			}
-			// OpenAI / Ark 等渠道常直接返回裸 b64_json；声明式结果下载要求 data URL。
-			reference.DataURL = normalizeManifestInlineDataURL(reference.DataURL, reference.Kind, firstString(typed, "output_format", "mime_type", "mimeType"))
-			if reference.URL != "" || reference.DataURL != "" {
-				result = append(result, reference)
-			}
-		}
-	}
-	return result
-}
-
-func normalizeManifestInlineDataURL(value, kind, formatHint string) string {
-	value = strings.TrimSpace(value)
-	if value == "" || strings.HasPrefix(value, "data:") {
-		return value
-	}
-	return "data:" + manifestInlineMediaMIME(kind, formatHint) + ";base64," + value
-}
-
-func manifestInlineMediaMIME(kind, formatHint string) string {
-	hint := strings.ToLower(strings.TrimSpace(formatHint))
-	switch hint {
-	case "image/png", "image/jpeg", "image/webp", "image/gif", "audio/mpeg", "audio/wav", "audio/ogg", "video/mp4", "video/webm":
-		return hint
-	case "image/jpg":
-		return "image/jpeg"
-	case "audio/mp3":
-		return "audio/mpeg"
-	case "png":
-		return "image/png"
-	case "jpeg", "jpg":
-		return "image/jpeg"
-	case "webp":
-		return "image/webp"
-	case "gif":
-		return "image/gif"
-	case "mp3", "mpeg":
-		return "audio/mpeg"
-	case "wav":
-		return "audio/wav"
-	case "mp4":
-		return "video/mp4"
-	case "webm":
-		return "video/webm"
-	}
-	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "audio":
-		return "audio/mpeg"
-	case "video":
-		return "video/mp4"
-	default:
-		return "image/png"
-	}
-}
-
-var (
-	manifestMDImageRegex   = regexp.MustCompile(`!\[[^\]]*\]\(([^)\s]+)\)`)
-	manifestHTMLVideoRegex = regexp.MustCompile(`(?i)<video[^>]+src=['"]([^'"]+)['"]`)
-)
-
-func mediaPathValues(payload map[string]any, path string) []string {
-	value := pathValue(payload, path)
-	if text, ok := value.(string); ok && strings.TrimSpace(text) != "" {
-		trimmed := strings.TrimSpace(text)
-		if matches := manifestMDImageRegex.FindAllStringSubmatch(trimmed, -1); len(matches) > 0 {
-			var res []string
-			for _, m := range matches {
-				if len(m) > 1 && m[1] != "" {
-					res = append(res, m[1])
-				}
-			}
-			if len(res) > 0 {
-				return res
-			}
-		}
-		if matches := manifestHTMLVideoRegex.FindAllStringSubmatch(trimmed, -1); len(matches) > 0 {
-			var res []string
-			for _, m := range matches {
-				if len(m) > 1 && m[1] != "" {
-					res = append(res, m[1])
-				}
-			}
-			if len(res) > 0 {
-				return res
-			}
-		}
-		return []string{trimmed}
-	}
-	items, ok := value.([]any)
-	if !ok {
-		return nil
-	}
-	values := make([]string, 0, len(items))
-	for _, item := range items {
-		switch typed := item.(type) {
-		case string:
-			if strings.TrimSpace(typed) != "" {
-				values = append(values, strings.TrimSpace(typed))
-			}
-		case map[string]any:
-			if url := firstString(typed, "url", "file_url", "fileUrl", "video_url", "videoUrl", "image_url", "imageUrl"); url != "" {
-				values = append(values, url)
-			}
-		}
-	}
-	return values
-}
-
-func buildManifestOperation(operation ManifestOperation, auth ManifestAuth, request GenerationRequest, taskID string) (RequestSpec, error) {
-	requestValues := manifestRequestValues(request)
-	env := map[string]any{"request": requestValues, "taskId": taskID}
-	var body any
-	if operation.Body != nil {
-		value, err := evaluateManifestValue(operation.Body, env)
-		if err != nil {
-			return RequestSpec{}, fmt.Errorf("evaluate request body: %w", err)
-		}
-		body = normalizeManifestValue(value)
-	} else if len(operation.Fields) > 0 {
-		legacyBody := make(map[string]any, len(operation.Fields))
-		for key, expression := range operation.Fields {
-			value := manifestExpressionValue(expression, request, taskID)
-			if value == nil {
-				continue
-			}
-			setMapPath(legacyBody, key, value)
-		}
-		body = normalizeManifestValue(legacyBody)
-	}
-	pathValue := any(operation.Path)
-	if operation.PathTemplate != nil {
-		pathValue = operation.PathTemplate
-	}
-	evaluatedPath, err := evaluateManifestValue(pathValue, env)
-	if err != nil {
-		return RequestSpec{}, fmt.Errorf("evaluate request path: %w", err)
-	}
-	path := strings.ReplaceAll(manifestString(evaluatedPath), "{{taskId}}", url.PathEscape(taskID))
-	// Model identifiers from async aggregators commonly contain path segments
-	// (for example openai/gpt-image/edit). Escape each segment while preserving
-	// the provider's intentional slash separators in the manifest path.
-	escapedModel := strings.ReplaceAll(url.PathEscape(request.Model), "%2F", "/")
-	path = strings.ReplaceAll(path, "{{model}}", escapedModel)
-	path = interpolateManifestString(path, env)
-	if !isRelativePath(path) {
-		return RequestSpec{}, fmt.Errorf("evaluated request path must be relative: %q", path)
-	}
-	headers, err := evaluateManifestStringMap(operation.Headers, env)
-	if err != nil {
-		return RequestSpec{}, fmt.Errorf("evaluate request headers: %w", err)
-	}
-	query, err := evaluateManifestQuery(operation.Query, env)
-	if err != nil {
-		return RequestSpec{}, fmt.Errorf("evaluate request query: %w", err)
-	}
-	files, err := evaluateManifestFiles(operation.Files, env)
-	if err != nil {
-		return RequestSpec{}, err
-	}
-	contentTypeValue := any(operation.ContentType)
-	if operation.ContentTypeTemplate != nil {
-		contentTypeValue = operation.ContentTypeTemplate
-	}
-	evaluatedContentType, err := evaluateManifestValue(contentTypeValue, env)
-	if err != nil {
-		return RequestSpec{}, fmt.Errorf("evaluate request content type: %w", err)
-	}
-	contentType := defaultValue(manifestString(evaluatedContentType), "application/json")
-	return RequestSpec{Method: strings.ToUpper(operation.Method), Path: path, OriginPath: operation.OriginPath, ContentType: contentType, Headers: headers, Query: query, Body: body, Files: files, Auth: auth}, nil
-}
-
-func evaluateManifestStringMap(values map[string]any, env map[string]any) (map[string]string, error) {
-	if len(values) == 0 {
-		return nil, nil
-	}
-	result := make(map[string]string, len(values))
-	for key, template := range values {
-		value, err := evaluateManifestValue(template, env)
-		if err != nil {
-			return nil, err
-		}
-		if text := strings.TrimSpace(manifestString(value)); text != "" {
-			result[key] = text
-		}
-	}
-	return result, nil
-}
-
-func evaluateManifestQuery(values map[string]any, env map[string]any) (map[string][]string, error) {
-	if len(values) == 0 {
-		return nil, nil
-	}
-	result := make(map[string][]string, len(values))
-	for key, template := range values {
-		value, err := evaluateManifestValue(template, env)
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range manifestArray(value) {
-			if text := strings.TrimSpace(manifestString(item)); text != "" {
-				result[key] = append(result[key], text)
-			}
-		}
-	}
-	return result, nil
-}
-
-func evaluateManifestFiles(parts []ManifestFilePart, env map[string]any) ([]RequestFilePart, error) {
-	result := make([]RequestFilePart, 0)
-	for _, part := range parts {
-		source, err := evaluateManifestValue(part.Source, env)
-		if err != nil {
-			return nil, fmt.Errorf("evaluate multipart file %q: %w", part.Name, err)
-		}
-		filename, err := evaluateManifestValue(part.Filename, env)
-		if err != nil {
-			return nil, fmt.Errorf("evaluate multipart filename %q: %w", part.Name, err)
-		}
-		mimeType, err := evaluateManifestValue(part.MIMEType, env)
-		if err != nil {
-			return nil, fmt.Errorf("evaluate multipart MIME type %q: %w", part.Name, err)
-		}
-		for index, value := range manifestArray(source) {
-			references := mediaReferencesFromManifestValue(value, "file", false)
-			for _, reference := range references {
-				name := strings.TrimSpace(manifestString(filename))
-				if name == "" {
-					name = reference.Name
-				}
-				if name == "" {
-					name = fmt.Sprintf("%s-%d", part.Name, index+1)
-				}
-				contentType := strings.TrimSpace(manifestString(mimeType))
-				if contentType == "" {
-					contentType = reference.MIMEType
-				}
-				result = append(result, RequestFilePart{Name: part.Name, Filename: name, MIMEType: contentType, Reference: reference})
-			}
-		}
-	}
-	return result, nil
-}
-
-func normalizeManifestValue(value any) any {
-	switch v := value.(type) {
-	case map[string]any:
-		if len(v) == 0 {
-			return v
-		}
-		isSequential := true
-		for i := 0; i < len(v); i++ {
-			if _, ok := v[strconv.Itoa(i)]; !ok {
-				isSequential = false
-				break
-			}
-		}
-		if isSequential {
-			arr := make([]any, len(v))
-			for i := 0; i < len(v); i++ {
-				arr[i] = normalizeManifestValue(v[strconv.Itoa(i)])
-			}
-			return arr
-		}
-		res := make(map[string]any, len(v))
-		for k, val := range v {
-			res[k] = normalizeManifestValue(val)
-		}
-		return res
-	case []any:
-		arr := make([]any, len(v))
-		for i, val := range v {
-			arr[i] = normalizeManifestValue(val)
-		}
-		return arr
-	default:
-		return value
-	}
-}
-
-func manifestExpressionValue(expression string, request GenerationRequest, taskID string) any {
-	expression = strings.TrimSpace(expression)
-	source := expression
-	transforms := []string{}
-	if separator := strings.IndexByte(expression, '|'); separator >= 0 {
-		source = strings.TrimSpace(expression[:separator])
-		transforms = strings.Split(expression[separator+1:], "|")
-	}
-
-	var value any
-	switch {
-	case source == "taskId":
-		value = taskID
-	case strings.HasPrefix(source, "request."):
-		value = pathValue(manifestRequestValues(request), strings.TrimPrefix(source, "request."))
-	default:
-		value = source
-	}
-	for _, transform := range transforms {
-		value = applyManifestTransform(value, transform, request)
-		if value == nil {
-			break
-		}
-	}
-	return value
-}
-
-// manifestRequestValues is deliberately a small, JSON-shaped view of the
-// platform request. It lets uploaded manifests address media items by index
-// without exposing Go structs or adding provider-specific host code.
-func manifestRequestValues(request GenerationRequest) map[string]any {
-	userContent := make([]any, 0)
-	if strings.TrimSpace(request.Prompt) != "" {
-		userContent = append(userContent, map[string]any{"type": "text", "text": request.Prompt})
-	}
-	for _, img := range request.Images {
-		val := defaultValue(img.URL, img.DataURL)
-		if val != "" {
-			userContent = append(userContent, map[string]any{"type": "image_url", "image_url": map[string]any{"url": val}})
-		}
-	}
-	for _, vid := range request.Videos {
-		val := defaultValue(vid.URL, vid.DataURL)
-		if val != "" {
-			userContent = append(userContent, map[string]any{"type": "video_url", "video_url": map[string]any{"url": val}})
-		}
-	}
-	for _, aud := range request.Audios {
-		val := defaultValue(aud.URL, aud.DataURL)
-		if val != "" {
-			userContent = append(userContent, map[string]any{"type": "audio_url", "audio_url": map[string]any{"url": val}})
-		}
-	}
-	messages := make([]any, 0, len(request.Messages)+2)
-	// instructions 是统一的系统指令字段，但多数 OpenAI 系协议只映射 request.messages。
-	// 系统指令必须进入消息数组，否则会被静默丢弃；带独立 system 字段的协议（Claude、
-	// Gemini、Responses）在各自模板里过滤 system 角色，不会重复发送。
-	if instructions := strings.TrimSpace(request.Instructions); instructions != "" && !hasSystemMessage(request.Messages) {
-		messages = append(messages, map[string]any{"role": "system", "content": instructions})
-	}
-	for _, message := range request.Messages {
-		if strings.TrimSpace(message.Role) == "" || message.Content == nil {
-			continue
-		}
-		messages = append(messages, map[string]any{"role": message.Role, "content": message.Content})
-	}
-	if len(userContent) > 0 {
-		content := any(userContent)
-		if len(userContent) == 1 && len(request.Images)+len(request.Videos)+len(request.Audios) == 0 {
-			content = request.Prompt
-		}
-		messages = append(messages, map[string]any{"role": "user", "content": content})
-	}
-
-	inputs := request.Inputs
-	if len(inputs) == 0 {
-		inputs = append(inputs, request.Images...)
-		inputs = append(inputs, request.Videos...)
-		inputs = append(inputs, request.Audios...)
-	}
-	output := request.Output
-	if output.Count == 0 {
-		output.Count = request.ImageCount
-	}
-	if output.Duration == 0 {
-		output.Duration = request.Duration
-	}
-	if output.AspectRatio == "" {
-		output.AspectRatio = request.AspectRatio
-	}
-	if output.Resolution == "" {
-		output.Resolution = request.Resolution
-	}
-	if output.Quality == "" {
-		output.Quality = request.Quality
-	}
-	output.GenerateAudio = output.GenerateAudio || request.GenerateAudio
-	output.Watermark = output.Watermark || request.Watermark
-	outputValue, _ := requestAsManifestValue(output)
-	providerOptionsValue, _ := requestAsManifestValue(request.ProviderOptions)
-	if providerOptionsValue == nil {
-		providerOptionsValue = map[string]any{}
-	}
-
-	return map[string]any{
-		"capability":      request.Capability,
-		"model":           request.Model,
-		"prompt":          request.Prompt,
-		"instructions":    request.Instructions,
-		"messages":        messages,
-		"inputs":          manifestMediaValues(inputs),
-		"images":          manifestMediaValues(request.Images),
-		"videos":          manifestMediaValues(request.Videos),
-		"audios":          manifestMediaValues(request.Audios),
-		"imageCount":      request.ImageCount,
-		"duration":        request.Duration,
-		"aspectRatio":     request.AspectRatio,
-		"resolution":      request.Resolution,
-		"quality":         request.Quality,
-		"generateAudio":   request.GenerateAudio,
-		"watermark":       request.Watermark,
-		"operation":       request.Operation,
-		"output":          outputValue,
-		"providerOptions": providerOptionsValue,
-		"extra":           request.Extra,
-	}
-}
-
-func hasSystemMessage(messages []Message) bool {
-	for _, message := range messages {
-		if strings.EqualFold(strings.TrimSpace(message.Role), "system") {
-			return true
-		}
-	}
-	return false
-}
-
-func requestAsManifestValue(value any) (any, error) {
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-	var result any
-	if err := json.Unmarshal(encoded, &result); err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
-func manifestModelID(request GenerationRequest) string {
-	modelID := strings.TrimSpace(request.Model)
-	if separator := strings.LastIndex(modelID, "::"); separator >= 0 {
-		modelID = modelID[separator+2:]
-	}
-	return strings.ToLower(modelID)
-}
-
-func manifestMediaValues(values []MediaReference) []any {
-	result := make([]any, 0, len(values))
-	for index, value := range values {
-		order := value.Order
-		if order == 0 && index > 0 {
-			order = index
-		}
-		resolved := defaultValue(value.URL, value.DataURL)
-		result = append(result, map[string]any{
-			"id":       value.ID,
-			"url":      value.URL,
-			"dataUrl":  value.DataURL,
-			"value":    resolved,
-			"kind":     value.Kind,
-			"role":     value.Role,
-			"mimeType": value.MIMEType,
-			"name":     value.Name,
-			"order":    order,
-			"weight":   value.Weight,
-			"metadata": value.Metadata,
-			"source": map[string]any{
-				"type":     manifestMediaSourceType(value),
-				"value":    resolved,
-				"mimeType": value.MIMEType,
-			},
-			"ephemeral": value.Ephemeral,
-		})
-	}
-	return result
-}
-
-func manifestMediaSourceType(value MediaReference) string {
-	if value.DataURL != "" {
-		return "data"
-	}
-	if value.URL != "" {
-		return "url"
-	}
-	return "unknown"
-}
-
-func applyManifestTransform(value any, transform string, request GenerationRequest) any {
-	transform = strings.ToLower(strings.TrimSpace(transform))
-	if transform == "bool" || transform == "boolean" {
-		switch v := value.(type) {
-		case bool:
-			return v
-		case string:
-			s := strings.ToLower(strings.TrimSpace(v))
-			return s == "true" || s == "1" || s == "yes"
-		case int, int64, float64:
-			return v != 0
-		default:
-			return false
-		}
-	}
-	if transform == "int" || transform == "integer" {
-		switch v := value.(type) {
-		case int:
-			return v
-		case int64:
-			return int(v)
-		case float64:
-			return int(v)
-		case string:
-			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-				return n
-			}
-			return 0
-		default:
-			return 0
-		}
-	}
-	if transform == "omit_zero" {
-		switch v := value.(type) {
-		case int:
-			if v == 0 {
-				return nil
-			}
-		case int64:
-			if v == 0 {
-				return nil
-			}
-		case float64:
-			if v == 0 {
-				return nil
-			}
-		case string:
-			if strings.TrimSpace(v) == "0" || strings.TrimSpace(v) == "" {
-				return nil
-			}
-		}
-	}
-	cleanModel := manifestModelID(request)
-	if strings.HasPrefix(transform, "omit_unless_model_contains:") {
-		needle := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(transform, "omit_unless_model_contains:")))
-		if needle == "" || !strings.Contains(cleanModel, needle) {
-			return nil
-		}
-	}
-	if strings.HasPrefix(transform, "omit_if_model_contains:") {
-		needle := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(transform, "omit_if_model_contains:")))
-		if needle != "" && strings.Contains(cleanModel, needle) {
-			return nil
-		}
-	}
-	if strings.HasPrefix(transform, "omit_unless_model_equals:") {
-		target := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(transform, "omit_unless_model_equals:")))
-		if target == "" || cleanModel != target {
-			return nil
-		}
-	}
-	if strings.HasPrefix(transform, "omit_if_model_equals:") {
-		target := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(transform, "omit_if_model_equals:")))
-		if target != "" && cleanModel == target {
-			return nil
-		}
-	}
-	text, ok := value.(string)
-	if transform == "omit_empty" && (!ok || strings.TrimSpace(text) == "") {
-		return nil
-	}
-	if transform == "omit_auto" && (!ok || strings.TrimSpace(text) == "" || strings.EqualFold(strings.TrimSpace(text), "auto") || strings.EqualFold(strings.TrimSpace(text), "default")) {
-		return nil
-	}
-	if !ok {
-		return value
-	}
-	switch transform {
-	case "trim":
-		return strings.TrimSpace(text)
-	case "lower", "lowercase":
-		return strings.ToLower(text)
-	case "upper", "uppercase":
-		return strings.ToUpper(text)
-	case "resolution_p":
-		if regexp.MustCompile(`^\d+$`).MatchString(strings.TrimSpace(text)) {
-			return strings.TrimSpace(text) + "p"
-		}
-		return text
-	case "video-resolution", "video_resolution", "videoresolution":
-		// Compatibility for already-installed 1.0.1 manifests. New plugins
-		// should declare exact enum values and use generic string transforms.
-		return normalizeLegacyManifestVideoResolution(text)
-	default:
-		return value
-	}
-}
-
-func normalizeLegacyManifestVideoResolution(value string) string {
-	normalized := strings.ToLower(strings.TrimSpace(value))
-	if normalized == "" {
-		return ""
-	}
-	for _, char := range normalized {
-		if char < '0' || char > '9' {
-			return normalized
-		}
-	}
-	return normalized + "p"
-}
-
-func pathValue(payload map[string]any, path string) any {
-	return manifestPathValue(payload, path)
-}
-
-func arrayValue(value any) []any {
-	items, _ := value.([]any)
-	return items
-}
-
-func firstPathValue(payload map[string]any, paths ...string) string {
-	for _, path := range paths {
-		value := pathValue(payload, path)
-		if text, ok := value.(string); ok && strings.TrimSpace(text) != "" {
-			return strings.TrimSpace(text)
-		}
-	}
-	return ""
 }
 
 func manifestError(payload map[string]any, paths ...string) bool {

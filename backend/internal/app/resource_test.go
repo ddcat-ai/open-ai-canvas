@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/crc64"
 	"io"
 	"net/http"
@@ -18,10 +19,11 @@ import (
 	"testing/iotest"
 	"time"
 
-	"infinite-canvas/backend/internal/assets"
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
-	"infinite-canvas/backend/internal/storage"
+	"yingce/backend/internal/assets"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/outbound/outboundtest"
+	"yingce/backend/internal/repository"
+	"yingce/backend/internal/storage"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -335,6 +337,7 @@ func TestAliyunOSSSettingKeepsCDNBaseURL(t *testing.T) {
 }
 
 func TestQiniuKodoSettingAllowsMissingCDNBaseURL(t *testing.T) {
+	outboundtest.PublicDNS(t, "up-z0.qiniup.com")
 	next, err := ossSettingFromRequest(OSSSettingRequest{
 		Enabled: true, Provider: qiniuKodoProvider, Region: "z0", Endpoint: "https://up-z0.qiniup.com",
 		Bucket: "private-bucket", AccessKeyID: "access-id", AccessKeySecret: "secret-value",
@@ -415,6 +418,7 @@ func TestArchivedProviderCredentialsAreEncryptedAtRest(t *testing.T) {
 }
 
 func TestResourceAccessChecksOwnershipAndSignsOSSResource(t *testing.T) {
+	outboundtest.PublicDNS(t, "s3.amazonaws.com")
 	svc := newResourceTestService(t)
 	settingJSON, _ := json.Marshal(ossSettingValue{
 		Enabled: true, Provider: "aliyun", Endpoint: "https://s3.amazonaws.com", Bucket: "private-bucket",
@@ -441,6 +445,49 @@ func TestResourceAccessChecksOwnershipAndSignsOSSResource(t *testing.T) {
 	other, err := svc.ResourceAccessBatch("other-user", []ResourceAccessRequest{{ResourceID: resource.ID, AccessOptions: ResourceAccessOptions{Purpose: assets.PurposeCopy}}})
 	if err != nil || len(other) != 1 || other[0].Access != nil {
 		t.Fatalf("ResourceAccessBatch() allowed another user's resource: %#v, %v", other, err)
+	}
+}
+
+func TestResourceAccessBatchReadsOwnedResourcesOnce(t *testing.T) {
+	svc, db := newTimelineTaskTestService(t)
+	svc.dataDir = t.TempDir()
+	var requests []ResourceAccessRequest
+	for index := range 18 {
+		resource := &model.Resource{ID: fmt.Sprintf("frame-%d", index), UserID: "owner", Kind: "image", MimeType: "image/png", Status: model.ResourceStatusReady, Provider: "local"}
+		if err := svc.repo.CreateResource(resource); err != nil {
+			t.Fatal(err)
+		}
+		requests = append(requests, ResourceAccessRequest{ResourceID: resource.ID})
+	}
+	var reads int
+	if err := db.Callback().Query().After("gorm:query").Register("test:count_resource_access", func(query *gorm.DB) {
+		if query.Statement.Table == "resources" {
+			reads++
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	results, err := svc.ResourceAccessBatch("owner", requests)
+	if err != nil || len(results) != len(requests) {
+		t.Fatalf("access batch = %d items, error %v", len(results), err)
+	}
+	for index, item := range results {
+		if item.Access == nil || item.Access.ResourceID != requests[index].ResourceID || item.Access.Delivery != assets.DeliveryLocal {
+			t.Fatalf("item %d = %+v", index, item)
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("owned resource queries = %d, want 1 for %d images", reads, len(requests))
+	}
+	if err := db.AutoMigrate(&model.OfficialAsset{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.OfficialAsset{ID: "published", ResourceID: requests[1].ResourceID, Status: model.OfficialAssetStatusPublished}).Error; err != nil {
+		t.Fatal(err)
+	}
+	other, err := svc.ResourceAccessBatch("viewer", requests[:2])
+	if err != nil || len(other) != 2 || other[0].Access != nil || other[0].Error == nil || other[1].Access == nil || other[1].Access.ResourceID != requests[1].ResourceID {
+		t.Fatalf("private and published resources = %+v, error %v", other, err)
 	}
 }
 
@@ -471,7 +518,42 @@ func TestPrepareResourceDeliveryPrefersConfiguredCDN(t *testing.T) {
 	}
 }
 
+func TestPrepareResourceDeliveryUsesPublicCDNForDownloadWhenOriginIsPrivate(t *testing.T) {
+	svc := newResourceTestService(t)
+	settingJSON, _ := json.Marshal(ossSettingValue{
+		Enabled: true, Provider: tencentCOSProvider, Endpoint: "http://storage.internal", CDNBaseURL: "https://media.example.com",
+		Bucket: "private-bucket-1250000000", AccessKeyID: "secret-id", AccessKeySecret: "secret-key",
+		Delivery: storage.DeliverySettings{CDNAuthMode: "public"},
+	})
+	if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: ossSettingKey, ValueJSON: string(settingJSON)}); err != nil {
+		t.Fatal(err)
+	}
+	resource := model.Resource{
+		ID: "resource-public-cdn-download", UserID: "user-1", Kind: "image", Status: model.ResourceStatusReady,
+		Provider: tencentCOSProvider, Endpoint: "http://storage.internal", Bucket: "private-bucket-1250000000",
+		ObjectKey: "users/user-1/image/test image.png", MimeType: "image/png",
+	}
+	if err := svc.repo.CreateResource(&resource); err != nil {
+		t.Fatal(err)
+	}
+	delivery, err := svc.PrepareResourceDelivery("user-1", resource.ID, ResourceAccessOptions{Purpose: assets.PurposeDownload, DownloadName: "下载图片.png"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if delivery.Access == nil || delivery.Access.Delivery != assets.DeliveryCDN || delivery.Access.ExpiresAt != nil {
+		t.Fatalf("PrepareResourceDelivery() = %#v", delivery)
+	}
+	parsed, err := url.Parse(delivery.Access.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Host != "media.example.com" || parsed.Path != "/users/user-1/image/test image.png" || !strings.HasPrefix(parsed.Query().Get("response-content-disposition"), "attachment") {
+		t.Fatalf("download URL = %q", delivery.Access.URL)
+	}
+}
+
 func TestPrepareResourceDeliveryFallsBackToOriginWhenCDNAuthIsMissing(t *testing.T) {
+	outboundtest.PublicDNS(t, "s3.amazonaws.com")
 	svc := newResourceTestService(t)
 	settingJSON, _ := json.Marshal(ossSettingValue{
 		Enabled: true, Provider: aliyunOSSProvider, Endpoint: "https://s3.amazonaws.com", CDNBaseURL: "https://media.example.com",
@@ -524,7 +606,7 @@ func TestPrepareResourceDeliverySignsPrivateQiniuCDNURL(t *testing.T) {
 	}
 }
 
-func TestPrepareResourceDeliveryAllowsExplicitPrivateOriginProxy(t *testing.T) {
+func TestResourceAccessBatchRejectsPrivateOriginForBrowserAccess(t *testing.T) {
 	t.Setenv("CANVAS_ALLOW_PRIVATE_UPSTREAMS", "true")
 	svc := newResourceTestService(t)
 	settingJSON, _ := json.Marshal(ossSettingValue{
@@ -547,8 +629,8 @@ func TestPrepareResourceDeliveryAllowsExplicitPrivateOriginProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 1 || results[0].Access == nil || results[0].Access.Delivery != assets.DeliveryProxy {
-		t.Fatalf("ResourceAccessBatch() = %#v, want backend proxy delivery", results)
+	if len(results) != 1 || results[0].Access != nil || results[0].Error == nil || results[0].Error.Reason != "resource_origin_private" {
+		t.Fatalf("ResourceAccessBatch() = %#v, want resource_origin_private", results)
 	}
 }
 
@@ -687,6 +769,7 @@ func TestHistoricalUserResourceWithoutStorageSettingIDKeepsItsProviderCDN(t *tes
 }
 
 func TestPrepareResourceDeliveryUsesSignedOriginWithoutCDN(t *testing.T) {
+	outboundtest.PublicDNS(t, "s3.amazonaws.com")
 	svc := newResourceTestService(t)
 	settingJSON, _ := json.Marshal(ossSettingValue{
 		Enabled: true, Provider: aliyunOSSProvider, Endpoint: "https://s3.amazonaws.com", Bucket: "private-bucket",
@@ -880,7 +963,7 @@ func TestActiveResourceOSSSettingPrefersUserVersion(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer server.Close()
 	svc := newResourceTestService(t)
-	systemJSON, _ := json.Marshal(ossSettingValue{Enabled: true, Provider: "aliyun", Endpoint: server.URL, Bucket: "system", AccessKeyID: "system-id", AccessKeySecret: "system-secret"})
+	systemJSON, _ := json.Marshal(ossSettingValue{Enabled: true, Provider: "aliyun", Endpoint: server.URL, Bucket: "system", AccessKeyID: "system-id", AccessKeySecret: "system-secret", AllowUserS3: true})
 	if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: ossSettingKey, ValueJSON: string(systemJSON)}); err != nil {
 		t.Fatal(err)
 	}
@@ -929,10 +1012,61 @@ func newResourceTestService(t *testing.T) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.SystemSetting{}, &model.UserOSSSetting{}, &model.StorageLocation{}, &model.UserDailyUploadUsage{}, &model.Resource{}); err != nil {
+	if err := db.AutoMigrate(&model.SystemSetting{}, &model.UserOSSSetting{}, &model.StorageLocation{}, &model.UserDailyUploadUsage{}, &model.Resource{}, &model.ResourceOffloadJob{}, &model.UploadReservation{}, &model.UserStorageGrant{}, &model.UserStorageState{}); err != nil {
 		t.Fatal(err)
 	}
-	return &Service{repo: repository.New(db), dataDir: t.TempDir()}
+	service := &Service{repo: repository.New(db), dataDir: t.TempDir()}
+	platform, err := json.Marshal(ossSettingValue{AllowUserS3: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.repo.SaveSystemSetting(&model.SystemSetting{Key: ossSettingKey, ValueJSON: string(platform)}); err != nil {
+		t.Fatal(err)
+	}
+	return service
+}
+
+func TestPersonalOSSSettingIsBlockedWhenPlatformDisablesIt(t *testing.T) {
+	t.Setenv("CANVAS_ALLOW_PRIVATE_UPSTREAMS", "true")
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	svc := newResourceTestService(t)
+	actor := &model.User{ID: "user-1"}
+	if _, err := svc.UpdateUserOSSSetting(actor, OSSSettingRequest{Enabled: true, Provider: aliyunOSSProvider, Endpoint: server.URL, Bucket: "user", AccessKeyID: "user-id", AccessKeySecret: "user-secret"}); err != nil {
+		t.Fatal(err)
+	}
+	platform, value, err := svc.readOSSSetting()
+	if err != nil {
+		t.Fatal(err)
+	}
+	value.AllowUserS3 = false
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: ossSettingKey, ValueJSON: string(encoded), CreatedAt: platform.CreatedAt}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateUserOSSSetting(actor, OSSSettingRequest{Enabled: true, Provider: aliyunOSSProvider, Endpoint: server.URL, Bucket: "next", AccessKeyID: "next-id", AccessKeySecret: "next-secret"}); err == nil || !strings.Contains(err.Error(), "个人对象存储") {
+		t.Fatalf("UpdateUserOSSSetting() error = %v", err)
+	}
+	if _, err := svc.TestUserOSSSetting(actor, OSSSettingRequest{Provider: aliyunOSSProvider, Endpoint: server.URL, Bucket: "next", AccessKeyID: "next-id", AccessKeySecret: "next-secret"}); err == nil || !strings.Contains(err.Error(), "个人对象存储") {
+		t.Fatalf("TestUserOSSSetting() error = %v", err)
+	}
+	public, err := svc.UserOSSSetting(actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if public.Enabled {
+		t.Fatalf("UserOSSSetting() remained enabled: %#v", public)
+	}
+	_, _, useOSS, err := svc.activeResourceOSSSetting(actor.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if useOSS {
+		t.Fatal("activeResourceOSSSetting() still selected personal OSS")
+	}
 }
 
 func TestStoreResourceReusesReadyUploadIdentity(t *testing.T) {

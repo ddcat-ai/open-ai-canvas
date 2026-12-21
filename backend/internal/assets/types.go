@@ -3,13 +3,14 @@ package assets
 import (
 	"io"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 )
 
 type ResourceStream struct {
 	Resource      *model.Resource
 	Body          io.ReadCloser
 	StatusCode    int
+	ETag          string
 	ContentLength int64
 	ContentRange  string
 	AcceptRanges  string

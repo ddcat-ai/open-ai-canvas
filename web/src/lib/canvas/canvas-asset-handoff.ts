@@ -67,9 +67,9 @@ export function uninsertedCanvasAssetHandoffPayloads(nodes: Iterable<{ metadata?
     return payloads.filter((payload) => !payload.assetId || !insertedAssetIds.has(payload.assetId));
 }
 
-export function creationResultAssetIds(assets: Asset[], input: { messageId: string; taskIds: string[]; resultUrls: string[] }) {
+function creationResultAssets(assets: Asset[], input: { messageId: string; taskIds: string[] }) {
     const taskOrder = new Map(input.taskIds.map((taskId, index) => [taskId, index]));
-    const candidates = assets
+    return assets
         .filter((asset) => asset.kind === "image" || asset.kind === "video")
         .filter((asset) => asset.metadata?.source === "create-generation" || asset.metadata?.source === "generation-task")
         .filter((asset) => asset.metadata?.messageId === input.messageId || (typeof asset.metadata?.taskId === "string" && taskOrder.has(asset.metadata.taskId)))
@@ -81,14 +81,35 @@ export function creationResultAssetIds(assets: Asset[], input: { messageId: stri
             const rightResult = typeof right.metadata?.outputIndex === "number" ? right.metadata.outputIndex : typeof right.metadata?.resultIndex === "number" ? right.metadata.resultIndex : 0;
             return leftResult - rightResult;
         });
+}
+
+export function creationResultAssetIds(assets: Asset[], input: { messageId: string; taskIds: string[]; resultUrls: string[]; resultStorageKeys?: string[] }) {
+    const candidates = creationResultAssets(assets, input);
     const unused = new Set(candidates.map((asset) => asset.id));
-    const allowOrderedFallback = candidates.length === input.resultUrls.length;
-    return input.resultUrls.flatMap((url) => {
-        const exact = candidates.find((asset) => unused.has(asset.id) && (asset.coverUrl === url || (asset.kind === "image" ? asset.data.dataUrl === url : asset.data.url === url)));
+    const stableKeys = input.resultStorageKeys || [];
+    const allowOrderedFallback = candidates.length === Math.max(input.resultUrls.length, stableKeys.length);
+    return Array.from({ length: Math.max(input.resultUrls.length, stableKeys.length) }, (_, index) => {
+        const storageKey = stableKeys[index];
+        const url = input.resultUrls[index] || "";
+        const exact =
+            candidates.find((asset) => unused.has(asset.id) && Boolean(storageKey) && asset.data.storageKey === storageKey) ||
+            candidates.find((asset) => unused.has(asset.id) && (asset.coverUrl === url || (asset.kind === "image" ? asset.data.dataUrl === url : asset.data.url === url)));
         const fallback = exact || (allowOrderedFallback ? candidates.find((asset) => unused.has(asset.id)) : undefined);
-        if (!fallback) return [];
+        if (!fallback) return undefined;
         unused.delete(fallback.id);
-        return [fallback.id];
+        return fallback.id;
+    }).filter((id): id is string => Boolean(id));
+}
+
+/** 已经写入素材库的结果仍可作为消息恢复依据，即使任务快照暂时没有返回 resultJson。 */
+export function creationResultStorageKeysForMessage(assets: Asset[], input: { messageId: string; taskIds: string[] }) {
+    return creationResultAssets(assets, input).flatMap((asset) => ((asset.kind === "image" || asset.kind === "video") && asset.data.storageKey ? [asset.data.storageKey] : []));
+}
+
+export function creationResultStorageKeys(assets: Asset[], input: { messageId: string; taskIds: string[]; resultUrls: string[]; resultStorageKeys?: string[] }) {
+    return creationResultAssetIds(assets, input).flatMap((assetId) => {
+        const asset = assets.find((candidate) => candidate.id === assetId);
+        return asset && (asset.kind === "image" || asset.kind === "video") && asset.data.storageKey ? [asset.data.storageKey] : [];
     });
 }
 

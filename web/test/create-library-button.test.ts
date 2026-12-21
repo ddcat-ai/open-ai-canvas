@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { zhCN as createZh } from "../src/i18n/messages/areas/create/zh-CN";
+import { zhCN as libraryZh } from "../src/i18n/messages/areas/library/zh-CN";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { removeCreationAttachment } from "../src/pages/create/creation-assets";
+import { moduleGroupSource } from "./helpers/module-group-source";
 
 function compactSource(source: string) {
     return source.replace(/\s+/g, " ").trim();
@@ -13,7 +16,7 @@ function readCreateSource() {
 }
 
 function readCreateWorkspaceSource() {
-    return readFileSync(resolve(import.meta.dir, "../src/pages/create/creation-workspace.tsx"), "utf8");
+    return moduleGroupSource("pages/create/creation-workspace.tsx");
 }
 
 describe("creation library button", () => {
@@ -33,7 +36,7 @@ describe("creation library button", () => {
         expect(dockSource).not.toContain('aria-label="从本机上传附件"');
         expect(source).toContain("onClick={props.onOpenLibrary}");
         expect(source).toContain("creation-reference-add-button");
-        expect(source).toContain('showSelectedPrice={false} showOptionPrices variant="creation"');
+        expect(compactSource(source)).toContain('showSelectedPrice={false} showOptionPrices variant="creation"');
         expect(source).toContain("creation-submit-cost");
     });
 
@@ -48,9 +51,12 @@ describe("creation library button", () => {
         expect(source.slice(uploadStart, uploadEnd)).not.toContain("setAttachments");
         expect(source).toContain("onUpload: uploadLibraryAssets");
         expect(source).not.toContain("onUpload={() => fileInputRef.current?.click()}");
-        expect(source).toContain("上传后保存到素材库");
-        expect(pickerSource).toContain("保存完成后会自动选中");
-        expect(source).toContain("个素材已上传到素材库并自动选中");
+        expect(source).toContain('t("create.page.uploadHintImage")');
+        expect(createZh.page.uploadHintImage).toContain("上传后保存到素材库");
+        expect(pickerSource).toContain('t("library.picker.uploadingHint")');
+        expect(libraryZh.picker.uploadingHint).toBe("保存完成后会自动选中");
+        expect(source).toContain('t("create.page.uploadSucceeded", { count: assetIds.length })');
+        expect(createZh.page.uploadSucceeded).toContain("个素材已上传到素材库并自动选中");
     });
 
     test("视频创作使用同名模型组的全部参考能力开放素材入口", () => {
@@ -65,7 +71,7 @@ describe("creation library button", () => {
 
     test("previews prompt reference images without removing them", () => {
         const createSource = readCreateWorkspaceSource();
-        const canvasSource = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-node-prompt-panel.tsx"), "utf8");
+        const canvasSource = moduleGroupSource("components/canvas/canvas-node-prompt-panel.tsx");
 
         expect(createSource).toContain('className="creation-user-message-attachments"');
         expect(createSource).toContain('setPreviewType(kind === "video" ? "video" : "image")');
@@ -118,8 +124,8 @@ describe("creation library button", () => {
         expect(styles).toContain(".creation-reference-track.is-expanded");
         expect(styles).toContain(".creation-reference-stack-card:is(:hover, :focus-within) .creation-reference-card-content");
         expect(styles).toContain("@media (hover: none)");
-        expect(styles).toContain(".creation-reference-card-remove { opacity: 1; }");
-        expect(styles).not.toContain(".creation-reference-track:not(.is-expanded) .creation-reference-stack-card:nth-child(n+5) { display: block; }");
+        expect(styles).toMatch(/\.creation-reference-card-remove\s*\{\s*opacity:\s*1;\s*\}/);
+        expect(styles).not.toMatch(/\.creation-reference-track:not\(\.is-expanded\)\s+\.creation-reference-stack-card:nth-child\(n\s*\+\s*5\)\s*\{\s*display:\s*block;\s*\}/);
         expect(source).toContain("isExpanded: true");
         expect(source).toContain("else if (!hadAttachments) setReferencePanelExpanded(true)");
         expect(styles).toContain("creation-reference-filter-tabs button.is-active::after");
@@ -130,7 +136,7 @@ describe("creation library button", () => {
         const createSource = readCreateWorkspaceSource();
 
         expect(assets).toContain("resolveResourceUrl(asset.data.storageKey");
-        expect(createSource).toContain("<CachedResourceImage storageKey={item.storageKey}");
+        expect(createSource.replace(/\s+/g, " ")).toContain("<CachedResourceImage storageKey={item.storageKey}");
         expect(createSource).toContain("resolveResourceUrl(item.storageKey, item.previewUrl)");
     });
 

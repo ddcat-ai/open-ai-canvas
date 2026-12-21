@@ -13,9 +13,9 @@ type UseCanvasKeyboardOptions = {
     setShortcutRequestNonce: Dispatch<SetStateAction<number>>;
     setInfoNodeId: Dispatch<SetStateAction<string | null>>;
     setCropNodeId: Dispatch<SetStateAction<string | null>>;
-    setMaskEditNodeId: Dispatch<SetStateAction<string | null>>;
+    setRegionEditNodeId: Dispatch<SetStateAction<string | null>>;
     setAnnotationNodeId: Dispatch<SetStateAction<string | null>>;
-    saveCanvasProject: () => unknown;
+    saveCanvasProject: (options?: { requireRemote?: boolean }) => unknown;
     zoomToActualSize: () => void;
     fitCanvasContent: () => void;
     fitCanvasSelection: () => void;
@@ -30,6 +30,7 @@ type UseCanvasKeyboardOptions = {
     deleteNodes: (ids: Set<string>) => void;
     deleteConnection: (connectionId: string) => void;
     deselectCanvas: () => void;
+    onExitReferencePick?: () => void;
     zoomCanvasIn: () => void;
     zoomCanvasOut: () => void;
     focusMode: boolean;
@@ -60,7 +61,7 @@ export function useCanvasKeyboard({
     setShortcutRequestNonce,
     setInfoNodeId,
     setCropNodeId,
-    setMaskEditNodeId,
+    setRegionEditNodeId,
     setAnnotationNodeId,
     saveCanvasProject,
     zoomToActualSize,
@@ -77,6 +78,7 @@ export function useCanvasKeyboard({
     deleteNodes,
     deleteConnection,
     deselectCanvas,
+    onExitReferencePick,
     zoomCanvasIn,
     zoomCanvasOut,
     focusMode,
@@ -113,10 +115,12 @@ export function useCanvasKeyboard({
             if (isModifierShortcut && !event.altKey && key === "s") {
                 event.preventDefault();
                 event.stopPropagation();
-                if (!event.repeat) void saveCanvasProject();
+                if (!event.repeat) void saveCanvasProject({ requireRemote: false });
                 return;
             }
-            if (isModifierShortcut && !event.altKey && key === "f") {
+            // Ctrl/Cmd+F is the normal shortcut; Ctrl/Cmd+F5 is also accepted
+            // for canvas users whose browser or desktop maps search to F5.
+            if (isModifierShortcut && !event.altKey && (key === "f" || event.code === "F5")) {
                 if (target?.closest(".ant-modal-wrap, .ant-dropdown, .ant-popover")) return;
                 event.preventDefault();
                 event.stopPropagation();
@@ -126,12 +130,13 @@ export function useCanvasKeyboard({
                 }
                 return;
             }
-            if (isTextEditingTarget) return;
+            const isReferencePickEscape = event.key === "Escape" && Boolean(onExitReferencePick);
+            if (isTextEditingTarget && !isReferencePickEscape) return;
             const isCanvasControlTarget = Boolean(target?.closest("[data-canvas-no-zoom]"));
-            if (isCanvasControlTarget && !(isModifierShortcut && !event.altKey && (key === "c" || key === "v"))) return;
+            if (isCanvasControlTarget && !isReferencePickEscape && !(isModifierShortcut && !event.altKey && (key === "c" || key === "v"))) return;
             if (event.altKey && !isModifierShortcut && key === "l") {
                 event.preventDefault();
-                if (!event.repeat && selectedNodeIdsRef.current.size > 1) beginBatchConnection();
+                if (!event.repeat && selectedNodeIdsRef.current.size > 0) beginBatchConnection();
                 return;
             }
             if (event.key === "?" && !isModifierShortcut && !event.altKey) {
@@ -176,9 +181,12 @@ export function useCanvasKeyboard({
                 if (shouldPreferCopiedNodes()) {
                     event.preventDefault();
                     if (pasteCopiedNodes()) return;
-                    void navigator.clipboard?.readText?.().then((text) => {
-                        if (restoreCopiedNodesFromText(text)) pasteCopiedNodes();
-                    }).catch(() => undefined);
+                    void navigator.clipboard
+                        ?.readText?.()
+                        .then((text) => {
+                            if (restoreCopiedNodesFromText(text)) pasteCopiedNodes();
+                        })
+                        .catch(() => undefined);
                 }
                 return;
             }
@@ -187,9 +195,20 @@ export function useCanvasKeyboard({
                 else if (selectedConnectionId) deleteConnection(selectedConnectionId);
             }
             if (event.key === "Escape") {
-                // 沉浸专注：无选中且无弹窗/下拉/右键菜单时，Esc 退出专注；否则保留原有取消选择行为。
-                const hasFocusOverlay = Boolean(document.querySelector(".ant-modal-wrap, .ant-dropdown, .ant-select-dropdown, .ant-popover, [data-canvas-context-menu]"));
-                if (focusMode && !selectedNodeIdsRef.current.size && !hasFocusOverlay) {
+                // 先让可见浮层处理 Esc，避免关闭弹窗时连底层选择和播放一起取消。
+                // AntD 可能保留已关闭的浮层 DOM，不能只判断元素存在。
+                const hasFocusOverlay = Array.from(document.querySelectorAll<HTMLElement>(".ant-modal-wrap, .ant-dropdown, .ant-select-dropdown, .ant-popover, [data-canvas-context-menu]")).some(
+                    (overlay) => overlay.getClientRects().length > 0 && window.getComputedStyle(overlay).visibility !== "hidden" && !overlay.closest('[hidden], [aria-hidden="true"], [inert]'),
+                );
+                if (hasFocusOverlay) return;
+                if (onExitReferencePick) {
+                    if (document.querySelector("[data-canvas-resource-mention-menu]")) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onExitReferencePick();
+                    return;
+                }
+                if (focusMode && !selectedNodeIdsRef.current.size) {
                     event.stopPropagation();
                     exitFocusMode();
                     return;
@@ -197,7 +216,7 @@ export function useCanvasKeyboard({
                 deselectCanvas();
                 setInfoNodeId(null);
                 setCropNodeId(null);
-                setMaskEditNodeId(null);
+                setRegionEditNodeId(null);
                 setAnnotationNodeId(null);
             }
         };
@@ -222,5 +241,41 @@ export function useCanvasKeyboard({
             window.removeEventListener("keydown", handleKeyDown, true);
             window.removeEventListener("paste", handlePaste, true);
         };
-    }, [enabled, beginBatchConnection, cancelSelectionBox, copySelectedNodes, deleteConnection, deleteNodes, deselectCanvas, exitFocusMode, fitCanvasContent, fitCanvasSelection, focusMode, nodesRef, onOpenSearch, pasteCopiedNodes, pasteSystemClipboard, redoCanvas, restoreCopiedNodesFromText, saveCanvasProject, selectedConnectionId, selectedNodeIdsRef, setAnnotationNodeId, setContextMenu, setCropNodeId, setInfoNodeId, setMaskEditNodeId, setSelectedConnectionId, setSelectedNodeIds, setShortcutRequestNonce, shouldPreferCopiedNodes, toggleFocusMode, undoCanvas, zoomCanvasIn, zoomCanvasOut, zoomToActualSize]);
+    }, [
+        enabled,
+        beginBatchConnection,
+        cancelSelectionBox,
+        copySelectedNodes,
+        deleteConnection,
+        deleteNodes,
+        deselectCanvas,
+        exitFocusMode,
+        fitCanvasContent,
+        fitCanvasSelection,
+        focusMode,
+        nodesRef,
+        onExitReferencePick,
+        onOpenSearch,
+        pasteCopiedNodes,
+        pasteSystemClipboard,
+        redoCanvas,
+        restoreCopiedNodesFromText,
+        saveCanvasProject,
+        selectedConnectionId,
+        selectedNodeIdsRef,
+        setAnnotationNodeId,
+        setContextMenu,
+        setCropNodeId,
+        setInfoNodeId,
+        setRegionEditNodeId,
+        setSelectedConnectionId,
+        setSelectedNodeIds,
+        setShortcutRequestNonce,
+        shouldPreferCopiedNodes,
+        toggleFocusMode,
+        undoCanvas,
+        zoomCanvasIn,
+        zoomCanvasOut,
+        zoomToActualSize,
+    ]);
 }

@@ -5,6 +5,190 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
+## 画布双模式迁移
+
+- `internal/canvastransfer/`：统一清单、依赖闭包、敏感信息清理、身份重写、ZIP 校验与画布合并。
+- `internal/app/canvas_transfer_*.go`：权威快照、领取凭证、会话恢复、文件上传、原子提交及取消；`handler/canvas_transfer.go` 注册个人与团队空间接口，service 保持别名出口。
+- `internal/repository/resource_object.go`、`resource_transfer.go`、`database/resource_objects.go`：平台对象映射、账号副本、保留引用和回收竞争保护；Schema 122、123 登记对象与迁移会话。
+- `web/src/services/canvas-transfer.ts`、`canvas-transfer-drawings.ts`：包识别、旧 ZIP 转换、绘图附件、上传恢复及真实服务端写入；`components/canvas/canvas-transfer-dialogs.tsx` 提供列表和编辑器统一入口。
+- `web/src/lib/canvas/canvas-transfer-history.ts`：合并导入的节点、导演戏段和时间线撤销分组，保留已登记资产。
+
+## 音频节点本机分离
+
+- 工具注册：`web/src/lib/canvas/tool-registry/definitions/node-hover-tools.tsx`；交互面板：`web/src/components/canvas/canvas-audio-stem-dialog.tsx`；画布写回、取消与会话检查：`web/src/pages/canvas/use-canvas-audio-stem.ts`。
+- 模型身份与音频编码：`web/src/lib/audio-stem/`；缓存和下载校验：`web/src/services/audio-stem-model.ts`；解码和 Worker 生命周期：`web/src/services/audio-stem.ts`；实际 Demucs WASM 推理：`web/src/services/audio-stem.worker.ts`。操作说明见 `canvas/audio-stem.mdx`。
+## 团队空间
+
+- `web/src/router.tsx` 为个人和团队挂载相同的 `pages/canvas`、`pages/create`、`pages/assets`；`lib/workspace-routes.ts` 选择 API 前缀，`lib/user-scope.ts` 隔离本地缓存。`pages/teams` 只负责空间、成员、邀请和钱包。
+- `backend/internal/handler/team.go` 挂载现有内容、资源、实时同步和任务 handler；`internal/app/team.go` 校验成员，给内容服务传入空间归属键。
+- `internal/app/team_task.go` 为标准任务准备团队报价及支付账户，执行和结算使用同一队列、Worker 和账本。`internal/app/team_wallet.go` 管理划拨和额度。
+- `internal/app/team_assets.go` 编排跨空间发布及成员写入权限。素材、历史版本和媒体复用通用表。旧内容转换及其回滚测试见 `internal/database/migration_workspace_content.go`、`migration_workspace_content_test.go`。
+- 公司与小组共享成员授权入口 `activeTeamMemberships`。`internal/repository/team_credit_overview.go` 生成当前用户的跨空间积分明细，首页和空间弹窗复用 `web/src/components/layout/team-space-directory.tsx`。所有对外团队接口从 `RegisterTeamWorkspaceRoutes` 挂载，统一受 `teamsEnabled` 控制。
+
+## 图片用量计费
+
+- 规则与计算：`model/image_billing.go`、`imagebilling/pricing.go`；价格校验、换算和报价在 `app/channel_models_pricing.go`、`app/image_billing.go`、`app/finance.go`、`app/logical_model_quote.go`。
+- 实际用量与结算：声明式协议映射 `protocol/manifest_adapter.go` → `app/provider_protocol_result.go` → `repository/finance_image.go`；恢复素材保留图层元数据，迁移为 `database/migration_image_billing.go`（105）。
+- 官方接口：`plugin-packages/volcengine-ark-seedream/` 及对应插件包，5.5 参数与默认能力在 `app/seedream55.go`；前端模型价格编辑、服务端报价和账单展示分别位于 `pages/admin/components/image-usage-price-fields.tsx`、`lib/model-pricing.ts`、`credit-operations-panel.tsx`。
+
+## 微信登录
+
+- HTTP：`handler/auth_wechat.go` → `service/aliases_wechat.go` → `app/auth_wechat.go` → `auth/wechat.go`。账号会话复用 `auth/linuxdo.go` 的公共 OAuth 收尾，首次注册复用 `auth/auth.go` 的验证与事务流程。
+- 持久化：`repository/oauth.go` 的一次性状态与身份，`repository/account.go` 的绑定与通用重新核验；迁移版本 102。
+- Web：`services/api/wechat.ts`；后台 `pages/admin/components/wechat-settings-section.tsx` 嵌入访问设置；登录入口 `auth-login-form.tsx`，首次注册 `wechat-registration-form.tsx`，个人设置 `profile-pane.tsx`。
+
+## 创作对话同步
+
+- HTTP：`handler/creation_history.go` → `service/aliases_creation_history.go` → `app/creation_history.go`；持久化在 `repository/creation_history.go` 和 `model/creation_history.go`。
+- Web：`services/creation-history-sync.ts` 维护账号队列、修订合并及冲突备份；`creation-history-payload.ts` 定义可持久化字段，`creation-history-media.ts` 上传本地媒体并恢复授权路径；真实入口为 `pages/create/index.tsx`。
+- 迁移：Schema 101；资源引用保护在 `repository/resource_reference.go` 和 `resource_cleanup.go`，SQLite → PostgreSQL 复制清单登记三张历史表。
+
+## Agent 记忆、Pi 与 MCP
+
+- 用户工作回忆：`app/cloud_agent_memory_recall.go`、`repository/agent_memory_recall.go`；长期偏好沿用 `cloud_agent_memory_document*.go`。冻结注入在 `cloud_agent_skill_catalog.go`，按需检索工具为 `memory_search`。
+- Pi `1.5.2` 与真实运行回归：`backend/agent-runtime/pi/agent-runtime.mjs`、`agent-runtime.compaction.test.mjs`；受管模型桥、真实 Token 计量和缓存前缀在 `app/cloud_agent_pi_model.go`。
+- MCP HTTP 接口：`handler/mcp.go` → `service/aliases_mcp.go` → `app/mcp.go`；领域实现 `internal/integrations/mcp/`，`access.go` 负责平台用户与参数范围，`admission.go` 负责共享协调器限流，`outbound/mcp.go` 负责独立出站策略；持久化在 `repository/mcp.go` / `mcp_quota.go`、`model/models_mcp.go`，迁移 100 / 103 在 `database/migration_mcp.go` / `migration_mcp_security.go`。
+- MCP 工具发现、审批预览与执行：`app/cloud_agent_tools_mcp.go`；分类与 Schema 仍使用统一工具注册表。外部 IO 在检查点事务外执行，独立回执防止重复调用。
+- 前端：`web/src/components/mcp/` 与 `services/api/agent-mcp.ts`；个人入口在 Agent 设置，平台市场和连接在 `pages/admin/mcp/`。
+- Agent 并发准入与存储账本：`repository/agent_limits.go`、`repository/cloud_agent.go`、`model/agent_storage_usage.go`，迁移 104 在 `database/migration_agent_limits.go`。控制状态可在历史配额耗尽时完成取消和失败收尾。
+- 运行时生命周期：`yingce-agent/session-admission.mjs`、`run-directories.mjs` 与嵌入版 `internal/agent/runtime/directories.go`；生产资源边界由 `docker-compose.deploy.yml` 声明。跨标签页会话失效、固定账号请求和晚响应拦截在 `web/src/lib/user-scope.ts`、`user-session.ts`、`services/api/request.ts` 与 Agent / 文本 SSE 入口。
+
+## 网站访问统计
+
+- 匿名采集与分类：`web/src/lib/site-traffic.ts`、`services/site-traffic.ts`；后台路由 `/admin/traffic` 在 `pages/admin/traffic/`，API 校验在 `services/api/site-traffic.ts`，三类 CSV 在 `traffic-csv.ts`。
+- 接口与聚合：`backend/internal/handler/site_traffic.go` → `service/aliases_site_traffic.go` → `app/site_traffic*.go` → `repository/site_traffic*.go`；表在 `model/models_site_traffic.go`，追加迁移 99 与独立租约清理在 `database/migrations.go`、`app/site_traffic_cleanup.go`。
+- 真实采集范围、隐私、接收秒歧义及上游路由适配见 [HTTP API](/docs/backend/http-api)，存储和保留策略见 [后端数据库](/docs/backend/backend-database)。
+
+## 视频请求日志生成内容
+
+- 后台详情：`web/src/pages/admin/components/api-log-detail-drawer.tsx` 挂载 `api-log-generation-content.tsx`，提示词编号解析在 `pages/admin/logs/generation-content.ts`。原始图片可放大，视频和音频按需播放；只请求管理员日志媒体接口，不以当前账号的素材库替换原请求。
+- 请求快照：`backend/internal/app/api_log_generation_content.go` 在媒体转换前保存提示词与原资源身份，详情检查来源和归属；`model/api_log_generation.go` 定义只读返回合同。请求根日志保留快照，轮询合并不覆盖。
+- 资源保留：`repository/api_log_generation.go` 将日志引用纳入删除和孤儿清理；日志移除后自然释放该引用。接口在 `handler/admin_api_log_routes.go`，迁移在 `database/migrations.go`。
+
+## 媒体资源与按需加载
+
+- 远程 Blob：`web/src/services/resource-blob-cache.ts` 分开管理有界闲置缓存、持久化队列与活动 URL 租约；`hooks/use-cached-resource-url.ts` 对接画布图片/大图预览，`services/canvas-video-preview.ts` 在抽帧结束释放。上传预热由 `pages/canvas/use-canvas-upload.ts` 短暂借用。
+- 本地降级媒体：`services/local-media-object-urls.ts` 记录同 key 的当前/旧版本 URL，供 `file-storage.ts`、`image-storage.ts` 在明确删除/会话退出时统一回收；原件继续保存在 IndexedDB。
+- 媒体 Worker：`lib/canvas/canvas-video-merge.ts` 的 `runFFmpegTask` 为转码/合并/裁段/抽音轨统一串行作用域及空闲释放；`canvas-face-detection.ts` 管理识脸请求、取消、错误和空闲 Worker 回收。
+- 官方插件校验：`backend/internal/app/protocol_plugins.go` 缓存每路径最新清单/摘要，不持有原包字节；落盘硬链接或流式复制核验，专项 `official_plugin_package_cache_test.go`。
+- 工作区路由：`web/src/lib/workspace-route-modules.ts` 保留导航意图预取，登录不再无条件预热全部一级页面。录音测试页面仅在 `router.tsx` 的 DEV 路由注册。
+
+## 前端主题包
+
+主题登记与切换在 `web/src/themes/`：`registry.ts` 按皮肤 ID 查找，`load.ts` 自动载入，`apply.ts` 处理画布预设还原与品牌变量。各主题目录封装助手形象、空状态、404、字体和样式，静态资源在 `web/public/themes/`。入口通过 `application.tsx` 加载；后台外观提交在 `stores/use-appearance-store.ts` 应用当前主题。使用与扩展说明见 `web/src/themes/README.md`。
+
+龙影水墨和云鹤仙观的皮肤参数由前端主题包与 `backend/internal/app/appearance_skins.go` 共用 `appearance_theme_packs.json`。读取旧版外观配置时，`appearance.go` 按皮肤库剩余容量补入缺少的主题，直到管理员保存新版配置。
+
+## 渠道配置与媒体参数
+
+- 网站与 Key 管理：`web/src/pages/admin/channels/`；统一批量弹窗与模板库：`pages/admin/components/channel-model-batch-*`、`capability-template-panel.tsx`、`pricing-template-panel.tsx`、`saved-*-templates.ts`。业务 API 在 `services/api/channel-websites.ts`、`wallet.ts`。
+- 后端：`handler/channel_websites.go`、`channel_model_batch.go` → `app/channel_websites.go`、`channel_model_batch*.go`；网站模型在 `model/channel_website.go`，Schema 97 在 `database/migration_channel_websites.go`。
+- 后台请求协议工作台：`web/src/pages/admin/request-protocols/`（`protocols-page.tsx`、`protocol-editor.tsx`、`protocol-form.ts`）与 `web/src/services/api/request-protocols.ts`；后端 `handler/request_protocols.go` → `app/request_protocol_management.go` → `protocol_plugins.go` 与 `repository/request_protocols.go`。直接复用 `.yingce-plugin` 归档与 `channel_model_batch.go` 的 `protocolRelease` 批量绑定。
+- 图片 / 视频设置适配入口：`web/src/lib/media-settings.ts`，调用方在画布生成、创作表单和工作台；生成请求在 `services/generation-task.ts`。版本预览沿用画布媒体历史及 `CanvasImagePreview` 组件。
+- 用户合同、并发和迁移说明见[渠道、模板与批量配置](/docs/backend/channel-configuration)、[HTTP API](/docs/backend/http-api)及[后端数据库](/docs/backend/backend-database)。
+
+## 电商 Agent 与后台知识库
+
+- 页面：`web/src/pages/ecommerce/`；后台：`web/src/pages/admin/ecommerce-agent-config-page.tsx`（上线检查、阶段模型 `ecommerce-stage-models.tsx` 与目录换算 `ecommerce-model-catalog.ts`）；`ecommerce-management-page.tsx`（知识与技能标签页：`ecommerce-knowledge-page.tsx`、`ecommerce-skills-page.tsx`、`ecommerce-categories-page.tsx`，内容头 `ecommerce-library-panel.tsx`）；`knowledge-domain-coverage.ts`。
+- API：`web/src/services/api/ecommerce.ts`、`ecommerce-knowledge.ts`；会话恢复：`web/src/services/ecommerce-session.ts`。
+- 服务端：`backend/internal/handler/ecommerce*.go` → `app/ecommerce*.go` → `repository/ecommerce*.go`、`model/models_ecommerce*.go`；领域协议与知识方法在 `ecommerceagent/`、`ecommerceskills/`。
+- 数据迁移：`backend/internal/database/ecommerce_migration.go`；原件受限导出：`assets/access.go`、`app/resource_access.go`。详见 [电商 Agent 与知识库](./ecommerce-agent)。
+- 离线知识数据与校验清单：`backend/internal/ecommerceknowledge/bundle/`；解码与校验：`ecommerceknowledge/bundle.go`；首次启动初始化：`app/ecommerce_knowledge_bundle.go` 和 `cmd/server/main.go`；维护入口：`cmd/ecommerce-knowledge`。
+- Skills 管理与安装：`app/ecommerce_managed_skills.go`、`app/ecommerce_skill_install.go`、`ecommerceskills/catalog.go` 与 `packages/`；行业字典：`ecommercecatalog/`、`app/ecommerce_industry_taxonomy.go`；后台对应 `pages/admin/ecommerce-skills-page.tsx`、`ecommerce-categories-page.tsx`。
+- 前台流程：五步进度 `pages/ecommerce/flow.ts`（纯函数）与 `flow-steps.tsx`；后台阶段模型到可选模型的匹配在 `pages/ecommerce/admin-models.ts`（按渠道模型行 ID / 渠道 + 模型键，不借道报价路由）；电商报价统一用 `lib/model-pricing.ts` 的 `systemModelQuoteRequest`。
+- 平台资料：`backend/internal/ecommerceagent/platform_knowledge.json` 由前后端共用，前端镜像显式复制该文件；安全排版与市场选角分别位于 `layout_safety.go`、`human_casting.go`，前端人物指导在 `pages/ecommerce/human-photography.ts`。
+
+## 短剧自动制作
+
+- 项目资产与审核：`web/src/pages/projects/studio/segment-references.tsx`、`segment-project-images.tsx`、`project-asset-audit.tsx` 与 `lib/drama/asset-usage.ts`。提示词彩色名称引用和保存编号在 `lib/drama/asset-references.ts`。`app/provider_drama_references.go` 校验逻辑编号与素材身份，`internal/protocol/video_references.go` 按插件声明读取实际 JSON 槽位或 multipart 文件，生成出站编号。
+- 当前页助手：`app/cloud_agent_drama_page.go` 提供 `drama_shot_read` / `drama_shot_update`，复用 `drama_actions.go` 的镜头修改计划与保存；`repository/drama_page_edit.go` 将集版本校验与写入放入同一事务。前端页面身份发布在 `pages/projects/detail.tsx`，类型在 `lib/agent-page-context.ts`，预填和队列目标由 `use-global-agent-store.ts` 与 `canvas-cloud-agent-panel.tsx` 管理。
+- 设定与跨季素材：`app/drama_cast_materials.go`（手工草稿、独立风格、预览与生图共用的提示词编排），`app/drama_cast_import.go`（来源权限、同名匹配、角色造型映射与原子导入）；迁移 `database/drama_cast_styles_import.go`。前端 `studio/cast-create-dialog.tsx`、`cast-project-import.tsx`、`cast-image-fields.tsx`；`panels.tsx` 管理角色缩略图切换与独立造型列表，`cast-looks.tsx` 管理新增造型和图片预览。
+- 风格组合：`web/src/lib/drama/style-composition.ts` 分离表现形式与题材词库，生成稳定组合 ID；`drama-styles.ts` 是风格解析入口，`pages/projects/style-picker.tsx` 同时提供创建页选择器与素材编辑紧凑选择器。`drama.css` 的 reduced-motion 规则保留 rc-motion 完成事件，避免分镜弹窗停在进出场状态。
+- 段编辑的依赖失效：`repository/repository_drama.go` 的 `markLaterSegmentsStale` / `invalidateDramaSegment` 按作品衔接模式维护版本与排队任务；独立出片只影响本段，尾帧续接保留后续段级联失效。结果关联回归见 `app/drama_parallel_result_test.go`。
+
+- 纯逻辑：`backend/internal/production/`（作品圣经、分集与剧本提示词 `prompts.go`，模型输出解析 `parse.go`，分镜规则与时长 `storyboard.go` / `timing.go`，按视频模型上限切剧情段 `SegmentShotsForVideo`，段提示词素材稿 `segment_prompt.go` 与撰写要求 `segment_writer.go`，参考图方案 `assets.go`，用户分镜表直接导入 `storyboard_import.go`，原文台词逐句核对 `dialogue_check.go`）。
+- 调度循环：`backend/internal/app/drama_orchestrator.go`（同步任务结果 → 推导工作 → 按优先级派发，租约保证单项目单循环；成片时间线由各段视频拼接；短剧任务进入终态后 `wakeDramaAfterTask` 立即唤醒调度）；派发并发池（文字 / 参考图 / 段视频 / 成片各按“同时生成数”计算）、先集号后类型的优先级与排队原因 `dramaDispatchWaits` 在 `drama_dispatch.go`；段视频尾帧在调度循环外后台抽取，按视频资源去重并用租约防跨实例重复，见 `drama_tail_worker.go`；剧情段视频请求的组装、提交、回写与最后一帧抽取在 `drama_segment_video.go`（`prepareDramaSegment` 同时供预览与提交使用）。
+- 服务与用户操作：`app/drama_service.go`（创建、摘要、单集详情与剧情段视图）、`drama_actions.go`（审阅、镜头编辑、段提示词与段视频、设定重做、放行）、`drama_editing.go`（逐集追加、插到某一集前后与删除集（持有调度租约，集号平移在 `repository_drama.go` 的 `shiftDramaEpisodeNumbers`）、原文与素材类型修改、插入 / 删除镜头、上传并锁定参考图、台词核对）、`drama_models.go`（模型目录、视频能力 `dramaVideoProfile`、报价预估）；类型在 `drama_types.go`。
+- 持久化：`model/models_drama.go`、`repository/repository_drama.go`（调度与用户写入均为列级条件更新）；迁移 v61–v67、v71、v73 在 `database/migrations.go`。HTTP：`handler/drama_routes.go`。
+- 渲染：`app/timeline_render_plan.go` / `task_render.go` 用 ffmpeg 合成，保留段视频自带的声音；按片段宽高比选择裁切或补黑边（`renderSegmentFit`），写入 AIGC 隐式标识（`renderAIGCLabel`）。媒体探测唯一入口 `app/media_probe.go`（宽高、时长、容器标签），存量视频尺寸修复在 `app/media_dimension_repair.go` 与 `repository/media_dimension_repair.go`。
+- 花费口径：`repository/drama_billing.go`（按计费订单汇总流水线与画布的实收、冻结额）、`app/drama_billing.go`（订单拆分与结算等待）；前端任务计费文案 `web/src/lib/generation-task-billing.ts`。
+- 专业编辑交付：手工时间线和内置编辑插件已移除；制作台通过剪映草稿/资产包交付。已有画布时间线字段仅保留存储、资源引用保护和工程包导入导出，节点已有字幕继续预览并用 `web/src/lib/timeline/srt-parser.ts` 下载 SRT。
+- 前端：`web/src/services/api/drama.ts`；`pages/projects/index.tsx`（作品列表）、`create.tsx`（上传与预估）、`detail.tsx`（制作台）。制作台子组件在 `pages/projects/studio/`：`storyboard.tsx`（剧情段卡片）、`segment-dialog.tsx`（剧情段弹窗：段视频、生成依据、镜头脚本与完整视频提示词）、`segment-parts.tsx`（状态、视频与生成依据共用组件）、`panels.tsx`（设定、制作设置）、`inbox-panel.tsx`（待处理列表与分类重试）、`final-view.tsx`、`script-view.tsx`、`job-detail.tsx`；样式 `drama.css`。模型选择复用通用 `ModelPicker`（`drama-model-picker.tsx`、`lib/drama/model-choice.ts`）。
+- 回归：`internal/production/production_test.go`、`app/drama_orchestrator_test.go`、`app/drama_storyboard_test.go`、`app/drama_assets_test.go`、`web/src/lib/drama/*.test.ts`。
+- 导出与导入：剪映草稿 JSON 的纯生成在 `backend/internal/jianying/draft.go`；单集草稿、资产包清单与流式 ZIP 在 `app/drama_export.go`，路由在 `handler/drama_routes.go`（`streamDramaArchive`）。前端下载 `web/src/services/drama-export.ts`（隐藏表单提交到 iframe），导入的计划与写入 `services/drama-asset-import.ts`，按中央目录随机读取 ZIP `lib/zip-entries.ts`；弹窗在 `pages/projects/studio/asset-transfer.tsx`。
+- 精修画布（后端）：`app/drama_canvas.go`（作品的精修画布、投送媒体的素材登记、版本记录与来源、段视频采用与尾帧补抽、画布花费计入预算 `dramaTotalSpent`、画布任务预算闸门 `ensureDramaCanvasBudget`）、`repository/repository_drama_canvas.go`（画布花费汇总、段视频采用事务、短剧持有资源的引用 `DramaResourceReferences`）；尾帧抽取与视频时长读取在 `drama_segment_video.go`（`saveDramaTailFrame`、`inspectDramaVideo`）。Agent 工具 `drama_get_context` / `drama_adopt_canvas_media` 在 `app/cloud_agent_drama.go`，只在 `Scope.Drama`（运行画布关联短剧）时暴露。
+- 精修画布（前端）：投送的纯函数在 `web/src/lib/canvas/drama-canvas-projection.ts`（节点、段框、过期判断、分镜转短剧原文），副作用在 `web/src/services/drama-canvas.ts`（找到或新建精修画布、跳转参数、素材登记、分镜画布关联到新短剧）；画布页编排 `pages/canvas/use-canvas-drama.ts`，侧栏 `components/canvas/canvas-drama-sidebar.tsx`，采用弹窗 `components/canvas/canvas-drama-adopt-modal.tsx`。查询键 `lib/drama/drama-query-keys.ts` 与文案 `lib/drama/drama-format.ts` 由制作台和画布共用；制作台入口 `studio/use-studio.ts` 的 `useOpenDramaCanvas`，版本记录 `studio/take-list.tsx`。
+
+## 方舟素材库
+
+- 服务：`backend/internal/app/ark_portraits.go`（概览、H5 认证会话与回调、生成时 `asset://` 引用校验）、`ark_portrait_groups.go`（建组、上传、删除、加入素材库）、`ark_portrait_library.go`（审核通过后写入素材库 `ark` 分类、取消认证、平台素材复制成用户资源）、`ark_portrait_admin.go`（管理员素材组、授权、审核）、`ark_portrait_worker.go`（过期会话、滞留冻结、方舟审核刷新）、`settings_ark_assets.go`（开放范围、上限、收费、审核、有效期）。
+- 持久化与计费：`repository/ark_portrait.go`（会话冻结、建组扣费 / 退款、授权、审核队列、素材库 payload 改写）；Schema 86 在 `database/migrations.go`。HTTP：`handler/ark_portraits.go`。
+- 前端：API `web/src/services/api/ark-portraits.ts`，派生规则 `lib/ark-assets.ts`，上传 `services/ark-asset-upload.ts`，素材库同步 `hooks/use-ark-library-reconcile.ts`；设置页 `pages/settings/ark-assets-pane.tsx`、`ark-group-create.tsx`、`ark-group-detail.tsx`；结果页 `pages/ark-portrait-result.tsx`；素材库认证弹窗 `pages/assets/ark-certify-modal.tsx`；画布标识在 `components/canvas/canvas-node.tsx`，引用改写在 `canvas-node-generation.ts`；管理端 `pages/admin/settings/ark-private-assets-settings-page.tsx` 与 `ark-assets/`。
+- 回归：`backend/internal/app/ark_portraits_test.go`、`web/test/admin-ui-regressions.test.ts`。
+
+## 画布草稿、原文件名与 Agent 一致性
+
+- 空白草稿：`web/src/stores/canvas/use-canvas-store.ts` 将临时草稿与持久化 projects 分开，首次有效内容或 `materializeDraft` 保留同 ID；`pages/canvas/use-canvas-project-lifecycle.ts` 从浏览历史恢复空白创建意图并在持久化前跳过租约/协作轮询，`services/user-data-sync.ts` 在明确云操作前保存。
+- 原文件名：`lib/canvas/canvas-file-upload.ts`、`pages/canvas/use-canvas-upload.ts`、`lib/canvas/canvas-node-asset.ts`、`components/canvas/asset-picker-modal.tsx` 保留标题与 `originalFileName`；离线重传在 `services/user-data-sync-media.ts`。播放覆盖层样式在 `components/canvas/canvas-video-preview-play.css`。
+- Agent 历史：`backend/internal/repository/cloud_agent.go` 的 `EnsureCloudAgent` 只有插入执行行成功的一方写首次关联历史；读取入口使用一致事务快照。`repository_assets_canvases.go` / `repository_projects.go` 将删除与 Agent 入场锁、活动检查组合。
+- Agent 取消与恢复：`app/cloud_agent_runtime_media.go` 持久化取消后中止进程；`app/cloud_agent_pi_coordinator.go` 恢复终态清理；`app/cloud_agent.go` 按完整冻结指纹核对原请求。回归在 app/repository 的 `cloud_agent_lifecycle_race_test.go` 和前端 `cloud-agent-panel-sync.harness.tsx`。
+
+## 画布实时会话
+
+- 传输入口：`backend/internal/handler/canvas_realtime.go` 校验登录与 Origin、管理 WebSocket；`app/canvas_realtime.go` 校验画布归属，`internal/canvas/realtime.go` 负责临时 Presence、房间隔离与 Redis 分发，`realtime_devices.go` 管理跨实例统一窗口编号及临时租期。
+- 提交通知：`repository/canvas_change_notifications.go` 与 `repository.go` 在外层事务提交后合并通知，回滚丢弃；operations、历史保存、租约、Agent 任务创建及任务结果回写沿用该边界。
+- 前端连接：`web/src/services/canvas-realtime-client.ts` 管理合并发送和重连，`canvas-realtime.ts` 按账号与画布共享窗口内连接；`pages/canvas/use-canvas-project-lifecycle.ts` 联动状态校验和独立租约维护。
+- 光标与拖拽：`components/canvas/canvas-collaboration-layer.tsx` 管理设备列表和多人事件采集，单窗口停止采集；`canvas-presence-renderer.ts` 负责按帧复用 DOM 投影远端图形，高频坐标不经过 React。`nginx.conf`、`web/vite.config.ts` 转发 WebSocket Upgrade。
+
+## 用户登录日志
+
+- 持久化：`backend/internal/model/models_login_log.go`、`repository/login_logs.go`；会话与日志原子提交在 `repository/account.go`，schema v53 在 `database/migrations.go`。
+- 认证采集：`backend/internal/auth/login_logs.go`、`auth.go`、`verification.go`、`linuxdo.go`；HTTP 上下文和提前拒绝采集在 `handler/admin_login_log_routes.go`。
+- 管理员查询：`app/admin_login_logs.go` → `service/aliases_login_logs.go` → `handler/admin_login_log_routes.go`。
+- 前端：`web/src/services/api/login-logs.ts`、`pages/admin/login-logs/`；菜单和懒加载接入 `admin-shell.tsx`、`router.tsx`。
+- 回归：auth/handler/database 的 `login_logs*_test.go`，前端 `web/test/login-log-device.test.ts`。
+
+## 插件声明驱动的宿主行为
+
+- 声明投影：`backend/internal/protocol/textwire.go`（按 create / agent 路径识别文本线格式）；`manifest.go` 的 `normalizeManifestForProvider` 把 `TextWire`、`AgentWire`、`Auth` 写进 `Metadata`。
+- 文本任务：`app/text_wire.go`（读取声明的线格式、`stream_options` 被拒后重试、目录 `textWire`），调用方是 `provider_text.go` 的 `executeProtocolCreateRequest` 和 `provider_text_agent.go` 的 `runDeclarativeAgentTask`。
+- 系统代理：`app/system_proxy_protocol.go`（声明路径白名单、按 `auth` 写出站鉴权）→ `handler/auth.go` 的 `proxySystemRequestPath`、`handler/security.go` 的 `authorizeSystemProxy`。
+- Secret Key 与续查：`app/provider_protocol_auth.go` 的 `protocolAuthUsesSecretKey`；`app/task_worker.go` 的 `videoProviderSupportsTaskResume`。
+- 前端：`web/src/services/api/text-wire.ts`（文本请求路径）、`web/src/hooks/use-user-protocol-catalog.ts`（设置页 Secret Key 校验）。
+
+## SeedanceMINI1
+
+- 协议清单与接口文档：`plugin-packages/seedance-mini1/manifest.json`、`plugin-packages/seedance-mini1/docs/interface.md`；发行包：`plugin-packages/seedance-mini1.yingce-plugin`。插件无固定服务地址，连接由渠道配置管理。
+- 协议字段、参数范围与结果解析：`backend/internal/protocol/seedance_mini1_test.go`；真实运行时的上传、创建、轮询与鉴权下载回归：`backend/internal/app/seedance_mini1_test.go`。声明独立结果接口的插件在二进制下载时保留轮询 usage，入口为 `backend/internal/protocol/manifest_adapter.go` 与 `backend/internal/app/provider_protocol_result.go`。
+
+## MUSE2API 异步视频
+
+- 协议合同与发行包：`plugin-packages/muse2api-video/manifest.json`、`plugin-packages/muse2api-video/docs/interface.md`、`plugin-packages/muse2api-video.yingce-plugin`。
+- 请求映射与异步状态回归：`backend/internal/protocol/muse2api_video_test.go`；根相对结果地址下载：`backend/internal/app/protocol_result_manifest_test.go`、`backend/internal/app/provider_protocol_result.go`。
+
+## 可美 KM Seedream
+
+- 声明式请求、响应与参数合同：`plugin-packages/km-kemei-seedream/manifest.json`、`docs/interface.md`；分发包：`plugin-packages/km-kemei-seedream.yingce-plugin`。
+- 后端默认能力与预设：`backend/internal/app/model_capability_defaults.go`、`model_capability_kemei.go`；档位校验：`model_capability_validate.go`。
+- 前端预设与选择：`web/src/lib/kemei-image-presets.ts`、`image-resolution-tiers.ts`、`image-size-presets.ts`、`model-capabilities.ts`；界面入口：`web/src/components/image-size-picker.tsx`、`image-size-presets-editor.tsx`。
+- 协议回归：`backend/internal/protocol/km_kemei_seedream_test.go`；前后端能力与尺寸测试位于对应测试目录。
+
+## 自定义更新公告
+
+- 后台编辑：`web/src/pages/admin/settings/components/update-announcement-editor.tsx`；版本、排序与草稿校验：`web/src/lib/update-announcement.ts`。
+- 统一入口与弹窗：`web/src/components/layout/app-changelog-modal.tsx`、`app-changelog-dialog.tsx`；图文视频展示：`update-announcement-content.tsx`。
+- 服务端持久化、校验、公开投影及媒体访问：`backend/internal/app/appearance_updates.go` 与 `appearance.go`；HTTP 边界：`backend/internal/handler/appearance.go`。
+- 首页 SEO 与图标：`backend/internal/handler/site_index.go` 渲染 `/` 与 `/index.html`（替换 `web/index.html` 的 `site-metadata` 标记块）并输出 `/brand-icon`；`handler/site_metadata.go` 生成 `robots.txt` / `sitemap.xml`。静态模板与内置图标在 `web/index.html`、`web/public/favicon*`、`web/public/apple-touch-icon.png`，nginx 代理与静态回落在 `nginx.conf`。
+
+## 画布 Agent 界面与底部工具条
+
+- 对话呈现：`web/src/components/canvas/canvas-cloud-agent-panel-parts.tsx` 管理可点击的对话标题、历史入口及唯一主要执行状态；`canvas-cloud-agent-chat-ui.tsx` 管理正文、折叠过程、审批与错误。`AgentConversation` 在历史恢复完成的空会话内挂载原版 `canvas-agent-welcome.tsx`，使用 `agent-welcome` 光球、居中欢迎文案与三个入口；创作入口只填草稿，技能入口打开真实技能库；场景技能组合在 `canvas-agent-skill-library-modal.tsx` 的 `presets` 插槽中，仅主动打开技能库时呈现。
+- 默认停靠：`lib/canvas/agent-panel-dock.ts` 默认选择右侧栏；`components/canvas/use-agent-panel-dock.ts` 与 `layouts/user-layout.tsx` 共用可用宽度条件，保留已保存的浮窗偏好和窄屏回退。
+- 推理档位：`web/src/components/canvas/use-agent-reasoning-preference.ts` 按账号与模型保存 Agent 档位，面板恢复时根据当前模型能力校验。没有有效选择时提交 `auto`，由模型配置决定默认档位。
+- 底部工具条：`canvas-toolbar.tsx`、`canvas-zoom-controls.tsx` 使用 `FloatingDock` 的局部 `toolbar` 变体；`canvas-bottom-toolbar.css` 负责紧凑实色外观，缩放控件按主条实测宽高和侧栏占位避让；节点/连线计数与镜头跟随浮条已移除。
+- 默认纯白：`styles/globals.css` 的 `--background`、`lib/canvas-theme.ts` 的浅色画布及 `lib/canvas/canvas-appearance.ts` 的经典浅色预设统一为 `#FFFFFF`。已有自定义配色和暗色独立保留。
+- 交互回归：`web/test/agent-sidebar-presentation.test.tsx` 的独立 DOM 用例覆盖停靠、草稿、单一执行状态和审批边界；底部控件真实组件用例在 `web/test/fixtures/canvas-bottom-controls.harness.tsx`。
+
 ## 画布 Agent 配置与 Live2D
 
 - 后台入口：`web/src/pages/admin/settings/appearance-settings-page.tsx` 与 `components/canvas-appearance-editor.tsx`。
@@ -16,7 +200,35 @@ description: 从产品功能快速定位主要代码入口
 
 ## 前端页面
 
-云端 Agent：`web/src/components/canvas/canvas-cloud-agent-panel.tsx` 协调对话、Skills 和审批，`canvas-cloud-agent-settings.tsx` 编辑长期偏好与个人记忆，`services/api/agent.ts` 适配运行快照与事件流；画布手工编辑与引用同步共用 `web/src/lib/canvas/canvas-node-prompt.ts`，已有媒体结果只更新 `composerContent` 草稿，不覆盖生成结果和已提交提示词。后端 `handler/agent.go` 负责 HTTP 合同，`app/cloud_agent.go` 负责权限、幂等、可信历史，`app/cloud_agent_profile.go` / `repository/agent_profile.go` 管理用户、项目、画布偏好及 revision CAS，`app/cloud_agent_lessons.go` / `app/cloud_agent_memory_compact.go` / `repository/agent_lesson.go` / `handler/agent_lesson.go` 管理用户私有记忆的写入脱敏、召回注入、用户自审批与压缩优化，`web/src/pages/settings/agent-memory-pane.tsx` 是用户批准/添加/导入导出/压缩入口，`web/src/pages/admin/components/agent-lessons-panel.tsx` 是管理员按用户查看入口，`internal/prompts/agent-*-policy.md` 是随发布物编译、并在文档头声明 ID/版本的行为资源，`app/cloud_agent_policy.go` 编译本轮策略快照，`internal/canvas/capability/` 注册服务端节点能力和字段映射，`app/cloud_agent_canvas_state.go` 投影画布摘要和精读，`app/cloud_agent_runtime.go` 负责持久化模型循环，`app/cloud_agent_tools.go` 根据能力定义生成工具 schema，并从固定技能快照渐进读取 `SKILL.md` / reference，`app/cloud_agent_media.go` 负责收费媒体任务适配，`app/task_creation.go` 执行预算 admission，运行沿用任务 Worker。节点新增需要能力描述符和真实画布实现；新生成模式还需任务适配器，不由偏好或技能 md 授权。协议见 HTTP API 专题，未确认的真实登录态与上游联调见待测试清单。
+头像裁剪复用 `components/image-crop-dialog.tsx`，原画布裁剪入口保留同一组件合同；`services/profile-avatar.ts` 校验 1:1 区域、导出有界 PNG，`lib/default-user-avatars.ts` 定义系统头像目录，`UserAvatar` 统一渲染系统预设或个人图片。schema v52 增加系统头像选择。
+
+个人信息：`web/src/pages/settings/profile-pane.tsx` 协调头像、密码、邮箱和第三方重新核验，`profile-validation.ts` 提供密码、图片与过期校验，`services/api/profile.ts` 使用统一 `http` 调用。共享头像在 `components/layout/user-avatar.tsx`。后端 `handler/auth_profile.go` 接收鉴权和受限请求，`app/auth_profile.go` / `profile_avatar.go` 组合 auth 域，`auth/account.go` / `avatar.go` / `linuxdo.go` 校验身份与头像内容，`repository/account.go` / `user_avatar.go` 处理会话撤销、邮箱唯一性、验证码消费和头像的事务保存，schema v51 安装个人信息及重新核验字段。
+
+云端 Agent：`web/src/components/canvas/canvas-cloud-agent-panel.tsx` 协调对话、技能和审批，`canvas-cloud-agent-settings.tsx` 编辑偏好；输入框附件（画布节点引用、上传状态签名、文件校验、发送前补引用、复制文本）的纯逻辑在 `web/src/lib/canvas/agent-composer-attachments.ts`，画布页通过 `AgentCanvasContext` 的 `insertAgentFiles` / `insertAgentText` / `insertAgentAssets` / `insertAgentImageAsset` / `discardAgentNodes` 提供落点（`web/src/pages/canvas/project.tsx`，静默上传走 `use-canvas-upload.ts` 的 `quiet` 选项）；素材拖拽类型在 `web/src/lib/canvas/canvas-asset-dnd.ts`；发送队列的纯逻辑（入队、暂停、出队条件、插话条件）在 `web/src/lib/canvas/agent-outbox.ts`，本机读写在 `web/src/services/cloud-agent-outbox.ts`，队列托盘在 `components/canvas/canvas-cloud-agent-outbox.tsx`；`services/api/agent.ts` 消费持久化运行及 SSE。手工提示词与媒体草稿更新仍共用 `lib/canvas/canvas-node-prompt.ts`，不覆盖已提交输入或生成结果。
+
+多端接续沿用已有运行的 `conversationId`：后端 `app/cloud_agent_conversations.go`、`repository/cloud_agent_conversations.go` 提供按用户隔离的只读目录和分页轮次，并在任务预留事务内校验最新父轮；前端 `services/cloud-agent-history.ts`、`lib/canvas/cloud-agent-follow.ts` 和共享事件归约负责云端恢复、游标跟随与本机草稿保护。
+
+图片审批规格更新在 `canvas-agent-image-approval-settings.tsx` 累积同一次交互的多个参数变化，并移除扩展 JSON 中冲突的旧规格。
+
+### 云端 Agent 重构后的责任边界
+
+| 职责 | 入口与边界 |
+| --- | --- |
+| 运行创建与可恢复编排 | `backend/internal/app/cloud_agent.go` 负责权限、幂等和可信历史，`cloud_agent_runtime.go` / `cloud_agent_pi_coordinator.go` 负责编排；Pi 进程与回调桥在 `internal/agent/runtime/`、`internal/agent/yingceagent/`、`agent-runtime/pi/agent-runtime.mjs`，生产远程失败不回退为内嵌重放 |
+| 工具注册与执行绑定 | `internal/agent/tool/{policy,registry}.go` 是分类与可见性的单一来源；`app/cloud_agent_tool_registry.go` 和 `cloud_agent_tool_bindings.go` 将全部 29 个定义绑定到读、写、预览、媒体或视觉管线；未知/遗漏绑定在初始化与契约测试中拒绝，执行器不再维护第二套名称分派表 |
+| 批量生成与制作看板 | `app/cloud_agent_media_batch.go` 是 `generate_media_batch` / `media_batch_control`：逐条准入、一张审批、批次状态（`cloudAgentRuntime.MediaBatch`）、后台执行器（提交、回写、阶段收尾与恢复）和重试；`cloud_agent_preflight.go` 是 `canvas_preflight` 只读体检；`cloud_agent_board.go` 是 `canvas_build_board` 的确定性看板布局。前端 `lib/canvas/cloud-agent-media-batch.ts` 合并进度事件，`components/canvas/canvas-cloud-agent-media-batch-bar.tsx` 渲染进度条，`lib/canvas/cloud-agent-media-results.ts` 把已成功条目对应到画布节点（封面、比例、可播放节点），`components/canvas/canvas-agent-media-result-card.tsx` 渲染对话时间线里的结果卡（卡内播放 `canvas-agent-result-video.tsx` 按需加载，面板首屏不依赖画布节点的媒体渲染），`lib/canvas/agent-canvas-entrance.ts` 驱动 Agent 新节点/连线入场 |
+| 参数结构与 schema | `internal/agent/tool/{read_args,schema}.go` 由 8 个读取参数类型生成 schema，实际解码使用同一类型；其余工具保留相邻契约。`app/cloud_agent_tools.go` 输出供应商 schema，golden 测试守工具顺序和字段语义 |
+| 画布事实与节点能力 | `internal/canvas/capability/` 注册能力，`app/cloud_agent_canvas_state.go` 提供分页/定向读取；`cloud_agent.go` 只给焦点节点有界摘要及一跳邻居。旧 CanvasIntelligence、平行 CanvasToolRegistry 与无执行器的标准工具代码已移除 |
+| 单一行为策略 | `internal/prompts/agent-system-policy.md` 为 v17 运行资源；`prompts/agent_policy.go` 只 embed 此文件，并派生媒体标识；`app/cloud_agent_policy.go` 编译能力、权限等事实。独立媒体策略文件已移除，`prompts/AGENTS.md` 仅是维护约定，不拼入模型输入 |
+| 长期记忆文件 | `app/cloud_agent_memory_document.go` 负责条目校验、快照文本、首次创建与旧经验导入；`cloud_agent_memory_document_write.go` 执行 `memory_update` 的整批操作（auto 直接生效、review 写待确认）；`cloud_agent_memory_document_api.go` 提供读取、保存、模式、修订、撤销与确认；`cloud_agent_tools_memory.go` 是工具处理器；`repository/agent_memory_document.go` 做 revision CAS 和修订裁剪；`handler/agent_memory_document.go` 接线。表结构见数据库 Schema 76 |
+| 技能自动发现与市场推荐 | `app/cloud_agent_skill_catalog.go` 冻结本轮技能范围，生成有预算的目录与技能提示；`skills/skills_agent.go` / `repository/skills_agent.go` 读目录行、使用方式与读取次数；`skills/skills_recommendations.go` + `seed/recommendations.json` 是行业推荐；`app/cloud_agent_tools_memory.go` 内的 `skill_market_search` / `skill_recommend` 只返回候选和发出安装卡片事件 |
+| 旧版经验（保留） | `app/cloud_agent_lessons.go`、`cloud_agent_memory_compact.go`、`cloud_agent_memory_proposal*.go`、`repository/agent_lesson.go` 等保留读写、导出和手动压缩接口；Agent 不再注入或写入，压缩调度不再启动，计划后续移除 |
+| 前端记忆与技能 | `web/src/pages/settings/agent-memory-pane.tsx` 管理记忆文件、模式和修订；`services/api/agent-memory.ts` 是调用面；聊天里的记忆与安装卡片在 `components/canvas/canvas-cloud-agent-memory-cards.tsx`；行业推荐弹窗在 `components/skills/skill-recommendations-modal.tsx`；管理员只读查看在 `pages/admin/components/agent-memory-documents-panel.tsx` |
+| 回复选项卡片与停靠 | `web/src/lib/canvas/agent-reply-options.ts` 识别回复末尾的编号选项，`components/canvas/canvas-agent-reply-options.tsx` 渲染卡片；`components/canvas/canvas-agent-choice-question-card.tsx` 渲染 `ask_user` 单选提问卡（问卷仍由 `AgentQuestionBar` 渲染，形态由 `lib/canvas/cloud-agent-plan.ts` 的 `agentQuestionMode` 判定）；`lib/canvas/agent-panel-dock.ts`、`components/canvas/use-agent-panel-dock.ts` 管理右侧停靠，`layouts/user-layout.tsx` 为停靠面板让出宽度 |
+| 画布逐步撤销 | `app/cloud_agent_mutation.go` 生成有界快照及撤销凭据，`cloud_agent_canvas_events.go` 写 `canvas_updated.undo`，`cloud_agent_undo.go` 校验最新变更/哈希并幂等撤销；前端 `lib/canvas/agent-canvas-undo.ts` 与聊天卡片按凭据中的原运行和画布提交 |
+| 评测与架构守卫 | `internal/agent/architecture/` 守 Agent 依赖方向、协议map暴露及复杂度/尺寸存量基线；`backend/.golangci.yml` 接 Agent 域静态检查 |
+
+收费媒体仍由 `app/cloud_agent_media.go` 适配共享任务、`app/task_creation.go` 做模型/资源/价格/预算准入。新增生成模式需要能力描述符、真实画布实现及任务适配器，不能只靠策略或技能授权。尚未拆出的领域编排仍在 `app`，不能将本次重构描述为所有 Agent 业务已完全外迁。
 
 | 功能 | 页面入口 | 主要协作模块 |
 | --- | --- | --- |
@@ -24,46 +236,68 @@ description: 从产品功能快速定位主要代码入口
 | 创作工作台 | `web/src/pages/create/index.tsx` | `creation-workspace.tsx`、`creation-conversations.ts`、`creation-types.ts`、`creation-assets.ts`、`creation-references.ts` |
 | 登录注册 | `web/src/pages/auth/` | `stores/use-user-store.ts`、`services/api/auth.ts`、后端 `internal/auth/` |
 | 积分与计费 | `web/src/components/layout/workspace-wallet-modal.tsx`、`pages/admin/components/platform-finance-panel.tsx` | `services/api/wallet.ts`、`services/api/payments.ts`、后端 `internal/app/finance.go`、`internal/app/payment.go`、`payment-plugins/`、`plugin-packages/official-payment-*` |
+| 推广中心 | `web/src/pages/referral/`、`pages/admin/referral/referral-admin-page.tsx`、`pages/admin/users/users-drawer.tsx`（推广人开关） | `services/api/referral.ts`、后端 `internal/handler/referral.go`、`internal/app/referral.go`（设置、资格、绑定、返佣）、`internal/repository/referral.go` |
+| 分时与上下文 Token 价格 | `web/src/pages/admin/components/channel-model-token-rules.tsx` | 表单换算 `channel-model-price-tier-form.ts`、校验 `channel-model-editor-form.ts`；后端规则结构与时段 / 区间匹配 `model/token_price_rules.go`，保存校验 `app/channel_models_pricing.go`（`normalizeTokenPriceRules`），下单快照 `app/finance.go`（`tokenPriceRuleSnapshot`），结算选档 `repository/finance_billing.go`（`tokenUsageAmount`），目录展示 `app/model_catalog.go` 与 `web/src/lib/model-pricing.ts` |
 | 视频 Token 报价与结算 | `web/src/pages/admin/components/channel-model-price-tier-fields.tsx`、`web/src/components/model-picker.tsx` | `lib/model-pricing.ts`、`services/api/logical-models.ts`；后端 `app/video_token_billing.go` 管像素与时长估算，`app/logical_model_quote.go` 复用准入与价格规则，`app/analytics.go` 提取可信用量，`repository/finance.go` 按订单快照退补差额 |
-| 任务中心 | `web/src/pages/tasks/` | `services/api/task-center.ts`、`services/api/task-text-stream.ts` |
+| 任务中心（创作历史） | `web/src/pages/tasks/` | 页面编排 `index.tsx`；列表行 `task-list-row.tsx`、网格卡 `task-grid-card.tsx`、详情弹窗 `task-detail-modal.tsx`、状态与积分等共用件 `task-shared.tsx`；样式 `tasks-page.css`；接口 `services/api/task-center.ts`、`services/api/task-text-stream.ts` |
+| 画布姿势库 | `web/src/components/canvas/canvas-pose-library-modal.tsx`（弹窗）、`pages/admin/pose-library/pose-library-page.tsx`（后台导入 / 同步 / 管理） | 接口 `services/api/pose-library.ts`；入口 `lib/canvas/tool-registry/definitions/{main-toolbar-tools,add-node-menu-tools}.tsx`，插入走 `pages/canvas/use-canvas-upload.ts` 的 `handleAssetsInsert`；后端 `internal/poselibrary/`（导入解析 `importer.go`、图片同步 `sync.go`、文件落盘 `files.go`、目录 `catalog.go`、后台维护 `admin.go`）、`app/pose_library_bridge.go`（选用时复制为用户资源，复用 `resource_store.go` 的 `storeFetchedResource`）、`repository/pose_library.go`、`handler/pose_library.go` |
+| 图片 / 视频生成（`/toolbox/image`、`/toolbox/video`） | `web/src/pages/workbench/image-workbench-page.tsx` | 页面编排状态、批量提交与轮询；`workbench-composer.tsx` 创作面板分区；`workbench-gallery.tsx` 按批次的作品画廊；`workbench-viewer.tsx` 大图预览；`workbench-scene-library.tsx` 场景库；`workbench-asset-picker.tsx` 素材库选图；纯函数 `workbench-batches.ts`（拆分任务、按批次归组、解析产物）与 `workbench-presets.ts`（画幅用途、灵感词、场景细分）；样式 `workbench.css`；接口 `services/api/workbench.ts`；后端 `internal/workbench/tasks.go`（任务校验与批次字段）、`internal/app/workbench_bridge.go`、`internal/app/task_output.go`（列表 `clientContext.batchId`） |
 | 产品模型与渠道选择 | `web/src/components/model-picker.tsx`、`pages/admin/components/channel-model-editor.tsx` | `lib/model-picker-groups.ts` 只构建跨渠道展示分组；`lib/user-session.ts` 透传渠道展示名；`components/model-logo.tsx` 按需加载原色图标；后端 `app/channel_models.go` 校验写入，`app/model_catalog.go` 发布目录，schema v24 增加 `channel_label` |
 | 系统渠道规格利润率与批量调价 | `web/src/pages/admin/components/channel-model-manager.tsx`、`channel-model-reprice-dialog.tsx` | 弹窗按模型分组展示多规格、重新计算与逐项编辑；`channel-model-cost-summary.tsx` 展示价格，`channel-model-pricing.ts` 精确四舍五入并组装最终售价；后端 `handler/finance.go` 接收批量请求，`app/channel_model_pricing.go` 校验权限、最终价格及快照版本，`repository/channel_model_pricing.go` 事务保存及版本冲突检测 |
 | 我的素材 | `web/src/pages/assets/` | `stores/use-asset-store.ts`、`services/image-storage.ts` |
-| 技能库 | `web/src/pages/skills/` | `services/api/skills.ts`、`services/skill-runtime.ts`、`components/skills/skill-runtime-picker.tsx` |
+| 技能库 | `web/src/pages/skills/` | `services/api/skills.ts`、`services/skill-runtime.ts`、`components/skills/skill-runtime-picker.tsx`；`lib/skill-access.ts` 区分有效用户使用与管理员管理，后端 `skills/authorization.go` 在业务边界核对账号，`handler/skill_authorization.go` 在管理请求解析前鉴权 |
+| 后台技能管理（`/admin/skills`、`/admin/skills/:skillId/edit`） | `web/src/pages/admin/skills/` | `skills-page.tsx` 列表、上下架与删除；`admin-skill-workbench-page.tsx` 以管理员接口挂载 `SkillWorkbench`；基本信息复用 `skill-editor-drawer.tsx` 的 `admin` 模式；接口 `services/api/admin-skills.ts`；后端 `handler/admin_skill_routes.go`、`app/admin_skills.go`（权限与审计）、`skills/skills_admin.go` |
+| 技能工作台（`/skills/:skillId/edit`） | `web/src/pages/skills/workbench/` | `index.tsx` 导出 `SkillWorkbench`（接口适配器 `SkillWorkbenchApi`，用户端与后台共用）并管工作副本、保存与离开保护；`skill-workbench-explorer.tsx` 文件树与键盘导航；`skill-code-editor.tsx` 单 EditorView + 每标签 EditorState；`skill-quick-open.tsx`；样式 `skill-workbench.css`；纯函数 `lib/skills/skill-workbench-model.ts`（文件树、路径校验、批量操作折叠） |
 | 画布列表 | `web/src/pages/canvas/index.tsx` | `stores/canvas/use-canvas-store.ts` |
 | 画布编辑器 | `web/src/pages/canvas/project.tsx` | `pages/canvas/canvas-project-*`、`pages/canvas/use-canvas-*`、`components/canvas/`、`lib/canvas/`、`stores/canvas/` |
-| 公开分享 | `web/src/pages/canvas/shared.tsx` | `components/canvas/infinite-canvas.tsx`、`services/api/canvas-share.ts` |
+| 公开分享 | `web/src/pages/canvas/shared.tsx` | `components/canvas/canvas-viewport.tsx`、`services/api/canvas-share.ts` |
 | 管理后台 | `web/src/pages/admin/`、`router.tsx` | `admin-context.tsx`、`users/`、`channels/`、`logs/`、`storyboard-prompts/`、`settings/`、`components/agent-lessons-panel.tsx` |
 | 支付 CSV 导出 | `web/src/pages/admin/payments/payments-page.tsx` | `services/api/payments.ts`、`AdminExportButton`；后端 `handler/payment_export.go`、`app/payment_export.go`、`repository/payment_export.go`（共享筛选、只读快照） |
 
+## AI 拆图工作流
+
+- 配置入口：`web/src/components/canvas/canvas-node-layer-decomposition-dialog.tsx`；编排、并行生成与重试：`web/src/pages/canvas/use-canvas-media-tools.ts`、`use-canvas-generation-retry.ts`。
+- 规划与策略：`web/src/lib/canvas/canvas-image-layer-plan.ts`、`canvas-image-layer-strategy.ts`；原图、规划请求、提取与合成：`web/src/services/canvas-image-layer-*.ts`。
+- 图层组和素材保存：`web/src/pages/canvas/use-canvas-image-layer-groups.ts`、`use-canvas-image-layer-materials.ts`；任务恢复与复制规则：`web/src/lib/canvas/canvas-generation-task-sync.ts`、`canvas-node-copy.ts`。
+- 看图资源归属及实际像素：`backend/internal/app/provider_media_hydration.go`；透明 PNG 参数：`plugin-packages/image-tools/manifest.json`。
+
 ## 画布核心
 
-云端 Agent 的提示词维护边界见[画布 Agent 提示词与用户意图](/docs/backend/agent-prompt-policy)：行为策略在版本化 md，动态事实由 `cloud_agent_policy.go` 编译，运行状态消息由 `cloud_agent_prompt_context.go` 统一编码；`cloud_agent_anchor.go` 不再推断用户授权或锁定首轮目标。
+云端 Agent 的提示词维护边界见[画布 Agent 提示词与用户意图](/docs/backend/agent-prompt-policy)：行为策略只由 v17 系统合同提供，动态事实由 `cloud_agent_policy.go` 编译，运行状态消息由 `cloud_agent_prompt_context.go` 统一编码；`cloud_agent_anchor.go` 不再推断用户授权或锁定首轮目标。
+
+Pi SDK 执行前的参数校验失败由 `agent-runtime/pi/agent-runtime.mjs` 转为内部 `tool_validation_failed` 事件，`cloud_agent_pi_tool_rejections.go` 复用工具失败记录与调用游标推进。`cloud_agent_media.go` 在模型目录中投影生成工具的参数名称，`cloud_agent_tools.go` 声明尺寸、分辨率和质量三个独立字段。
 
 | 职责 | 代码位置 |
 | --- | --- |
 | 页面装配和跨域动作协调 | `web/src/pages/canvas/project.tsx` |
-| 画布领域规则和生成协议 | `web/src/lib/canvas/canvas-project-domain.ts`、`canvas-project-generation.ts` |
+| 画布领域规则和生成协议 | `web/src/lib/canvas/canvas-project-domain.ts`、`canvas-project-generation.ts`、`produced-model.ts`；图生图默认跟随参考图比例：`canvas-reference-image-size.ts`（提示词面板 `buildNodeConfig` 与生成 `buildGenerationConfig` 共用） |
 | 项目恢复、持久化和项目级动作 | `web/src/pages/canvas/use-canvas-project-lifecycle.ts` |
-| 云端版本校验与冲突草稿 | `web/src/services/user-data-sync.ts`、`canvas-sync-drafts.ts`、`web/src/lib/canvas/canvas-content.ts`、`web/src/pages/canvas/canvas-sync-status.tsx` |
-| 历史树与独立只读预览 | `web/src/pages/canvas/canvas-version-history.tsx`、`canvas-version-preview.tsx`；后端 `internal/canvas/canvas_history.go` 与 `repository/canvas_history.go`，Agent 写入桥接在 `app/canvas_bridge.go` |
+| 画布 operations 同步与本地 journal | `web/src/services/user-data-sync.ts` 协调快照和确认；`web/src/services/canvas-mutation-batches.ts` 按服务端 500 条上限顺序提交、先持久化后发送并保留重放 ID；`web/src/services/api/user-data.ts`、`web/src/lib/canvas/canvas-content.ts`、`web/src/pages/canvas/canvas-sync-status.tsx`、`web/src/stores/use-sync-progress-store.ts` |
+| 内部资源保护与维护快照 | `backend/internal/canvas/canvas_history.go`、`repair_resources.go`、`backend/internal/repository/canvas_history.go`；仅供资源完整性维护和审计，不提供用户历史树、预览或恢复入口 |
 | Patch 历史、生成任务和重试控制 | `web/src/pages/canvas/use-canvas-history.ts`、`use-canvas-generation.ts`、`use-canvas-generation-executor.ts`、`use-canvas-generation-retry.ts` |
 | 文本、图片、视频和音频生成执行 | `web/src/pages/canvas/canvas-*-generation-executor*.ts` |
 | 云端 Agent、助手面板、导演台和全局快捷键控制 | `web/src/components/canvas/canvas-cloud-agent-panel.tsx`、`web/src/pages/canvas/use-canvas-assistant-visibility.ts`、`use-canvas-director.ts`、`use-canvas-keyboard.ts`；画布操作契约在 `web/src/lib/canvas/canvas-operation-contract.ts` |
 | 选择拖拽与连线控制 | `web/src/pages/canvas/use-canvas-selection-controller.ts`、`use-canvas-connection-controller.ts` |
-| 上传、素材插入、媒体工具和短剧编排 | `web/src/pages/canvas/use-canvas-upload.ts`、`use-canvas-timeline-asset-insert.ts`、`use-canvas-media-tools.ts`、`use-canvas-storyboard.ts`、`use-canvas-generation-batches.ts`、`use-canvas-short-drama.ts` |
+| 上传、素材插入、媒体工具和短剧编排 | `web/src/pages/canvas/use-canvas-upload.ts`、`use-canvas-project-asset-picker.ts`、`use-canvas-media-tools.ts`、`use-canvas-storyboard.ts`、`use-canvas-generation-batches.ts`、`use-canvas-short-drama.ts` |
 | 节点操作、节点编辑和视口导航 | `web/src/pages/canvas/use-canvas-node-operations.ts`、`use-canvas-node-editor.ts`、`use-canvas-viewport-controller.ts` |
 | 小说、画风和角色工作流 | `web/src/pages/canvas/use-canvas-document-workflow.ts` |
 | 派生渲染模型和画布分层 | `web/src/pages/canvas/use-canvas-render-model.ts`、`canvas-project-world-layers.tsx`、`canvas-project-context-menu.tsx`、`canvas-project-status-dialogs.tsx` |
 | 顶栏、反馈和 screen-space 浮层 | `web/src/pages/canvas/canvas-project-top-bar.tsx`、`canvas-project-feedback.tsx`、`canvas-project-selection-toolbar.tsx`、`components/canvas/canvas-workspace-overlays.tsx` |
 | 媒体弹窗装配 | `web/src/pages/canvas/canvas-project-media-dialogs.tsx` |
-| 画布视口、拖拽、缩放和框选 | `web/src/components/canvas/infinite-canvas.tsx`、`web/src/lib/canvas/canvas-live-viewport.ts` |
+| 画布视口、拖拽、缩放和框选 | `web/src/components/canvas/canvas-viewport.tsx`、`web/src/lib/canvas/canvas-live-viewport.ts`；`pages/canvas/use-canvas-image-wheel-resize.ts` 合并单选图片 Ctrl 滚轮尺寸、历史和保存，`lib/canvas/canvas-wheel.ts` 识别离散滚轮，角点与滚轮共用 registry 最小尺寸规则 |
 | 节点渲染与节点工具 | `web/src/components/canvas/canvas-node.tsx`、`canvas-node-hover-toolbar.tsx`、`canvas-node-toolbar.tsx` |
 | 图片多角度、宫格切分与多选框 | `canvas-node-angle-dialog.tsx`、`canvas-angle-scene.tsx`、`canvas-grid-split-picker.tsx`、`web/src/lib/canvas/canvas-grid-split.ts`、`canvas-selection.ts` |
+| 图片自然比例与默认尺寸 | `web/src/lib/canvas/canvas-node-size.ts`；上传、生成结果和派生图片共用尺寸规则，节点调整继续使用现有角点入口 |
+| 图片编辑副本与工具菜单 | `web/src/lib/canvas/tool-registry/definitions/node-hover-tools.tsx` 声明入口；`web/src/pages/canvas/use-canvas-node-operations.ts` 负责带来源连线的复制；`web/src/components/canvas/canvas-node-toolbar.tsx` 与 `canvas-grid-split-picker.css` 共用菜单布局、滚动及子面板视口约束 |
+| 浮层可用区与小屏模式 | `web/src/lib/canvas/canvas-overlay-layout.ts` 计算侧栏/工具区边界并维护面板矩形通知；`canvas-workspace-overlays.tsx` 发布实测面板布局，`canvas-node-toolbar.tsx` 避让；`web/src/hooks/use-focus-mode.ts` 以用户明确偏好优先于小屏默认 |
+| 图片方向与资源保留 | `web/src/pages/canvas/use-canvas-image-rotation.ts` 协调首次副本、只读、锁定和异步提交；`web/src/lib/canvas/canvas-image-edit-copy.ts` 共用编辑副本创建、来源线及空位；`web/src/lib/canvas/canvas-image-rotation.ts` 更新节点与引用行状态；`web/src/services/canvas-image-rotation.ts` 从原图旋转、上传并复用方向资源；原图及派生资源由 `backend/internal/assets/references.go`、`web/src/services/user-data-sync-media.ts`、`canvas-missing-resources.ts` 收集 |
+| 批量表编辑与渲染 | `web/src/components/canvas/canvas-batch-table-node.tsx` 处理行编辑、内部滚动及添加/插入；`web/src/lib/canvas/canvas-batch-window.ts` 限定大表挂载行；`canvas-batch-row-equality.ts` 判断影响行展示的引用变化 |
+| 批量表参考图绑定 | `web/src/pages/canvas/use-canvas-batch-references.tsx` 协调选择、上传、替换确认和按列重置；`web/src/lib/canvas/canvas-batch-references.ts` 同步列默认、保留单格覆盖，维护稳定行/列句柄并筛除离屏格线绘制；`web/src/pages/canvas/use-canvas-batch-table.ts` 保留 AI 列表和既有列模式的行规则 |
+| 批量任务输入冻结 | `web/src/lib/canvas/canvas-batch-table-state.ts` 准备任务；`canvas-batch-input-snapshot.ts` 保存提示词及最小资源引用快照；`web/src/pages/canvas/use-canvas-generation-batches.ts` 持久化队列与重试，`use-canvas-generation-executor.ts` 以快照构建本次输入，不读取排队期间变更后的源图 |
 | 生成 Composer | `web/src/components/canvas/canvas-node-prompt-panel.tsx`、`canvas-config-composer.tsx` |
 | 风格中心、用户风格编辑与项目快照 | `web/src/components/canvas/canvas-style-picker-modal.tsx`、`style-profile-editor-modal.tsx`、`style-asset-binding-modal.tsx`、`web/src/lib/canvas/style-profile.ts`、`web/src/services/api/style-profiles.ts` |
 | 分镜脚本节点 | `web/src/components/canvas/canvas-script-node.tsx` |
-| 3D 导演台 | `web/src/components/canvas/director/` |
+| 世界引擎（原 3D 预演台） | 工作台与视口在 `web/src/components/canvas/previs/`，场景算法在 `web/src/lib/canvas/previs/`，类型在 `web/src/types/previs.ts`；运镜手法表与大师手法配方 `previs-camera-techniques.ts`（纯数据）、求值 `previs-camera-moves.ts`（CAM、截图、录制共用 `resolvePrevisViewFraming`）、检查器 `previs-camera-move-section.tsx`；录制转 MP4 在 `web/src/lib/canvas/canvas-video-merge.ts`（FFmpeg.wasm 排队执行，参数见 `canvas-video-merge-args.ts`）；Agent 写入在 `backend/internal/app/cloud_agent_previs*.go`，运镜白名单 `cloud_agent_previs_camera.go`、配方 `cloud_agent_previs_camera_recipes.go`、镜头检查 `cloud_agent_previs_review.go`，说明书完整范例由 `cloud_agent_previs_recipes_manual_test.go` 原样执行校验；手法表由 `web/test/previs-camera-moves.test.ts` 逐项比对，配方由 `backend/internal/app/testdata/previs_camera_recipes.json` 前后端共同校对；说明书在 `backend/internal/prompts/previs-manual/` |
 | 节点生成上下文 | `web/src/components/canvas/canvas-node-generation.ts` |
 | 布局和连线算法 | `web/src/lib/canvas/canvas-layout.ts`、`canvas-frame.ts` |
 | 任务结果准备与按节点提交 | `web/src/lib/canvas/canvas-generation-task-sync.ts`、`canvas-generation-result.ts`；持久化协调在 `web/src/services/canvas-generation-consumer.ts` |
@@ -84,6 +318,8 @@ description: 从产品功能快速定位主要代码入口
 
 ## 后端调用链
 
+AutoDL 画面规格由 `app/model_capability_screen_spec.go` 读取官方插件工作流合同（精确工作流优先，未声明的 ID 回退到 `*` 默认预设），校验所选分辨率及默认值，允许自定义标签；`task_creation.go` 在价格选择之前归一化，任务校验与 `provider_video.go` 再次使用同一规则。前端 `lib/video-screen-specs.ts` 管理插件预设、所选规格与工作流切换，`ModelCapabilityEditor` 复用到系统及自定义渠道；无开关或独立草稿。
+
 ```text
 HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合根）-> 业务域包 -> repository/model
                                                                      |
@@ -102,11 +338,13 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 | `kernel` | 结构化错误、错误码、ID 与通用字符串/配额换算 | **已抽出**：`internal/kernel` |
 | `generation` | 协议注册表和生成域边界 | **部分抽出**：`internal/generation` 提供协议注册入口；`provider_*` 执行簇仍在 `app` |
 | `outbound` | 出站 URL/Header 校验、SSRF 防护、HTTP 客户端 | **已抽出**：`internal/outbound` |
-| `skills` | 技能库、GitHub/ZIP 包、内置技能种子、后台同步 | **已抽出**：`internal/skills` |
+| `skills` | 技能库、GitHub/ZIP 包、内置技能种子、后台同步 | `internal/skills` 管理安装、版本和同步。画布精选来源在 `backend/builtin/curated/manifest.json`，电商工作台方法在 `internal/ecommerceskills/catalog.json`。 |
 | `prompts` | 提示词模板、用户定制、风格档案、JSON 抽取 | **已抽出**：`internal/prompts` |
-| `auth` | 登录注册、OAuth、邮件验证码、LibTV/TapNow 导入 | **已抽出**：`internal/auth` |
+| `auth` | 登录注册、OAuth、邮件验证码、LibTV/TapNow/即梦导入 | **已抽出**：`internal/auth` |
 | `canvas` | 画布公开分享、媒体引用守卫、用户画布/素材库同步 | **已抽出**：`internal/canvas` |
 | `assets` | 资源 URL/引用解析、流式交付类型 | **部分抽出**：`internal/assets`；OSS/配额/转码仍在 `app` |
+| `agentcontext` | Agent 上下文检查点的编码、解析与压缩提示词（provider 中立，不含触发与调度） | **已抽出**：`internal/agentcontext`；触发、暂停与恢复在 `app/cloud_agent_context_compaction.go` |
+| `poselibrary` | 站点姿势库：导入解析、图片同步与本地文件、用户目录、后台维护 | **新建**：`internal/poselibrary`；`app/pose_library_bridge.go` 注入管理员校验与审计，并负责选用时复制为用户资源 |
 
 组合根原则：`service.New`（委托 `app.New`）组装各域服务；coordinator 不得再持有整个 `*Service` 回灌域包。
 
@@ -116,13 +354,17 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 | 用户和管理员 | `handler/auth.go` | `internal/auth`、`internal/app/admin.go`（经 `service` 别名） |
 | 管理后台批量操作 | `handler/auth.go` | `internal/app/admin.go`、`repository/admin_audit.go`、`repository/analytics.go` |
 | 管理后台存储资源 | `handler/admin_storage.go` | `internal/app/admin_storage.go`、`repository/admin_storage.go` |
+| 会员卡 | `handler/membership.go`、后台支付页 `membership-cards-panel.tsx`、钱包 `components/payment/membership.tsx` | `app/membership.go` 管理销售与当前分组，`repository/membership.go` 在支付事务内排期，`database/migration_membership.go` 使用独立迁移序列。接入点为支付商品、到账事务、用户分组解析和积分钱包。 |
 | 资源与请求策略 | `handler/auth.go`、`handler/security.go` | `internal/platform`、`internal/app/upload_quota.go`、`storage_quota.go`、`coordination.go` |
+| 用户分组与多币种计价 | `handler/admin_user_group_routes.go`、`handler/payment.go`（`/payments/settings`） | `internal/app/user_groups.go`（分组快照、`userGroupAccess` 渠道可见性与价格因子、管理端增删改）、`finance.go`（`groupTierPrices` 换算并写入账单快照）、`model_catalog.go` / `logical_models_catalog.go`（按分组过滤并展示实际单价）、`payment_settings.go`（默认充值货币）、`repository/repository_user_groups.go` |
+| 存储空间套餐与只读 | `handler/storage_guard.go`、`handler/storage_grants.go` | `internal/app/storage_capacity.go`（有效容量、宽限期与只读、扩容赠送/撤销）、`payment_products.go`（商品类型）、`repository/storage_grants.go`、`repository/payment.go`（`grantPaymentStorage`） |
+| 推广中心 | `handler/referral.go` | `internal/app/referral.go`（`referral` 设置、`referralEligible`、注册绑定 `bindReferral`、入账后 `grantReferralCommission`）、`repository/referral.go`（`GrantReferralCommission` 同事务写返佣、流水与余额） |
 | 模型响应拦截 | `handler/response_interception.go`、`handler/custom_proxy.go` | `internal/app/response_interception.go`、`repository/repository.go` |
 | 异步任务、文本 SSE 与 Agent | `handler/routes.go` | `internal/app` 组合根（`provider_*` 仍在此）+ `internal/generation` + `internal/outbound` + `task_text_stream.go`、`text_replay.go` |
 | 用户画布与素材 | `handler/user_data.go` | `internal/canvas` |
 | 文件和 OSS | `handler/routes.go` | `internal/app/resource.go`、`settings.go` |
 | 画布分享 | `handler/canvas_share.go` | `internal/canvas` |
-| 技能库 | `handler/skills.go` | `internal/skills`、`repository/skills.go` |
+| 技能库 | `handler/skills.go` | `internal/skills`、`repository/skills.go`；在线编辑在 `skills/skill_packages_edit.go`，乐观锁写入在 `repository/skill_packages.go` 的 `AddSkillVersionIfCurrent` |
 | 提示词模板 | `handler/auth.go`、`handler/user_data.go` | `internal/prompts` |
 | 用户风格库 | `handler/style_profile.go` | `internal/prompts`、`repository/style_profile.go` |
 | 用量分析 | `handler/admin_analytics.go` | `internal/app/analytics.go`、`repository/analytics.go` |
@@ -150,3 +392,27 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 - 任务入队 `internal/app/task_creation.go` 与生成执行 `internal/app/provider.go` 共用严格 token 解析。
 - 前端 `canvas-tool-presentation.ts` 共享轻量展示配置，`canvas-resource-references.ts` 统一 token；节点提示词与工具面板共用同一持久状态，不复制到 metadata 风格字段。
 - `canvas-workspace-panel.tsx` 提供常驻左侧菜单，按需挂载节点、资产、工具、任务和历史面板；资产面板复用素材分页服务与画布插入合同；主分支项目章节侧栏与工作区互斥。
+
+## 技能策展
+
+`internal/skills/skill_curation.go` 负责校验，`internal/repository/skill_curation.go` 负责分类持久化与 CAS 审计交易，handler／app bridge 接入原有技能域。
+
+`skill_curation_roots.go` 扩展动态根维护、有效根查询和空表回落；数据库迁移 47 接续 46。
+
+## 创作首页与灵感库
+
+- `web/src/pages/inspirations/`：创作首页共用的灵感大厅、详情弹窗与编辑弹窗。
+- `web/src/lib/inspirations/catalog.ts`、`resolve.ts`、`daily-order.ts`：来源登记表、原创条目、用户改写与每日推荐顺序。
+- `web/src/services/inspiration-catalog.ts`：按需读取同源内容包，并与后端上新按条目 ID 合并。
+- `web/src/stores/use-inspiration-store.ts`：自建／覆盖／隐藏／收藏的本地持久化与导入导出。
+- `web/scripts/import-inspirations.mjs` 在工作目录生成数据，`web/scripts/inspiration-content.mjs` 按 `web/inspiration-content.lock.json` 打包、校验和解包。Vite 和 Web 镜像使用同一份内容。[图库发布与回退](../overview/inspiration-content)
+- 灵感上新：`backend/internal/inspirations/`（`sources.go` 上游解析，与导入脚本同一套 ID 规则；`sync.go` 定时与手动同步；`feed.go` 公开接口与后台状态）、`app/inspiration_feed_bridge.go`、`handler/inspiration_feed.go`、`repository/inspiration_feed.go`；前端 `services/api/inspiration-feed.ts`、`services/inspiration-catalog.ts`（合并去重）、`pages/admin/components/inspiration-feed-row.tsx`（功能开放页的开关与立即同步）。
+
+## 画布外观
+
+`web/src/lib/canvas/canvas-appearance.ts` 管理预设快照、浅深记忆与默认偏好；`web/src/components/canvas/canvas-appearance-controls.tsx` 管理展开与微调；`web/src/components/canvas/canvas-toolbar.tsx` 限制外观和添加节点浮层尺寸。`web/src/stores/canvas/use-canvas-store.ts` 在创建时写入实际外观与线网格默认值，后续沿用画布持久化。
+
+
+### 参考素材发送方式
+
+`backend/internal/app/media_transport.go` 管理渠道策略的事务保存、配置继承和请求兼容校验；`provider_media_hydration.go` 按图片、视频、音频分别准备归属校验后的签名 URL 或 Base64。`web/src/pages/admin/components/media-transport-fields.tsx` 提供渠道默认及模型覆盖的共同设置控件。

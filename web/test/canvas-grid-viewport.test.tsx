@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { InfiniteCanvas } from "../src/components/canvas/infinite-canvas";
+import { CanvasViewport } from "../src/components/canvas/canvas-viewport";
 import { canvasAppearanceForTheme } from "../src/lib/canvas/canvas-appearance";
-import { applyCanvasLiveViewport, CANVAS_GRAPHICS_VIEWPORT_PREVIEW_EVENT, CANVAS_VIEWPORT_PREVIEW_EVENT } from "../src/lib/canvas/canvas-live-viewport";
+import { applyCanvasLiveViewport, CANVAS_GRAPHICS_VIEWPORT_PREVIEW_EVENT, CANVAS_GRID_BLEED, CANVAS_VIEWPORT_PREVIEW_EVENT, canvasGridMetrics, registerCanvasScreenControl } from "../src/lib/canvas/canvas-live-viewport";
 import type { CanvasBackgroundMode } from "../src/lib/canvas-theme";
 import type { ViewportTransform } from "../src/types/canvas";
 
@@ -20,25 +20,32 @@ const viewports: ViewportTransform[] = [
 
 function renderGrid(mode: CanvasBackgroundMode, viewport: ViewportTransform, theme: "light" | "dark" = "dark") {
     const markup = renderToStaticMarkup(
-        <InfiniteCanvas containerRef={createRef<HTMLDivElement>()} viewport={viewport} onViewportChange={() => {}} backgroundMode={mode} appearance={canvasAppearanceForTheme(theme)}>
+        <CanvasViewport containerRef={createRef<HTMLDivElement>()} viewport={viewport} onViewportChange={() => {}} backgroundMode={mode} appearance={canvasAppearanceForTheme(theme)}>
             <div data-test-node />
-        </InfiniteCanvas>,
+        </CanvasViewport>,
     );
     return markup.match(/<div data-canvas-grid-layer[^>]*>/)?.[0] ?? null;
 }
 
 describe("canvas screen-space background", () => {
+    const baseByMode = { lines: 32, dots: 24 } as const;
+
     for (const mode of ["lines", "dots"] as const) {
-        test(`${mode} keeps fixed geometry across zoom, pan and committed renders`, () => {
+        test(`${mode} keeps stable screen-space geometry across zoom and pan`, () => {
             for (const theme of ["light", "dark"] as const) {
-                const initial = renderGrid(mode, viewports[0], theme);
-                expect(initial).not.toBeNull();
-                expect(initial).toContain("background-size:48px 48px");
-                expect(initial).toContain("inset:0");
-                expect(initial).not.toContain("transform:");
-                expect(initial).not.toContain("var(--canvas-");
-                if (mode === "dots") expect(initial).toContain("0.8px, transparent 1px");
-                for (const viewport of viewports) expect(renderGrid(mode, viewport, theme)).toBe(initial);
+                for (const viewport of viewports) {
+                    const markup = renderGrid(mode, viewport, theme);
+                    const base = baseByMode[mode];
+                    const { spacing, offsetX, offsetY } = canvasGridMetrics(viewport, base);
+                    expect(markup).not.toBeNull();
+                    expect(markup).toContain(`data-canvas-grid-base="${base}"`);
+                    expect(markup).toContain(`top:-${CANVAS_GRID_BLEED}px`);
+                    expect(markup).toContain(`left:-${CANVAS_GRID_BLEED}px`);
+                    expect(markup).toContain(`background-size:${spacing}px ${spacing}px`);
+                    expect(markup).toContain(`transform:translate3d(${offsetX}px, ${offsetY}px, 0)`);
+                    expect(markup).not.toContain("var(--canvas-");
+                    if (mode === "dots") expect(markup).toContain("1px, transparent 1.4px");
+                }
             }
         });
     }
@@ -47,11 +54,10 @@ describe("canvas screen-space background", () => {
         for (const viewport of viewports) expect(renderGrid("blank", viewport)).toBeNull();
     });
 
-    test("live updates transform the world and emit events without mutating the background", () => {
+    test("live updates transform the world and grid without mutating inherited canvas variables", () => {
         const properties = new Map<string, string>([["--canvas-committed-scale", "0.5"]]);
-        const gridWrites: string[] = [];
-        const world = { style: { transform: "", transformOrigin: "", willChange: "" } };
-        const grid = { style: { setProperty: (name: string) => gridWrites.push(name) } };
+        const world = { isConnected: true, style: { transform: "", transformOrigin: "", willChange: "" } };
+        const grid = { isConnected: true, dataset: { canvasGridBase: "32" }, style: { backgroundSize: "", transform: "" } };
         const container = Object.assign(new EventTarget(), {
             style: {
                 getPropertyValue: (name: string) => properties.get(name) ?? "",
@@ -68,11 +74,14 @@ describe("canvas screen-space background", () => {
         container.addEventListener("scroll", () => scrolls++);
 
         for (const viewport of viewports) {
+            const { spacing, offsetX, offsetY } = canvasGridMetrics(viewport, 32);
             applyCanvasLiveViewport(container as unknown as HTMLDivElement, viewport, false);
             expect(world.style.transform).toBe(`translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.k / 0.5})`);
-            expect(properties.get("--canvas-live-scale")).toBe(String(viewport.k));
-            expect(properties.get("--canvas-live-inverse-scale")).toBe(String(1 / viewport.k));
-            expect(gridWrites).toEqual([]);
+            expect(grid.style.backgroundSize).toBe(`${spacing}px ${spacing}px`);
+            expect(grid.style.transform).toBe(`translate3d(${offsetX}px, ${offsetY}px, 0)`);
+            // 交互期不改根容器继承变量，避免整棵节点子树每帧强制重算样式。
+            expect(properties.has("--canvas-live-scale")).toBe(false);
+            expect(properties.has("--canvas-live-inverse-scale")).toBe(false);
         }
         expect(graphics).toEqual(viewports);
         expect(previews).toEqual([]);
@@ -81,9 +90,51 @@ describe("canvas screen-space background", () => {
 
         container.dataset.canvasViewportInteracting = "false";
         applyCanvasLiveViewport(container as unknown as HTMLDivElement, viewports[0]);
+        expect(properties.get("--canvas-live-scale")).toBe("1");
+        expect(properties.get("--canvas-live-inverse-scale")).toBe("1");
         expect(world.style.willChange).toBe("");
         expect(previews).toEqual([viewports[0]]);
         expect(scrolls).toBe(1);
-        expect(gridWrites).toEqual([]);
+    });
+
+    test("screen controls compensate live zoom, initialize on mount and stop updating on unmount", () => {
+        const viewport = Object.assign(new EventTarget(), {
+            dataset: { canvasViewportInteracting: "true" },
+            style: { getPropertyValue: () => "1" },
+            querySelector: () => null,
+        }) as unknown as HTMLDivElement;
+        const inverseScale = "--canvas-control-inverse-scale";
+        const mountControl = () => {
+            const properties = new Map<string, string>();
+            const writes: string[] = [];
+            const element = {
+                closest: () => viewport,
+                style: {
+                    setProperty(name: string, value: string) {
+                        properties.set(name, value);
+                        writes.push(value);
+                    },
+                    removeProperty: (name: string) => properties.delete(name),
+                },
+            } as unknown as HTMLElement;
+            return { properties, writes, unmount: registerCanvasScreenControl(element)! };
+        };
+
+        const first = mountControl();
+        for (const transform of viewports) {
+            applyCanvasLiveViewport(viewport, transform, false);
+            expect(Number(first.properties.get(inverseScale)) * transform.k).toBeCloseTo(1);
+        }
+
+        const second = mountControl();
+        expect(second.properties.get(inverseScale)).toBe("0.5");
+        applyCanvasLiveViewport(viewport, { x: 110, y: 0, k: 2 }, false);
+        expect(second.writes).toEqual(["0.5"]);
+        second.unmount();
+        applyCanvasLiveViewport(viewport, { x: 0, y: 0, k: 1 }, false);
+        expect(first.properties.get(inverseScale)).toBe("1");
+        expect(second.properties.has(inverseScale)).toBe(false);
+        expect(second.writes).toEqual(["0.5"]);
+        first.unmount();
     });
 });

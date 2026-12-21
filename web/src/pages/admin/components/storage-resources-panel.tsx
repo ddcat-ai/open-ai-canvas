@@ -1,4 +1,6 @@
-import { App, Button, Input, Modal, Select } from "antd";
+import { Alert, App, Button, Grid } from "antd";
+import { AdminModal } from "@/pages/admin/ui/overlays";
+import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "@/pages/admin/ui/record";
 import type { ColumnsType } from "antd/es/table";
 import { Download, Eye, Search, Trash2 } from "lucide-react";
 import { saveAs } from "file-saver";
@@ -9,21 +11,24 @@ import { PaginationBar } from "@/pages/admin/components/admin-ui";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { adminResourceFileUrl, deleteAdminResources, downloadAdminResource, getAdminStorageStats, listAdminResources, type AdminStorageResource, type AdminStorageStats } from "@/services/api/admin-storage";
 import { AdminBatchBar, AdminDataTable, AdminFilterChip, AdminStatTile, AdminStatusBadge, AdminTableEmpty } from "./admin-ui";
+import { Select } from "@/components/ui/base/select";
+import { AdminSearchInput } from "./admin-search-input";
 
 const pageSizes = [20, 50, 100];
 
 export default function StorageResourcesPanel() {
     const { message, modal } = App.useApp();
+    const screens = Grid.useBreakpoint();
     const [searchParams, setSearchParams] = useSearchParams();
     const keyword = searchParams.get("filter") || "";
     const kind = normalizeOption(searchParams.get("kind"), ["image", "video", "audio", "file", "live2d"]);
     const status = normalizeOption(searchParams.get("status"), ["pending", "ready", "failed", "deleted"]);
-    const provider = normalizeOption(searchParams.get("provider"), ["local", "aliyun", "tencent", "qiniu", "s3"]);
-    const userId = searchParams.get("userId") || "";
+    const provider = normalizeOption(searchParams.get("provider"), ["local", "aliyun", "tencent", "qiniu", "volcengine", "s3"]);
+    const userQuery = searchParams.get("user") || searchParams.get("userId") || "";
     const page = positiveInt(searchParams.get("page"), 1);
     const pageSize = normalizePageSize(searchParams.get("pageSize"));
     const debouncedKeyword = useDebouncedValue(keyword);
-    const debouncedUserId = useDebouncedValue(userId);
+    const debouncedUserQuery = useDebouncedValue(userQuery);
     const [resources, setResources] = useState<AdminStorageResource[]>([]);
     const [stats, setStats] = useState<AdminStorageStats | null>(null);
     const [total, setTotal] = useState(0);
@@ -34,12 +39,12 @@ export default function StorageResourcesPanel() {
     const [deleting, setDeleting] = useState(false);
     const [refreshKey, setRefreshKey] = useState(0);
     const requestSequence = useRef(0);
-    const hasFilters = Boolean(keyword || userId || kind !== "all" || status !== "all" || provider !== "all");
+    const hasFilters = Boolean(keyword || userQuery || kind !== "all" || status !== "all" || provider !== "all");
 
     const updateUrl = (patch: Record<string, string | number>, replace = false) => {
         const next = new URLSearchParams(searchParams);
         Object.entries(patch).forEach(([key, value]) => {
-            const isDefault = ((key === "filter" || key === "userId") && value === "") || (["kind", "status", "provider"].includes(key) && value === "all") || (key === "page" && value === 1) || (key === "pageSize" && value === 20);
+            const isDefault = ((key === "filter" || key === "user" || key === "userId") && value === "") || (["kind", "status", "provider"].includes(key) && value === "all") || (key === "page" && value === 1) || (key === "pageSize" && value === 20);
             if (isDefault) next.delete(key);
             else next.set(key, String(value));
         });
@@ -67,7 +72,8 @@ export default function StorageResourcesPanel() {
                 kind: kind === "all" ? undefined : kind,
                 status: status === "all" ? undefined : status,
                 provider: provider === "all" ? undefined : provider,
-                userId: debouncedUserId || undefined,
+                user: debouncedUserQuery || undefined,
+                userId: debouncedUserQuery || undefined,
                 page,
                 pageSize: pageSize,
             },
@@ -85,47 +91,34 @@ export default function StorageResourcesPanel() {
             })
             .finally(() => sequence === requestSequence.current && setLoading(false));
         return () => controller.abort();
-    }, [debouncedKeyword, debouncedUserId, kind, status, provider, page, pageSize, refreshKey]);
+    }, [debouncedKeyword, debouncedUserQuery, kind, status, provider, page, pageSize, refreshKey]);
 
     const columns = useMemo<ColumnsType<AdminStorageResource>>(
         () => [
             {
                 title: "资源",
                 width: 260,
-                render: (_, resource) => (
-                    <div className="min-w-0">
-                        <div className="truncate font-medium text-foreground/85" title={resource.objectKey}>
-                            {fileName(resource.objectKey) || resource.id}
-                        </div>
-                        <div className="admin-monospace truncate text-foreground/42" title={resource.id}>
-                            {resource.id}
-                        </div>
-                    </div>
-                ),
+                render: (_, resource) => {
+                    const name = fileName(resource.objectKey);
+                    return <AdminRecordCell primary={name ? <span title={resource.objectKey}>{name}</span> : resource.id} secondary={name ? resource.id : undefined} />;
+                },
             },
+            { title: "状态", dataIndex: "status", width: 104, render: (value) => <AdminStatusBadge label={statusLabel(value)} tone={statusTone(value)} /> },
             {
                 title: "用户",
                 width: 170,
-                render: (_, resource) => (
-                    <div className="min-w-0">
-                        <div className="truncate text-foreground/78">{resource.userName || resource.userId}</div>
-                        <div className="admin-monospace truncate text-foreground/38" title={resource.userId}>
-                            {resource.userId}
-                        </div>
-                    </div>
-                ),
+                render: (_, resource) => <AdminRecordCell primary={resource.userName || resource.userId} secondary={resource.userName ? resource.userId : undefined} />,
             },
-            { title: "类型", dataIndex: "kind", width: 92, render: (value) => kindLabel(value) },
-            { title: "状态", dataIndex: "status", width: 104, render: (value) => <AdminStatusBadge label={statusLabel(value)} tone={statusTone(value)} /> },
-            { title: "存储", dataIndex: "provider", width: 110, render: (value) => providerLabel(value) },
+            { title: "类型", dataIndex: "kind", width: 92, render: (value) => <AdminFieldTag>{kindLabel(value)}</AdminFieldTag> },
+            { title: "存储", dataIndex: "provider", width: 110, render: (value) => <AdminFieldTag>{providerLabel(value)}</AdminFieldTag> },
             { title: "大小", dataIndex: "size", width: 110, render: (value) => <span className="tabular-nums">{formatBytes(value)}</span> },
             { title: "规格", width: 135, render: (_, resource) => resourceDimensions(resource) },
-            { title: "创建时间", dataIndex: "createdAt", width: 170, render: formatTime },
+            { title: "创建时间", dataIndex: "createdAt", width: 116, render: (value: string) => <AdminRecordTime value={value} /> },
             {
                 title: "操作",
                 width: 220,
                 align: "right",
-                fixed: "right",
+                fixed: screens.md ? "right" : undefined,
                 render: (_, resource) => (
                     <div className="flex justify-end gap-1">
                         <Button type="text" size="small" icon={<Eye className="size-3.5" />} disabled={resource.status !== "ready"} onClick={() => setPreviewing(resource)}>
@@ -141,7 +134,7 @@ export default function StorageResourcesPanel() {
                 ),
             },
         ],
-        [downloadingId, deleting],
+        [downloadingId, deleting, screens.md],
     );
 
     const download = async (resource: AdminStorageResource) => {
@@ -196,10 +189,11 @@ export default function StorageResourcesPanel() {
                 <AdminStatTile label="实际可用体积" value={stats ? formatBytes(stats.physicalBytes) : "--"} detail="仅统计已就绪资源" />
                 <AdminStatTile label="存储分布" value={stats ? formatBytes(stats.remoteBytes) : "--"} detail={stats ? `本地 ${formatBytes(stats.localBytes)} · 远端` : undefined} />
             </div>
+            {stats?.offload && (stats.offload.pending > 0 || stats.offload.failed > 0) ? <OffloadAlert offload={stats.offload} /> : null}
             <AdminDataTable
                 toolbar={
                     <div className="admin-storage-resource-filters">
-                        <Input
+                        <AdminSearchInput
                             aria-label="搜索资源"
                             autoComplete="off"
                             allowClear
@@ -207,9 +201,9 @@ export default function StorageResourcesPanel() {
                             prefix={<Search className="size-4 text-foreground/40" />}
                             value={keyword}
                             placeholder="资源 ID 或对象路径"
-                            onChange={(event) => updateUrl({ filter: event.target.value, page: 1 }, true)}
+                            onValueChange={(value) => updateUrl({ filter: value, page: 1 }, true)}
                         />
-                        <Input aria-label="按用户 ID 筛选" autoComplete="off" allowClear className="w-48" value={userId} placeholder="用户" onChange={(event) => updateUrl({ userId: event.target.value, page: 1 }, true)} />
+                        <AdminSearchInput aria-label="按用户名、昵称、邮箱或用户 ID 筛选" autoComplete="off" allowClear className="w-64" value={userQuery} placeholder="用户名 / 昵称 / 邮箱 / 用户 ID" onValueChange={(value) => updateUrl({ user: value, userId: "", page: 1 }, true)} />
                         <Select aria-label="筛选资源类型" className="w-32" value={kind} onChange={(value) => updateUrl({ kind: value, page: 1 })} options={kindOptions} />
                         <Select aria-label="筛选资源状态" className="w-32" value={status} onChange={(value) => updateUrl({ status: value, page: 1 })} options={statusOptions} />
                         <Select aria-label="筛选存储类型" className="w-36" value={provider} onChange={(value) => updateUrl({ provider: value, page: 1 })} options={providerOptions} />
@@ -218,14 +212,14 @@ export default function StorageResourcesPanel() {
                 toolbarActiveFilters={
                     <>
                         {keyword ? <AdminFilterChip label={`搜索：${keyword}`} onRemove={() => updateUrl({ filter: "", page: 1 })} /> : null}
-                        {userId ? <AdminFilterChip label={`用户：${userId}`} onRemove={() => updateUrl({ userId: "", page: 1 })} /> : null}
+                        {userQuery ? <AdminFilterChip label={`用户：${userQuery}`} onRemove={() => updateUrl({ user: "", userId: "", page: 1 })} /> : null}
                         {kind !== "all" ? <AdminFilterChip label={`类型：${kindLabel(kind)}`} onRemove={() => updateUrl({ kind: "all", page: 1 })} /> : null}
                         {status !== "all" ? <AdminFilterChip label={`状态：${statusLabel(status)}`} onRemove={() => updateUrl({ status: "all", page: 1 })} /> : null}
                         {provider !== "all" ? <AdminFilterChip label={`存储：${providerLabel(provider)}`} onRemove={() => updateUrl({ provider: "all", page: 1 })} /> : null}
                     </>
                 }
                 toolbarActive={hasFilters}
-                onReset={() => updateUrl({ filter: "", userId: "", kind: "all", status: "all", provider: "all", page: 1 })}
+                onReset={() => updateUrl({ filter: "", user: "", userId: "", kind: "all", status: "all", provider: "all", page: 1 })}
                 batchActions={
                     <AdminBatchBar count={selectedIds.length} onClear={() => setSelectedIds([])}>
                         <Button danger size="small" icon={<Trash2 className="size-3.5" />} loading={deleting} onClick={() => confirmDelete(selectedIds)}>
@@ -256,7 +250,7 @@ export default function StorageResourcesPanel() {
                 empty={<AdminTableEmpty filtered={hasFilters} title={hasFilters ? undefined : "暂无资源记录"} description={hasFilters ? undefined : "资源上传或生成后会显示在这里。"} />}
                 footer={<PaginationBar alwaysShow current={page} pageSize={pageSize} total={total} onChange={(nextPage, nextSize) => updateUrl({ page: nextSize !== pageSize ? 1 : nextPage, pageSize: nextSize })} />}
             />
-            <Modal
+            <AdminModal
                 title={previewing ? fileName(previewing.objectKey) || "资源预览" : "资源预览"}
                 open={Boolean(previewing)}
                 width={880}
@@ -271,7 +265,7 @@ export default function StorageResourcesPanel() {
                 destroyOnHidden
             >
                 {previewing ? <ResourcePreview resource={previewing} /> : null}
-            </Modal>
+            </AdminModal>
         </div>
     );
 }
@@ -332,6 +326,7 @@ const providerOptions = [
     { label: "阿里云 OSS", value: "aliyun" },
     { label: "腾讯云 COS", value: "tencent" },
     { label: "七牛云 Kodo", value: "qiniu" },
+    { label: "火山引擎 TOS", value: "volcengine" },
     { label: "S3", value: "s3" },
 ];
 
@@ -359,7 +354,7 @@ function statusTone(status: string): "neutral" | "success" | "warning" | "error"
     return status === "ready" ? "success" : status === "pending" ? "warning" : status === "failed" ? "error" : "neutral";
 }
 function providerLabel(provider: string) {
-    return ({ local: "本地", aliyun: "阿里云 OSS", tencent: "腾讯云 COS", qiniu: "七牛云 Kodo", s3: "S3" } as Record<string, string>)[provider] || provider || "本地";
+    return ({ local: "本地", aliyun: "阿里云 OSS", tencent: "腾讯云 COS", qiniu: "七牛云 Kodo", volcengine: "火山引擎 TOS", s3: "S3" } as Record<string, string>)[provider] || provider || "本地";
 }
 function formatBytes(bytes: number) {
     if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -367,10 +362,6 @@ function formatBytes(bytes: number) {
     const unit = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
     const value = bytes / 1024 ** unit;
     return `${value >= 100 || unit === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
-}
-function formatTime(value: string) {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "--" : date.toLocaleString("zh-CN", { hour12: false });
 }
 function resourceDimensions(resource: AdminStorageResource) {
     if (resource.width > 0 && resource.height > 0)
@@ -386,4 +377,12 @@ function formatDuration(durationMs: number) {
     const seconds = Math.round(durationMs / 1000);
     const minutes = Math.floor(seconds / 60);
     return minutes > 0 ? `${minutes}:${String(seconds % 60).padStart(2, "0")}` : `${seconds} 秒`;
+}
+
+function OffloadAlert({ offload }: { offload: AdminStorageStats["offload"] }) {
+    const parts = [`${offload.pending.toLocaleString()} 个作品（${formatBytes(offload.pendingBytes)}）等待同步到对象存储`];
+    if (offload.oldestPending) parts.push(`最早一条保存于 ${new Date(offload.oldestPending).toLocaleString("zh-CN", { hour12: false })}`);
+    if (offload.lastErrorCode) parts.push(`最近错误 ${offload.lastErrorCode}`);
+    const failed = offload.failed > 0 ? `另有 ${offload.failed.toLocaleString()} 个作品的本地文件丢失，无法自动同步，请在请求日志中按任务排查。` : undefined;
+    return <Alert type={offload.failed > 0 ? "error" : "warning"} showIcon message="对象存储写入失败，部分作品暂存在服务器" description={[parts.join("；") + "。用户访问不受影响，存储恢复后会自动同步。", failed].filter(Boolean).join(" ")} />;
 }

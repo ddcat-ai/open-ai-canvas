@@ -1,11 +1,13 @@
 package app
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/protocol"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/repository"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -30,6 +32,9 @@ func TestApplicationPluginUsesUserStateUnderPlatformAvailability(t *testing.T) {
 	states, err := svc.PluginStatesForUser(user)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, exists := states["editor-shell"]; exists {
+		t.Fatal("retired manual editor is still offered as an application")
 	}
 	initial := states[WorkflowPluginRunningHub]
 	if !initial.PlatformAvailable || initial.UserEnabled || initial.EffectiveEnabled || !initial.CanToggle {
@@ -94,43 +99,27 @@ func TestArtCritiqueIsUserToggleableApplication(t *testing.T) {
 	}
 }
 
-// Regression: editor-shell was missing from officialApplicationPolicies, so the
-// backend classified it as a system protocol and reported it to the admin page
-// as "管理员已停用该插件" even though nothing disabled it.
-func TestEditorShellIsUserToggleableApplication(t *testing.T) {
-	policy := pluginManagement(PluginEditorShell, "bundled")
-	if policy.Origin != PluginOriginOfficial || policy.Kind != PluginKindApplication || policy.ActivationScope != PluginScopeUser || policy.ConfigurationScope != PluginConfigurationNone {
-		t.Fatalf("editor shell policy = %#v", policy)
+func TestPluginManifestViewSerializesMissingPermissionsAsEmptyArray(t *testing.T) {
+	raw := []byte(`{
+		"apiVersion":"yingce.plugin/v2",
+		"id":"custom-sample-video",
+		"name":"自定义请求协议",
+		"version":"1.0.0",
+		"contributes":{"providers":[{"id":"custom-sample-video","label":"自定义请求协议","create":{"method":"POST","path":"/v1/tasks"},"response":{}}]}
+	}`)
+	view := pluginManifestView(raw, protocol.Metadata{ID: "custom-sample-video", Name: "自定义请求协议", Version: "1.0.0"}, PluginOriginUploaded)
+	if view.Permissions == nil || len(view.Permissions) != 0 {
+		t.Fatalf("permissions = %#v, want empty non-nil slice", view.Permissions)
 	}
-}
-
-func TestEditorShellReportsPlatformAvailableWithoutPlatformState(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file:"+newID()+"?mode=memory&cache=shared"), &gorm.Config{})
+	encoded, err := json.Marshal(view)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.PluginPlatformState{}, &model.UserPluginState{}, &model.AdminAuditEvent{}); err != nil {
-		t.Fatal(err)
+	payload := string(encoded)
+	if !strings.Contains(payload, `"permissions":[]`) {
+		t.Fatalf("serialized manifest missing empty permissions array: %s", payload)
 	}
-	center, err := newPluginRuntime(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc := &Service{repo: repository.New(db), pluginRuntime: center}
-	user := &model.User{ID: "user-1", Role: model.UserRoleUser}
-
-	states, err := svc.PluginStatesForUser(user)
-	if err != nil {
-		t.Fatal(err)
-	}
-	state, ok := states[PluginEditorShell]
-	if !ok {
-		t.Fatalf("editor shell missing from plugin states: %#v", states)
-	}
-	if !state.PlatformAvailable || !state.CanToggle {
-		t.Fatalf("editor shell should be a user-toggleable application, got %#v", state)
-	}
-	if state.BlockedReason == "管理员已停用该插件" {
-		t.Fatalf("editor shell reported as admin-disabled: %#v", state)
+	if !strings.Contains(payload, `"capabilities":[]`) || !strings.Contains(payload, `"scopes":[]`) {
+		t.Fatalf("serialized provider missing empty capability/scope arrays: %s", payload)
 	}
 }

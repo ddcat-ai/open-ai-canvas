@@ -3,9 +3,10 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 )
 
 // The browser sends one protocol-neutral conversation. Only the selected
@@ -16,6 +17,9 @@ type canonicalAgentRequest struct {
 	ToolChoice     interface{}              `json:"toolChoice"`
 	SystemPrompt   string                   `json:"systemPrompt"`
 	PromptCacheKey string                   `json:"promptCacheKey,omitempty"`
+	// PassReasoning 允许回传同协议产生的思考内容；auto 使用上游默认，不能误当成关闭。
+	// DeepSeek 等要求带工具的会话回传所有 assistant 轮次的完整 reasoning_content。
+	PassReasoning bool `json:"-"`
 }
 
 func expandCanonicalAgentRequest(source *canonicalAgentRequest, config providerConfig, declarative bool) (*agentToolRequests, error) {
@@ -24,8 +28,16 @@ func expandCanonicalAgentRequest(source *canonicalAgentRequest, config providerC
 	}
 	for _, message := range source.Messages {
 		if stringField(message, "type") == "function_call" {
-			if stringField(message, "call_id") == "" || stringField(message, "name") == "" {
+			callID, err := canonicalAgentFunctionCallID(message, "画布 Agent 工具调用")
+			if err != nil {
+				return nil, err
+			}
+			if callID == "" || stringField(message, "name") == "" {
 				return nil, errors.New("画布 Agent 工具调用缺少标识或名称")
+			}
+			message["call_id"] = callID
+			if _, err := canonicalAgentFunctionCallItemID(message); err != nil {
+				return nil, err
 			}
 			if _, ok := message["arguments"].(string); !ok {
 				return nil, errors.New("画布 Agent 工具调用参数无效")
@@ -57,6 +69,9 @@ func expandCanonicalAgentRequest(source *canonicalAgentRequest, config providerC
 			return nil, errors.New("画布 Agent 工具定义缺少名称")
 		}
 	}
+	if err := validateCanonicalAgentHistory(source, config.InterfaceType == string(model.ChannelInterfaceOpenAIResponse)); err != nil {
+		return nil, err
+	}
 	switch choice := source.ToolChoice.(type) {
 	case string:
 		if choice != "auto" && choice != "required" {
@@ -83,11 +98,17 @@ func expandCanonicalAgentRequest(source *canonicalAgentRequest, config providerC
 		}
 	}
 	request := *source
-	request.Messages = messages
+	request.Messages = readableAgentMessages(messages)
+	// 同名工具会被多数供应商直接拒绝（400）。按名称去重，保留第一次出现的定义。
+	request.Tools = dedupeCanonicalAgentTools(source.Tools)
 	result := &agentToolRequests{}
 	if declarative {
 		result.ChatCompletion = canonicalAgentChatBody(&request, false)
-		result.Responses = canonicalAgentResponsesBody(&request)
+		responses, err := canonicalAgentResponsesBody(&request)
+		if err != nil {
+			return nil, err
+		}
+		result.Responses = responses
 		result.Claude = claudeAgentBody(canonicalAgentChatBody(&request, true))
 		result.Claude["model"] = config.Model
 		result.Gemini = canonicalAgentGeminiBody(&request)
@@ -95,7 +116,11 @@ func expandCanonicalAgentRequest(source *canonicalAgentRequest, config providerC
 	}
 	switch config.InterfaceType {
 	case string(model.ChannelInterfaceOpenAIResponse):
-		result.Responses = canonicalAgentResponsesBody(&request)
+		responses, err := canonicalAgentResponsesBody(&request)
+		if err != nil {
+			return nil, err
+		}
+		result.Responses = responses
 	case string(model.ChannelInterfaceClaudeAPI):
 		result.Claude = claudeAgentBody(canonicalAgentChatBody(&request, true))
 	default:
@@ -142,6 +167,9 @@ func canonicalAgentChatBody(source *canonicalAgentRequest, claude bool) map[stri
 		if claude && stringField(message, "role") == "system" {
 			converted["content"] = canonicalAgentText(message["content"])
 		}
+		if source.PassReasoning && stringField(message, "role") == "assistant" {
+			attachCanonicalAgentReasoning(converted, message, claude)
+		}
 		if stringField(message, "role") == "tool" {
 			converted["tool_call_id"] = message["tool_call_id"]
 		}
@@ -163,21 +191,58 @@ func canonicalAgentChatBody(source *canonicalAgentRequest, claude bool) map[stri
 	return body
 }
 
-func canonicalAgentResponsesBody(source *canonicalAgentRequest) map[string]interface{} {
+func canonicalAgentResponsesBody(source *canonicalAgentRequest) (map[string]interface{}, error) {
 	messages := make([]interface{}, 0, len(source.Messages))
 	for _, message := range source.Messages {
 		switch {
 		case stringField(message, "type") == "function_call":
-			messages = append(messages, map[string]interface{}{
-				"type": "function_call", "call_id": message["call_id"], "name": message["name"], "arguments": message["arguments"],
-			})
+			callID, err := canonicalAgentFunctionCallID(message, "画布 Agent 工具调用")
+			if err != nil {
+				return nil, err
+			}
+			if callID == "" {
+				return nil, errors.New("画布 Agent 工具调用缺少 call_id")
+			}
+			itemID, err := canonicalAgentFunctionCallItemID(message)
+			if err != nil {
+				return nil, err
+			}
+			item := map[string]interface{}{
+				"type": "function_call", "call_id": callID, "name": message["name"], "arguments": message["arguments"],
+			}
+			if itemID != "" {
+				item["id"] = itemID
+			}
+			messages = append(messages, item)
 		case stringField(message, "role") == "tool":
-			messages = append(messages, map[string]interface{}{"type": "function_call_output", "call_id": message["tool_call_id"], "output": message["content"]})
+			callID, err := canonicalAgentStringAliases(message, "画布 Agent 工具结果 call_id", "tool_call_id", "toolCallId", "call_id")
+			if err != nil {
+				return nil, err
+			}
+			if callID == "" {
+				return nil, errors.New("画布 Agent 工具结果缺少 tool_call_id")
+			}
+			messages = append(messages, map[string]interface{}{"type": "function_call_output", "call_id": callID, "output": message["content"]})
 		default:
 			messages = append(messages, map[string]interface{}{"role": message["role"], "content": canonicalAgentContent(message["content"], "responses")})
 			for _, call := range canonicalAgentToolCalls(message["tool_calls"]) {
 				function, _ := call["function"].(map[string]interface{})
-				messages = append(messages, map[string]interface{}{"type": "function_call", "call_id": call["id"], "name": function["name"], "arguments": function["arguments"]})
+				callID, err := canonicalAgentToolCallID(call, "画布 Agent 工具调用")
+				if err != nil {
+					return nil, err
+				}
+				if callID == "" || stringField(function, "name") == "" {
+					return nil, errors.New("画布 Agent 工具调用缺少标识或名称")
+				}
+				itemID, err := canonicalAgentToolCallItemID(call)
+				if err != nil {
+					return nil, err
+				}
+				item := map[string]interface{}{"type": "function_call", "call_id": callID, "name": function["name"], "arguments": function["arguments"]}
+				if itemID != "" {
+					item["id"] = itemID
+				}
+				messages = append(messages, item)
 			}
 		}
 	}
@@ -192,13 +257,150 @@ func canonicalAgentResponsesBody(source *canonicalAgentRequest) map[string]inter
 	if source.PromptCacheKey != "" {
 		body["prompt_cache_key"] = source.PromptCacheKey
 	}
-	return body
+	return body, nil
+}
+
+func canonicalAgentStringAliases(fields map[string]interface{}, label string, aliases ...string) (string, error) {
+	value := ""
+	firstAlias := ""
+	for _, alias := range aliases {
+		raw, present := fields[alias]
+		if !present || raw == nil {
+			continue
+		}
+		text, ok := raw.(string)
+		if !ok {
+			return "", fmt.Errorf("%s 字段 %q 必须是字符串", label, alias)
+		}
+		text = strings.TrimSpace(text)
+		if text == "" {
+			continue
+		}
+		if value != "" && value != text {
+			return "", fmt.Errorf("%s 的别名 %q 与 %q 冲突", label, firstAlias, alias)
+		}
+		if value == "" {
+			value, firstAlias = text, alias
+		}
+	}
+	return value, nil
+}
+
+func canonicalAgentFunctionCallID(fields map[string]interface{}, label string) (string, error) {
+	return canonicalAgentStringAliases(fields, label+" call_id", "call_id", "toolCallId", "tool_call_id")
+}
+
+func canonicalAgentToolCallID(fields map[string]interface{}, label string) (string, error) {
+	return canonicalAgentStringAliases(fields, label+" call_id", "id", "call_id", "toolCallId", "tool_call_id")
+}
+
+func canonicalAgentFunctionCallItemID(message map[string]interface{}) (string, error) {
+	return canonicalAgentStringAliases(message, "画布 Agent function_call item id", "item_id", "itemId", "id")
+}
+
+func canonicalAgentToolCallItemID(call map[string]interface{}) (string, error) {
+	return canonicalAgentStringAliases(call, "画布 Agent tool call item id", "item_id", "itemId")
+}
+
+func validateCanonicalAgentHistory(source *canonicalAgentRequest, requireResponseItemIDs bool) error {
+	if source == nil {
+		return errors.New("画布 Agent 会话为空")
+	}
+	pending := make(map[string]string)
+	for _, message := range source.Messages {
+		if stringField(message, "type") == "function_call" {
+			callID, err := canonicalAgentFunctionCallID(message, "画布 Agent 工具调用")
+			if err != nil {
+				return err
+			}
+			if callID == "" {
+				return errors.New("画布 Agent 工具调用缺少 call_id")
+			}
+			if _, exists := pending[callID]; exists {
+				return fmt.Errorf("画布 Agent 工具调用 %q 重复或缺少结果", callID)
+			}
+			itemID, err := canonicalAgentFunctionCallItemID(message)
+			if err != nil {
+				return err
+			}
+			pending[callID] = itemID
+			continue
+		}
+
+		role := stringField(message, "role")
+		switch role {
+		case "assistant":
+			calls := canonicalAgentToolCalls(message["tool_calls"])
+			if len(calls) == 0 {
+				if callID := firstPendingCanonicalAgentCall(pending); callID != "" {
+					return fmt.Errorf("画布 Agent 工具调用 %q 缺少结果", callID)
+				}
+				continue
+			}
+			if callID := firstPendingCanonicalAgentCall(pending); callID != "" {
+				return fmt.Errorf("画布 Agent 工具调用 %q 缺少结果", callID)
+			}
+			for _, call := range calls {
+				callID, err := canonicalAgentToolCallID(call, "画布 Agent 工具调用")
+				if err != nil {
+					return err
+				}
+				if callID == "" {
+					return errors.New("画布 Agent 工具调用缺少 call_id")
+				}
+				if _, exists := pending[callID]; exists {
+					return fmt.Errorf("画布 Agent 工具调用 %q 重复或缺少结果", callID)
+				}
+				itemID, err := canonicalAgentToolCallItemID(call)
+				if err != nil {
+					return err
+				}
+				pending[callID] = itemID
+			}
+		case "tool":
+			callID, err := canonicalAgentStringAliases(message, "画布 Agent 工具结果 call_id", "tool_call_id", "toolCallId", "call_id")
+			if err != nil {
+				return err
+			}
+			if callID == "" {
+				return errors.New("画布 Agent 工具结果缺少 tool_call_id")
+			}
+			itemID, exists := pending[callID]
+			if !exists {
+				return fmt.Errorf("画布 Agent 工具结果 %q 没有对应的工具调用", callID)
+			}
+			if requireResponseItemIDs && itemID == "" {
+				return fmt.Errorf("画布 Agent Responses 工具调用 %q 缺少 function_call item id", callID)
+			}
+			delete(pending, callID)
+		case "system", "user":
+			if callID := firstPendingCanonicalAgentCall(pending); callID != "" {
+				return fmt.Errorf("画布 Agent 工具调用 %q 缺少结果", callID)
+			}
+		case "":
+			return errors.New("画布 Agent 会话条目缺少角色")
+		default:
+			return fmt.Errorf("画布 Agent 会话角色无效: %s", role)
+		}
+	}
+	if callID := firstPendingCanonicalAgentCall(pending); callID != "" {
+		return fmt.Errorf("画布 Agent 工具调用 %q 缺少结果", callID)
+	}
+	return nil
+}
+
+func firstPendingCanonicalAgentCall(pending map[string]string) string {
+	for callID := range pending {
+		return callID
+	}
+	return ""
 }
 
 func canonicalAgentGeminiBody(source *canonicalAgentRequest) map[string]interface{} {
 	contents := make([]interface{}, 0, len(source.Messages))
 	var system []string
 	callNames := map[string]string{}
+	previousFunctionCall, previousToolResult := false, false
 	for _, message := range source.Messages {
 		role := "user"
 		var parts interface{}
@@ -230,8 +432,36 @@ func canonicalAgentGeminiBody(source *canonicalAgentRequest) map[string]interfac
 				role = "model"
 			}
 			parts = canonicalAgentContent(message["content"], "gemini")
+			if role == "model" {
+				if calls := canonicalAgentToolCalls(message["tool_calls"]); len(calls) > 0 {
+					modelParts := interfaceSlice(parts)
+					if text, ok := message["content"].(string); ok && text == "" {
+						modelParts = nil
+					}
+					for _, call := range calls {
+						function, _ := call["function"].(map[string]interface{})
+						id, name := stringField(call, "id"), stringField(function, "name")
+						callNames[id] = name
+						part := map[string]interface{}{"functionCall": map[string]interface{}{"id": id, "name": name, "args": canonicalAgentJSONObject(function["arguments"])}}
+						if signature := stringField(call, "thoughtSignature"); signature != "" {
+							part["thoughtSignature"] = signature
+						}
+						modelParts = append(modelParts, part)
+					}
+					parts = modelParts
+				}
+			}
 		}
-		contents = append(contents, map[string]interface{}{"role": role, "parts": parts})
+		functionCall := stringField(message, "type") == "function_call"
+		toolResult := stringField(message, "role") == "tool"
+		// Keep parallel calls and their results in one ordered model/user turn.
+		if len(contents) > 0 && ((functionCall && previousFunctionCall) || (toolResult && previousToolResult)) {
+			previous := contents[len(contents)-1].(map[string]interface{})
+			previous["parts"] = append(interfaceSlice(previous["parts"]), interfaceSlice(parts)...)
+		} else {
+			contents = append(contents, map[string]interface{}{"role": role, "parts": parts})
+		}
+		previousFunctionCall, previousToolResult = functionCall, toolResult
 	}
 	body := map[string]interface{}{"contents": contents}
 	if len(system) > 0 {
@@ -422,4 +652,19 @@ func canonicalAgentText(content interface{}) string {
 		}
 	}
 	return strings.Join(texts, "\n")
+}
+
+func dedupeCanonicalAgentTools(tools []map[string]interface{}) []map[string]interface{} {
+	seen := make(map[string]bool, len(tools))
+	result := make([]map[string]interface{}, 0, len(tools))
+	for _, tool := range tools {
+		function, _ := tool["function"].(map[string]interface{})
+		name := stringField(function, "name")
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		result = append(result, tool)
+	}
+	return result
 }

@@ -8,13 +8,40 @@ import (
 	"sync"
 	"testing"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 )
 
 func agentTestRequest() CloudAgentRequest {
 	req := CloudAgentRequest{CanvasID: "agent-canvas", Prompt: "分析剧情", Model: "text-test", ChannelID: "channel", ChannelModelKey: "text-test", PermissionMode: "read_only", ContextScope: []string{"canvas"}, IdempotencyKey: "agent-test-key"}
 	req.Budget.MaxCredits = 1
 	return req
+}
+
+func TestCloudAgentPiCarrierCheckpointKeepsTaskHistoryAnchor(t *testing.T) {
+	s, db, _, _ := creationTestService(t)
+	s.legacyCloudAgentRootTask = false
+	if err := db.Create(&model.CanvasProject{ID: "agent-canvas", UserID: "user", PayloadJSON: `{"nodes":[]}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := s.CreateCloudAgentRun("user", agentTestRequest(), "")
+	if err != nil {
+		t.Fatalf("new Pi Agent run must checkpoint successfully: %v", err)
+	}
+	execution, err := s.repo.CloudAgent("user", run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := cloudAgentDecode(execution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.ActiveTaskID != "" {
+		t.Fatalf("Pi carrier must not be an active model task: %q", state.ActiveTaskID)
+	}
+	if len(state.TaskIDs) != 1 || state.TaskIDs[0] != run.ID {
+		t.Fatalf("Pi carrier lost its durable task-history anchor: %#v", state.TaskIDs)
+	}
 }
 
 func TestCloudAgentRunSurvivesTaskInputCompaction(t *testing.T) {
@@ -201,6 +228,9 @@ func TestCloudAgentTerminalRunWithOlderCapabilityCanContinueOnCurrentContract(t 
 	if childState.ParentID != parent.ID || len(childState.TextHistory) != 2 || childState.TextHistory[1].Content != "旧合同下的可信回复" {
 		t.Fatalf("historical conversation context was not preserved: %+v", childState)
 	}
+	if childState.ConfirmationRounds != 0 || len(childState.ConfirmationFingerprints) != 0 {
+		t.Fatalf("normal completed parent incorrectly inherited confirmation budget: rounds=%d fingerprints=%v", childState.ConfirmationRounds, childState.ConfirmationFingerprints)
+	}
 	var storedParent model.CloudAgentExecution
 	if err = db.First(&storedParent, "id = ?", parent.ID).Error; err != nil {
 		t.Fatal(err)
@@ -252,7 +282,8 @@ func TestCloudAgentActiveRunWithOlderCapabilityIsTerminatedWithoutResume(t *test
 func TestCloudAgentValidation(t *testing.T) {
 	for _, mutate := range []func(*CloudAgentRequest){
 		func(r *CloudAgentRequest) { r.PermissionMode = "unrestricted" },
-		func(r *CloudAgentRequest) { r.SkillIDs = []string{"skill", "skill"} },
+		func(r *CloudAgentRequest) { r.PinnedSkillIDs = []string{"skill", "skill"} },
+		func(r *CloudAgentRequest) { r.MemoryMode = "always" },
 		func(r *CloudAgentRequest) { r.ContextScope = []string{"resources"} },
 		func(r *CloudAgentRequest) { r.Budget.MaxCredits = 0 },
 		func(r *CloudAgentRequest) { r.Budget.MaxGenerationTasks = 1 },
@@ -263,6 +294,37 @@ func TestCloudAgentValidation(t *testing.T) {
 		if validateCloudAgentRequest(&req) == nil {
 			t.Fatal("unsupported request accepted")
 		}
+	}
+}
+
+func TestCloudAgentValidationNormalizesFocusNodeIDs(t *testing.T) {
+	req := agentTestRequest()
+	req.FocusNodeIDs = []string{" node-1 ", "node-2"}
+	if err := validateCloudAgentRequest(&req); err != nil {
+		t.Fatalf("trimmed focus node IDs should be normalized consistently: %v", err)
+	}
+	if req.FocusNodeIDs[0] != "node-1" {
+		t.Fatalf("focus node ID was validated but not normalized: %#v", req.FocusNodeIDs)
+	}
+
+	req = agentTestRequest()
+	req.FocusNodeOmittedCount = 4
+	if err := validateCloudAgentRequest(&req); err != nil {
+		t.Fatalf("bounded omitted focus count should be accepted: %v", err)
+	}
+	req.FocusNodeOmittedCount = -1
+	if err := validateCloudAgentRequest(&req); err == nil {
+		t.Fatal("negative omitted focus count must be rejected")
+	}
+	req.FocusNodeOmittedCount = 10001
+	if err := validateCloudAgentRequest(&req); err == nil {
+		t.Fatal("unbounded omitted focus count must be rejected")
+	}
+
+	req = agentTestRequest()
+	req.FocusNodeIDs = []string{"node-1", " node-1 "}
+	if err := validateCloudAgentRequest(&req); err == nil {
+		t.Fatal("focus node IDs that normalize to the same node must be rejected")
 	}
 }
 
@@ -314,6 +376,9 @@ func TestCloudAgentAdmissionAndContinuation(t *testing.T) {
 	if err := db.Model(&model.Task{}).Where("id = ?", run.ID).Updates(map[string]any{"status": model.TaskStatusSucceeded, "result_json": `{"text":"可信回复"}`}).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Model(&model.CloudAgentExecution{}).Where("id = ?", run.ID).Update("status", "completed").Error; err != nil {
+		t.Fatal(err)
+	}
 	continued, err := s.CreateCloudAgentRun("user", next, run.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -362,8 +427,12 @@ func TestCloudAgentAdmissionAcceptsTokenPricingWithQuotedChargeLimit(t *testing.
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-
-	run, err := s.CreateCloudAgentRun("user", agentTestRequest(), "")
+	if err := db.Model(&model.CreditAccount{}).Where("user_id = ?", "user").Update("available_microcredits", int64(1_000_000_000)).Error; err != nil {
+		t.Fatal(err)
+	}
+	request := agentTestRequest()
+	request.Budget.MaxCredits = 100_000
+	run, err := s.CreateCloudAgentRun("user", request, "")
 	if err != nil {
 		t.Fatalf("token-priced Agent request was rejected: %v", err)
 	}
@@ -394,6 +463,8 @@ func TestCloudAgentWorkerPersistsRealResponse(t *testing.T) {
 	defer upstream.Close()
 	s, db, _, _ := creationTestService(t)
 	s = New(s.repo, s.dataDir)
+	s.disablePiRuntime = true
+	s.legacyCloudAgentRootTask = true
 	t.Cleanup(func() { _ = s.Close() })
 	if err := db.Model(&model.ModelChannel{}).Where("id = ?", "channel").Updates(map[string]any{"base_url": upstream.URL, "api_key": "test-only"}).Error; err != nil {
 		t.Fatal(err)
@@ -466,7 +537,7 @@ func TestCloudAgentToolLoopPersistsApprovalAndAppliesCanvasWrite(t *testing.T) {
 	}
 	callArguments, err := json.Marshal(map[string]any{
 		"snapshotHash": cloudAgentCanvasHash(doc),
-		"ops":          []map[string]any{{"type": "add_node", "id": "agent-note", "nodeType": "text", "title": "Agent note", "content": "由 Agent 写入", "x": 24, "y": 48}},
+		"ops":          []map[string]any{{"type": "add_node", "id": "agent-note", "nodeType": "text", "title": "Agent note", "content": "由 Agent 写入", "x": json.RawMessage("24.0"), "y": json.RawMessage("48.0")}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -486,7 +557,7 @@ func TestCloudAgentToolLoopPersistsApprovalAndAppliesCanvasWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rootInput canvasGenerationInput
-	if err := json.Unmarshal([]byte(rootTask.InputJSON), &rootInput); err != nil || !rootInput.TextOptions.Thinking {
+	if err := json.Unmarshal([]byte(rootTask.InputJSON), &rootInput); err != nil || rootInput.TextOptions.ThinkingLevel != ThinkingIntentDeep {
 		t.Fatalf("initial task lost thinking option: %v", err)
 	}
 	if err := db.Model(&model.Task{}).Where("id = ?", root.ID).Updates(map[string]any{"status": model.TaskStatusSucceeded, "result_json": string(result), "input_json": publicTaskInputJSON(rootTask.InputJSON)}).Error; err != nil {
@@ -556,7 +627,7 @@ func TestCloudAgentToolLoopPersistsApprovalAndAppliesCanvasWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	var nextInput canvasGenerationInput
-	if err := json.Unmarshal([]byte(nextTask.InputJSON), &nextInput); err != nil || !nextInput.TextOptions.Thinking || nextTask.ID == root.ID {
+	if err := json.Unmarshal([]byte(nextTask.InputJSON), &nextInput); err != nil || nextInput.TextOptions.ThinkingLevel != ThinkingIntentDeep || nextTask.ID == root.ID {
 		t.Fatalf("tool continuation lost thinking option or failed to enqueue: %v", err)
 	}
 }
@@ -564,12 +635,26 @@ func TestCloudAgentToolLoopPersistsApprovalAndAppliesCanvasWrite(t *testing.T) {
 func TestCloudAgentNodeTypesExposeExecutableAllowList(t *testing.T) {
 	result := cloudAgentNodeTypes()
 	nodes, ok := result["nodes"].([]map[string]any)
-	if !ok || len(nodes) != 8 {
+	if !ok || len(nodes) != 9 {
 		t.Fatalf("unexpected node registry: %#v", result)
 	}
+	var character map[string]any
 	for _, node := range nodes {
-		if node["type"] == "panorama" {
-			t.Fatal("UI-only node must not be exposed")
+		switch node["type"] {
+		case "panorama", "markdown", "html", "svg", "chart", "compare":
+			t.Fatalf("retired or UI-only node must not be exposed: %s", node["type"])
+		}
+		if node["type"] == "character" {
+			character = node
+		}
+	}
+	// 角色卡必须被 Agent 发现，但只是 text 节点的变体：不能出现在 add_node 的 nodeType 枚举里。
+	if character == nil || character["creatable"] != false || character["canvasNodeType"] != "text" || character["workflowKind"] != "character" || character["canReference"] != true {
+		t.Fatalf("character capability is not discoverable as a non-creatable variant: %#v", character)
+	}
+	for _, nodeType := range cloudAgentNodeTypeNames() {
+		if nodeType == "character" {
+			t.Fatal("character variant must not be creatable through add_node")
 		}
 	}
 }

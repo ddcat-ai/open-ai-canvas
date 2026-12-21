@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { clampAgentLauncherPosition, moveAgentLauncher, restoreAgentLauncherPosition } from "../src/lib/canvas/agent-launcher-position";
 
@@ -26,6 +27,14 @@ test("launcher stays within all four edges and clamps after a viewport shrink", 
     expect(clampAgentLauncherPosition(start, { width: 90, height: 90 })).toEqual({ right: 7, bottom: 7 });
 });
 
+test("default anchors clear workspace pagination and phone canvas tools while preserving manually positioned launchers", () => {
+    const mobile = { width: 390, height: 844 };
+    expect(restoreAgentLauncherPosition(null, viewport, undefined, false).bottom).toBe(120);
+    expect(restoreAgentLauncherPosition(null, mobile, undefined, false).bottom).toBe(184);
+    expect(restoreAgentLauncherPosition(null, mobile, undefined, true)).toEqual({ right: 20, bottom: 144 });
+    expect(restoreAgentLauncherPosition(JSON.stringify(start), mobile, undefined, false)).toEqual(start);
+});
+
 test("small pointer jitter remains a click, but dragging back to the origin remains a drag", () => {
     const gesture = { start, x: 500, y: 500, dragged: false };
     expect(moveAgentLauncher(gesture, 502, 503, viewport)).toEqual({ dragged: false, position: start });
@@ -36,7 +45,7 @@ test("small pointer jitter remains a click, but dragging back to the origin rema
 // Execute the production hook with a tiny hook scheduler; only React and browser
 // side effects are substituted, not the pointer/click handlers being tested.
 const build = await Bun.build({
-    entrypoints: [new URL("../src/components/canvas/use-agent-launcher-position.ts", import.meta.url).pathname],
+    entrypoints: [fileURLToPath(new URL("../src/components/canvas/use-agent-launcher-position.ts", import.meta.url))],
     target: "browser",
     format: "cjs",
     plugins: [
@@ -52,7 +61,7 @@ const build = await Bun.build({
 expect(build.success).toBe(true);
 const source = await build.outputs[0].text();
 
-function harness() {
+function harness(minRight = 0) {
     const cells = [];
     let cursor = 0;
     let opens = 0;
@@ -86,7 +95,7 @@ function harness() {
     runInNewContext(source, { module, exports: module.exports, hooks, window, localStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) }, console });
     const render = () => {
         cursor = 0;
-        return module.exports.useAgentLauncherPosition(() => opens++);
+        return module.exports.useAgentLauncherPosition(() => opens++, 76, 76, true, minRight);
     };
     let current = render();
     let captured = null;
@@ -109,6 +118,10 @@ function harness() {
             window.innerWidth = width;
             window.innerHeight = height;
             listeners.get("resize")();
+            current = render();
+        },
+        setMinRight(next) {
+            minRight = next;
             current = render();
         },
         get state() {
@@ -178,4 +191,24 @@ test("production handlers support keyboard movement and viewport resizing", () =
     expect(h.state.position).toEqual({ right: 12, bottom: 12 });
     h.fire("onClick", { detail: 0 });
     expect(h.opens).toBe(1);
+});
+
+test("the scrollbar clearance moves only the shown position until the launcher is dragged", () => {
+    const h = harness(44);
+    expect(h.state.position).toEqual({ right: 44, bottom: 20 });
+    h.fire("onPointerDown");
+    h.fire("onPointerUp");
+    h.fire("onClick");
+    expect(h.opens).toBe(1);
+    expect(h.saved).toEqual([]);
+    h.setMinRight(0);
+    expect(h.state.position).toEqual(start);
+    h.setMinRight(44);
+    h.fire("onPointerDown");
+    h.fire("onPointerMove", { clientX: 480 });
+    h.fire("onPointerUp", { clientX: 480 });
+    expect(h.state.position).toEqual({ right: 64, bottom: 20 });
+    expect(h.saved).toEqual([{ right: 64, bottom: 20 }]);
+    h.resize(110, 300);
+    expect(h.state.position).toEqual({ right: 17, bottom: 20 });
 });

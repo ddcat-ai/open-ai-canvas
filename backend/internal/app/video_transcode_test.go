@@ -10,7 +10,7 @@ import (
 
 	"errors"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 )
 
 // stsdBox 构造仅含 first-sample-entry fourcc 的最小 stsd box（置于 moov 切片内）。
@@ -149,7 +149,7 @@ type failingResourceSaver struct {
 	calls     int
 }
 
-func (s *failingResourceSaver) SaveResource(*model.Resource) error {
+func (s *failingResourceSaver) SaveResourcePlayback(*model.Resource) error {
 	s.calls++
 	if s.calls <= s.failTimes {
 		return errors.New("db busy")

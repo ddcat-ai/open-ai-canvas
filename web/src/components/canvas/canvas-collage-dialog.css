@@ -1,0 +1,448 @@
+.canvas-collage-editor {
+    display: flex;
+    max-height: calc(100dvh - 80px);
+    flex-direction: column;
+}
+
+.canvas-collage-body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+}
+
+.canvas-collage-editor button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.canvas-collage-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 286px;
+    gap: 14px;
+    padding: 0 20px 16px;
+}
+
+.canvas-collage-stage {
+    --canvas-collage-stage-inner-height: 396px;
+    --canvas-collage-preview-height: var(--canvas-collage-stage-inner-height);
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    height: calc(var(--canvas-collage-stage-inner-height) + 2px);
+    place-items: center;
+    padding-inline: 18px;
+    background: color-mix(in srgb, var(--fg) 4%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+    border-radius: var(--r-lg);
+}
+
+.canvas-collage-stage[data-long-stitch] {
+    --canvas-collage-preview-height: calc(var(--canvas-collage-stage-inner-height) - 32px);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 8px;
+}
+
+.canvas-collage-preview-action {
+    justify-self: end;
+}
+
+.canvas-collage-stage-status {
+    position: absolute;
+    bottom: 12px;
+    left: 14px;
+    padding: 2px 6px;
+    border-radius: var(--r-sm);
+    color: var(--text-secondary);
+    background: var(--bg);
+    font-size: var(--fs-label);
+    pointer-events: none;
+}
+
+.canvas-collage-stage-viewport {
+    display: grid;
+    width: 100%;
+    min-width: 0;
+    place-items: center;
+}
+
+.canvas-collage-stage-viewport[data-scroll-axis] {
+    display: block;
+    max-height: var(--canvas-collage-preview-height);
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.canvas-collage-stage-viewport[data-scroll-axis="vertical"] .canvas-collage-preview {
+    margin-inline: auto;
+}
+
+.canvas-collage-preview {
+    position: relative;
+    isolation: isolate;
+    box-shadow: var(--shadow-sm);
+}
+
+.canvas-collage-preview[data-transparent],
+.canvas-collage-colors button[data-transparent] {
+    background-image: repeating-conic-gradient(color-mix(in srgb, var(--fg) 14%, var(--bg)) 0 25%, var(--bg) 0 50%);
+    background-size: 16px 16px;
+}
+
+.canvas-collage-colors button[data-transparent] {
+    background-size: 8px 8px;
+}
+
+.canvas-collage-preview canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.canvas-collage-slot-boundary {
+    position: absolute;
+}
+
+.canvas-collage-slot-boundary[data-active] {
+    z-index: 1;
+}
+
+.canvas-collage-slot {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    width: 100%;
+    height: 100%;
+    place-items: center;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    touch-action: none;
+}
+
+.canvas-collage-slot[data-filled="true"] {
+    cursor: grab;
+}
+.canvas-collage-slot[data-filled="true"]:active {
+    cursor: grabbing;
+}
+
+.canvas-collage-slot[aria-pressed="true"] {
+    box-shadow:
+        inset 0 0 0 1px var(--primary-foreground),
+        inset 0 0 0 3px var(--primary);
+}
+
+.canvas-collage-slot-boundary[data-swap-target] .canvas-collage-slot {
+    outline: 2px dashed var(--primary);
+    outline-offset: -4px;
+}
+
+.canvas-collage-slot-handle {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: grid;
+    width: 22px;
+    height: 22px;
+    place-items: center;
+    border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+    border-radius: var(--r-sm);
+    color: var(--fg);
+    background: var(--bg);
+    box-shadow: var(--shadow-sm);
+    cursor: grab;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.canvas-collage-slot-boundary[data-active] .canvas-collage-slot-handle,
+.canvas-collage-slot-boundary:hover .canvas-collage-slot-handle,
+.canvas-collage-slot-boundary:focus-within .canvas-collage-slot-handle {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.canvas-collage-slot-handle[aria-pressed="true"] {
+    box-shadow: 0 0 0 2px var(--primary);
+}
+
+.canvas-collage-slot span {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    color: var(--fg);
+    background: var(--bg);
+    border-radius: var(--r-full);
+    font-size: var(--fs-label);
+    font-weight: 600;
+}
+
+.canvas-collage-properties {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.canvas-collage-property {
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+    border-radius: var(--r-lg);
+}
+
+.canvas-collage-editor h3 {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0 0 6px;
+    font-size: var(--fs-ui);
+    font-weight: 650;
+}
+
+.canvas-collage-editor h3 span {
+    color: var(--text-secondary);
+    font-size: var(--fs-label);
+    font-weight: 500;
+}
+
+.canvas-collage-gesture {
+    margin: 0 0 8px;
+    color: var(--text-secondary);
+    font-size: var(--fs-label);
+}
+
+.canvas-collage-control {
+    margin-top: 6px;
+}
+
+.canvas-collage-control > div:first-child {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: var(--fs-label);
+}
+
+.canvas-collage-control output {
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+.canvas-collage-control .ant-slider {
+    margin: 3px 6px 1px;
+}
+
+.canvas-collage-colors {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 9px;
+    font-size: var(--fs-label);
+}
+
+.canvas-collage-colors button {
+    width: 18px;
+    height: 18px;
+    border: 1px solid color-mix(in srgb, var(--fg) 24%, transparent);
+    border-radius: var(--r-full);
+}
+
+.canvas-collage-colors button[aria-pressed="true"] {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.canvas-collage-library {
+    padding: 12px 20px;
+    border-top: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.canvas-collage-edit-modes {
+    display: flex;
+    min-height: 32px;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 6px;
+}
+
+.canvas-collage-edit-modes > button {
+    min-height: 30px;
+    padding: 2px 2px 3px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--text-secondary);
+    background: transparent;
+    font-size: var(--fs-ui);
+    font-weight: 600;
+}
+
+.canvas-collage-edit-modes > button:hover,
+.canvas-collage-edit-modes > button[aria-pressed="true"] {
+    color: var(--fg);
+}
+
+.canvas-collage-edit-modes > button[aria-pressed="true"] {
+    border-bottom-color: var(--primary);
+}
+
+.canvas-collage-custom-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin: 5px 0 10px;
+    font-size: var(--fs-label);
+}
+
+.canvas-collage-custom-grid label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.canvas-collage-templates,
+.canvas-collage-source-strip {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding: 3px 2px 5px;
+}
+
+.canvas-collage-templates {
+    scrollbar-width: none;
+}
+
+.canvas-collage-templates::-webkit-scrollbar {
+    display: none;
+}
+
+.canvas-collage-templates > button,
+.canvas-collage-source-strip > button {
+    flex-shrink: 0;
+    border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+    border-radius: var(--r-md);
+    color: var(--fg);
+    background: color-mix(in srgb, var(--fg) 4%, var(--bg));
+}
+
+.canvas-collage-templates > button[aria-pressed="true"],
+.canvas-collage-source-strip > button[aria-pressed="true"] {
+    border-color: var(--primary);
+}
+
+.canvas-collage-templates > button {
+    display: grid;
+    min-width: 83px;
+    gap: 4px;
+    justify-items: center;
+    padding: 6px 7px;
+    font-size: var(--fs-label);
+}
+
+.canvas-collage-template-preview {
+    position: relative;
+    width: 60px;
+    height: 32px;
+}
+
+.canvas-collage-aspect-preview {
+    display: grid;
+    place-items: center;
+    color: var(--text-secondary);
+}
+
+.canvas-collage-templates > button[aria-pressed="true"] .canvas-collage-aspect-preview {
+    color: var(--fg);
+}
+
+.canvas-collage-aspect-outline {
+    box-sizing: border-box;
+    border: 1.5px solid currentColor;
+    border-radius: var(--r-xs);
+}
+
+.canvas-collage-template-preview i {
+    position: absolute;
+    background: color-mix(in srgb, var(--fg) 20%, var(--bg));
+    border-radius: var(--r-xs);
+}
+
+.canvas-collage-templates > button[aria-pressed="true"] i {
+    background: color-mix(in srgb, var(--primary) 42%, var(--bg));
+}
+
+.canvas-collage-source-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.canvas-collage-source-head h3 {
+    margin: 0;
+}
+.canvas-collage-source-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.canvas-collage-source-strip > button {
+    display: grid;
+    width: 47px;
+    height: 47px;
+    overflow: hidden;
+    place-items: center;
+}
+
+.canvas-collage-source-strip img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.canvas-collage-library p,
+.canvas-collage-notice {
+    margin: 5px 0 0;
+    color: var(--text-secondary);
+    font-size: var(--fs-label);
+}
+
+.canvas-collage-footer {
+    display: flex;
+    min-height: 56px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 20px;
+    border-top: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.canvas-collage-footer-status {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--text-secondary);
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
+}
+
+.canvas-collage-error {
+    color: var(--status-error);
+}
+
+@media (max-width: 760px) {
+    .canvas-collage-main {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .canvas-collage-stage {
+        --canvas-collage-stage-inner-height: 360px;
+        height: auto;
+        min-height: 220px;
+        padding: 12px;
+    }
+}

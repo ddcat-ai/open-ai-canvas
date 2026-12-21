@@ -3,17 +3,18 @@ package repository
 import (
 	"strings"
 
-	"infinite-canvas/backend/internal/model"
+	"gorm.io/gorm"
+	"yingce/backend/internal/model"
 )
 
 type AdminResourceFilter struct {
-	Kind     string
-	Status   string
-	Provider string
-	UserID   string
-	Keyword  string
-	Limit    int
-	Offset   int
+	Kind      string
+	Status    string
+	Provider  string
+	UserQuery string
+	Keyword   string
+	Limit     int
+	Offset    int
 }
 
 type ResourceKindStat struct {
@@ -52,8 +53,14 @@ func (r *Repository) AdminResources(filter AdminResourceFilter) ([]model.Resourc
 	if filter.Provider != "" {
 		query = query.Where(resourceProviderExpression()+" = ?", filter.Provider)
 	}
-	if filter.UserID != "" {
-		query = query.Where("user_id = ?", filter.UserID)
+	if filter.UserQuery != "" {
+		pattern := "%" + strings.ToLower(filter.UserQuery) + "%"
+		matchingUsers := r.db.Model(&model.User{}).Select("id").Where(
+			"lower(id) LIKE ? OR lower(username) LIKE ? OR lower(display_name) LIKE ? OR lower(email) LIKE ?",
+			pattern, pattern, pattern, pattern,
+		)
+		// 保留对已删除用户资源的 ID 搜索，同时支持按现存用户的账号信息筛选。
+		query = query.Where("(lower(user_id) LIKE ? OR user_id IN (?))", pattern, matchingUsers)
 	}
 	if filter.Keyword != "" {
 		pattern := "%" + strings.ToLower(filter.Keyword) + "%"
@@ -108,7 +115,7 @@ func (r *Repository) ResourceStorageSummary() (ResourceStorageSummary, error) {
 }
 
 func (r *Repository) resourcePhysicalBytes(where string, args ...any) (int64, error) {
-	query := r.db.Model(&model.Resource{}).
+	query := r.resourcePhysicalRows().
 		Select("MAX(size) AS size").
 		Where("status = ?", model.ResourceStatusReady)
 	if where != "" {
@@ -166,7 +173,7 @@ func (r *Repository) ResourceProviderStats() ([]ResourceProviderStat, error) {
 }
 
 func (r *Repository) resourcePhysicalStats(dimensionExpression string) (map[string]int64, error) {
-	query := r.db.Model(&model.Resource{}).
+	query := r.resourcePhysicalRows().
 		Select(dimensionExpression+" AS dimension, MAX(size) AS size").
 		Where("status = ?", model.ResourceStatusReady).
 		Group(dimensionExpression + ", " + resourceProviderExpression() + ", endpoint, bucket, object_key")
@@ -185,6 +192,53 @@ func (r *Repository) resourcePhysicalStats(dimensionExpression string) (map[stri
 	return result, err
 }
 
+// 物理统计包含仅由导出包保留、或等待回收的托管对象，再按真实位置去重。
+func (r *Repository) resourcePhysicalRows() *gorm.DB {
+	if !r.db.Migrator().HasTable(&model.ResourceObject{}) {
+		return r.db.Model(&model.Resource{})
+	}
+	columns := "provider, endpoint, bucket, object_key, kind, size, status"
+	resources := r.db.Model(&model.Resource{}).Select(columns)
+	objects := r.db.Model(&model.ResourceObject{}).Select("provider, endpoint, bucket, object_key, kind, size, 'ready' AS status").Where("status <> ?", "deleted")
+	return r.db.Table("(? UNION ALL ?) AS stored_files", resources, objects)
+}
+
 func resourceProviderExpression() string {
 	return "COALESCE(NULLIF(provider, ''), 'local')"
+}
+
+// UserCreditTotals 汇总一页用户的累计充值到账积分与累计结算消耗，供管理端用户列表展示。
+type UserCreditTotal struct {
+	RechargedMicrocredits int64
+	ConsumedMicrocredits  int64
+}
+
+func (r *Repository) UserCreditTotals(ids []string) (map[string]UserCreditTotal, error) {
+	result := make(map[string]UserCreditTotal, len(ids))
+	if len(ids) == 0 {
+		return result, nil
+	}
+	type row struct {
+		UserID string
+		Total  int64
+	}
+	var recharged []row
+	if err := r.db.Model(&model.PaymentOrder{}).Select("user_id, COALESCE(SUM(credits_microcredits), 0) AS total").Where("user_id IN ? AND status = ? AND product_kind <> ?", ids, model.PaymentOrderCredited, model.TopupProductKindMembership).Group("user_id").Scan(&recharged).Error; err != nil {
+		return nil, err
+	}
+	var consumed []row
+	if err := r.db.Model(&model.BillingOrder{}).Select("user_id, COALESCE(SUM(actual_amount_microcredits), 0) AS total").Where("user_id IN ? AND status = ?", ids, model.BillingStatusSettled).Group("user_id").Scan(&consumed).Error; err != nil {
+		return nil, err
+	}
+	for _, item := range recharged {
+		total := result[item.UserID]
+		total.RechargedMicrocredits = item.Total
+		result[item.UserID] = total
+	}
+	for _, item := range consumed {
+		total := result[item.UserID]
+		total.ConsumedMicrocredits = item.Total
+		result[item.UserID] = total
+	}
+	return result, nil
 }
