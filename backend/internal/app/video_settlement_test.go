@@ -206,6 +206,40 @@ func videoUsagePollFixture(t *testing.T) (*Service, model.BillingOrder, model.Ap
 	return s, order, root
 }
 
+func TestVideoUsagePollingExistingRoot(t *testing.T) {
+	for _, tc := range []struct {
+		previous, source string
+		input, output    int64
+	}{
+		{"processing", "video_formula", 50, 50},
+		{"queued", "video_formula", 50, 50},
+		{"succeeded", "provider", 10, 30},
+	} {
+		t.Run(tc.previous, func(t *testing.T) {
+			s, order, root := videoUsagePollFixture(t)
+			root.ProviderStatus, root.UsageAvailable, root.VideoTokenKind = tc.previous, true, model.VideoTokensDetail
+			root.InputTokens, root.OutputTokens = 10, 30
+			if err := s.repo.Save(&root); err != nil {
+				t.Fatal(err)
+			}
+			poll := model.ApiCallLog{TaskID: root.TaskID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded, ProviderStatus: "succeeded"}
+			if merged, err := s.mergeAsyncMediaAPICallLog(poll); !merged || err != nil {
+				t.Fatalf("merged=%v err=%v", merged, err)
+			}
+			if err := s.SettleBilling(order.ID, "provider"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.repo.BillingOrder(order.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.UsageSource != tc.source || got.CostVideoUsageSource != tc.source || got.InputTokens != tc.input || got.OutputTokens != tc.output || got.CostVideoInputTokens != tc.input || got.CostVideoOutputTokens != tc.output {
+				t.Fatalf("sale %s %d/%d cost %s %d/%d", got.UsageSource, got.InputTokens, got.OutputTokens, got.CostVideoUsageSource, got.CostVideoInputTokens, got.CostVideoOutputTokens)
+			}
+		})
+	}
+}
+
 func TestVideoUsagePollingSettlement(t *testing.T) {
 	for _, tc := range []struct {
 		name, final, source string

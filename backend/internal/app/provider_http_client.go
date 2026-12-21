@@ -503,8 +503,7 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 		}
 		// 插件可能从批量结果中选出本次任务。临时用量一旦并入根日志，后续无用量的成功回执无法覆盖它。
 		if callLog.Capability == "video" && !finalVideoUsage {
-			callLog.UsageAvailable, callLog.VideoTokenKind = false, ""
-			callLog.InputTokens, callLog.OutputTokens = 0, 0
+			clearVideoTokenUsage(&callLog)
 		}
 	}
 	callLog.Error = withUserVisibleLogError(requestErr, callLog.Error)

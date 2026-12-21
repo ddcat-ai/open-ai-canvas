@@ -197,6 +197,11 @@ func applyTextTokenUsage(log *model.ApiCallLog, usage map[string]any) {
 	}
 }
 
+func clearVideoTokenUsage(log *model.ApiCallLog) {
+	log.UsageAvailable, log.VideoTokenKind = false, ""
+	log.InputTokens, log.OutputTokens, log.CachedTokens, log.CacheWriteTokens = 0, 0, 0, 0
+}
+
 func videoUsageFinal(payload map[string]any, arkProtocol bool) bool {
 	// 普通 HTTP 回执也可能把任务状态放在 task 或 output 内。同步结果允许无状态。
 	task, _ := payload["task"].(map[string]any)

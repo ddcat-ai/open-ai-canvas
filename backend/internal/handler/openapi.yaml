@@ -7298,7 +7298,7 @@ components:
           description: 按秒计费时计入数量的参考视频秒数（向上取整）；Token 计费为 0
         estimated:
           type: boolean
-          description: 参考视频时长未知，按 15 秒上限预估
+          description: 部分或全部参考视频时长未知，按已知合计与 15 秒中的较大值预估
     VideoTokenEstimate:
       type: object
       description: 仅视频 Token 报价返回；将火山公式用量和平台预留余量分开披露

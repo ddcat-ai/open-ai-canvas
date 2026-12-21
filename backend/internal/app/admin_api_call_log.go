@@ -99,6 +99,12 @@ func (s *Service) mergeAsyncMediaAPICallLog(log model.ApiCallLog) (bool, error) 
 		return false, err
 	}
 	root.PollCount++
+	// 升级前的轮询可能已写入临时用量。覆盖状态前清除它，保留已成功回执的用量。
+	if root.Capability == "video" && root.UsageAvailable {
+		if previous := protocol.NormalizeStatus(root.ProviderStatus); previous != "" && previous != protocol.StatusSucceeded {
+			clearVideoTokenUsage(root)
+		}
+	}
 	if log.ProviderStatus != "" {
 		root.ProviderStatus = log.ProviderStatus
 	}
