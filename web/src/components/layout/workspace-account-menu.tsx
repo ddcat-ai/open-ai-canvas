@@ -73,7 +73,7 @@ export function WorkspaceAccountMenu({ showSpaceCredits = false }: { showSpaceCr
             >
                 <button type="button" className="app-workspace-topbar-icon-button app-workspace-account-trigger" aria-label={t("shell.accountMenu")} title={user.displayName || user.username}>
                     <UserGroupAvatarRing>
-                        <UserAvatar user={user} className="size-6" />
+                        <UserAvatar user={user} className="size-6 [&>img]:rounded-full" />
                     </UserGroupAvatarRing>
                 </button>
             </Popover>

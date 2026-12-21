@@ -94,9 +94,6 @@
 :root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-account-trigger:hover {
     background: color-mix(in srgb, var(--user-ink) 7%, transparent) !important;
 }
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-account-trigger :is(span, img) {
-    border-radius: 999px !important;
-}
 :root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-sidebar {
     border-right: 0 !important;
     background: color-mix(in srgb, var(--user-page-bg) 82%, transparent) !important;
