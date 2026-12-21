@@ -24,6 +24,7 @@ import { registerUploadPreview, releaseUploadPreview } from "@/services/canvas-u
 import { acquireCachedResourceObjectUrl } from "@/services/resource-blob-cache";
 import { getProjectUnit } from "@/services/api/projects";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
+import { getLocalMediaBlob, isLocalStorageKey } from "@/services/user-data-sync-media";
 import { useAssetStore, type ImageAsset } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasNodeData, type ContextMenuState, type Position } from "@/types/canvas";
 import type { CanvasUploadStatus } from "./canvas-project-feedback";
@@ -91,6 +92,22 @@ async function warmUploadedImage(storageKey?: string) {
         window.clearTimeout(timer);
         lease.release();
     }
+}
+
+// 用户用新文件修复缺失节点时，不能把失效的本机引用再写进版本历史。原节点仍可通过撤销恢复。
+async function availableReplacementHistory(node: CanvasNodeData) {
+    const metadata = node.metadata;
+    if (!metadata?.mediaVersions?.length) return node;
+    const versions = metadata.mediaVersions;
+    const missing = new Set<string>();
+    for (const version of versions) {
+        const { storageKey, content } = version.media;
+        if (version.id === metadata.currentMediaVersionId || !storageKey || !isLocalStorageKey(storageKey)) continue;
+        if (content && !content.startsWith("blob:")) continue;
+        if (!(await getLocalMediaBlob(storageKey))) missing.add(version.id);
+    }
+    if (!missing.size) return node;
+    return { ...node, metadata: { ...metadata, mediaVersions: versions.filter((version) => !missing.has(version.id)) } };
 }
 
 export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedNodeIdsRef, getCanvasCenter, screenToCanvas, setNodes, setSelectedNodeIds, setSelectedConnectionId, setContextMenu, setDialogNodeId }: UseCanvasUploadOptions) {
@@ -277,8 +294,10 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                             : {}),
                     },
                 };
-                // 替换文件保留旧媒体为历史版本，可在版本面板切回。
-                const node = replaceId ? recordReplacedMediaVersion(original, uploadedNode, "upload") : uploadedNode;
+                const recorded = replaceId ? recordReplacedMediaVersion(original, uploadedNode, "upload") : uploadedNode;
+                const node = replaceId ? await availableReplacementHistory(recorded) : recorded;
+                if (!isCurrent()) return null;
+                if (node !== recorded) message.warning(translate("canvasPage.upload.missingLocalVersion"));
                 setNodes((current) => current.map((item) => (item.id === id ? { ...item, title: node.title, type: node.type, metadata: node.metadata } : item)));
                 if (domainProjectId) progress.update(translate("canvasPage.upload.writingProjectAssets"), 4);
                 const persisted = await persistMediaNode(node, { refreshProject: !batch });

@@ -66,8 +66,9 @@ function uploaded(name: string) {
 }
 mock.module("antd", () => ({ ...antd, App: { ...antd.App, useApp: () => ({ message: { info: silent, error: silent, warning: silent, success: silent } }) } }));
 mock.module("@/components/canvas/canvas-asset-tray", () => ({ CANVAS_IMAGE_ASSET_DND_TYPE: "canvas-asset" }));
-mock.module("@/services/image-storage", () => ({ ...imageStorage, uploadImage: upload }));
-mock.module("@/services/file-storage", () => ({ ...fileStorage, uploadMediaFile: upload }));
+const readLocalBlob = async (key: string) => (key.endsWith(":lost") ? null : new Blob(["saved"]));
+mock.module("@/services/image-storage", () => ({ ...imageStorage, uploadImage: upload, getImageBlob: readLocalBlob }));
+mock.module("@/services/file-storage", () => ({ ...fileStorage, uploadMediaFile: upload, getMediaBlob: readLocalBlob }));
 mock.module("@/services/api/resources", () => ({
     ...resources,
     uploadResourceFile: async (file: File) => {
@@ -272,6 +273,39 @@ test("account switching prevents a pending upload from publishing into another s
     pending.get("scope.md")!.resolve(uploaded("scope.md"));
     expect(await task).toBeNull();
     expect(persisted).toEqual([]);
+});
+
+test("替换丢失的本机媒体时保留云端和仍可读取的历史，失效文件不再阻止新版本保存", async () => {
+    for (const type of [CanvasNodeType.Image, CanvasNodeType.Video]) {
+        const file = type === CanvasNodeType.Image ? new File(["new"], "new.png", { type: "image/png" }) : new File(["new"], "new.mp4", { type: "video/mp4" });
+        const versions = ["resource:cloud", type + ":saved"].map((storageKey, i) => ({
+            id: "v" + i,
+            number: i + 1,
+            createdAt: "2026-01-01",
+            source: "upload" as const,
+            media: { storageKey },
+        }));
+        const original: CanvasNodeData = {
+            id: "original",
+            type,
+            title: "缺失文件",
+            position: { x: 0, y: 0 },
+            width: 320,
+            height: 180,
+            metadata: { storageKey: type + ":lost", assetId: "missing", mediaVersions: versions },
+        };
+        nodesRef.current = [original];
+        await act(async () => {
+            expect(await api.replaceNodeMedia(original.id, file)).toBe(true);
+        });
+        const node = nodesRef.current[0]!;
+        const history = node.metadata!.mediaVersions!;
+        expect(history.slice(0, 2)).toEqual(versions);
+        expect(history.map((item) => item.media.storageKey)).toEqual(["resource:cloud", type + ":saved", "resource:" + file.name]);
+        expect(node.metadata!.currentMediaVersionId).toBe(history.at(-1)!.id);
+        expect(persisted.at(-1)!.metadata!.mediaVersions).toEqual(history);
+        expect(original.metadata!.storageKey).toBe(type + ":lost");
+    }
 });
 
 test("failed replacement restores old media; successful replacement takes the new filename", async () => {

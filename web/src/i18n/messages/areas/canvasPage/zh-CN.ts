@@ -279,6 +279,8 @@ export const zhCN = {
         syncing: "正在同步画布",
         synced: "已同步",
         notSynced: "尚未同步",
+        unsaved: "有修改未保存",
+        delayed: "同步耗时较长，仍在等待保存确认，请勿清理本地数据",
     },
     selectionToolbar: {
         ariaLabel: "多选节点布局工具",
@@ -509,6 +511,7 @@ export const zhCN = {
         sameTypeRequired: "请选择与当前节点相同类型的媒体文件",
         assetMissing: "素材不存在",
         mediaReplaced: "媒体已替换，可撤销恢复",
+        missingLocalVersion: "本机已找不到部分旧文件，版本历史只保留了可用的文件。",
         assetsInserted: "已插入 {{count}} 项素材",
         assetsInsertFailed: "素材插入失败",
         projectAssetsInserted: "已引入 {{count}} 项项目资产",

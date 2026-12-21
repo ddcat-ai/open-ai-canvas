@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import localforage from "localforage";
 
 import { apiClient } from "@/services/api/request";
+import * as files from "@/services/file-storage";
 import { materializeGenerationTaskAssets } from "@/services/project-asset-sync";
 import { initializeRemoteUserDataSession, resetRemoteUserDataSync } from "@/services/user-data-sync";
 import { createProviderNeutralGenerationTaskEffectStore } from "@/services/provider-neutral-generation-effects";
@@ -95,6 +96,30 @@ afterEach(async () => {
 });
 
 describe("已完成生成资产恢复", () => {
+    for (const [status, type, body, message] of [
+        [404, "video/mp4", "missing", "生成媒体下载失败"],
+        [200, "text/html", "<html></html>", "生成媒体返回的内容无效"],
+        [200, "application/json", "{}", "生成媒体返回的内容无效"],
+        [200, "video/mp4", "", "生成媒体返回的内容无效"],
+    ] as const) {
+        test(`视频下载返回 ${status} ${type} 异常内容时不登记素材`, async () => {
+            const failed = { ...task, id: "invalid-clip", resultJson: JSON.stringify({ video: { dataUrl: "/missing.mp4" } }) };
+            const read = spyOn(files, "getMediaBlob").mockResolvedValue(new Blob(["<html>"], { type: "text/html" }));
+            const write = spyOn(files, "setMediaBlob").mockRejectedValue(new Error("不能缓存无效媒体"));
+            const download = spyOn(globalThis, "fetch").mockResolvedValue(new Response(body, { status, headers: { "Content-Type": type } }));
+            try {
+                await expect(materializeGenerationTaskAssets(failed)).rejects.toThrow(message);
+                expect(download).toHaveBeenCalledTimes(1);
+                expect(write).not.toHaveBeenCalled();
+                expect(useAssetStore.getState().assets).toEqual([]);
+            } finally {
+                download.mockRestore();
+                read.mockRestore();
+                write.mockRestore();
+            }
+        });
+    }
+
     test("完成effect中的资产ID尚未加载时，定点查询并用于真实画布结果投影", async () => {
         const requests: string[] = [];
         apiClient.defaults.adapter = async (config) => {

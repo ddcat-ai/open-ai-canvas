@@ -280,6 +280,8 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         syncing: "캔버스 동기화 중",
         synced: "동기화됨",
         notSynced: "아직 동기화되지 않음",
+        unsaved: "저장되지 않음",
+        delayed: "저장 확인이 지연되고 있습니다. 로컬 데이터를 지우지 마세요.",
     },
     selectionToolbar: {
         ariaLabel: "다중 선택 노드 배치 도구",
@@ -510,6 +512,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         sameTypeRequired: "현재 노드와 같은 유형의 미디어 파일을 선택하세요",
         assetMissing: "에셋이 없습니다",
         mediaReplaced: "미디어를 교체했습니다. 실행 취소할 수 있습니다",
+        missingLocalVersion: "이 기기에서 일부 이전 파일을 찾을 수 없어 버전 기록에 보관하지 못했습니다.",
         assetsInserted: "에셋 {{count}}개를 삽입했습니다",
         assetsInsertFailed: "에셋 삽입 실패",
         projectAssetsInserted: "프로젝트 에셋 {{count}}개를 가져왔습니다",

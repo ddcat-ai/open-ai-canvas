@@ -89,8 +89,8 @@ describe("Agent submission sync preflight contract", () => {
 
     it("syncs project assets without syncing any canvas", () => {
         const source = readFileSync(resolve(import.meta.dir, "../src/services/project-asset-sync.ts"), "utf8");
-        expect(source).toContain("await saveRemoteUserDataNow([]);");
-        expect(source).not.toContain("await saveRemoteUserDataNow();");
+        expect(source).toContain("await saveRemoteAssetsNow(asset.id);");
+        expect(source).not.toContain("saveRemoteUserDataNow(");
     });
 });
 
