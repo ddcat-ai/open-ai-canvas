@@ -198,11 +198,17 @@ func applyTextTokenUsage(log *model.ApiCallLog, usage map[string]any) {
 }
 
 func videoUsageFinal(payload map[string]any, arkProtocol bool) bool {
-	if status, exists := payload["status"]; exists {
-		text, ok := status.(string)
-		status := strings.ToLower(strings.TrimSpace(text))
-		if !ok || (status != "succeeded" && (arkProtocol || (status != "completed" && status != "success"))) {
-			return false
+	// 普通 HTTP 回执也可能把任务状态放在 task 或 output 内。同步结果允许无状态。
+	task, _ := payload["task"].(map[string]any)
+	output, _ := payload["output"].(map[string]any)
+	for _, fields := range []map[string]any{payload, task, output} {
+		for _, key := range []string{"status", "state", "task_status"} {
+			if raw, exists := fields[key]; exists {
+				status, _ := raw.(string)
+				if protocol.NormalizeStatus(status) != protocol.StatusSucceeded || (arkProtocol && !strings.EqualFold(strings.TrimSpace(status), "succeeded")) {
+					return false
+				}
+			}
 		}
 	}
 	return true

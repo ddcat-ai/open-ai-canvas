@@ -125,9 +125,7 @@ func videoReferenceMillis(raw any) (int64, bool, error) {
 		total += duration
 	}
 	if unknown {
-		// The catalog quote has only reference counts; reserve the documented
-		// maximum and disclose it instead of pretending the references cost zero.
-		return max(total, 15_000), true, nil
+		return max(total, referenceVideoQuoteFallbackMillis), true, nil
 	}
 	return total, false, nil
 }

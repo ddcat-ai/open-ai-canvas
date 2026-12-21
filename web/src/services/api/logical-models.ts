@@ -27,7 +27,7 @@ export type ModelRequestIntent = {
     operation?: string;
     inputs?: Record<string, number>;
     options?: Record<string, unknown>;
-    /** 仅报价：按顺序给出参考视频时长（毫秒），长度必须等于 inputs.video；真实任务由后端实测。 */
+    /** 仅用于报价。按顺序给出参考视频时长（毫秒），0 表示未知，长度必须等于 inputs.video。 */
     referenceVideoDurationsMs?: number[];
 };
 

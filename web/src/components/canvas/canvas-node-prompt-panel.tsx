@@ -284,7 +284,7 @@ export function CanvasNodePromptPanel({
     // 服务端按单任务报价，图片按每单 1 张询价，显示时再乘实际单数。
     const quoteRequirements: ModelRequirements = mode === "image" ? { ...resolvedRequirements, options: { ...resolvedRequirements.options, count: 1 } } : resolvedRequirements;
     const quoteRequest = modelQuoteRequest(config, config.model, mode, quoteRequirements);
-    const routeQuote = useCurrentModelQuote(quoteRequest, creditsEnabled);
+    const routeQuote = useCurrentModelQuote(quoteRequest, creditsEnabled, priceChannel.modelCosts);
     const credits = routeQuote ? batchQuoteTotal(routeQuote.amountMicrocredits, mode === "image" ? generationCount : 1) : configuredCredits;
     const activeReferenceCount = activeReferences.length;
     const canPickReferences = Boolean(onAddReference && !node.metadata?.locked);

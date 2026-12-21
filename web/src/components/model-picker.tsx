@@ -113,9 +113,9 @@ export function ModelPicker({
     const current = options.includes(resolvedCurrent) ? resolvedCurrent : "";
     const currentPrice = modelMenuPrice(config, current, capability, false, requirements);
     const quoteRequest = useMemo(() => modelQuoteRequest(config, current, capability, requirements), [capability, config, current, requirements]);
-    const routeQuote = useCurrentModelQuote(quoteRequest, Boolean(userId && showSelectedPrice && creditsEnabled));
-    const creationVariant = variant === "creation";
     const currentChannel = current ? resolveModelChannel(config, current) : undefined;
+    const routeQuote = useCurrentModelQuote(quoteRequest, Boolean(userId && showSelectedPrice && creditsEnabled), currentChannel?.modelCosts);
+    const creationVariant = variant === "creation";
     const isCurrentCustomChannel = Boolean(current && currentChannel && currentChannel.scope !== "system");
     const selectedVideoDraft = Boolean(videoDraftMode && current && videoDraftCapabilityFor(config, current));
     const currentLabelParts = adaptiveTrigger && current ? triggerLabelParts(config, current, creationVariant, showConfiguredModelName) : null;

@@ -480,6 +480,10 @@ func videoSettlementDuration(tx *gorm.DB, order model.BillingOrder, measuredMs *
 	if order.Capability != "video" || order.TaskID == "" {
 		return nil, 0, nil
 	}
+	// 拆价前的按秒订单已按同一单价保存输入和输出合计，单独回写输出秒数会抹掉参考成本。
+	if order.BillingMode == "per_second" && order.ReferenceVideoBilled && order.VideoInputSeconds == 0 {
+		return nil, 0, nil
+	}
 	chargeByDuration := order.BillingMode == "per_second" && order.VideoInputSeconds > 0
 	costByDuration := order.CostPricing.Configured && order.CostBillingMode == "per_second" && (order.ReferenceVideoCount > 0 || order.CostVideoInputSeconds > 0)
 	if !chargeByDuration && !costByDuration {

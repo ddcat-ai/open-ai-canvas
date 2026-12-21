@@ -22,6 +22,7 @@ import (
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
+	"yingce/backend/internal/protocol"
 )
 
 func postGeminiJSON(ctx context.Context, config providerConfig, path string, body interface{}, target interface{}) error {
@@ -487,16 +488,23 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 	}
 	metadata.Service.EnrichAPICallLog(&callLog, responseBody)
 	if metadata.ProtocolReceipt != nil && (requestKind == "create" || requestKind == "poll") {
+		finalVideoUsage := false
 		if requestKind == "create" {
 			callLog.ProviderRequestID = ""
 		}
 		if requestErr == nil && statusCode >= 200 && statusCode < 300 {
 			if receipt, err := metadata.ProtocolReceipt.decode(responseBody); err == nil {
+				finalVideoUsage = receipt.Status == protocol.StatusSucceeded && callLog.Status == model.ApiCallStatusSucceeded
 				callLog.ProviderStatus = firstNonEmpty(callLog.ProviderStatus, string(receipt.Status))
 				if requestKind == "create" {
 					callLog.ProviderRequestID = receipt.TaskID
 				}
 			}
+		}
+		// 插件可能从批量结果中选出本次任务。临时用量一旦并入根日志，后续无用量的成功回执无法覆盖它。
+		if callLog.Capability == "video" && !finalVideoUsage {
+			callLog.UsageAvailable, callLog.VideoTokenKind = false, ""
+			callLog.InputTokens, callLog.OutputTokens = 0, 0
 		}
 	}
 	callLog.Error = withUserVisibleLogError(requestErr, callLog.Error)

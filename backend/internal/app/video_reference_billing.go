@@ -11,8 +11,7 @@ import (
 	"yingce/backend/internal/model"
 )
 
-// referenceVideoQuoteFallbackMillis 是报价阶段不知道参考视频时长时的预估总时长，与视频 Token
-// 估算的上限口径一致。真实任务按秒计费时不使用它，必须由后端实测。
+// 存在未知时长时，按秒和 Token 报价都至少使用 15 秒，已知合计更长时用已知值。
 const referenceVideoQuoteFallbackMillis int64 = 15_000
 
 // 直连代理只等到创建响应，不能把异步受理当作最终 Token 回执。
@@ -87,7 +86,7 @@ func referenceVideoUsageFromInput(input map[string]any) referenceVideoUsage {
 }
 
 // perSecondMillis 返回按秒计费计入的参考视频总毫秒数。真实任务只接受后端实测结果；
-// 报价使用记录时长，未知时按上限预估并标记 estimated。
+// 报价使用记录时长，部分未知时保留已知合计并标记 estimated。
 func (u referenceVideoUsage) perSecondMillis() (int64, bool, error) {
 	if u.Count == 0 {
 		return 0, false, nil

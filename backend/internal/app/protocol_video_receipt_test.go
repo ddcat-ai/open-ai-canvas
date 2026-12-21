@@ -38,7 +38,7 @@ func TestKlingDetachedPollingKeepsCreationReceipt(t *testing.T) {
 		case req.Method == "GET" && req.URL.Path == "/tasks" && req.URL.Query().Get("task_ids") == id:
 			gets++
 			if gets == 1 {
-				_, _ = w.Write([]byte(`{"code":0,"request_id":"trace-poll-a","data":[{"id":"other","status":"failed"},{"id":"upstream-generation","status":"processing"}]}`))
+				_, _ = w.Write([]byte(`{"code":0,"request_id":"trace-poll-a","data":[{"id":"other","status":"failed"},{"id":"upstream-generation","status":"processing"}],"usage":{"total_tokens":123}}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"code":0,"request_id":"trace-poll-b","data":[{"id":"other","status":"processing"},{"id":"upstream-generation","status":"succeeded","outputs":[{"type":"video","url":"https://cdn.example.org/video.mp4"}]}]}`))
@@ -91,6 +91,9 @@ func TestKlingDetachedPollingKeepsCreationReceipt(t *testing.T) {
 	var root model.ApiCallLog
 	if err := db.First(&root, "task_id = ? AND request_kind = 'create'", task.ID).Error; err != nil {
 		t.Fatal(err)
+	}
+	if root.UsageAvailable || root.OutputTokens != 0 || root.VideoTokenKind != "" {
+		t.Fatalf("processing usage leaked into final log: %s %d", root.VideoTokenKind, root.OutputTokens)
 	}
 	if root.ProviderRequestID != id || root.PollCount != 2 || root.ProviderStatus != "succeeded" || !strings.Contains(root.ResponseBody, "trace-create") || strings.Contains(root.ResponseBody, "trace-poll") {
 		t.Fatalf("root=%+v", root)

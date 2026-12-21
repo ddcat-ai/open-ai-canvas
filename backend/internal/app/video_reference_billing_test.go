@@ -303,6 +303,42 @@ func TestPerSecondReferenceQuoteUsesDeclaredDurationsAndBreakdown(t *testing.T) 
 	}
 }
 
+func TestReferenceVideoQuotePartiallyKnownDurations(t *testing.T) {
+	seconds, sc, sm := newPerSecondReferenceFixture(t, true)
+	tokens, db, tc, tm, _ := newVideoTokenQuoteFixture(t)
+	if err := db.Model(&model.ChannelModel{}).Where("id = ?", tm.ID).Update("reference_video_billing", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.ChannelModelPriceTier{}).Where("id = ?", "video-audio").Update("reference_video_output_token_price_microcredits", 32_000_000).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		durations []int64
+		want      int64
+	}{
+		{[]int64{20000, 0}, 20},
+		{[]int64{0, 3000}, 15},
+		{[]int64{0, 0}, 15},
+	} {
+		intent := ModelRequestIntent{Capability: "video", Inputs: map[string]int{"video": 2}, ReferenceVideoDurationsMs: tt.durations,
+			Options: map[string]any{"vquality": "720p", "size": "16:9", "videoSeconds": 5}}
+		q, err := seconds.QuoteChannelModel(testGroupUserID(seconds), ChannelModelQuoteRequest{ChannelID: sc.ID, ModelKey: sm.ModelKey, Intent: intent})
+		if err != nil || !q.Estimated || q.ReferenceVideo == nil || !q.ReferenceVideo.Estimated || q.ReferenceVideo.BilledSeconds != tt.want || q.AmountMicrocredits != 5_000_000+tt.want*2_000_000 {
+			t.Fatalf("seconds %v quote=%+v err=%v", tt.durations, q, err)
+		}
+		q, err = tokens.QuoteChannelModel(testGroupUserID(tokens), ChannelModelQuoteRequest{ChannelID: tc.ID, ModelKey: tm.ModelKey, Intent: intent})
+		if err != nil || !q.Estimated || q.VideoTokenEstimate == nil || !q.VideoTokenEstimate.ReferenceDurationEstimated || q.VideoTokenEstimate.ReferenceSeconds != float64(tt.want) || q.AmountMicrocredits != 1_900_800+tt.want*23_760*32 {
+			t.Fatalf("tokens %v quote=%+v err=%v", tt.durations, q, err)
+		}
+	}
+	for _, invalid := range []int64{-1, 3600001} {
+		intent := ModelRequestIntent{Capability: "video", Inputs: map[string]int{"video": 2}, ReferenceVideoDurationsMs: []int64{invalid, 0}}
+		if err := validateQuoteIntent(intent); err == nil {
+			t.Fatalf("invalid duration %d accepted", invalid)
+		}
+	}
+}
+
 func TestReferenceQuoteReportsUnbilledReferences(t *testing.T) {
 	svc, channel, channelModel := newPerSecondReferenceFixture(t, false)
 	intent := ModelRequestIntent{Capability: "video", Inputs: map[string]int{"video": 1}, ReferenceVideoDurationsMs: []int64{8_000},

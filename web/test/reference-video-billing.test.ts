@@ -97,7 +97,7 @@ describe("reference video quote durations", () => {
         expect(requestCreditCost({ ...request, modelCosts: [{ ...cost, pricePolicy: undefined }] })).toBeNull();
     });
 
-    test("creation uploads preserve reference order and withhold incomplete duration lists", () => {
+    test("creation uploads preserve known reference durations and mark unknown video positions", () => {
         const video = (durationMs?: number) => creationAttachmentFromVideo(new File([], "test.mp4", { type: "video/mp4" }), { storageKey: "resource:v", url: "/v", mimeType: "video/mp4", bytes: 42, durationMs });
         const request = (ms?: number) => {
             const videos = splitCreationAttachments([video(2750), video(ms)]).referenceVideos;
@@ -106,10 +106,10 @@ describe("reference video quote durations", () => {
         };
         expect(request(7250)?.referenceVideoDurationsMs).toEqual([2750, 7250]);
         expect(request()?.inputs?.video).toBe(2);
-        expect(request()?.referenceVideoDurationsMs).toBeUndefined();
+        expect(request()?.referenceVideoDurationsMs).toEqual([2750, 0]);
     });
 
-    test("sends known canvas reference durations and omits partially unknown ones", () => {
+    test("canvas quotes retain known durations without treating unknown clips as free", () => {
         const nodes = [
             { id: "target", type: CanvasNodeType.Video, metadata: {} },
             { id: "v1", type: CanvasNodeType.Video, metadata: { durationMs: 3_000 } },
@@ -126,6 +126,11 @@ describe("reference video quote durations", () => {
         expect(request?.intent.referenceVideoDurationsMs).toEqual([3_000, 4_500]);
 
         const unknown = systemModelQuoteRequest(config(), "system-channel::video-model", "video", { capability: "video", input: { ...input, videoDurationsMs: [3_000, 0] }, videoSeconds: "5" });
-        expect(unknown?.intent.referenceVideoDurationsMs).toBeUndefined();
+        expect(unknown?.intent.referenceVideoDurationsMs).toEqual([3000, 0]);
+        const partial = systemModelQuoteRequest(config(), "system-channel::video-model", "video", { input: { ...input, videoDurationsMs: [0, 20000] } });
+        expect(partial?.intent.referenceVideoDurationsMs).toEqual([0, 20000]);
+        const description = referenceVideoQuoteBreakdown({ count: 2, billed: true, generatedSeconds: 5, referenceSeconds: 20, billedSeconds: 20, estimated: true });
+        expect(description).toContain("按 20 秒预估");
+        expect(description).not.toContain("15 秒");
     });
 });

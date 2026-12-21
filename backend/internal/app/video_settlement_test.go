@@ -38,6 +38,17 @@ func seedVideoSettlement(t *testing.T, db *gorm.DB, order model.BillingOrder) {
 	}
 }
 
+func TestVideoSecondsLegacySnapshotSettlement(t *testing.T) {
+	// 迁移前的按秒订单已把 10 秒参考和 5 秒生成合并到售价与成本数量。
+	order := model.BillingOrder{ID: "order", UserID: "user", TaskID: "task", Capability: "video",
+		BillingMode: "per_second", MultiplierBasisPoints: 10_000, Quantity: 15, AmountMicrocredits: 810,
+		ReferenceVideoCount: 1, ReferenceVideoMillis: 10000, ReferenceVideoBilled: true, UnitPriceMicrocredits: 54}
+	order.CostBillingMode, order.CostQuantity = "per_second", 15
+	order.CostPricing = model.CreditCostPricing{Configured: true, UnitPriceMicrocredits: 30, ReferenceVideoUnitPriceMicrocredits: 30}
+	task := model.Task{ID: order.TaskID, UserID: order.UserID, Type: "canvas_video", ResultJSON: `{"usage":{"output_video_duration":5}}`}
+	checkVideoSettlementPaths(t, order, task, "", 810, 450)
+}
+
 func TestVideoSecondsSettlementPaths(t *testing.T) {
 	for _, path := range []string{"normal", "restore", "manual", "unbilled-normal", "unbilled-restore", "unbilled-manual", "unbilled-missing"} {
 		t.Run(path, func(t *testing.T) {
@@ -180,6 +191,59 @@ func TestVideoProcessingRecoveredSeconds(t *testing.T) {
 	}
 }
 
+func videoUsagePollFixture(t *testing.T) (*Service, model.BillingOrder, model.ApiCallLog) {
+	t.Helper()
+	order := model.BillingOrder{ID: "order", UserID: "user", Status: model.BillingStatusRunning, Capability: "video", BillingMode: "token",
+		VideoFormulaTokens: 100, VideoInputFormulaTokens: 50, ReferenceVideoBilled: true, ReferenceVideoCount: 1, MultiplierBasisPoints: 10_000,
+		AmountMicrocredits: 1650, InputTokenPriceMicrocredits: 10_000_000, OutputTokenPriceMicrocredits: 20_000_000}
+	order.CostBillingMode, order.CostVideoFormulaTokens, order.CostVideoInputFormulaTokens = "token", 100, 50
+	order.CostPricing = model.CreditCostPricing{Configured: true, ReferenceVideoOutputTokenPriceMicrocredits: 4_000_000, OutputTokenPriceMicrocredits: 9_000_000}
+	s, db := videoSettlementFixture(t, order)
+	root := model.ApiCallLog{ID: "log", TaskID: "task", RequestKind: "create", BillingOrderID: order.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
+	if err := db.Create(&root).Error; err != nil {
+		t.Fatal(err)
+	}
+	return s, order, root
+}
+
+func TestVideoUsagePollingSettlement(t *testing.T) {
+	for _, tc := range []struct {
+		name, final, source string
+		charge, cost        int64
+	}{
+		{"no final usage", `{"output":{"task_status":"SUCCEEDED"}}`, "video_formula", 1500, 650},
+		{"final detail", `{"state":"done","usage":{"input_video_tokens":10,"output_video_tokens":30}}`, "provider", 700, 310},
+		{"zero detail", `{"task_status":"SUCCEEDED","usage":{"input_video_tokens":0,"output_video_tokens":0}}`, "provider", 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, order, root := videoUsagePollFixture(t)
+			for _, body := range []string{
+				`{"state":"pending","usage":{"total_tokens":999}}`,
+				`{"task_status":"processing","usage":{"completion_tokens":100}}`,
+				`{"output":{"task_status":"RUNNING"},"usage":{"input_video_tokens":99,"output_video_tokens":99}}`,
+				tc.final,
+			} {
+				poll := model.ApiCallLog{TaskID: root.TaskID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded}
+				s.EnrichAPICallLog(&poll, []byte(body))
+				if merged, err := s.mergeAsyncMediaAPICallLog(poll); !merged || err != nil {
+					t.Fatalf("merged=%v err=%v", merged, err)
+				}
+			}
+			if err := s.SettleBilling(order.ID, "provider"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.repo.BillingOrder(order.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cost, err := billingCreditCost(*got)
+			if err != nil || cost == nil || *cost != tc.cost || got.ActualAmountMicrocredits != tc.charge || got.UsageSource != tc.source || got.CostVideoUsageSource != tc.source {
+				t.Fatalf("charge=%d sale source=%q cost source=%q err=%v", got.ActualAmountMicrocredits, got.UsageSource, got.CostVideoUsageSource, err)
+			}
+		})
+	}
+}
+
 func TestVideoUsageSettlementFromResponse(t *testing.T) {
 	for _, tc := range []struct {
 		name, usage           string
@@ -221,16 +285,7 @@ func TestVideoUsageSettlementFromResponse(t *testing.T) {
 		{"total", `{"total_tokens":101}`, 50, 51, "video_allocated"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			order := model.BillingOrder{ID: "order", UserID: "user", Status: model.BillingStatusRunning, Capability: "video", BillingMode: "token",
-				VideoFormulaTokens: 100, VideoInputFormulaTokens: 50, ReferenceVideoBilled: true, ReferenceVideoCount: 1, MultiplierBasisPoints: 10_000,
-				AmountMicrocredits: 1650, InputTokenPriceMicrocredits: 10_000_000, OutputTokenPriceMicrocredits: 20_000_000}
-			order.CostBillingMode, order.CostVideoFormulaTokens, order.CostVideoInputFormulaTokens = "token", 100, 50
-			order.CostPricing = model.CreditCostPricing{Configured: true, ReferenceVideoOutputTokenPriceMicrocredits: 4_000_000, OutputTokenPriceMicrocredits: 9_000_000}
-			s, db := videoSettlementFixture(t, order)
-			log := model.ApiCallLog{ID: "log", TaskID: "task", RequestKind: "create", BillingOrderID: order.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
-			if err := db.Create(&log).Error; err != nil {
-				t.Fatal(err)
-			}
+			s, order, log := videoUsagePollFixture(t)
 			poll := model.ApiCallLog{TaskID: log.TaskID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded}
 			if strings.HasPrefix(tc.name, "ark ") {
 				poll.Path = "/api/v3/contents/generations/tasks/task"

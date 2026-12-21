@@ -247,7 +247,7 @@ export function CreationComposer(props: ComposerProps) {
     // 服务端按单任务报价，图片按每单 1 张询价，显示时再乘实际单数。
     const quoteRequirements = useMemo(() => (props.mode === "image" ? { ...props.modelRequirements, options: { ...props.modelRequirements.options, count: 1 } } : props.modelRequirements), [props.mode, props.modelRequirements]);
     const quoteRequest = useMemo(() => modelQuoteRequest(props.config, props.model, props.mode, quoteRequirements), [props.config, props.mode, props.model, quoteRequirements]);
-    const routeQuote = useCurrentModelQuote(quoteRequest, Boolean(userId && creditsEnabled));
+    const routeQuote = useCurrentModelQuote(quoteRequest, Boolean(userId && creditsEnabled), priceChannel.modelCosts);
     const canOptimizePrompt = Boolean(props.promptOptimizerProvider) && (props.mode === "image" || props.mode === "video");
     const optimizerReferences = props.references.filter((reference) => reference.active && reference.kind !== "skill");
     const credits = requestCreditCost({

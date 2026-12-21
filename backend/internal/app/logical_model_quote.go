@@ -89,8 +89,8 @@ func validateQuoteIntent(intent ModelRequestIntent) error {
 			return BadAuthRequest("参考视频时长数量必须与参考视频数量一致")
 		}
 		for _, duration := range durations {
-			if duration <= 0 || duration > maxQuoteReferenceVideoMillis {
-				return BadAuthRequest("参考视频时长必须为 1 毫秒到 1 小时之间的整数")
+			if duration < 0 || duration > maxQuoteReferenceVideoMillis {
+				return BadAuthRequest("参考视频时长必须为 0 到 3600000 的整数毫秒，0 表示时长未知")
 			}
 		}
 	}
@@ -109,7 +109,7 @@ type QuoteReferenceVideo struct {
 	ReferenceSeconds float64 `json:"referenceSeconds"`
 	// BilledSeconds 是按秒计费时计入数量的参考视频秒数（向上取整）；Token 计费为 0。
 	BilledSeconds int64 `json:"billedSeconds"`
-	// Estimated 表示参考视频时长未知，按 15 秒上限预估；提交后以后端实测或公式快照为准。
+	// Estimated 表示存在未知时长，按已知合计与 15 秒中的较大值预估。
 	Estimated bool `json:"estimated"`
 }
 

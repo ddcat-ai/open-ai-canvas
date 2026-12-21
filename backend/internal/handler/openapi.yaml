@@ -7217,11 +7217,11 @@ components:
             videoGenerateAudio: true
         referenceVideoDurationsMs:
           type: array
-          description: 仅报价使用；按顺序给出参考视频时长（毫秒），长度必须等于 inputs.video。省略时按 15 秒上限预估。真实任务不读取该字段，按秒计费的参考视频时长由后端实测
+          description: 仅报价使用。按顺序给出参考视频时长（毫秒），长度必须等于 inputs.video，0 表示该段时长未知。省略或部分未知时按已知总时长与 15 秒中的较大值估算。真实任务不读取该字段。
           items:
             type: integer
             format: int64
-            minimum: 1
+            minimum: 0
             maximum: 3600000
     ImagePricing:
       type: object

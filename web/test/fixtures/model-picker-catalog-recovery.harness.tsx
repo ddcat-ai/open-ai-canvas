@@ -149,6 +149,72 @@ test("更换参考视频时立即移除旧报价，忽略迟到的回执，失�
     }
 });
 
+test("参数不变时会员到期、分组倍率和目录价格变化也会重新报价", async () => {
+    const api = await import("../../src/services/api/logical-models");
+    const { useCurrentModelQuote } = await import("../../src/hooks/use-current-model-quote");
+    type Response = Awaited<ReturnType<typeof api.quoteModel>>;
+    const calls: Array<ReturnType<typeof Promise.withResolvers<Response>>> = [];
+    const quote = spyOn(api, "quoteModel").mockImplementation(() => {
+        const request = Promise.withResolvers<Response>();
+        calls.push(request);
+        return request.promise;
+    });
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    roots.push(root);
+    const group = { code: "vip", name: "会员", badgeLabel: "", badgeStyle: "none" as const, ratioBasisPoints: 5000 };
+    useUserStore.getState().setUserGroup(group);
+    function Price({ inputRate }: { inputRate: number }) {
+        const result = useCurrentModelQuote({ channelId: "a", modelKey: "video", intent: { capability: "video", inputs: { video: 1 }, referenceVideoDurationsMs: [10000] } }, true, [
+            {
+                model: "video",
+                capability: "video",
+                billingMode: "per_second",
+                unitPriceMicrocredits: 90000000,
+                referenceVideoBilling: true,
+                logicalPriceTiers: [
+                    {
+                        selector: {},
+                        resolution: "*",
+                        videoSeconds: 0,
+                        billingMode: "per_second",
+                        unitPriceMicrocredits: 90000000,
+                        referenceVideoUnitPriceMicrocredits: inputRate,
+                        inputTokenPriceMicrocredits: 0,
+                        outputTokenPriceMicrocredits: 0,
+                        cachedTokenPriceMicrocredits: 0,
+                    },
+                ],
+            },
+        ]);
+        return <span>{result?.amountMicrocredits}</span>;
+    }
+    const render = (inputRate: number) => act(async () => root.render(<Price inputRate={inputRate} />));
+    const respond = (index: number, amount: number) => act(async () => calls[index].resolve({ quote: { amountMicrocredits: amount } } as Response));
+    try {
+        await render(54000000);
+        await respond(0, 495000000);
+        await render(54000000);
+        expect(calls).toHaveLength(1);
+        await act(async () => useUserStore.getState().setUserGroup({ ...group, code: "default", ratioBasisPoints: 10000 }));
+        expect(host.textContent).toBe("");
+        await respond(1, 990000000);
+        expect(host.textContent).toBe("990000000");
+        await render(90000000);
+        expect(host.textContent).toBe("");
+        await act(async () => useUserStore.getState().setUserGroup({ ...group, code: "default", ratioBasisPoints: 20000 }));
+        await respond(3, 2700000000);
+        await respond(2, 1350000000);
+        expect(host.textContent).toBe("2700000000");
+        expect(calls).toHaveLength(4);
+    } finally {
+        await act(async () => root.unmount());
+        roots.splice(roots.indexOf(root), 1);
+        useUserStore.getState().setUserGroup(null);
+        quote.mockRestore();
+    }
+});
+
 test("目录加载失败提供重试而不误跳配置，恢复后可选择模型", async () => {
     useConfigStore.setState({ config: defaultConfig });
     useModelCatalogStore.setState({ status: "loading" });

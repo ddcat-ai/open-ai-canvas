@@ -40,7 +40,7 @@ export function requestCreditCost(options: { channelMode: string; modelCosts?: M
             const seconds = Number(options.seconds);
             if (!cost.referenceVideoBilling || rate === undefined || !Number.isSafeInteger(rate) || rate < 0 || !Number.isSafeInteger(seconds) || seconds <= 0 || tiers.some((tier) => tier.referenceVideoUnitPriceMicrocredits !== rate)) return null;
             const durations = referenceVideoQuoteDurations(input);
-            if (!durations && rate > 0) return null;
+            if (rate > 0 && (!durations || durations.includes(0))) return null;
             // 与服务端一致，先累计所有参考视频毫秒数，再向上取整一次。
             const inputSeconds = Math.ceil((durations?.reduce((total, ms) => total + ms, 0) ?? 0) / 1000);
             const amount = seconds * first.unitPriceMicrocredits + inputSeconds * rate;
@@ -129,7 +129,7 @@ export function modelQuoteDescription(quote: LogicalModelQuote) {
     if (estimate) {
         descriptions.push(`公式预估 ${estimate.formulaTokens.toLocaleString("zh-CN")} 视频 Token，平台额外预留 ${estimate.reservationMarginPercent}%（共 ${estimate.reservedTokens.toLocaleString("zh-CN")} Token）`);
         if (estimate.inputFormulaTokens) descriptions.push(`其中参考输入 ${estimate.inputFormulaTokens.toLocaleString("zh-CN")}，生成输出 ${(estimate.formulaTokens - estimate.inputFormulaTokens).toLocaleString("zh-CN")}。仅返回总量时按估算占比分摊`);
-        if (estimate.referenceDurationEstimated && !breakdown) descriptions.push("未知的参考视频时长按 15 秒估算");
+        if (estimate.referenceDurationEstimated && !breakdown) descriptions.push(`参考视频总时长按 ${formatSeconds(estimate.referenceSeconds)} 秒预估`);
         if (estimate.dimensionsEstimated) descriptions.push("实际画幅尚未确定，尺寸按当前参数估算");
     }
     if (quote.billingMode === "token")
@@ -200,11 +200,11 @@ function requestPricingConfig(config: AiConfig, value: string, capability: Model
     return resolvedMediaConfig({ ...config, ...requestedOptions, ...(requirements?.imageSize ? { size: requirements.imageSize } : {}), ...(requirements?.videoSeconds ? { videoSeconds: requirements.videoSeconds } : {}) }, capability, value);
 }
 
-// 只有全部参考视频时长都已知时才提交给报价接口；任一未知时交给后端按上限预估并标明。
+// 0 仅在报价请求中占位，保留其他参考视频的已知时长。本地没有实测依据时不自行计算输入费。
 function referenceVideoQuoteDurations(input: ModelRequirements["input"]) {
     const durations = input?.videoDurationsMs;
     if (!input?.videoCount || durations?.length !== input.videoCount) return undefined;
-    return durations.every((value) => Number.isSafeInteger(value) && value > 0 && value <= 3_600_000) ? durations : undefined;
+    return durations.every((value) => Number.isSafeInteger(value) && value >= 0 && value <= 3_600_000) ? durations : undefined;
 }
 
 function formatSeconds(value: number) {
@@ -216,7 +216,7 @@ export function referenceVideoQuoteBreakdown(reference: LogicalModelQuote["refer
     if (!reference || reference.count <= 0) return "";
     const seconds = reference.billedSeconds > 0 ? reference.billedSeconds : reference.referenceSeconds;
     const referenceText = seconds > 0 ? `参考视频 ${formatSeconds(seconds)} 秒` : `参考视频 ${reference.count} 个`;
-    const status = reference.billed ? (reference.estimated ? "参考视频另计费，时长未知按 15 秒预估" : "参考视频另计费") : "参考视频不计费";
+    const status = reference.billed ? (reference.estimated ? `参考视频另计费，总时长按 ${formatSeconds(seconds)} 秒预估` : "参考视频另计费") : "参考视频不计费";
     return `生成 ${formatSeconds(reference.generatedSeconds)} 秒 + ${referenceText}（${status}）`;
 }
 
