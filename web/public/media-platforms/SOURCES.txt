@@ -1,0 +1,53 @@
+Platform identification artwork. Each mark belongs to its respective owner.
+wechat.png https://res.wx.qq.com/a/wx_fed/assets/res/NTI4MWU5.ico
+channels.png https://res.wx.qq.com/t/wx_fed/finder/helper/finder-helper-web/res/favicon-v2.ico
+tencent-channel.ico https://pd.qq.com/favicon.ico
+
+App icons (100px) from public App Store listings:
+acfun.jpg AcFun-国内弹幕动漫视频第一家 https://apps.apple.com/cn/app/id894974941
+bilibili.jpg 哔哩哔哩-弹幕番剧直播高清视频 https://apps.apple.com/cn/app/id736536022
+cctv.jpg 央视新闻 https://apps.apple.com/cn/app/id467289231
+dewu.jpg 得物 - 得到美好事物 https://apps.apple.com/cn/app/id1012871328
+doubao.jpg 豆包 - 生活工作 AI 助手 https://apps.apple.com/cn/app/id6459478672
+douyin.jpg 抖音 https://apps.apple.com/cn/app/id1142110895
+fanqie.jpg 番茄小说 - 热门漫剧全本小说电子书阅读器 https://apps.apple.com/cn/app/id1468454200
+hailuo.jpg 海螺AI - 视频创作工具 https://apps.apple.com/cn/app/id6742046771
+haokan.jpg 好看视频 https://apps.apple.com/cn/app/id1092031003
+hongguo.jpg 红果短剧 - 好内容多品类随心看 https://apps.apple.com/cn/app/id6451407032
+hongguomanju.jpg 红果漫剧 - 热门精彩漫剧 https://apps.apple.com/cn/app/id6745890963
+huya.jpg 虎牙直播-游戏互动直播平台 https://apps.apple.com/cn/app/id871095743
+ixigua.jpg 西瓜视频 https://apps.apple.com/cn/app/id1134496215
+jianying.jpg 剪映 - 抖音官方AI创作神器 https://apps.apple.com/cn/app/id1458072671
+jimeng.jpg 即梦AI - 抖音旗下AI图片和视频工具 https://apps.apple.com/cn/app/id6503676563
+kg.jpg 全民K歌-你其实很会唱歌 https://apps.apple.com/cn/app/id910513149
+kling.jpg 可灵AI - AI图片&视频创作工具 https://apps.apple.com/cn/app/id6670396916
+kuaishou.jpg 快手 https://apps.apple.com/cn/app/id440948110
+kugou.jpg 酷狗音乐 - 就是歌多 https://apps.apple.com/cn/app/id472208016
+kwaiying.jpg 快影-快手官方AI视频剪辑创作工具 https://apps.apple.com/cn/app/id1195860596
+lofter.jpg 网易LOFTER https://apps.apple.com/cn/app/id494514224
+meipai.jpg 美拍 https://apps.apple.com/cn/app/id847334708
+netease.jpg 网易云音乐-数亿音乐畅听 https://apps.apple.com/cn/app/id590338362
+oasis.jpg 绿洲-遇见美好遇见你 https://apps.apple.com/cn/app/id1459204896
+pearvideo.jpg 梨视频-有故事的短视频 https://apps.apple.com/cn/app/id1165731962
+peiyinxiu.jpg 配音秀-配音Pia戏交友 https://apps.apple.com/cn/app/id746925035
+pinduoduo.jpg 拼多多 - 多多买菜，百亿补贴 https://apps.apple.com/cn/app/id1044283059
+pinecone.jpg 松果时刻 - 可互动的二次元世界 https://apps.apple.com/cn/app/id6749265472
+pipigx.jpg 皮皮搞笑 https://apps.apple.com/cn/app/id1423061888
+pipix.jpg 皮皮虾 - 年轻人聚集的内容互动社区 https://apps.apple.com/cn/app/id1393912676
+qishui.jpg 汽水音乐 - 随时听好歌 https://apps.apple.com/cn/app/id1605585211
+qqmusic.jpg QQ音乐 - 听我想听 https://apps.apple.com/cn/app/id414603431
+quark.jpg 夸克-AI旗舰应用 https://apps.apple.com/cn/app/id1160172628
+qwen.jpg 千问 - 阿里AI助手 https://apps.apple.com/cn/app/id6466733523
+soul.jpg Soul-年轻人的社交元宇宙 https://apps.apple.com/cn/app/id1032287195
+toutiao.jpg 今日头条 https://apps.apple.com/cn/app/id529092160
+weibo.jpg 微博 https://apps.apple.com/cn/app/id350962117
+weishi.jpg 腾讯微视 https://apps.apple.com/cn/app/id691828408
+xianyu.jpg 闲鱼 - 上闲鱼，赚一笔 ! https://apps.apple.com/cn/app/id510909506
+xiaohongshu.jpg 小红书 - 你的生活兴趣社区 https://apps.apple.com/cn/app/id741292507
+xiaoyunque.jpg 小云雀 - 抢先体验Seedance2.5 https://apps.apple.com/cn/app/id6746231056
+xinghui.jpg 星绘 - 豆包旗下 AI 分身写真图片视频 https://apps.apple.com/cn/app/id6475072892
+xinpianchang.jpg 新片场 - 专业视频创作人社区 https://apps.apple.com/cn/app/id1383153382
+yangshipin.jpg 央视频 https://apps.apple.com/cn/app/id1479814602
+yuanbao.jpg 元宝-腾讯全能AI助手 https://apps.apple.com/cn/app/id6480446430
+zhihu.jpg 知乎 https://apps.apple.com/cn/app/id432274380
+zuiyou.jpg 最右 https://apps.apple.com/cn/app/id942443472

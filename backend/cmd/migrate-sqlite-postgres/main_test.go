@@ -1,8 +1,12 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"yingce/backend/internal/database"
 	"yingce/backend/internal/model"
@@ -34,6 +38,86 @@ func TestMigrationListCoversSchemaModels(t *testing.T) {
 		if !covered {
 			t.Errorf("migration list is missing table %q", table)
 		}
+	}
+}
+
+func migrationTestDatabases(t *testing.T, driver string) (source, target *gorm.DB) {
+	t.Helper()
+	open := func(cfg database.Config) *gorm.DB {
+		t.Helper()
+		db, err := database.Open(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		return db
+	}
+	targetCfg := database.Config{Driver: driver, DSN: filepath.Join(t.TempDir(), "target.db")}
+	if driver == "postgres" {
+		targetCfg.DSN = os.Getenv("CANVAS_TEST_POSTGRES_DSN")
+		if targetCfg.DSN == "" {
+			t.Skip("set CANVAS_TEST_POSTGRES_DSN to test PostgreSQL import")
+		}
+	}
+	source = open(database.Config{Driver: "sqlite", DSN: filepath.Join(t.TempDir(), "source.db")})
+	target = open(targetCfg).Begin()
+	if target.Error != nil {
+		t.Fatal(target.Error)
+	}
+	t.Cleanup(func() { target.Rollback() })
+	if driver == "postgres" {
+		schema := fmt.Sprintf("test_migration_%d", time.Now().UnixNano())
+		if err := target.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := target.Exec("SET LOCAL search_path TO " + schema).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	return source, target
+}
+
+func TestMediaParseLogMigration(t *testing.T) {
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			source, target := migrationTestDatabases(t, driver)
+			for _, db := range []*gorm.DB{source, target} {
+				if err := db.Migrator().CreateTable(&model.MediaParseLog{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := model.MediaParseLog{
+				ID: "log", UserID: "user", RequestKey: "request", OrderID: "order",
+				Platform: "小红书", Media: "图片", Status: "success", ChargedMicrocredits: 100000,
+			}
+			if err := source.Create(&want).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, migration := range migrations() {
+				if migration.name != "media_parse_logs" {
+					continue
+				}
+				for _, copyRows := range []bool{true, false} {
+					count, err := migration.run(source, target, copyRows)
+					if err != nil || count != 1 {
+						t.Fatalf("copy=%v: rows=%d, %v", copyRows, count, err)
+					}
+				}
+				var got model.MediaParseLog
+				if err := target.First(&got, "id = ?", want.ID).Error; err != nil {
+					t.Fatal(err)
+				}
+				if got.RequestKey != want.RequestKey || got.OrderID != want.OrderID || got.ChargedMicrocredits != want.ChargedMicrocredits {
+					t.Fatalf("lost request or billing data: %+v", got)
+				}
+				return
+			}
+			t.Fatal("media parse log migration not registered")
+		})
 	}
 }
 

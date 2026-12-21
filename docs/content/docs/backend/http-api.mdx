@@ -5,6 +5,27 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 素材解析
+
+![工作台工具中的素材解析服务地址、积分价格和使用限制](/images/workbench-media-parse-admin.png)
+
+在「工作台工具 → 素材解析」中配置兼容的外部解析服务。功能默认关闭，无需改动部署编排。填写服务根地址或完整的 `/api/v1/parse` 地址。服务需要认证时填写 API Key，后端以 Bearer 方式发送。内网服务沿用 `CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS` 精确放行规则。测试连接仅请求 `GET /api/health`，预期返回 `{"status":"ok"}`。开启后用作品链接验证密钥与平台可用性。
+
+| 接口（省略 `/api` 前缀） | 用途 |
+| --- | --- |
+| `GET /public/media-parse` | 开关、首页入口、实际单价和可见平台。维护平台仅展示，停用平台隐藏。 |
+| `POST /workbench/media-parse` | 个人空间登录用户提交 `text`、`submission`、`priceMicrocredits`。 |
+| `GET /admin/workbench/media-parse` | 管理员查看配置、平台目录、积分开关和密钥设置状态。 |
+| `PUT /admin/workbench/media-parse` | 保存 `settings`、`apiKey` 和 `clearKey`。更换地址时需重新填写或清除原密钥。 |
+| `POST /admin/workbench/media-parse/test` | 检查 `endpoint`，不发起解析。 |
+| `GET /admin/workbench/media-parse/logs` | 今日全站统计和分页记录，支持 `page`、`user`、`platform`、`status`。 |
+
+分享文案最多 2048 个字符，限一条匹配目录的链接。后端将 `{"url":"作品链接"}` 发送到管理员配置的解析服务，禁止跟随重定向。响应上限 4 MiB，默认超时 30 秒，每人每分钟 10 次、每日 100 次、并发 1 次，全站每秒 10 次。每日按服务器日期统计受理次数，含失败请求。
+
+默认每次解析成功收取 0.1 通用积分。每次主动解析使用新标识，重试同一请求沿用原标识。价格变化时返回 409，核对价格后再提交。失败或仅返回试听音频时退回预留积分。关闭全局积分、关闭按次计费或设为零价时免费。
+
+用户在 `/toolbox/media-parse` 预览和保存来源媒体，浏览器直接访问来源地址，不写入资产库。返回有效媒体直链后结算，下载状态不参与计费。直链可能过期或受来源限制。图集打包要求允许跨域读取，原图合计上限 64 MiB，无法打包时可逐项保存。
+
 ## 画布双模式迁移
 
 个人接口位于 `/api/canvas-transfers`，团队接口位于 `/api/teams/:teamId/workspace/canvas-transfers`。均要求登录；团队仅拥有者可操作，普通成员、非成员及离队用户不可操作，平台管理员身份不替代团队权限。业务响应沿用统一信封，下载接口直接返回 ZIP。

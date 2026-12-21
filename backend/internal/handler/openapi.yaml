@@ -5626,6 +5626,93 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /public/media-parse:
+    get:
+      tags: [workbench]
+      security: []
+      summary: 素材解析开关、首页入口、实际单价与可见平台
+      responses:
+        '200': { description: 'data 包含 enabled、home、priceMicrocredits、platforms，不返回连接配置。Cache-Control 为 no-store' }
+        '500': { $ref: '#/components/responses/Error' }
+  /workbench/media-parse:
+    post:
+      tags: [workbench]
+      summary: 登录后按次解析公开分享链接
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text, submission, priceMicrocredits]
+              properties:
+                text: { type: string, maxLength: 2048, description: 包含单条分享链接的文案 }
+                submission: { type: string, pattern: '^[a-zA-Z0-9_-]{16,64}$', description: 每次用户主动提交生成的新标识 }
+                priceMicrocredits: { type: integer, format: int64, minimum: 0, description: 用户确认的单价 }
+      responses:
+        '200': { description: 'data 含 platform、title、description、author、authorId、items、可选 subtitles、preview 和 chargedMicrocredits。items 包含 kind、url、可选 liveUrl。直链仅返回给当前请求。' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '402': { description: 通用积分不足 }
+        '403': { description: 工具或平台未开放 }
+        '409': { description: 单价变更或请求标识已受理 }
+        '429': { description: 超过使用限制 }
+        '502': { description: 解析失败，未扣积分 }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/workbench/media-parse:
+    get:
+      tags: [workbench, admin]
+      summary: 管理员读取素材解析配置和全部平台
+      responses:
+        '200': { description: 'data 包含 settings、platforms、hasKey、creditsEnabled，不回传密钥' }
+        '403': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [workbench, admin]
+      summary: 完整保存服务地址、单价、限额、平台和密钥
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [settings]
+              properties:
+                settings: { type: object, description: 对应 GET 返回的 settings，含全部平台规则 }
+                apiKey: { type: string, writeOnly: true, description: 留空保留原密钥 }
+                clearKey: { type: boolean, description: 清除原密钥 }
+      responses:
+        '200': { description: 已保存 }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/workbench/media-parse/test:
+    post:
+      tags: [workbench, admin]
+      summary: 访问解析服务的健康检查，不发送密钥
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint]
+              properties:
+                endpoint: { type: string, format: uri }
+      responses:
+        '200': { description: 健康检查通过 }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /admin/workbench/media-parse/logs:
+    get:
+      tags: [workbench, admin]
+      summary: 管理员查询今日全站统计及解析明细
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: user, schema: { type: string } }
+        - { in: query, name: platform, schema: { type: string } }
+        - { in: query, name: status, schema: { type: string, enum: [pending, success, failed] } }
+      responses:
+        '200': { description: 'data 包含 today、succeeded、credits、total、items，每页 20 条' }
+        '403': { $ref: '#/components/responses/Error' }
   /workbench/tools:
     get:
       tags: [workbench]

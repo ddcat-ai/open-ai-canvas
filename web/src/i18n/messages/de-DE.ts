@@ -80,6 +80,7 @@ export const deDE: Messages = {
             settings: "Einstellungen",
             toolboxImage: "Bildgenerierung",
             toolboxVideo: "Videogenerierung",
+            mediaParse: "Medien extrahieren",
         },
     },
     shell: {
