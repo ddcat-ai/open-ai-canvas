@@ -512,6 +512,7 @@ export function useCanvasConnectionController({
             scriptScrollTopById,
             batchScrollById,
             canConnect: (node) => hasBatchConnectionCandidate(sourceNodeIds, node.id, nodesRef.current),
+            allowPortSnap: true,
         });
     }, [batchScrollById, nodesRef, screenToCanvas, scriptScrollTopById, viewportRef]);
 
@@ -976,5 +977,6 @@ function batchCellAtPoint(clientX: number, clientY: number) {
 }
 
 function nodeAtPoint(clientX: number, clientY: number) {
+    // 指针落在节点主体或其加号上才算命中，节点旁的吸附范围不算。
     return document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>(".node-element[data-node-id]")?.dataset.nodeId || null;
 }

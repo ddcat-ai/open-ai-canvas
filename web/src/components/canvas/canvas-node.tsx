@@ -942,10 +942,10 @@ function NodeStatusBadge({ status }: { status: "loading" | "success" | "error" }
 function ConnectionSideRail({ side, theme, compact, visible, onPointerDown }: { side: "left" | "right"; theme: CanvasTheme; compact: boolean; visible: boolean; onPointerDown: (event: React.PointerEvent, anchorRatio: number) => void }) {
     const handleRef = useRef<HTMLSpanElement>(null);
     const [railHovered, setRailHovered] = useState(false);
-    // 缩略图旁的热区不能盖住相邻图片，固定加号位置也方便精确点按。
-    const railSize = compact ? 24 : 80;
+    // 缩略图旁的热区不能盖住相邻图片；正常节点吸附范围收小，加号靠近节点边缘。
+    const railSize = compact ? 24 : 48;
     const handleSize = compact ? 16 : 20;
-    const sideOffset = compact ? 0 : side === "left" ? 25 : -25;
+    const sideOffset = compact ? 0 : side === "left" ? 9 : -9;
 
     const resetHandle = useCallback(() => {
         if (!handleRef.current) return;
@@ -957,7 +957,7 @@ function ConnectionSideRail({ side, theme, compact, visible, onPointerDown }: { 
         const bounds = event.currentTarget.getBoundingClientRect();
         const width = Math.max(bounds.width, 1);
         const height = Math.max(bounds.height, 1);
-        const followLimit = 30;
+        const followLimit = 16;
         const offsetX = Math.max(-followLimit, Math.min(followLimit, event.clientX - (bounds.left + width / 2)));
         const offsetY = Math.max(-followLimit, Math.min(followLimit, event.clientY - (bounds.top + height / 2)));
         const focus = 1 + Math.max(0, 1 - Math.hypot(offsetX, offsetY) / followLimit) * 0.1;
