@@ -10,6 +10,7 @@ import { alignCanvasNodes, layoutCanvasAuto, layoutCanvasFlow, layoutCanvasNodes
 import { applyCanvasConnectionPromptSync } from "@/lib/canvas/canvas-resource-references";
 import { createCanvasNode, isHiddenBatchChild, removeCanvasNodes } from "@/lib/canvas/canvas-project-domain";
 import { isolateCopiedNodeMetadata, nextCopiedNodeTitle } from "@/lib/canvas/canvas-node-copy";
+import { materializeAutoExtendPlan, type CanvasAutoExtendPlan } from "@/lib/canvas/canvas-auto-extend";
 import { createCanvasImageEditCopy } from "@/lib/canvas/canvas-image-edit-copy";
 import { copyImageLayerSources } from "@/lib/canvas/canvas-image-layers";
 import { adoptMediaVersion, createNodeFromMediaVersion, mediaVersionAdoptBlock, removeMediaVersion } from "@/lib/canvas/canvas-media-versions";
@@ -241,6 +242,16 @@ export function useCanvasNodeOperations({
         commitNodes(currentNodes.map((node) => positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node));
         message.success(hasSelection ? translate("canvasPage.nodeOps.arrangedSelection") : translate("canvasPage.nodeOps.arrangedCanvas"));
     }, [commitNodes, connectionsRef, message, nodesRef, selectedNodeIdsRef]);
+
+    const applyAutoExtendPlan = useCallback((plan: CanvasAutoExtendPlan, origin: Position, anchorNodeId?: string) => {
+        const { nodes: created, connections } = materializeAutoExtendPlan(plan, nodesRef.current, origin, anchorNodeId);
+        if (!created.length) return 0;
+        commitNodes([...nodesRef.current, ...created]);
+        setConnections([...connectionsRef.current, ...connections]);
+        selectNodes(new Set(created.map((node) => node.id)));
+        setSelectedConnectionId(null);
+        return created.length;
+    }, [commitNodes, connectionsRef, nodesRef, selectNodes]);
 
     const spreadSelectedNodes = useCallback(() => {
         const currentNodes = nodesRef.current;
@@ -657,6 +668,7 @@ export function useCanvasNodeOperations({
 
     return {
         alignSelectedNodes,
+        applyAutoExtendPlan,
         autoArrangeCanvasNodes,
         arrangeSelectedNodes,
         spreadSelectedNodes,
