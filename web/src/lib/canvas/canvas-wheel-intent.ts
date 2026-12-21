@@ -52,8 +52,14 @@ export function createCanvasWheelIntent<T>() {
     };
 }
 
+/** 模板画布本身嵌在弹窗中，只有比画布视口更近的浮层才应拦截手势。 */
+export function isCanvasPopupTarget(target: Element | null) {
+    const boundary = target?.closest(`[data-canvas-viewport],${CANVAS_WHEEL_POPUP_SELECTOR}`);
+    return Boolean(boundary && !boundary.hasAttribute("data-canvas-viewport"));
+}
+
 export function canvasWheelIntentTarget(target: Element | null) {
-    if (target?.closest(CANVAS_WHEEL_POPUP_SELECTOR) || target?.closest("input,select")) return null;
+    if (isCanvasPopupTarget(target) || target?.closest("input,select")) return null;
     return target?.closest(CANVAS_WHEEL_INTENT_SELECTOR) ?? null;
 }
 

@@ -61,6 +61,7 @@ export function ReadOnlyCanvasStage({
     const [backgroundMode, setBackgroundMode] = useState<"lines" | "dots" | "blank">(project.backgroundMode || DEFAULT_CANVAS_BACKGROUND_MODE);
     const [viewport, setViewport] = useState<ViewportTransform>(() => project.viewport || { x: 0, y: 0, k: 1 });
     const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+    const [activeMediaNodeId, setActiveMediaNodeId] = useState<string | null>(null);
     const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
     const [toolbarNodeId, setToolbarNodeId] = useState<string | null>(null);
     const [dragOffset, setDragOffset] = useState<Position | null>(null);
@@ -129,6 +130,7 @@ export function ReadOnlyCanvasStage({
         setAppearance(project.appearance ? normalizeCanvasAppearance(project.appearance, colorTheme) : canvasAppearanceForTheme(colorTheme));
         setBackgroundMode(project.backgroundMode || DEFAULT_CANVAS_BACKGROUND_MODE);
         setSelectedNodeId(null);
+        setActiveMediaNodeId(null);
         setInfoNodeId(null);
         setToolbarNodeId(null);
         setContextMenu(null);
@@ -374,6 +376,8 @@ export function ReadOnlyCanvasStage({
                             dragOffset={dragRef.current?.nodeIds.includes(node.id) && dragOffset ? dragOffset : undefined}
                             scale={viewport.k}
                             isSelected={selectedNodeId === node.id}
+                            mediaActive={activeMediaNodeId === node.id}
+                            onMediaPlayRequest={setActiveMediaNodeId}
                             isRelated={false}
                             isFocusRelated={false}
                             isConnectionTarget={false}
