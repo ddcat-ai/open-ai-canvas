@@ -99,3 +99,36 @@ func TestMigrateVideoInputPricingPreservesOldOrder(t *testing.T) {
 		t.Fatalf("changed old order: %+v", order)
 	}
 }
+
+func TestMigrateVideoUsageSourcesPreservesExistingRows(t *testing.T) {
+	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-video-usage-sources?mode=memory&cache=shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		"CREATE TABLE billing_orders (id TEXT PRIMARY KEY, output_tokens INTEGER)",
+		"CREATE TABLE api_call_logs (id TEXT PRIMARY KEY, output_tokens INTEGER)",
+		"INSERT INTO billing_orders VALUES ('old', 42)",
+		"INSERT INTO api_call_logs VALUES ('log', 47)",
+	} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := migrateVideoUsageSources(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var order model.BillingOrder
+	if err := db.Select("output_tokens", "cost_video_input_tokens", "cost_video_output_tokens", "cost_video_usage_source").First(&order).Error; err != nil {
+		t.Fatal(err)
+	}
+	var log model.ApiCallLog
+	if err := db.Select("output_tokens", "video_token_kind").First(&log).Error; err != nil {
+		t.Fatal(err)
+	}
+	if order.OutputTokens != 42 || order.CostVideoInputTokens != 0 || order.CostVideoOutputTokens != 0 || order.CostVideoUsageSource != "" || log.OutputTokens != 47 || log.VideoTokenKind != "" {
+		t.Fatal("migration changed historical usage")
+	}
+}

@@ -7,14 +7,16 @@ import (
 
 func TestSplitVideoTokenBilling(t *testing.T) {
 	for _, tc := range []struct {
-		name                    string
+		name, kind              string
 		input, output           int64
 		wantIn, wantOut, amount int64
 		source                  string
 	}{
-		{"provider detail", 40, 25, 40, 25, 1800, "provider"},
-		{"aggregate", 0, 200, 150, 50, 5000, "video_allocated"},
-		{"formula", 0, 0, 75, 25, 2500, "video_formula"},
+		{"provider detail", model.VideoTokensDetail, 40, 25, 40, 25, 1800, "provider"},
+		{"zero input", model.VideoTokensDetail, 0, 100, 0, 100, 4000, "provider"},
+		{"aggregate", model.VideoTokensTotal, 0, 200, 150, 50, 5000, "video_allocated"},
+		{"output", model.VideoTokensOutput, 0, 100, 75, 100, 5500, "video_output"},
+		{"formula", "", 0, 0, 75, 25, 2500, "video_formula"},
 	} {
 		for _, restore := range []bool{false, true} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -40,6 +42,7 @@ func TestSplitVideoTokenBilling(t *testing.T) {
 				}
 				if tc.output > 0 {
 					log := model.ApiCallLog{ID: "log", BillingOrderID: order.ID, Status: model.ApiCallStatusSucceeded, UsageAvailable: true, InputTokens: tc.input, OutputTokens: tc.output}
+					log.VideoTokenKind = tc.kind
 					if err := db.Create(&log).Error; err != nil {
 						t.Fatal(err)
 					}

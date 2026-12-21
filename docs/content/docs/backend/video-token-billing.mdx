@@ -54,9 +54,9 @@ description: 所有视频模型共用火山式公式定价、预留与用量结�
 例如输入价每秒 54 积分、输出价每秒 90 积分，参考 10 秒、生成 5 秒，倍率为 1 时收取 990 积分。输入价为 0 时收取 450 积分。按次价格不变。
 
 - 升级后请复核各价格档。原来的带参考视频价格字段仅作输入单价，按秒为 `referenceVideoUnitPriceMicrocredits`，视频 Token 为 `referenceVideoOutputTokenPriceMicrocredits`。基础价始终用于输出。历史订单保留原快照。
-- 按秒报价按已知参考时长估算。实际下单用后端实测的参考总毫秒数，合计后向上取整到秒，测量失败拒绝下单。带输入计费的新订单在生成结果提供有效 `usage.output_video_duration` 时按返回的生成秒数向上取整结算，否则沿用请求秒数。总时长字段可能包含输入，不用于计算输出。
+- 按秒报价按已知参考时长估算。实际下单用后端实测的参考总毫秒数，合计后向上取整到秒，测量失败拒绝下单。开启输入计费的新订单在正常结算、管理员人工结算和退款恢复时，统一读取关联任务的成功结果。有有效 `usage.output_video_duration` 时按返回的生成秒数向上取整，扣费与成本同步更新。未返回有效输出时长时沿用请求秒数。总时长字段可能包含输入，不用于计算输出。
 - 视频 Token 以合计公式用量减去纯输出公式用量得到输入。参考时长影响输入输出差价时，提交任务由后端实测。开关关闭时，挂参考视频的请求沿用纯输出公式。
-- 输入和输出成本分别填写，不乘用户倍率。输入免费也能保留上游输入成本。利润按实际结算收入减去成本统计。成本按下单快照和实际用量计算，销售侧忽略输入时用完整公式快照计算视频 Token 成本。
+- 输入和输出成本分别填写，不乘用户倍率。关闭参考视频收费或用户免单时，供应商成本仍优先使用上游视频用量。订单单独保存成本用量与来源，利润等于实收积分减去成本积分。
 - 视频处理（画质增强等）的源视频放在 `referenceVideos` 里，但它是处理对象、不是参考素材：不计入参考视频数量，开关开启也不会再计一次参考视频秒数。
 - 换供应线路时，新订单的单价、数量与参考视频快照（数量、毫秒数、是否计费）和视频公式用量一起换成新线路的口径，结算不会出现带参考视频单价却不计参考视频秒数的组合。
 - 用户侧：模型选择器只在能挂参考视频（能力合同 `references.maxVideos > 0`）的视频模型价格旁标注「参考视频另计费」或「参考视频不计费」（免费模型也标注不计费）；按秒和视频 Token 报价返回 `referenceVideo` 构成，提示写出「生成 5 秒 + 参考视频 8 秒」，按次报价没有时长构成、不返回；积分账单流水备注写明「参考视频 N 秒已计费 / 未计费」。Token 订单的参考视频时长未知时，公式按 15 秒预估，这个预估值不写进账单快照，备注只写「参考视频 N 个已计费」。
@@ -65,15 +65,19 @@ description: 所有视频模型共用火山式公式定价、预留与用量结�
 
 ## 成功后的结算
 
-开启输入计费的新订单优先采用明确的 `usage.input_video_tokens` 与 `usage.output_video_tokens` 正整数明细。通用 `input_tokens` 可能含文本，不能直接当作视频输入。若供应商只给合计数，输入用量按合计数乘以公式输入占比向下取整，输出取剩余量。此时明细为估算，账单标记 `video_allocated`，合计量与上游一致。
+开启输入计费的新订单优先采用成对返回的 `usage.input_video_tokens` 和 `usage.output_video_tokens`。这两个字段必须为非负整数，明确返回的 0 保留为 0。通用 `input_tokens` 可能含文本，不能直接当作视频输入。
 
-Ark 协议读取[查询视频任务接口](https://www.volcengine.com/docs/82379/1521309)返回的 `usage.completion_tokens`，字段缺少时接受 `total_tokens`。其他视频协议按 `completion_tokens`、`output_tokens`、`total_tokens` 的顺序读取；优先字段存在但无效时不改用后续字段。视频不另收文本输入或缓存费用。0、负数、小数、字符串、空值、溢出和非成功状态的用量不视为有效上游用量，转为公式快照结算；不从输入量或不明用量字段推断视频消耗。
+上游未同时提供输入输出明细时，按以下规则结算。
+
+- 仅返回 `output_video_tokens` 或通用协议的 `completion_tokens`、`output_tokens` 时，完整保留输出量。需要计算参考输入时按下单公式估算输入，标记为 `video_output`。
+- Ark [查询视频任务接口](https://www.volcengine.com/docs/82379/1521309)的 `completion_tokens` 和各协议的 `total_tokens` 按合计处理。只在需要拆分时按公式输入占比向下取整，输出取剩余量，标记为 `video_allocated`。
+- 先读取明确的视频输出字段，其次读取 `completion_tokens`、非 Ark 的 `output_tokens`，最后读取 `total_tokens`。单独返回的数量必须为正整数。优先字段无效时不改用后续字段。无有效用量时采用公式快照，失败或未完成的任务不据此收费。
 
 ```text
 实际微积分 = ceil((输入视频 Token × 输入价 + 输出视频 Token × 输出价) × 订单倍率 ÷ 1,000,000)
 ```
 
-账单保存提交时的价格档、单价、倍率、预留量以及不含 10% 余量的 `videoFormulaTokens`。采用上游用量时记录 `usageSource` 为 `provider` 或 `video_allocated`，`usageAvailable` 为 `true`。未取得有效用量时按公式快照结算，记录 `video_formula` 和 `usageAvailable: false`。`inputTokens` 和 `outputTokens` 分别记录输入和输出。以上 5 秒示例缺少上游用量时结算 1.728 积分，退回预留差额 0.1728 积分。
+账单保存提交时的价格档、单价、倍率、预留量以及不含 10% 余量的 `videoFormulaTokens`。采用上游用量时记录 `usageSource` 为 `provider`、`video_output` 或 `video_allocated`，`usageAvailable` 为 `true`。未取得有效用量时按公式快照结算，记录 `video_formula` 和 `usageAvailable: false`。`inputTokens` 和 `outputTokens` 分别记录输入和输出。以上 5 秒示例缺少上游用量时结算 1.728 积分，退回预留差额 0.1728 积分。
 
 较少的费用退回差额，较多的费用沿用现有补扣机制；Agent 硬预算上限继续生效。失败任务沿用退款或待核对规则，不因存在公式快照就自动收费。没有公式快照的历史收费订单仍要求有效上游用量，不从含预留余量的数量反推历史费用。免费档可零金额完成。数据库读取或实际金额计算出错时仍明确报错，不把错误当成缺少用量。
 
@@ -83,6 +87,6 @@ Ark 协议读取[查询视频任务接口](https://www.volcengine.com/docs/82379
 
 ## 发布与验证
 
-前后端需一起发布，并执行 schema v25 `video_token_formula_snapshot`：在 `billing_orders` 增加 `video_formula_tokens`（默认 0）与 `usage_source`（默认空字符串），不重算历史订单、不改既有模型售价。关闭自动迁移的部署先执行新版本 `migrate-schema up`、`migrate-schema verify`，然后启动后端。回退旧二进制需匹配数据库备份和 schema 版本，不能手工伪造迁移记录；旧程序也不支持新音频 selector 和非 Ark 视频 Token 配置。本次仅实现并测试迁移，没有操作真实账号数据库。
+前后端需一起发布。升级前备份数据库，执行 `migrate-schema up` 和 `migrate-schema verify`。Schema 130 保存视频输入计价快照，Schema 131 保存用量类型和独立的成本用量。迁移不会重算历史订单或修改已有模型售价。
 
 本地测试覆盖模型像素、公式取整、参考时长、音频分档、免费档、渠道与逻辑模型报价、任务预留一致性，以及真实用量的退差、补扣和非法值拒绝。真实账号页面及真实上游账单仍需按[待测试清单](/docs/progress/pending-test)验收。

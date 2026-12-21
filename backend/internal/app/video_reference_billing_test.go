@@ -259,6 +259,7 @@ func TestVideoInputCostAndProfit(t *testing.T) {
 	}{
 		{"per_second", true, false, 9_200_000}, {"per_second", false, false, 9_200_000},
 		{"token", true, false, 4_536_000}, {"token", true, true, 3_600_000}, {"token", false, false, 4_536_000},
+		{"token", false, true, 3_600_000},
 	} {
 		tier := &model.ChannelModelPriceTier{BillingMode: tc.mode, CostPricing: model.CreditCostPricing{Configured: true, UnitPriceMicrocredits: 400_000, ReferenceVideoUnitPriceMicrocredits: 900_000, OutputTokenPriceMicrocredits: 6_000_000, ReferenceVideoOutputTokenPriceMicrocredits: 12_000_000}}
 		order := model.BillingOrder{Capability: "video", Status: model.BillingStatusSettled, ReferenceVideoBilled: tc.billed, UsageAvailable: tc.provider, InputTokens: 200_000, OutputTokens: 200_000}

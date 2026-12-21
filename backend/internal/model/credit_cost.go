@@ -23,4 +23,7 @@ type BillingCostSnapshot struct {
 	CostVideoInputSeconds       int64             `json:"-" gorm:"not null;default:0"`
 	CostVideoInputFormulaTokens int64             `json:"-" gorm:"not null;default:0"`
 	CostVideoFormulaTokens      int64             `json:"-" gorm:"not null;default:0"`
+	CostVideoInputTokens        int64             `json:"-" gorm:"not null;default:0"`
+	CostVideoOutputTokens       int64             `json:"-" gorm:"not null;default:0"`
+	CostVideoUsageSource        string            `json:"-" gorm:"size:32;not null;default:''"`
 }

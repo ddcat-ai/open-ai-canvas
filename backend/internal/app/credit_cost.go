@@ -71,8 +71,9 @@ func billingCreditCost(order model.BillingOrder) (*int64, error) {
 	case "token":
 		input, output, cached, cacheWrite := order.InputTokens, order.OutputTokens, order.CachedTokens, order.CacheWriteTokens
 		if order.CostVideoInputFormulaTokens > 0 {
-			// 关闭输入收费时，销售快照只含输出，成本仍按含参考视频的完整公式计算。
-			if !order.UsageAvailable || order.VideoInputFormulaTokens == 0 {
+			if order.CostVideoUsageSource != "" {
+				input, output = order.CostVideoInputTokens, order.CostVideoOutputTokens
+			} else if !order.UsageAvailable || (order.VideoInputFormulaTokens == 0 && order.InputTokens == 0) {
 				input = order.CostVideoInputFormulaTokens
 				output = order.CostVideoFormulaTokens - input
 			}

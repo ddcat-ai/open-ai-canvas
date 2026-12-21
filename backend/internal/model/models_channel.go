@@ -126,6 +126,12 @@ type APICallProtocol struct {
 	ProtocolProviderID    string `json:"protocolProviderId,omitempty"`
 }
 
+const (
+	VideoTokensDetail = "detail"
+	VideoTokensTotal  = "total"
+	VideoTokensOutput = "output"
+)
+
 type ApiCallLog struct {
 	APICallProtocol
 	ID                     string        `json:"id" gorm:"primaryKey;size:36"`
@@ -166,6 +172,7 @@ type ApiCallLog struct {
 	// CacheWriteTokens 是本次写入提示词缓存的输入 Token，已计入 InputTokens。
 	CacheWriteTokens      int64                     `json:"cacheWriteTokens" gorm:"not null;default:0"`
 	UsageAvailable        bool                      `json:"usageAvailable"`
+	VideoTokenKind        string                    `json:"-" gorm:"size:16;not null;default:''"`
 	MediaCount            int                       `json:"mediaCount"`
 	MediaPreviewURL       string                    `json:"mediaPreviewUrl,omitempty" gorm:"-"`
 	MediaPreviewKind      string                    `json:"mediaPreviewKind,omitempty" gorm:"-"`

@@ -121,6 +121,7 @@ func (s *Service) mergeAsyncMediaAPICallLog(log model.ApiCallLog) (bool, error) 
 	}
 	if log.UsageAvailable {
 		root.UsageAvailable = true
+		root.VideoTokenKind = log.VideoTokenKind
 		root.InputTokens = log.InputTokens
 		root.OutputTokens = log.OutputTokens
 		root.CachedTokens = log.CachedTokens

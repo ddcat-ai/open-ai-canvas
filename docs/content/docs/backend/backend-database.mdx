@@ -5,6 +5,12 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 视频用量来源与供货成本（Schema 131）
+
+`api_call_logs.video_token_kind` 保存视频用量类型。明细为 `detail`，合计为 `total`，仅输出为 `output`。历史日志默认空字符串。
+
+`billing_orders.cost_video_input_tokens`、`cost_video_output_tokens`、`cost_video_usage_source` 独立保存参考视频输入和生成输出的成本用量及来源。数量默认 0，来源默认空字符串。来源与销售侧的 `usage_source` 独立，字段仅供内部核算。升级不改历史订单的用量与金额。
+
 ## 视频输入计价快照（Schema 130）
 
 `billing_orders` 新增 `video_input_seconds`、`video_input_unit_price_microcredits`、`video_input_formula_tokens`，分别保存参考秒数、转换为积分的每秒输入单价和参考视频公式 Token。视频 Token 输入单价使用订单的 `input_token_price_microcredits`。按秒数量和公式 Token 仍保存合计。成本另存 `cost_video_input_seconds`、`cost_video_input_formula_tokens`，按秒成本数量 `cost_quantity` 存输出。新增列默认 0，历史订单不回填或重新计价。

@@ -402,7 +402,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                         <div className="font-medium tabular-nums">{order.status === "settled" ? `${formatCredits(order.actualAmountMicrocredits)} 积分` : "等待用量结算"}</div>
                         <div className="text-foreground/50">
                             {order.capability === "video"
-                                ? `${order.usageSource === "video_formula" ? "公式结算" : order.usageSource === "video_allocated" ? "上游总量分摊" : "上游用量"} · 输入 ${order.inputTokens.toLocaleString()} · 输出 ${order.outputTokens.toLocaleString()} 视频 Token`
+                                ? `${videoUsageLabel(order.usageSource)} · 输入 ${order.inputTokens.toLocaleString()} · 输出 ${order.outputTokens.toLocaleString()} 视频 Token`
                                 : `输入 ${order.inputTokens} · 输出 ${order.outputTokens} · 缓存命中 ${order.cachedTokens}${order.cacheWriteTokens ? ` · 缓存写入 ${order.cacheWriteTokens}` : ""}`}
                         </div>
                     </div>
@@ -939,6 +939,13 @@ function CreditAccountSummary({ user }: { user: AdjustmentUser }) {
 // 用户名由计费订单列表接口按当前页返回，不再从只含最近注册用户的引用数据里查。
 function billingOrderUserLabel(order: BillingOrder) {
     return order.userDisplayName || order.userAccount || "";
+}
+
+function videoUsageLabel(source: BillingOrder["usageSource"]) {
+    if (source === "video_formula") return "公式结算";
+    if (source === "video_allocated") return "上游总量分摊";
+    if (source === "video_output") return "输入按公式估算，输出按上游用量";
+    return "上游用量";
 }
 
 function canResolveBillingOrder(order: BillingOrder) {

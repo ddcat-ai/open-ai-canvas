@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 130
+const CurrentSchemaVersion int64 = 131
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -511,6 +511,30 @@ var schemaMigrations = []migration{
 		return tx.AutoMigrate(&model.BridgeArtifact{}, &model.BridgeSessionGrant{})
 	}},
 	{version: 130, name: "video_input_pricing", checksum: "sha256:video-input-pricing-v130", apply: migrateVideoInputPricing},
+	{version: 131, name: "video_usage_sources", checksum: "sha256:video-usage-sources-v131", apply: migrateVideoUsageSources},
+}
+
+func migrateVideoUsageSources(tx *gorm.DB) error {
+	m := tx.Migrator()
+	for _, change := range []struct {
+		entity any
+		fields []string
+	}{
+		{&model.ApiCallLog{}, []string{"VideoTokenKind"}},
+		{&model.BillingOrder{}, []string{"CostVideoInputTokens", "CostVideoOutputTokens", "CostVideoUsageSource"}},
+	} {
+		if !m.HasTable(change.entity) {
+			continue
+		}
+		for _, field := range change.fields {
+			if !m.HasColumn(change.entity, field) {
+				if err := m.AddColumn(change.entity, field); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func migrateVideoInputPricing(tx *gorm.DB) error {

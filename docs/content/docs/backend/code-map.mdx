@@ -5,7 +5,7 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
-视频输入与输出的预留量见 `internal/app/video_reference_billing.go`、`video_token_billing.go` 和 `finance.go`。实际用量分摊与结算见 `internal/repository/finance_billing.go`，成本和利润见 `internal/app/credit_cost.go` 和 `analytics_finance.go`。
+视频输入与输出的预留量见 `internal/app/video_reference_billing.go`、`video_token_billing.go` 和 `finance.go`。`internal/app/analytics_enrich.go` 区分视频明细、仅输出和合计，`admin_api_call_log.go` 将轮询用量合并回创建日志。正常结算、人工结算和退款恢复见 `internal/repository/finance_billing.go`，成本和利润见 `internal/app/credit_cost.go` 和 `analytics_finance.go`。
 
 ## 画布双模式迁移
 

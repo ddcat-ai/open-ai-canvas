@@ -357,7 +357,7 @@ export type BillingOrder = {
     videoInputFormulaTokens?: number;
     videoInputSeconds?: number;
     videoInputUnitPriceMicrocredits?: number;
-    usageSource?: "provider" | "video_allocated" | "video_formula" | "provider_and_request" | "provider_and_media";
+    usageSource?: "provider" | "video_allocated" | "video_output" | "video_formula" | "provider_and_request" | "provider_and_media";
     status: "reserved" | "running" | "settled" | "refunded" | "uncertain";
     providerRequestId?: string;
     error?: string;

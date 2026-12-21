@@ -263,7 +263,7 @@ func (s *Service) VideoProcessingOutputDurationMs(task model.Task) (int64, bool,
 	return 0, true, errors.New("视频处理结果缺少有效输出时长")
 }
 
-// 视频处理用实测输出，参考视频生成可用上游明确的输出时长差额结算。
+// settleVideoProcessingBilling 处理按秒计费的视频处理订单；非处理任务或非按秒订单返回 handled=false。
 func (s *Service) settleVideoProcessingBilling(task model.Task, providerRequestID string) (bool, error) {
 	if task.BillingOrderID == "" {
 		return false, nil
@@ -274,17 +274,6 @@ func (s *Service) settleVideoProcessingBilling(task model.Task, providerRequestI
 		return false, err
 	}
 	durationMs, handled, err := s.VideoProcessingOutputDurationMs(task)
-	if !handled && order.VideoInputSeconds > 0 {
-		// 只读明确的生成时长。usage.duration 可包含参考时长，不能再次计入。
-		var result struct {
-			Usage struct {
-				Seconds float64 `json:"output_video_duration"`
-			} `json:"usage"`
-		}
-		if json.Unmarshal([]byte(task.ResultJSON), &result) == nil && result.Usage.Seconds > 0 && result.Usage.Seconds < float64(math.MaxInt64)/1000 {
-			durationMs, handled = int64(math.Ceil(result.Usage.Seconds*1000)), true
-		}
-	}
 	if !handled {
 		return false, nil
 	}

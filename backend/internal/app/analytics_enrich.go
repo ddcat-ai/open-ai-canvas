@@ -108,20 +108,9 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 		usage, _ = message["usage"].(map[string]any)
 	}
 	if log.Capability == "video" {
-		log.InputTokens, log.CachedTokens, log.CacheWriteTokens = 0, 0, 0
-		log.OutputTokens, log.UsageAvailable = videoCompletionTokens(payload, arkVideo)
-		if videoUsageFinal(payload, arkVideo) {
-			// 只采信明确的视频明细，通用 input_tokens 可能是提示词，不能加到视频用量上。
-			input, inOK := usage["input_video_tokens"].(json.Number)
-			output, outOK := usage["output_video_tokens"].(json.Number)
-			if inOK && outOK {
-				i, ie := input.Int64()
-				o, oe := output.Int64()
-				if ie == nil && oe == nil && i > 0 && o > 0 {
-					log.InputTokens, log.OutputTokens, log.UsageAvailable = i, o, true
-				}
-			}
-		}
+		log.CachedTokens, log.CacheWriteTokens = 0, 0
+		log.InputTokens, log.OutputTokens, log.VideoTokenKind = videoTokenUsage(payload, arkVideo)
+		log.UsageAvailable = log.VideoTokenKind != ""
 	} else if usage != nil {
 		applyTextTokenUsage(log, usage)
 	}
@@ -219,29 +208,55 @@ func videoUsageFinal(payload map[string]any, arkProtocol bool) bool {
 	return true
 }
 
-func videoCompletionTokens(payload map[string]any, arkProtocol bool) (int64, bool) {
+func videoTokenUsage(payload map[string]any, arkProtocol bool) (int64, int64, string) {
 	if !videoUsageFinal(payload, arkProtocol) {
-		return 0, false
+		return 0, 0, ""
 	}
 	usage, _ := payload["usage"].(map[string]any)
+	// 只采信明确的视频输入字段。显式的零值与缺失值含义不同。
+	if output, exists := usage["output_video_tokens"]; exists {
+		o, valid := videoTokenCount(output)
+		if !valid {
+			return 0, 0, ""
+		}
+		if input, exists := usage["input_video_tokens"]; exists {
+			i, valid := videoTokenCount(input)
+			if !valid {
+				return 0, 0, ""
+			}
+			return i, o, model.VideoTokensDetail
+		}
+		if o > 0 {
+			return 0, o, model.VideoTokensOutput
+		}
+		return 0, 0, ""
+	}
+	// Ark 的 completion_tokens 是视频合计。通用协议的输出量不能按合计拆分。
+	kind := model.VideoTokensOutput
+	if arkProtocol {
+		kind = model.VideoTokensTotal
+	}
 	value, exists := usage["completion_tokens"]
 	if !exists && !arkProtocol {
 		value, exists = usage["output_tokens"]
 	}
 	if !exists {
-		value = usage["total_tokens"]
+		value, kind = usage["total_tokens"], model.VideoTokensTotal
 	}
-	// completion_tokens 一旦返回就是唯一结算依据，非法值不能用 total_tokens 掩盖。
-	// JSON Number 保留整数精度，避免浮点取整把小数或超出 int64 的值变成可计费用量。
+	tokens, valid := videoTokenCount(value)
+	if !valid || tokens == 0 {
+		return 0, 0, ""
+	}
+	return 0, tokens, kind
+}
+
+func videoTokenCount(value any) (int64, bool) {
 	number, ok := value.(json.Number)
 	if !ok {
 		return 0, false
 	}
 	tokens, err := number.Int64()
-	if err != nil || tokens <= 0 {
-		return 0, false
-	}
-	return tokens, true
+	return tokens, err == nil && tokens >= 0
 }
 
 func providerResponsePayloads(responseBody []byte) []map[string]any {
