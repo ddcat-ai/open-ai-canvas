@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"strings"
 
 	"yingce/backend/internal/imagebilling"
@@ -53,13 +54,25 @@ func (s *Service) QuoteChannelModel(userID string, req ChannelModelQuoteRequest)
 		return nil, err
 	}
 	config = input["config"].(map[string]any)
-	estimate := estimateTaskBillingTokens(input, req.Intent.Capability)
+	estimate := s.estimateQuoteBilling(input, req.Intent.Capability, stringValue(config["interfaceType"]))
 	intent := ModelRequestIntentFromTaskInput(input, "canvas_"+req.Intent.Capability, req.Intent.Operation)
 	order, err := s.newBillingOrderWithPriceTier(userID, "", "quote", req.ChannelID, req.ModelKey, req.Intent.Capability, "model_quote", requestedBillingQuantity(req.Intent.Capability, config), estimate, stringValue(config["priceTierId"]), intent)
 	if err != nil {
 		return nil, err
 	}
 	return quoteFromOrder("", order, estimate), nil
+}
+
+// 处理协议的源视频参与能力和规格匹配，报价时按正式任务的规则排除额外参考输入。
+// 协议来自已解析的系统渠道或供应线路，不依赖用户填写的操作名称。
+func (s *Service) estimateQuoteBilling(input map[string]any, capability, protocolID string) tokenBillingEstimate {
+	if capability == "video" {
+		if meta, ok := s.protocolMetadata(protocolID); ok && meta.Kind.IsProcessing() {
+			input = maps.Clone(input)
+			input["metadata"] = map[string]any{videoProcessingMetadataKey: true}
+		}
+	}
+	return estimateTaskBillingTokens(input, capability)
 }
 
 func validateQuoteIntent(intent ModelRequestIntent) error {
@@ -175,7 +188,7 @@ func (s *Service) QuoteLogicalModel(userID string, logicalModelID string, intent
 	if capability != "video" && capability != "audio" {
 		quantity = 1
 	}
-	tokenEstimate := estimateTaskBillingTokens(input, capability)
+	tokenEstimate := s.estimateQuoteBilling(input, capability, string(routed.ChannelModel.Protocol))
 
 	if routed.LogicalModel.PricePolicy == "channel" {
 		priceTierID := ""

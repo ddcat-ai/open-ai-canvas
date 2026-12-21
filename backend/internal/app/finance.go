@@ -442,7 +442,30 @@ func (s *Service) resolveBillingOrder(actor *model.User, id string, action strin
 			}
 			return s.repo.BillingOrder(id)
 		}
-		err = s.SettleBilling(id, order.ProviderRequestID)
+		handled := false
+		if order.Capability == "video" && order.BillingMode == "per_second" && order.TaskID != "" && order.ReferenceVideoCount == 0 {
+			owner := order.UserID
+			if order.TeamID != "" {
+				owner = model.TeamContentKey(order.TeamID)
+			}
+			// 无关联任务记录的普通视频订单仍可由管理员根据调用账单核对。
+			task, loadErr := s.repo.Task(order.TaskID)
+			if loadErr != nil && !errors.Is(loadErr, gorm.ErrRecordNotFound) {
+				return nil, loadErr
+			}
+			if task != nil {
+				if task.UserID != owner || task.BillingOrderID != order.ID {
+					return nil, repository.ErrBillingStateConflict
+				}
+				if task.Status != model.TaskStatusSucceeded && s.taskIsVideoProcessing(*task) {
+					return nil, repository.ErrBillingStateConflict
+				}
+				handled, err = s.settleVideoProcessingBilling(*task, order.ProviderRequestID)
+			}
+		}
+		if !handled && err == nil {
+			err = s.SettleBilling(id, order.ProviderRequestID)
+		}
 	case "refund":
 		err = s.RefundBilling(id, note)
 	}
@@ -723,9 +746,9 @@ func (s *Service) newBillingOrderWithPriceTierAt(pricedAt time.Time, userID stri
 	}
 	quantity := int64(1)
 	amount := int64(0)
+	// 同价时预留及缺少回执时的结算仍依赖参考时长，成本也可能单独计入参考视频。
 	if capability == "video" && tier.BillingMode == "token" && tokenEstimate.ReferenceVideos.Count > 0 &&
-		((item.ReferenceVideoBilling && tier.ReferenceVideoOutputTokenPriceMicrocredits != tier.OutputTokenPriceMicrocredits) ||
-			(tier.CostPricing.Configured && tier.CostPricing.ReferenceVideoOutputTokenPriceMicrocredits != tier.CostPricing.OutputTokenPriceMicrocredits)) {
+		(item.ReferenceVideoBilling || tier.CostPricing.Configured) {
 		tokenEstimate, err = measureSplitVideoTokens(tokenEstimate)
 		if err != nil {
 			return nil, err

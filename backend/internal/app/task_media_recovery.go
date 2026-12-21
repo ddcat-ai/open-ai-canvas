@@ -20,13 +20,14 @@ import (
 
 // Recovery is keyed by the task, not a second generation or billing order.
 type mediaCheckpoint struct {
-	Mode                string                `json:"mode"`
-	OutputVideoDuration float64               `json:"outputVideoDuration,omitempty"`
-	Items               []mediaCheckpointItem `json:"items"`
-	StartedAt           time.Time             `json:"startedAt"`
-	Attempts            int                   `json:"attempts"`
-	ManualAttempts      int                   `json:"manualAttempts"`
-	LastManualAt        time.Time             `json:"lastManualAt"`
+	Mode                    string                `json:"mode"`
+	OutputVideoDuration     float64               `json:"outputVideoDuration,omitempty"`
+	ProcessingOutputSeconds float64               `json:"processingOutputSeconds,omitempty"`
+	Items                   []mediaCheckpointItem `json:"items"`
+	StartedAt               time.Time             `json:"startedAt"`
+	Attempts                int                   `json:"attempts"`
+	ManualAttempts          int                   `json:"manualAttempts"`
+	LastManualAt            time.Time             `json:"lastManualAt"`
 	// RefundedBilling 是管理员恢复已退款订单时的计费决定：charge 补扣，waive 免除。
 	// 为空时，已退款订单交付成功后也不会自动补扣。
 	RefundedBilling string `json:"refundedBilling,omitempty"`
@@ -138,6 +139,7 @@ func recoverProtocolMedia(ctx context.Context, config providerConfig, mode strin
 	checkpoint := &mediaCheckpoint{Mode: mode, StartedAt: time.Now()}
 	// 重启后没有原始回执。只保存结算需要的数值，duration 可能包含参考视频时长。
 	if mode == "video" {
+		checkpoint.ProcessingOutputSeconds = videoProcessingOutputSeconds(usage)
 		raw := usage["output_video_duration"]
 		switch raw.(type) {
 		case float64, float32, json.Number, int, int64:
@@ -303,8 +305,15 @@ func (s *Service) materializeTaskMedia(ctx context.Context, task *model.Task, co
 		result["audio"] = items[0]
 	} else {
 		result[checkpoint.Mode] = items[0]
+		usage := make(map[string]any)
 		if checkpoint.OutputVideoDuration > 0 {
-			result["usage"] = map[string]any{"output_video_duration": checkpoint.OutputVideoDuration}
+			usage["output_video_duration"] = checkpoint.OutputVideoDuration
+		}
+		if checkpoint.ProcessingOutputSeconds > 0 {
+			usage["outputDurationSeconds"] = checkpoint.ProcessingOutputSeconds
+		}
+		if len(usage) > 0 {
+			result["usage"] = usage
 		}
 	}
 	return result, nil

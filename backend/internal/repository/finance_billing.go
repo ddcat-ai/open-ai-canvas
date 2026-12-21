@@ -788,9 +788,27 @@ func audioBillingAmount(unitPrice int64, quantity int64, multiplierBPS int64) (i
 // The conditional refunded -> settled update keeps concurrent/repeated manual
 // recovery requests idempotent.
 func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID string) error {
+	return r.restoreRefundedBillingOrder(id, providerRequestID, nil, 0)
+}
+
+// 仅在已确认补扣的恢复路径调用。实测发生在事务外，补扣前核对原任务与交付结果。
+func (r *Repository) RestoreRefundedVideoProcessingOrder(task model.Task, providerRequestID string, durationMs int64) error {
+	if task.ID == "" || task.BillingOrderID == "" || task.UserID == "" || task.Status != model.TaskStatusSucceeded || durationMs <= 0 {
+		return ErrBillingStateConflict
+	}
+	return r.restoreRefundedBillingOrder(task.BillingOrderID, providerRequestID, &task, durationMs)
+}
+
+func (r *Repository) restoreRefundedBillingOrder(id string, providerRequestID string, processing *model.Task, processingMs int64) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := lockSQLiteBillingWrite(tx); err != nil {
 			return err
+		}
+		if processing != nil {
+			var current model.Task
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").Where("id = ? AND user_id = ? AND billing_order_id = ? AND status = ? AND result_json = ?", processing.ID, processing.UserID, id, model.TaskStatusSucceeded, processing.ResultJSON).First(&current).Error; err != nil {
+				return err
+			}
 		}
 		var order model.BillingOrder
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, "id = ?", id).Error; err != nil {
@@ -815,6 +833,12 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 		durationMs, costSeconds, err := videoGenerationDuration(tx, order)
 		if err != nil {
 			return err
+		}
+		if processing != nil {
+			if order.TaskID != processing.ID || order.UserID != processing.UserID || order.Capability != "video" || order.BillingMode != "per_second" || order.VideoInputSeconds != 0 {
+				return ErrBillingStateConflict
+			}
+			durationMs = &processingMs
 		}
 		var quantity, costQuantity int64
 		if durationMs != nil {

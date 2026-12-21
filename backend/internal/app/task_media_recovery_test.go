@@ -164,11 +164,13 @@ func TestMediaRecoveryVideoSecondsAfterRestart(t *testing.T) {
 		duration    any
 		wantOutput  float64
 		wantSeconds int64
+		processing  bool
 	}{
-		{"actual", json.Number("3.6"), 3.6, 4},
-		{"numeric", 2.2, 2.2, 3},
-		{"total only", nil, 0, 5},
-		{"invalid", "3.6", 0, 5},
+		{"actual", json.Number("3.6"), 3.6, 4, false},
+		{"numeric", 2.2, 2.2, 3, false},
+		{"total only", nil, 0, 5, false},
+		{"invalid", "3.6", 0, 5, false},
+		{"processing without probe", 3.2, 3.2, 4, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, db := newMediaRecoveryTestService(t)
@@ -183,7 +185,16 @@ func TestMediaRecoveryVideoSecondsAfterRestart(t *testing.T) {
 			}))
 			defer server.Close()
 			config := providerConfig{BaseURL: server.URL}
-			input, err := json.Marshal(canvasGenerationInput{Mode: "video", Config: config, Prompt: "test"})
+			request := canvasGenerationInput{Mode: "video", Config: config, Prompt: "test"}
+			durationKey := "output_video_duration"
+			inputSeconds, referenceCount := int64(10), 1
+			if tc.processing {
+				t.Setenv("PATH", t.TempDir())
+				request.Metadata = map[string]any{videoProcessingMetadataKey: true}
+				durationKey = "outputDurationSeconds"
+				inputSeconds, referenceCount = 0, 0
+			}
+			input, err := json.Marshal(request)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -194,14 +205,14 @@ func TestMediaRecoveryVideoSecondsAfterRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			seedVideoSettlement(t, db, model.BillingOrder{ID: task.BillingOrderID, TaskID: task.ID, UserID: task.UserID, Status: model.BillingStatusRunning,
-				Capability: "video", BillingMode: "per_second", MultiplierBasisPoints: 10000, Quantity: 15, AmountMicrocredits: 990,
-				VideoInputSeconds: 10, VideoInputUnitPriceMicrocredits: 54, UnitPriceMicrocredits: 90, ReferenceVideoCount: 1, ReferenceVideoBilled: true,
-				BillingCostSnapshot: model.BillingCostSnapshot{CostBillingMode: "per_second", CostQuantity: 5, CostVideoInputSeconds: 10,
+				Capability: "video", BillingMode: "per_second", MultiplierBasisPoints: 10000, Quantity: 5 + inputSeconds, AmountMicrocredits: 450 + 54*inputSeconds,
+				VideoInputSeconds: inputSeconds, VideoInputUnitPriceMicrocredits: 54, UnitPriceMicrocredits: 90, ReferenceVideoCount: referenceCount, ReferenceVideoBilled: !tc.processing,
+				BillingCostSnapshot: model.BillingCostSnapshot{CostBillingMode: "per_second", CostQuantity: 5, CostVideoInputSeconds: inputSeconds,
 					CostPricing: model.CreditCostPricing{Configured: true, ReferenceVideoUnitPriceMicrocredits: 30, UnitPriceMicrocredits: 60}}})
 			ctx := context.WithValue(withProviderAnalytics(context.Background(), s, task), mediaExecutionTaskKey{}, task)
 			usage := map[string]any{"duration": 13.6, "debug": "do-not-persist"}
 			if tc.duration != nil {
-				usage["output_video_duration"] = tc.duration
+				usage[durationKey] = tc.duration
 			}
 			reply := protocol.Result{Videos: []protocol.MediaReference{{URL: "/clip.mp4"}}, Usage: usage}
 			_, failure := finishProtocolResult(ctx, config, "video", task.ID, &reply, videoPollPolicy{})
@@ -236,7 +247,7 @@ func TestMediaRecoveryVideoSecondsAfterRestart(t *testing.T) {
 			if err := json.Unmarshal([]byte(completed.ResultJSON), &saved); err != nil {
 				t.Fatal(err)
 			}
-			if (tc.wantOutput > 0 && saved.Usage["output_video_duration"] != tc.wantOutput) || (tc.wantOutput == 0 && len(saved.Usage) != 0) {
+			if (tc.wantOutput > 0 && saved.Usage[durationKey] != tc.wantOutput) || (tc.wantOutput == 0 && len(saved.Usage) != 0) {
 				t.Fatalf("unexpected recovered usage: %v", saved.Usage)
 			}
 			got, err := s.repo.BillingOrder(task.BillingOrderID)
@@ -247,7 +258,7 @@ func TestMediaRecoveryVideoSecondsAfterRestart(t *testing.T) {
 			if err != nil || cost == nil || downloads.Load() != 2 {
 				t.Fatalf("status=%s downloads=%d cost err=%v", got.Status, downloads.Load(), err)
 			}
-			if got.ActualAmountMicrocredits != 540+90*tc.wantSeconds || *cost != 300+60*tc.wantSeconds || got.CostQuantity != tc.wantSeconds {
+			if got.ActualAmountMicrocredits != 54*inputSeconds+90*tc.wantSeconds || *cost != 30*inputSeconds+60*tc.wantSeconds || got.CostQuantity != tc.wantSeconds {
 				t.Fatalf("recovered charge=%d cost=%d output seconds=%d want %d", got.ActualAmountMicrocredits, *cost, got.CostQuantity, tc.wantSeconds)
 			}
 		})

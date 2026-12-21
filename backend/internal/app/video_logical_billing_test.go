@@ -44,6 +44,81 @@ func newUnifiedVideoFixture(t *testing.T) (*Service, *gorm.DB, model.LogicalMode
 	return svc, db, logical, route
 }
 
+func TestVideoProcessingLogicalOrderMatchesQuote(t *testing.T) {
+	s, db, logical, route := newUnifiedVideoFixture(t)
+	profile := DefaultModelCapabilityConfigForModel(VolcengineMediaKitVideoDepthProtocol, "depth")
+	spec, err := CapabilitySpecFromModelCapabilityConfig(profile, "video")
+	if err != nil {
+		t.Fatal(err)
+	}
+	specJSON, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profileJSON, err := json.Marshal(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.LogicalModelRevision{}).Where("id = ?", logical.ActiveRevisionID).Updates(map[string]any{
+		"capability_spec_json": string(specJSON), "default_options_json": "{}",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.ChannelModel{}).Where("id = ?", route.ChannelModelID).Updates(map[string]any{
+		"capability_config_json": string(profileJSON), "protocol": VolcengineMediaKitVideoDepthProtocol, "provider_model_key": "standard",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.Resource{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.Resource{ID: "source", UserID: "quote-user", Status: model.ResourceStatusReady, MimeType: "video/mp4", DurationMs: 5000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	intent := ModelRequestIntent{Capability: "video", Operation: VideoProcessingOperationDepth, Inputs: map[string]int{"video": 1}, Options: map[string]any{"videoSeconds": 5}}
+	quote, err := s.QuoteLogicalModel("quote-user", logical.ID, intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := quoteInput(intent, "")
+	raw["config"].(map[string]any)["videoSeconds"] = 1
+	raw["referenceVideos"] = []any{map[string]any{"storageKey": "resource:source", "durationMs": 1000}}
+	routed, input, err := s.resolveTaskModelSelection("quote-user", raw, logical.ID, "canvas_video", intent.Operation, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := &model.Task{
+		ID: "depth", UserID: "quote-user", Type: "canvas_video", Operation: intent.Operation, LogicalModelID: logical.ID,
+		LogicalModelRevisionID: logical.ActiveRevisionID, RouteID: route.ID, ChannelModelID: route.ChannelModelID,
+	}
+	order, err := s.taskBillingOrder(task.UserID, task, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if quote.ReferenceVideo != nil || order.ReferenceVideoCount != 0 || order.AmountMicrocredits == 0 || order.AmountMicrocredits != quote.AmountMicrocredits || stringValue(input["prompt"]) == "" {
+		t.Fatalf("quote=%+v order=%d references=%d", quote, order.AmountMicrocredits, order.ReferenceVideoCount)
+	}
+	if _, err := s.prepareRoutedTaskInput("another-user", input, routed); err == nil {
+		t.Fatal("route change accepted a source owned by another user")
+	}
+	routed.LogicalModel.PricePolicy = "channel"
+	routed.ChannelModel.PriceTiers = []model.ChannelModelPriceTier{
+		newSelectionPriceTier("short", `{"operation":"depth","videoSeconds":"1"}`, "short", "per_second"),
+		newSelectionPriceTier("actual", `{"operation":"depth","videoSeconds":"5"}`, "actual", "per_second"),
+	}
+	routed.PriceTier = &routed.ChannelModel.PriceTiers[0]
+	if _, err := s.prepareRoutedTaskInput(task.UserID, input, routed); err != nil {
+		t.Fatal(err)
+	}
+	if inputConfigValue(input, "priceTierId") != "actual" || inputConfigValue(input, "providerModelKey") != "actual" {
+		t.Fatal("processing route kept the tier for the declared duration")
+	}
+	routed.ChannelModel.Protocol = model.ChannelInterfaceVolcengineArkVideo
+	if _, err := s.prepareRoutedTaskInput(task.UserID, input, routed); err != nil || referenceVideoUsageFromInput(input).Count != 1 {
+		t.Fatalf("regular video route still excluded the reference: %v", err)
+	}
+}
+
 func TestUnifiedVideoQuoteAndTaskUseResolvedProviderGeneration(t *testing.T) {
 	svc, db, logical, route := newUnifiedVideoFixture(t)
 	quote, err := svc.QuoteLogicalModel(testGroupUserID(svc), logical.ID, ModelRequestIntent{Capability: "video"})

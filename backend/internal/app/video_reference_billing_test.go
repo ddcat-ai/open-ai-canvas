@@ -155,6 +155,97 @@ func TestValidateReferenceVideoTierPrices(t *testing.T) {
 	}
 }
 
+func TestVideoTokenEqualRatesMeasureReferenceBeforeReservation(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		billed, cost bool
+	}{
+		{"sale", true, false}, {"cost", false, true}, {"both", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, db, channel, item, _ := newVideoTokenQuoteFixture(t)
+			probes := setupUnifiedVideoReference(t, db, "10.000")
+			if err := db.Model(&item).Update("reference_video_billing", tc.billed).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Model(&model.ChannelModelPriceTier{}).Where("id = ?", "video-audio").Updates(map[string]any{
+				"reference_video_output_token_price_microcredits": 16_000_000, "cost_configured": tc.cost,
+				"cost_output_token_price_microcredits": 8_000_000, "cost_reference_video_output_token_price_microcredits": 8_000_000,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			intent := ModelRequestIntent{Capability: "video", Inputs: map[string]int{"video": 1}, ReferenceVideoDurationsMs: []int64{1000},
+				Options: map[string]any{"vquality": "720p", "size": "16:9", "videoSeconds": 5, "videoGenerateAudio": true}}
+			if _, err := s.QuoteChannelModel("quote-user", ChannelModelQuoteRequest{ChannelID: channel.ID, ModelKey: item.ModelKey, Intent: intent}); err != nil {
+				t.Fatal(err)
+			}
+			probes(0)
+			input := quoteInput(intent, item.ModelKey)
+			input["config"].(map[string]any)["channelId"] = channel.ID
+			input["referenceVideos"] = []any{map[string]any{"storageKey": "resource:ref", "durationMs": 1000}}
+			task := &model.Task{ID: "same-rate", Type: "canvas_video"}
+			order, err := s.taskBillingOrder("quote-user", task, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			probes(1)
+			wantReserve, wantCharge := int64(5_702_400), int64(5_184_000)
+			if !tc.billed {
+				wantReserve, wantCharge = 1_900_800, 1_728_000
+			}
+			if order.ReservedAmountMicrocredits != wantReserve || order.ReferenceVideoMillis != 10_000 {
+				t.Errorf("reference=%dms reserved=%d, want 10000ms and %d", order.ReferenceVideoMillis, order.ReservedAmountMicrocredits, wantReserve)
+			}
+			order.Status = model.BillingStatusRunning
+			billing, _ := videoSettlementFixture(t, *order)
+			if err := billing.SettleBilling(order.ID, "provider"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := billing.repo.BillingOrder(order.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ActualAmountMicrocredits != wantCharge {
+				t.Errorf("charge=%d want=%d", got.ActualAmountMicrocredits, wantCharge)
+			}
+			if tc.cost {
+				cost, err := billingCreditCost(*got)
+				if err != nil || cost == nil || *cost != 2_592_000 {
+					t.Errorf("wrong cost on %d input tokens: %v", got.CostVideoInputTokens, err)
+				}
+			}
+			t.Setenv("PATH", t.TempDir())
+			if _, err := s.taskBillingOrder("quote-user", task, input); err == nil {
+				t.Error("accepted unmeasurable reference")
+			}
+		})
+	}
+}
+
+func TestReferenceVideoMeasurementUsesOfficialAssetAccess(t *testing.T) {
+	s, db, _, _, _ := newVideoTokenQuoteFixture(t)
+	probes := setupUnifiedVideoReference(t, db, "7.200")
+	if err := db.AutoMigrate(&model.OfficialAsset{}, &model.OfficialAssetImport{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.Resource{}).Where("id = ?", "ref").Update("user_id", "publisher").Error; err != nil {
+		t.Fatal(err)
+	}
+	references := []any{map[string]any{"storageKey": "resource:ref", "officialAssetId": "public-asset"}}
+	if _, err := s.measureReferenceVideoMillis("quote-user", references); err == nil {
+		t.Fatal("unpublished foreign resource accepted")
+	}
+	probes(0)
+	if err := db.Create(&model.OfficialAsset{ID: "public-asset", ResourceID: "ref", MediaType: model.OfficialAssetMediaTypeVideo, Status: model.OfficialAssetStatusPublished}).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.measureReferenceVideoMillis("quote-user", references)
+	if err != nil || got != 7200 {
+		t.Fatalf("published reference duration=%d err=%v", got, err)
+	}
+	probes(1)
+}
+
 func TestSplitVideoTokenOrderMeasuresBeforePricing(t *testing.T) {
 	svc, db, channel, item, _ := newVideoTokenQuoteFixture(t)
 	if err := db.Model(&model.ChannelModel{}).Where("id = ?", item.ID).Update("reference_video_billing", true).Error; err != nil {

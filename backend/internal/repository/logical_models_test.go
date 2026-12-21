@@ -189,6 +189,64 @@ func TestCreateTaskRejectsArchivedLogicalModel(t *testing.T) {
 	}
 }
 
+func TestSwitchTaskLogicalRouteReleasesReservationForFreeVideo(t *testing.T) {
+	for _, mode := range []string{"per_second", "token"} {
+		t.Run(mode, func(t *testing.T) {
+			repo, db := newRefundedBillingRecoveryRepository(t)
+			if err := db.AutoMigrate(&model.Task{}, &model.TaskResourceReference{}); err != nil {
+				t.Fatal(err)
+			}
+			task := model.Task{ID: "task", UserID: "user", Status: model.TaskStatusRunning, RouteID: "paid", BillingOrderID: "order"}
+			order := model.BillingOrder{ID: task.BillingOrderID, UserID: task.UserID, TaskID: task.ID, Status: model.BillingStatusRunning, Capability: "video", BillingMode: mode,
+				AmountMicrocredits: 100, ReservedAmountMicrocredits: 100, VideoReservedMicrocredits: 40, MultiplierBasisPoints: 10_000, Quantity: 5}
+			account := model.CreditAccount{UserID: task.UserID, AvailableMicrocredits: 800, ReservedMicrocredits: 60, VideoReservedMicrocredits: 40}
+			for _, row := range []any{&task, &order, &account} {
+				if err := db.Create(row).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			next := model.BillingOrder{UserID: task.UserID, TaskID: task.ID, Capability: "video", BillingMode: mode, MultiplierBasisPoints: 10_000, Quantity: 5}
+			cost := model.BillingCostSnapshot{CostBillingMode: "per_second", CostQuantity: 5, CostPricing: model.CreditCostPricing{Configured: true, UnitPriceMicrocredits: 10}}
+			switchToFree := func() error {
+				return repo.SwitchTaskLogicalRoute(task.ID, "paid", "free", "{}", order.ID, "channel", "model", &next, cost, "")
+			}
+			next.AmountMicrocredits = -1
+			if err := switchToFree(); !errors.Is(err, ErrBillingStateConflict) {
+				t.Fatalf("negative price err=%v", err)
+			}
+			next.AmountMicrocredits = 0
+			next.BillingMode = "fixed_request"
+			if err := switchToFree(); !errors.Is(err, ErrBillingStateConflict) {
+				t.Fatalf("fixed-price switch err=%v", err)
+			}
+			next.BillingMode = mode
+			if err := switchToFree(); err != nil {
+				t.Fatal(err)
+			}
+			if err := switchToFree(); !errors.Is(err, ErrTaskStateConflict) {
+				t.Fatalf("repeat switch err=%v", err)
+			}
+			if err := repo.SettleBillingOrder(order.ID, "provider"); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := repo.BillingOrder(order.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if saved.Status != model.BillingStatusSettled || saved.AmountMicrocredits != 0 || saved.ActualAmountMicrocredits != 0 || saved.ReservedAmountMicrocredits != 0 || saved.VideoReservedMicrocredits != 0 || saved.CostPricing.UnitPriceMicrocredits != 10 {
+				t.Fatalf("incorrect free order: %+v", saved)
+			}
+			var got model.CreditAccount
+			if err := db.First(&got).Error; err != nil {
+				t.Fatal(err)
+			}
+			if got.AvailableMicrocredits != 860 || got.VideoAvailableMicrocredits != 40 || got.ReservedMicrocredits != 0 || got.VideoReservedMicrocredits != 0 {
+				t.Fatalf("wrong balances: %+v", got)
+			}
+		})
+	}
+}
+
 // 换线路后结算按新订单快照判断参考视频：数量、毫秒数、是否计费与公式用量必须随新单价一起写入。
 func TestSwitchTaskLogicalRouteCarriesReferenceVideoSnapshot(t *testing.T) {
 	repo, db := newRefundedBillingRecoveryRepository(t)

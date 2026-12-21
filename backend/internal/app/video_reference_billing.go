@@ -89,7 +89,7 @@ func (s *Service) measureReferenceVideoMillis(userID string, raw any) (int64, er
 		if resourceID == "" {
 			return 0, BadAuthRequest(fmt.Sprintf("第 %d 个参考视频未保存到资源库，无法测量时长，暂不能按参考视频时长计费", index+1))
 		}
-		resource, err := s.repo.ResourceForUser(userID, resourceID)
+		resource, err := s.resourceForUserOrOfficial(userID, resourceID)
 		if err != nil || resource == nil || resource.Status != model.ResourceStatusReady {
 			return 0, BadAuthRequest(fmt.Sprintf("第 %d 个参考视频不存在或尚未就绪，无法测量时长", index+1))
 		}

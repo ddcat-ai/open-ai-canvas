@@ -6,6 +6,53 @@ import (
 	"yingce/backend/internal/model"
 )
 
+func TestVideoProcessingQuoteExcludesSource(t *testing.T) {
+	for _, protocolID := range []string{VolcengineMediaKitEnhanceVideoProtocol, VolcengineMediaKitVideoDepthProtocol} {
+		t.Run(protocolID, func(t *testing.T) {
+			profile := DefaultModelCapabilityConfigForModel(protocolID, "processing")
+			op := profile.Video.DefaultOperation
+			tier := newSelectionPriceTier(op, `{"operation":"`+op+`"}`, "standard", "per_second")
+			tier.ReferenceVideoUnitPriceMicrocredits = 20
+			s, db, channel, item := createSystemChannelSelectionFixture(t, "video", model.ChannelInterfaceType(protocolID), profile, []model.ChannelModelPriceTier{tier})
+			if err := db.Model(&item).Update("reference_video_billing", true).Error; err != nil {
+				t.Fatal(err)
+			}
+			intent := ModelRequestIntent{Capability: "video", Operation: op, Inputs: map[string]int{"video": 1}, Options: map[string]any{"videoSeconds": 5}}
+			if op == VideoProcessingOperationEnhance {
+				intent.Options["vquality"] = "1080p"
+			}
+			quote, err := s.QuoteChannelModel(testGroupUserID(s), ChannelModelQuoteRequest{ChannelID: channel.ID, ModelKey: item.ModelKey, Intent: intent})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if quote.ReferenceVideo != nil || quote.Quantity != 5 || quote.AmountMicrocredits != 50 {
+				t.Fatalf("source billed as reference: %+v", quote)
+			}
+			if err := db.Model(&model.ChannelModelPriceTier{}).Where("channel_model_id = ?", item.ID).Updates(map[string]any{
+				"billing_mode": "token", "output_token_price_microcredits": 1_000_000, "reference_video_output_token_price_microcredits": 2_000_000,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			quote, err = s.QuoteChannelModel(testGroupUserID(s), ChannelModelQuoteRequest{ChannelID: channel.ID, ModelKey: item.ModelKey, Intent: intent})
+			if err != nil {
+				t.Fatal(err)
+			}
+			estimate := quote.VideoTokenEstimate
+			if quote.ReferenceVideo != nil || estimate == nil || estimate.InputFormulaTokens != 0 || estimate.OutputSeconds != 5 || quote.AmountMicrocredits != estimate.ReservedTokens || quote.AmountMicrocredits == 0 {
+				t.Fatalf("source included in token quote: %+v estimate=%+v", quote, estimate)
+			}
+		})
+	}
+}
+
+func TestVideoProcessingInvalidOutputSeconds(t *testing.T) {
+	for _, invalid := range []any{nil, 0, -1, "NaN", "Inf", 1e19, "unknown"} {
+		if got := videoProcessingOutputSeconds(map[string]any{"outputDurationSeconds": invalid, "duration": 15}); got != 0 {
+			t.Fatalf("invalid processing duration %v yielded %v", invalid, got)
+		}
+	}
+}
+
 func TestValidateVideoProcessingConfig(t *testing.T) {
 	valid := []*VideoProcessingConfig{
 		nil,

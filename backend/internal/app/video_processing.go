@@ -46,11 +46,17 @@ func (s *Service) prepareVideoProcessingTask(userID string, input map[string]any
 		// 模型不存在等错误由后续系统渠道 admission 统一报告。
 		return nil, nil
 	}
+	return s.prepareVideoProcessingForModel(userID, input, channelModel)
+}
+
+func (s *Service) prepareVideoProcessingForModel(userID string, input map[string]any, channelModel *model.ChannelModel) (*videoProcessingAdmission, error) {
 	protocolID := string(channelModel.Protocol)
 	metadataInfo, ok := s.protocolMetadata(protocolID)
 	if !ok || !metadataInfo.Kind.IsProcessing() {
 		return nil, nil
 	}
+	metadata, _ := input["metadata"].(map[string]any)
+	config := input["config"].(map[string]any)
 	capabilityConfig, err := normalizedChannelModelCapability(channelModel, s.protocolRegistry())
 	if err != nil || capabilityConfig == nil || capabilityConfig.Video == nil || capabilityConfig.Video.Processing == nil {
 		return nil, BadAuthRequest("视频处理模型尚未配置处理参数，请联系管理员")
@@ -240,6 +246,14 @@ func (s *Service) taskIsVideoProcessing(task model.Task) bool {
 	return flag
 }
 
+func videoProcessingOutputSeconds(usage map[string]any) float64 {
+	seconds, ok := numericScalar(usage["outputDurationSeconds"])
+	if ok && seconds > 0 && seconds < float64(math.MaxInt64)/1000 {
+		return seconds
+	}
+	return 0
+}
+
 // VideoProcessingOutputDurationMs 返回处理任务的实际输出时长：优先使用持久化资源的探测时长，
 // 其次使用上游 usage.outputDurationSeconds。handled=false 表示不是处理任务；
 // handled=true 且返回错误时，调用方必须进入待核对，不能按预扣金额结算。
@@ -256,7 +270,7 @@ func (s *Service) VideoProcessingOutputDurationMs(task model.Task) (int64, bool,
 		Usage map[string]any `json:"usage"`
 	}
 	if json.Unmarshal([]byte(task.ResultJSON), &result) == nil {
-		if seconds, ok := numericScalar(result.Usage["outputDurationSeconds"]); ok && seconds > 0 {
+		if seconds := videoProcessingOutputSeconds(result.Usage); seconds > 0 {
 			return int64(math.Ceil(seconds * 1000)), true, nil
 		}
 	}

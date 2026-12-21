@@ -321,7 +321,10 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 		updates["cost_video_input_seconds"] = cost.CostVideoInputSeconds
 		updates["cost_video_input_formula_tokens"] = cost.CostVideoInputFormulaTokens
 		if replacement != nil {
-			if replacement.UserID != order.UserID || replacement.TaskID != taskID || replacement.AmountMicrocredits <= 0 {
+			// 切换到免费线路时，按原积分池释放订单的全部预留。
+			freeVideo := order.Capability == "video" && replacement.Capability == "video" &&
+				(replacement.BillingMode == "per_second" || replacement.BillingMode == "token")
+			if replacement.UserID != order.UserID || replacement.TaskID != taskID || replacement.AmountMicrocredits < 0 || (replacement.AmountMicrocredits == 0 && !freeVideo) {
 				return ErrBillingStateConflict
 			}
 			// The new supplier price cannot expand the user's original authorization.

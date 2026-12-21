@@ -102,7 +102,8 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		prompt = processing.Prompt
 		normalizedInput["prompt"] = prompt
 	}
-	if prompt == "" {
+	logicalModelID := strings.TrimSpace(req.LogicalModelID)
+	if prompt == "" && (logicalModelID == "" || stringValue(normalizedInput["mode"]) != "video") {
 		return nil, errors.New("prompt is required")
 	}
 	// Fail admission before queueing or charging; the worker validates again in
@@ -125,7 +126,6 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	}
 
 	var routed *RoutedModel
-	logicalModelID := strings.TrimSpace(req.LogicalModelID)
 	workflowProviderTask := taskInputUsesWorkflowProvider(normalizedInput)
 	frontendEnabled := false
 	if workflowProviderTask {
@@ -146,6 +146,13 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		if err != nil {
 			return nil, err
 		}
+		metadata, _ := normalizedInput["metadata"].(map[string]any)
+		if routed != nil && routed.ChannelModel.Capability == "video" && metadata[videoProcessingMetadataKey] == true {
+			prompt = stringValue(normalizedInput["prompt"])
+		}
+	}
+	if prompt == "" {
+		return nil, errors.New("prompt is required")
 	}
 
 	if strings.HasPrefix(taskType, "video_") && !hasExecutableProviderVideoConfig(normalizedInput) {
@@ -380,7 +387,8 @@ func (s *Service) resolveTaskModelSelection(userID string, input map[string]any,
 		if normalizeCapability(routed.Intent.Capability) == "image" && routed.Intent.Options != nil {
 			input["capabilityOptions"] = maps.Clone(routed.Intent.Options)
 		}
-		return routed, applyRoutedProviderSelection(input, routed), nil
+		resolved, err := s.prepareRoutedTaskInput(userID, input, routed)
+		return routed, resolved, err
 	}
 
 	if logicalModelID != "" {
@@ -400,6 +408,36 @@ func (s *Service) resolveTaskModelSelection(userID string, input map[string]any,
 		return nil, resolvedInput, nil
 	}
 	return nil, input, nil
+}
+
+// 前台模型到选定供应线路后才能识别处理协议。首次下单、重试和换线都按当前协议校验源视频。
+func (s *Service) prepareRoutedTaskInput(userID string, input map[string]any, routed *RoutedModel) (map[string]any, error) {
+	input = applyRoutedProviderSelection(input, routed)
+	if routed.ChannelModel.Capability != "video" {
+		return input, nil
+	}
+	if metadata, ok := input["metadata"].(map[string]any); ok {
+		delete(metadata, videoProcessingMetadataKey)
+	}
+	processing, err := s.prepareVideoProcessingForModel(userID, input, &routed.ChannelModel)
+	if err != nil {
+		return nil, err
+	}
+	if processing == nil {
+		return input, nil
+	}
+	input["prompt"] = processing.Prompt
+	routed.Intent = ModelRequestIntentFromTaskInput(input, "canvas_video", routed.Intent.Operation)
+	if routed.LogicalModel.PricePolicy == "channel" {
+		routed.PriceTier = channelModelPriceTierForIntent(routed.ChannelModel, routed.Intent, routed.CapabilitySpec)
+		if routed.PriceTier == nil {
+			return nil, BadAuthRequest("当前模型尚未配置所选规格的价格")
+		}
+		config := input["config"].(map[string]any)
+		config["priceTierId"] = routed.PriceTier.ID
+		config["providerModelKey"] = firstNonEmpty(routed.PriceTier.ProviderModelKey, routed.ChannelModel.ProviderModelKey, routed.ChannelModel.ModelKey)
+	}
+	return input, nil
 }
 
 func applyRoutedProviderSelection(input map[string]any, routed *RoutedModel) map[string]any {

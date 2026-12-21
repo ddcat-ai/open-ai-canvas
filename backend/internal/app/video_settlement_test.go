@@ -112,6 +112,74 @@ func TestVideoSecondsSettlementPaths(t *testing.T) {
 	}
 }
 
+func TestVideoProcessingRecoveredSeconds(t *testing.T) {
+	for _, path := range []string{"refund", "review", "normal"} {
+		t.Run(path, func(t *testing.T) {
+			order := model.BillingOrder{ID: "order", TaskID: "task", UserID: "user", Status: model.BillingStatusRunning, Capability: "video", BillingMode: "per_second",
+				Quantity: 5, UnitPriceMicrocredits: 90, MultiplierBasisPoints: 10_000, AmountMicrocredits: 450,
+				BillingCostSnapshot: model.BillingCostSnapshot{CostBillingMode: "per_second", CostQuantity: 5, CostPricing: model.CreditCostPricing{Configured: true, UnitPriceMicrocredits: 60}}}
+			if path == "refund" {
+				order.Status = model.BillingStatusRefunded
+			}
+			if path == "review" {
+				order.Status = model.BillingStatusUncertain
+			}
+			s, db := videoSettlementFixture(t, order)
+			task := model.Task{ID: order.TaskID, UserID: order.UserID, BillingOrderID: order.ID, Type: "canvas_video", Status: model.TaskStatusSucceeded,
+				InputJSON: `{"mode":"video","metadata":{"videoProcessing":true}}`, ResultJSON: `{"usage":{"outputDurationSeconds":3.2}}`}
+			if err := db.Create(&task).Error; err != nil {
+				t.Fatal(err)
+			}
+			if path == "refund" {
+				stale := task
+				stale.ResultJSON = `{"usage":{"outputDurationSeconds":1}}`
+				if err := s.settleRecoveredBilling(&stale, "provider"); err == nil {
+					t.Fatal("restored order using a stale processing result")
+				}
+			}
+			if path == "review" {
+				if err := db.Model(&task).Update("user_id", "another-user").Error; err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.resolveBillingOrder(&model.User{ID: "admin"}, order.ID, "settle", "归属不匹配"); err == nil {
+					t.Fatal("settled a task from another user")
+				}
+				if err := db.Model(&task).Update("user_id", order.UserID).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Model(&task).Update("status", model.TaskStatusFailed).Error; err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.resolveBillingOrder(&model.User{ID: "admin"}, order.ID, "settle", "处理未完成"); err == nil {
+					t.Fatal("settled a failed processing task")
+				}
+				if err := db.Model(&task).Update("status", model.TaskStatusSucceeded).Error; err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.resolveBillingOrder(&model.User{ID: "admin"}, order.ID, "settle", "核对处理时长"); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := s.settleRecoveredBilling(&task, "provider"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.settleRecoveredBilling(&task, "provider"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.repo.BillingOrder(order.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var account model.CreditAccount
+			if err := db.First(&account).Error; err != nil {
+				t.Fatal(err)
+			}
+			if got.ActualAmountMicrocredits != 360 || got.Quantity != 4 || got.CostQuantity != 4 || account.AvailableMicrocredits != 20_000_000-360 || account.ReservedMicrocredits != 0 {
+				t.Fatalf("charge=%d seconds=%d cost seconds=%d available=%d", got.ActualAmountMicrocredits, got.Quantity, got.CostQuantity, account.AvailableMicrocredits)
+			}
+		})
+	}
+}
+
 func TestVideoUsageSettlementFromResponse(t *testing.T) {
 	for _, tc := range []struct {
 		name, usage           string

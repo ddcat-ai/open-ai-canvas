@@ -274,7 +274,11 @@ func (s *Service) switchTaskToNextRoute(task *model.Task, attempts []model.Route
 		}
 	}
 	routed := &RoutedModel{LogicalModel: *logicalModel, Revision: *revision, Route: selected.Route, ChannelModel: selected.ChannelModel, CapabilitySpec: selected.CapabilitySpec, PriceTier: priceTier, Defaults: defaults, Intent: intent}
-	nextInput := applyRoutedProviderSelection(input, routed)
+	nextInput, err := s.prepareRoutedTaskInput(task.UserID, input, routed)
+	if err != nil {
+		return nil, err
+	}
+	intent = routed.Intent
 	binding, err := s.captureTaskProtocolBinding(nextInput, &selected.ChannelModel)
 	if err != nil {
 		return nil, err
@@ -412,7 +416,10 @@ func (s *Service) prepareLogicalTaskRetry(task *model.Task, input map[string]any
 	if err != nil {
 		return err
 	}
-	input = applyRoutedProviderSelection(input, routed)
+	input, err = s.prepareRoutedTaskInput(task.UserID, input, routed)
+	if err != nil {
+		return err
+	}
 	previousBinding := task.ProtocolBindingJSON
 	task.ProtocolBindingJSON, err = s.captureTaskProtocolBinding(input, &routed.ChannelModel)
 	if err != nil {
