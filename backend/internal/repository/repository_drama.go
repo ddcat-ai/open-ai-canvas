@@ -603,6 +603,14 @@ func (r *Repository) CreateDramaCasts(casts []model.DramaCast) error {
 	return r.db.Create(&casts).Error
 }
 
+// NormalizeLegacyDramaCastImageStatus 把 image_status 为 NULL 的历史设定行一次性归一为 draft，
+// 不修改 updated_at。image_status 是 string 列，GORM 写入空串会落成 NULL。
+func (r *Repository) NormalizeLegacyDramaCastImageStatus(projectID string) error {
+	return r.db.Model(&model.DramaCast{}).
+		Where("project_id = ? AND image_status IS NULL", projectID).
+		Updates(map[string]any{"image_status": model.DramaMediaDraft, "updated_at": gorm.Expr("updated_at")}).Error
+}
+
 func (r *Repository) DramaEpisodes(projectID string) ([]model.DramaEpisode, error) {
 	var episodes []model.DramaEpisode
 	err := r.db.Omit("subtitle_srt").Where("project_id = ?", projectID).Order("number asc").Find(&episodes).Error
