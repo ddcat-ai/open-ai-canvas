@@ -1,5 +1,7 @@
 import { Popover } from "antd";
-import { ChevronRight, ChevronsUpDown, CircleUserRound, Clock3, ImagePlay, MonitorSmartphone, PanelLeftClose, PanelLeftOpen, Store, UsersRound, Video, Wallet, FileText } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, CircleUserRound, Clock3, ImagePlay, Link2, MonitorSmartphone, PanelLeftClose, PanelLeftOpen, Store, UsersRound, Video, Wallet, FileText } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { mediaParseQuery } from "@/services/api/media-parse";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
@@ -63,7 +65,7 @@ function toolItem(slug: NavigationToolSlug, to: string, t: TFunction): Workspace
     return { id: slug, title: tool ? t(tool.labelKey) : slug, icon: tool?.icon, to };
 }
 
-function buildNav(features: FeatureAvailability, t: TFunction, canUseSkills: boolean): { groups: WorkspaceNavGroup[]; footer: WorkspaceNavItem[] } {
+function buildNav(features: FeatureAvailability, t: TFunction, canUseSkills: boolean, showParser: boolean): { groups: WorkspaceNavGroup[]; footer: WorkspaceNavItem[] } {
     const groups: WorkspaceNavGroup[] = [
         {
             items: [
@@ -80,6 +82,7 @@ function buildNav(features: FeatureAvailability, t: TFunction, canUseSkills: boo
             items: [
                 ...(features.imageWorkbenchEnabled ? [{ id: "toolbox-image", title: t("nav.sidebar.toolboxImage"), icon: ImagePlay, to: "/toolbox/image" }] : []),
                 ...(features.videoWorkbenchEnabled ? [{ id: "toolbox-video", title: t("nav.sidebar.toolboxVideo"), icon: Video, to: "/toolbox/video" }] : []),
+                ...(showParser ? [{ id: "toolbox-media-parse", title: t("nav.pageTitles.mediaParse"), icon: Link2, to: "/toolbox/media-parse" }] : []),
                 ...(canUseSkills ? [{ ...toolItem("skills", "/skills", t), title: t("nav.sidebar.skills") }] : []),
                 ...(features.pluginCenterEnabled ? [{ ...toolItem("plugins", "/plugins", t), title: t("nav.sidebar.plugins") }] : []),
                 ...(features.localBridgeEnabled ? [{ id: "bridge", title: "本地连接", collapsedTitle: "本地", icon: MonitorSmartphone, to: "/bridge" }] : []),
@@ -367,8 +370,10 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
     const { handleLogout } = useWorkspaceLogout();
     const { t, i18n } = useTranslation();
     const canUseSkills = useSkillLibraryAccess();
-    const personalNav = useMemo(() => buildNav(features, t, canUseSkills), [features, t, i18n.language, canUseSkills]);
     const teamId = features.teamsEnabled ? teamIdFromPath(pathname) : undefined;
+    const { data: parser } = useQuery({ ...mediaParseQuery, enabled: !teamIdFromPath(pathname) });
+    const showParser = parser?.enabled === true;
+    const personalNav = useMemo(() => buildNav(features, t, canUseSkills, showParser), [features, t, i18n.language, canUseSkills, showParser]);
     const base = teamId ? `/teams/${encodeURIComponent(teamId)}` : "";
     const { groups, footer } = teamId
         ? {

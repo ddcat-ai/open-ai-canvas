@@ -5,6 +5,14 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 素材解析记录
+
+独立迁移 `yingceSchemaMigrations` v6 创建 `media_parse_logs`。升级时执行 `migrate-schema up` 和 `verify`，主迁移版本不变。SQLite 迁往 PostgreSQL 时，复制和校验步骤均包含该表。
+
+每次提交以用户 ID 和请求标识联合去重。记录包含平台、媒体类型、状态、订单号、实收微积分、耗时和失败原因。按用户与创建时间、状态与创建时间建立索引，用于统计每日用量和回收中断请求。
+
+解析配置存放在 `system_settings` 的 `workbench.media-parse.v1` 项，密钥沿用站点设置加密机制。登记请求与预留通用积分在同一事务中完成。访问解析服务期间不持有数据库锁。结果写入与结算或退款在另一事务中完成。超过 5 分钟仍未完成的请求由后台回收，免费请求只记用量。
+
 ## 短剧集警告（Schema 127）
 
 版本 127 为 `drama_episodes` 增加 `warning` 文本列。它保存可以继续使用剧本时的非阻断诊断，例如改编台词出处待复核或部分分镜被忽略。`error` 仍只表示阻止本集继续制作的失败，调度器不会因为 `warning` 自动重试或暂停作品。升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。

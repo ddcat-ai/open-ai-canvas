@@ -1,6 +1,7 @@
 import { createClientUUID } from "@/lib/client-id";
 import { App, Button, Form, Input, InputNumber, Select, Switch, Upload } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
+import { MediaParsePanel } from "./media-parse-panel";
 import { AdminFieldTag, AdminRecordCell } from "@/pages/admin/ui/record";
 import type { ColumnsType } from "antd/es/table";
 import { CloudUpload, Edit3, Plus, RefreshCw, Search, Trash2, Shapes } from "lucide-react";
@@ -213,6 +214,18 @@ function SlotEditor({
 }
 
 export default function WorkbenchToolsPage() {
+    const [showParser, setShowParser] = useState(false);
+    if (showParser) {
+        return (
+            <AdminPageFrame title="工作台工具 · 素材解析" description="管理解析服务、按次收费和支持的平台" scroll actions={<Button onClick={() => setShowParser(false)}>返回生成工具</Button>}>
+                <MediaParsePanel />
+            </AdminPageFrame>
+        );
+    }
+    return <GenerationTools onOpenParser={() => setShowParser(true)} />;
+}
+
+function GenerationTools({ onOpenParser }: { onOpenParser: () => void }) {
     const { message } = App.useApp();
     const [kind, setKind] = useState<WorkbenchKind>("image");
     const [tools, setTools] = useState<WorkbenchTool[]>([]);
@@ -387,9 +400,12 @@ export default function WorkbenchToolsPage() {
             description="管理生图与视频的工具、场景输入和示例素材"
             scroll
             actions={
-                <Button type="primary" icon={<Plus className="size-4" />} onClick={() => void openEditor()}>
-                    新建工具
-                </Button>
+                <div className="flex gap-2">
+                    <Button onClick={onOpenParser}>素材解析</Button>
+                    <Button type="primary" icon={<Plus className="size-4" />} onClick={() => void openEditor()}>
+                        新建工具
+                    </Button>
+                </div>
             }
         >
             <div className="admin-workbench-tools">
