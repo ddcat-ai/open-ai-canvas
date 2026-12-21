@@ -13,6 +13,7 @@ import (
 )
 
 func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
+	registerMediaParseRoutes(r, svc)
 	r.GET("/workbench/tools", func(c *gin.Context) {
 		if _, err := currentUser(c, svc); err != nil {
 			failService(c, err)

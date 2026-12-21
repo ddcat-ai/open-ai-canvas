@@ -92,6 +92,9 @@ func (s *Service) startBillingAutoRefundWorker() {
 		defer ticker.Stop()
 		for {
 			s.autoRefundReviewBilling(ctx)
+			if err := s.repo.WithContext(ctx).RecoverMediaParses(time.Now().Add(-5 * time.Minute)); err != nil && ctx.Err() == nil {
+				slog.Error("回收超时的素材解析预留积分失败", "error", err)
+			}
 			select {
 			case <-ctx.Done():
 				return

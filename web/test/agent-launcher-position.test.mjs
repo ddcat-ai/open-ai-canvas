@@ -61,7 +61,7 @@ const build = await Bun.build({
 expect(build.success).toBe(true);
 const source = await build.outputs[0].text();
 
-function harness(minRight = 0) {
+function harness(minRight = 0, inCanvasEditor = true, defaultBottom) {
     const cells = [];
     let cursor = 0;
     let opens = 0;
@@ -95,7 +95,7 @@ function harness(minRight = 0) {
     runInNewContext(source, { module, exports: module.exports, hooks, window, localStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) }, console });
     const render = () => {
         cursor = 0;
-        return module.exports.useAgentLauncherPosition(() => opens++, 76, 76, true, minRight);
+        return module.exports.useAgentLauncherPosition(() => opens++, 76, 76, inCanvasEditor, minRight, defaultBottom);
     };
     let current = render();
     let captured = null;
@@ -138,6 +138,16 @@ function harness(minRight = 0) {
         },
     };
 }
+
+test("compact parser launcher respects a saved position after resizing", () => {
+    const h = harness(0, false, 20);
+    h.resize(390, 844);
+    expect(h.state.position).toEqual({ right: 20, bottom: 20 });
+    expect(h.saved).toEqual([]);
+    h.fire("onKeyDown", { key: "ArrowUp" });
+    h.resize(400, 840);
+    expect(h.state.position.bottom).toBe(30);
+});
 
 test("production handlers preserve click and suppress drag-release activation", () => {
     const h = harness();

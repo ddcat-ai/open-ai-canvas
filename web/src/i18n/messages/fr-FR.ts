@@ -80,6 +80,7 @@ export const frFR: Messages = {
             settings: "Paramètres",
             toolboxImage: "Génération d'images",
             toolboxVideo: "Génération de vidéos",
+            mediaParse: "Extraction de médias",
         },
     },
     shell: {
