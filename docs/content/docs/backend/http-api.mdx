@@ -283,6 +283,8 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 
 `changes` 可包含 `capability`（仅初始化未设置类型的模型）、`protocol`、`protocolRelease`（指定目标插件发行版 SHA-256，传空串切换到当前发行版，省略沿用原行为）、`displayName`、`description`、`enabled`、`pricingEnabled`、`capabilityTemplate`、`pricingTemplate`。省略字段保持原值，不接受以 `null` 隐式清空或设置为零。`capabilityTemplate` 只需 `{capabilityConfig}`，不能用模板内容隐式切换协议；`pricingTemplate` 为 `{priceCurrency,referenceVideoBilling,priceTiers}`，金额和开关按价格档合同明确提供。
 
+批量应用视频价格模板时，`referenceVideoBilling` 只控制用户侧的参考输入售价。启用 `costPricing.configured` 后，按秒档必须明确填写 `costPricing.referenceVideoUnitPriceMicrocredits`，视频 Token 档必须明确填写 `costPricing.referenceVideoOutputTokenPriceMicrocredits`。上游不收取参考输入费用时填 `0`，漏填会拒绝整个批次。
+
 `pricingEnabled` 对所选模型全部价格档的「可供用户使用」生效，不修改金额、成本或免费状态。整个批次先组合并校验最终配置，检查模型时间戳及能力 / 价格版本，再在一个事务内写入；任一项失效或类型冲突则整批零写入，返回 HTTP 400、`reason=invalid_argument`。接口拒绝未知字段及多余 JSON 对象，批量请求体上限为 2 MiB。客户端收到成功后刷新失败时，应刷新列表而非重发修改。
 
 使用说明见[渠道、模板与批量配置](/docs/backend/channel-configuration)，迁移见[后端数据库](/docs/backend/backend-database)。
@@ -779,7 +781,7 @@ Token 报价的 `estimated` 为 `true`，`quantity` 是预留 Token 数。`inten
 
 视频报价中，`referenceVideo.inputFree=true` 表示参考输入参与计量且其单价明确为零。该标记为可选字段，未开启参考计费时通过 `referenceVideo.billed=false` 判断。
 
-按秒拆价时，`estimated` 表示总费用是否为预估值，`referenceVideo.estimated` 只表示参考时长是否缺失。开启参考计费且输出单价大于零时，即使所有参考时长都已知，实际生成秒数仍可能变化，此时前者为 `true`，后者为 `false`。
+按秒拆价时，`estimated` 表示总费用是否为预估值，`referenceVideo.estimated` 表示报价是否使用了预估参考时长。开启参考计费且输出单价大于零时，即使所有参考时长都已知，实际生成秒数仍可能变化，此时前者为 `true`，后者为 `false`。未向用户收取参考输入费用且有时长未知时，`referenceSeconds` 为 `0`，客户端显示素材个数。供应商成本中的预估时长不进入用户报价。
 
 按秒或视频 Token 计费、挂参考视频的视频报价另有 `referenceVideo`（按次计费不返回）：`count`、`billed`（渠道开启参考视频计费或统一视频 Token 价计入参考输入时为 `true`）、`generatedSeconds`、`referenceSeconds`、`billedSeconds`（按秒计入数量的参考视频秒数，Token 为 0）、`estimated`（部分或全部时长未知，按已知合计与 15 秒中的较大值预估）。系统渠道目录的模型新增 `referenceVideoBilling`，价格档新增 `referenceVideoUnitPriceMicrocredits` / `referenceVideoOutputTokenPriceMicrocredits`（输入价，开关关闭时为 0）。订单的 `videoInputSeconds` 和 `videoInputUnitPriceMicrocredits` 为按秒输入数量和价格，`videoInputFormulaTokens` 为公式输入用量。统一视频 Token 定价按实测参考时长预留并保存公式快照。渠道视频 Token 定价开启参考计费或配置了成本时，即使输入和输出同价也会实测参考时长。画质增强、深度提取等处理协议的源视频不计入报价的 `referenceVideo`。按秒处理任务优先使用输出资源时长，无法探测时使用 `usage.outputDurationSeconds`。通用回执中的 `total_tokens` 混有文本、缓存等用量时不作为视频合计。提供视频合计与一项明确视频分量时，用差值补齐另一项并标记 `provider`。`usageSource=video_output` 表示输出按上游用量、参考输入按公式估算。`usageSource=video_allocated` 表示对上游合计用量按公式占比分摊。规则见[视频 Token 计费](/docs/backend/video-token-billing#参考视频计费开关)。所有视频协议均支持 Token 定价；10% 预留是平台策略，不是费用上限。成功后优先有效上游用量，无有效用量时按提交的公式快照结算，余量不计入公式费用。账单新增 `videoFormulaTokens` 及 `usageSource`（`provider` / `video_output` / `video_allocated` / `video_formula`），公式结算的 `usageAvailable` 为 `false`，`inputTokens` 和 `outputTokens` 分别表示公式输入量和输出量。算法、配置与异常用量处理见[视频 Token 计费](/docs/backend/video-token-billing)。
 

@@ -10,7 +10,7 @@ import (
 	"yingce/backend/internal/model"
 )
 
-func batchRequiredAmounts(capability, billingMode string, referenceVideoBilling bool) []string {
+func batchRequiredAmounts(capability, billingMode string, includeReferenceInput bool) []string {
 	if billingMode == imagebilling.Mode {
 		return []string{"imagePricing"}
 	}
@@ -21,7 +21,7 @@ func batchRequiredAmounts(capability, billingMode string, referenceVideoBilling 
 			fields = []string{"outputTokenPriceMicrocredits"}
 		}
 	}
-	if capability == "video" && referenceVideoBilling {
+	if capability == "video" && includeReferenceInput {
 		if billingMode == "token" {
 			fields = append(fields, "referenceVideoOutputTokenPriceMicrocredits")
 		} else if billingMode == "per_second" {
@@ -89,8 +89,9 @@ func validateBatchPricingTemplate(template *BatchModelPricingTemplate, item mode
 			if err := json.Unmarshal(fields["costPricing"], &cost); err != nil {
 				return BadAuthRequest("请完整填写积分成本")
 			}
-			if err := requireBatchAmounts(cost, batchRequiredAmounts(item.Capability, tier.BillingMode, template.ReferenceVideoBilling)); err != nil {
-				return err
+			// 上游输入成本独立于参考视频售价开关。免费也必须明确填 0。
+			if err := requireBatchAmounts(cost, batchRequiredAmounts(item.Capability, tier.BillingMode, true)); err != nil {
+				return fmt.Errorf("价格档 %d 成本：%w", i+1, err)
 			}
 		}
 		var rules []map[string]json.RawMessage

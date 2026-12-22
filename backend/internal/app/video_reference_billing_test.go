@@ -376,6 +376,38 @@ func TestReferenceVideoQuotePartiallyKnownDurations(t *testing.T) {
 	}
 }
 
+func TestReferenceQuoteUnbilledDurationIndependentOfCost(t *testing.T) {
+	svc, db, channel, item, _ := newVideoTokenQuoteFixture(t)
+	for _, configured := range []bool{false, true} {
+		if err := db.Model(&model.ChannelModelPriceTier{}).Where("channel_model_id = ?", item.ID).Updates(map[string]any{
+			"billing_mode": "per_second", "unit_price_microcredits": 90_000_000,
+			"cost_configured": configured, "cost_unit_price_microcredits": 60_000_000, "cost_reference_video_unit_price_microcredits": 30_000_000,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			durations []int64
+			seconds   float64
+		}{
+			{[]int64{0}, 0},
+			{[]int64{21_000, 0}, 0},
+			{[]int64{8_000}, 8},
+			{[]int64{4_000, 3_500}, 7.5},
+		} {
+			intent := ModelRequestIntent{Capability: "video", Inputs: map[string]int{"video": len(tc.durations)}, ReferenceVideoDurationsMs: tc.durations,
+				Options: map[string]any{"vquality": "720p", "size": "16:9", "videoSeconds": 5}}
+			q, err := svc.QuoteChannelModel(testGroupUserID(svc), ChannelModelQuoteRequest{ChannelID: channel.ID, ModelKey: item.ModelKey, Intent: intent})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := QuoteReferenceVideo{Count: len(tc.durations), GeneratedSeconds: 5, ReferenceSeconds: tc.seconds}
+			if q.ReferenceVideo == nil || *q.ReferenceVideo != want || q.Estimated || q.Quantity != 5 || q.AmountMicrocredits != 450_000_000 {
+				t.Errorf("cost=%v durations=%v quote=%+v reference=%+v", configured, tc.durations, q, q.ReferenceVideo)
+			}
+		}
+	}
+}
+
 func TestReferenceQuoteReportsUnbilledReferences(t *testing.T) {
 	svc, channel, channelModel := newPerSecondReferenceFixture(t, false)
 	intent := ModelRequestIntent{Capability: "video", Inputs: map[string]int{"video": 1}, ReferenceVideoDurationsMs: []int64{8_000},

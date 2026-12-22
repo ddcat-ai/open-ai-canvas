@@ -64,14 +64,21 @@ type videoReceiptLayer struct {
 	media    bool
 }
 
-// 只有实际承载输出地址的对象才按素材解释。任务信封里的 id 仍由各协议决定。
-func videoMediaURL(fields map[string]any) string {
-	url, _ := firstJSONString(fields, "url", "uri", "video_url", "videoUrl", "output_url", "outputUrl", "result_url")
-	if url == "" {
-		metadata, _ := fields["metadata"].(map[string]any)
-		url, _ = firstJSONString(metadata, "url")
+// 空地址只判断是否为素材。插件对列表和嵌套对象的地址优先级不同，核对用量时
+// 以实际选中的地址为准，不能在宿主端按另一套优先级重新挑选。
+func hasVideoMediaURL(fields map[string]any, selected string) bool {
+	matches := func(value any) bool {
+		url, _ := value.(string)
+		url = strings.TrimSpace(url)
+		return url != "" && (selected == "" || url == selected)
 	}
-	return url
+	for _, key := range []string{"url", "uri", "video_url", "videoUrl", "output_url", "outputUrl", "result_url"} {
+		if matches(fields[key]) {
+			return true
+		}
+	}
+	metadata, _ := fields["metadata"].(map[string]any)
+	return matches(metadata["url"])
 }
 
 func videoReceiptLayers(payload map[string]any, requestID string, format videoReceiptFormat) ([]videoReceiptLayer, bool, error) {
@@ -83,7 +90,7 @@ func videoReceiptLayers(payload map[string]any, requestID string, format videoRe
 	dataID, _ := firstJSONString(data, "task_id", "taskId")
 	outerID, _ := firstJSONString(payload, "task_id", "taskId")
 	wrapper := format.mediaList && (dataID != "" || outerID != "")
-	dataMedia := wrapper && videoMediaURL(data) != ""
+	dataMedia := wrapper && hasVideoMediaURL(data, "")
 	dataIDIsTask := !format.outputTask && !dataMedia && (!format.mediaList || dataID == "")
 	output, _ := payload["output"].(map[string]any)
 	// 百炼的 output.task_id 标识任务，外层 id 和 data.id 可分别标识网关请求和素材。
@@ -120,7 +127,7 @@ func videoReceiptLayers(payload map[string]any, requestID string, format videoRe
 				continue
 			}
 			itemID, _ := firstJSONString(media, "task_id", "taskId")
-			asset := format.mediaList && (id != "" || itemID != "") && videoMediaURL(media) != ""
+			asset := format.mediaList && (id != "" || itemID != "") && hasVideoMediaURL(media, "")
 			idIsTask := format.taskList || (!asset && !format.outputTask && (media["status"] != nil || media["usage"] != nil))
 			layers = append(layers, videoReceiptLayer{fields: media, idIsTask: idIsTask, media: asset})
 			layers = appendVideoMediaLayers(layers, media, 2, false)
@@ -135,7 +142,7 @@ func appendVideoMediaLayers(layers []videoReceiptLayer, parent map[string]any, d
 		return layers
 	}
 	add := func(key string, child map[string]any) {
-		media := key != "job" && key != "metadata" && videoMediaURL(child) != ""
+		media := key != "job" && key != "metadata" && hasVideoMediaURL(child, "")
 		layers = append(layers, videoReceiptLayer{fields: child, media: media})
 		layers = appendVideoMediaLayers(layers, child, depth-1, false)
 	}
@@ -174,10 +181,7 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 	if err != nil {
 		return videoReceipt{}, err
 	}
-	var sources []map[string]any
-	if !selectedOnly {
-		sources = videoUsageSources(payload, format, result)
-	}
+	sources := videoUsageSources(payload, requestID, format, result, selectedOnly)
 	var mapped map[string]any
 	if result != nil {
 		mapped = result.Usage
@@ -236,8 +240,7 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 	if !receipt.final {
 		return receipt, nil
 	}
-	if selectedOnly {
-		// 真正的批量查询只能使用插件为本任务选中的用量。
+	if len(sources) == 0 {
 		receipt.usage = mapped
 		return receipt, nil
 	}
@@ -256,39 +259,53 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 
 // 用量与交付使用同一任务范围。只接受单一输出的媒体用量，不能把每个文件的
 // 明细当成整单用量，也不能跨任务合并批量查询的外层合计。
-func videoUsageSources(payload map[string]any, format videoReceiptFormat, result *protocol.Result) []map[string]any {
+func videoUsageSources(payload map[string]any, requestID string, format videoReceiptFormat, result *protocol.Result, selectedOnly bool) []map[string]any {
 	var sources []map[string]any
 	add := func(fields map[string]any) {
 		if usage, ok := fields["usage"].(map[string]any); ok {
 			sources = append(sources, usage)
 		}
 	}
-	task, _ := payload["task"].(map[string]any)
-	if task != nil {
-		add(task)
-		metadata, _ := task["metadata"].(map[string]any)
-		add(metadata)
+	data, _ := payload["data"].(map[string]any)
+	if !selectedOnly {
+		if task, _ := payload["task"].(map[string]any); task != nil {
+			add(task)
+			metadata, _ := task["metadata"].(map[string]any)
+			add(metadata)
+			return sources
+		}
+		add(payload)
+		add(data)
+		output, _ := payload["output"].(map[string]any)
+		add(output)
+		if format.gemini {
+			response, _ := payload["response"].(map[string]any)
+			add(response)
+		}
+	}
+	if !format.mediaList || format.taskList || hasVideoMediaURL(data, "") {
 		return sources
 	}
-	add(payload)
-	data, _ := payload["data"].(map[string]any)
-	output, _ := payload["output"].(map[string]any)
-	add(data)
-	add(output)
-	if format.gemini {
-		response, _ := payload["response"].(map[string]any)
-		add(response)
+	media, _ := data["data"].(map[string]any)
+	if items, ok := payload["data"].([]any); ok && len(items) == 1 {
+		media, _ = items[0].(map[string]any)
 	}
-	if format.mediaList && videoMediaURL(data) == "" {
-		media, _ := data["data"].(map[string]any)
-		if items, ok := payload["data"].([]any); ok && len(items) == 1 {
-			media, _ = items[0].(map[string]any)
+	// 无外层任务标识时只接受唯一且明确属于本次请求的素材，外层合计仍不可用。
+	if selectedOnly {
+		id, _ := firstJSONString(media, "task_id", "taskId")
+		if requestID == "" || id != requestID {
+			return nil
 		}
-		// 插件已选定媒体时，不采信同一响应里其他候选地址的用量。
-		url := videoMediaURL(media)
-		if url != "" && (result == nil || len(result.Videos) == 1 && result.Videos[0].URL == url) {
-			add(media)
+	}
+	var selected string
+	if result != nil {
+		if len(result.Videos) != 1 || result.Videos[0].URL == "" {
+			return sources
 		}
+		selected = result.Videos[0].URL
+	}
+	if hasVideoMediaURL(media, selected) {
+		add(media)
 	}
 	return sources
 }

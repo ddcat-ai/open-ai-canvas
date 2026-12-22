@@ -791,14 +791,17 @@ func (s *Service) newBillingOrderWithPriceTierAt(pricedAt time.Time, userID stri
 			return nil, BadAuthRequest("系统代理无法核验参考视频时长，请通过视频生成任务提交")
 		}
 		if referenceBilled || (references.Count > 0 && tier.CostPricing.Configured && tier.CostPricing.ReferenceVideoUnitPriceMicrocredits > 0) {
-			millis, _, measureErr := references.perSecondMillis()
+			millis, estimated, measureErr := references.perSecondMillis()
 			if measureErr != nil {
 				return nil, measureErr
 			}
 			if millis <= 0 || millis > math.MaxInt64-999 {
 				return nil, BadAuthRequest("参考视频时长无效")
 			}
-			referenceMillis = millis
+			// 仅供应商核算输入成本时，未知时长的估值不能作为用户报价里的实测时长。
+			if referenceBilled || !estimated {
+				referenceMillis = millis
+			}
 			costEstimate.ReferenceVideos.RecordedMillis = millis
 			if referenceBilled {
 				referenceSeconds = (millis + 999) / 1000

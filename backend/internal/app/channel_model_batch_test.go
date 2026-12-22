@@ -234,6 +234,61 @@ func TestBatchModelRollsBackCompatibilityAndAuditFailure(t *testing.T) {
 	}
 }
 
+func TestBatchModelVideoCostRequiresExplicitInputWhenSaleDisabled(t *testing.T) {
+	svc, db, channel, item, _ := newVideoTokenQuoteFixture(t)
+	admin := &model.User{ID: "batch-admin", Username: "batch-admin", Email: "batch@example.invalid", Status: model.UserStatusActive, Role: model.UserRoleAdmin}
+	if err := db.AutoMigrate(&model.AdminAuditEvent{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ mode, output, input string }{
+		{"per_second", "unitPriceMicrocredits", "referenceVideoUnitPriceMicrocredits"},
+		{"token", "outputTokenPriceMicrocredits", "referenceVideoOutputTokenPriceMicrocredits"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			// 首先保存非零成本，漏项必须整批拒绝，显式填零才可以清零。
+			for _, input := range []string{"3000000", "", "0"} {
+				extra := ""
+				if input != "" {
+					extra = fmt.Sprintf(`,%q:%s`, tc.input, input)
+				}
+				raw := fmt.Sprintf(`{"priceCurrency":"credits","referenceVideoBilling":false,"priceTiers":[{"billingMode":%q,"enabled":true,"priceConfigured":true,%q:9000000,"costPricing":{"configured":true,%q:6000000%s}}]}`, tc.mode, tc.output, tc.output, extra)
+				var template BatchModelPricingTemplate
+				if err := json.Unmarshal([]byte(raw), &template); err != nil {
+					t.Fatal(err)
+				}
+				req := batchRequest(t, svc, item.ID, BatchChannelModelChanges{PricingTemplate: &template})
+				n, err := svc.BatchUpdateAdminAllChannelModels(admin, []BatchChannelModelUpdate{req})
+				if input == "" {
+					if n != 0 || err == nil || !strings.Contains(err.Error(), tc.input) {
+						t.Fatalf("missing input cost: updated=%d err=%v", n, err)
+					}
+				} else if n != 1 || err != nil {
+					t.Fatalf("explicit input cost %s: updated=%d err=%v", input, n, err)
+				}
+				saved, err := svc.repo.ChannelModelByID(channel.ID, item.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cost := saved.PriceTiers[0].CostPricing
+				got := cost.ReferenceVideoUnitPriceMicrocredits
+				if tc.mode == "token" {
+					got = cost.ReferenceVideoOutputTokenPriceMicrocredits
+				}
+				want := int64(3_000_000)
+				if input == "0" {
+					want = 0
+				}
+				if saved.ReferenceVideoBilling || !cost.Configured || got != want {
+					t.Fatalf("input=%q cost=%+v want=%d", input, cost, want)
+				}
+			}
+		})
+	}
+}
+
 func TestBatchModelPricingJSONRequiresExplicitAmountsAndNoSKU(t *testing.T) {
 	svc, _, admin := seedBatchUpdates(t)
 	base := batchRequest(t, svc, "a", BatchChannelModelChanges{PricingTemplate: &BatchModelPricingTemplate{PriceCurrency: "credits", PriceTiers: []ChannelModelPriceTierRequest{{BillingMode: "fixed_request", Enabled: batchBool(true), PriceConfigured: true}}}})
