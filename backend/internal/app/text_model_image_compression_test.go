@@ -292,3 +292,50 @@ func TestEcommerceVisionImagesFollowRecognitionModelLimit(t *testing.T) {
 		t.Fatal("a provider without a capability profile must keep the original data URL")
 	}
 }
+
+func TestHydrateGenerationMediaCompressesOversizedTextChatImage(t *testing.T) {
+	s, db := textModelTestService(t)
+	original := textModelTestNoisyPNG(t, 1400, 1000, false)
+	textModelTestResource(t, s, db, "ref-chat-big", original)
+	const modelLimit = 800 * 1024
+	if int64(len(original)) <= modelLimit {
+		t.Fatalf("fixture must exceed limit, got %d bytes", len(original))
+	}
+	input := canvasGenerationInput{
+		Mode:   "text",
+		Prompt: "注意主题 全要保留",
+		ReferenceImages: []providerMedia{{
+			StorageKey: "resource:ref-chat-big",
+			URL:        "https://media.yingpix.com/example.png",
+			MimeType:   "image/png",
+		}},
+		Config: providerConfig{
+			Model:         "gpt-6.3-astra",
+			InterfaceType: string(model.ChannelInterfaceChatCompletion),
+			APIKey:        "test-only",
+			CapabilityConfig: &ModelCapabilityConfig{
+				Text: &TextCapabilityConfig{
+					References: TextReferenceConfig{MaxImages: 10, MaxImageBytes: modelLimit},
+				},
+			},
+		},
+	}
+	if err := s.hydrateGenerationMedia("user", &input, providerMediaHydrationPolicy{preferURL: true}); err != nil {
+		t.Fatalf("hydrateGenerationMedia() error = %v", err)
+	}
+	got := input.ReferenceImages[0]
+	if got.URL != "" {
+		t.Fatalf("oversized text chat image must clear raw URL and send compressed inline copy, got URL=%q", got.URL)
+	}
+	mimeType, payload, ok := splitCreationDataURL(got.DataURL)
+	if !ok || mimeType != "image/jpeg" {
+		t.Fatalf("expected compressed jpeg data URL, got mime=%q ok=%v", mimeType, ok)
+	}
+	data, err := base64.StdEncoding.DecodeString(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int64(len(data)) > modelLimit || got.Bytes != int64(len(data)) {
+		t.Fatalf("compressed bytes=%d (media=%d) exceeds limit=%d", len(data), got.Bytes, modelLimit)
+	}
+}

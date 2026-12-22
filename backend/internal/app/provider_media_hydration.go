@@ -41,6 +41,17 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 			if err != nil {
 				return err
 			}
+			// 普通文本对话带图时，如果原图超过模型单图上限（例如对象存储里的 25MB+ 无损 PNG），
+			// 不能把超限公网 URL 直接交给上游，而应读取并自动压缩发送副本到模型上限以内（保留原图不动）。
+			if groupIndex == 0 && input.Mode == "text" && input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Text != nil {
+				limits := input.Config.CapabilityConfig.Text.References
+				if limits.MaxImageBytes > 0 {
+					mediaPolicy.maxBytes = limits.MaxImageBytes
+					if mediaPolicy.explicitTransport != "url" && !mediaPolicy.requireURL {
+						mediaPolicy.compressOversizedImage = true
+					}
+				}
+			}
 		}
 		for index := range group {
 			if err := s.hydrateProviderMedia(userID, &group[index], mediaPolicy); err != nil {
@@ -78,6 +89,9 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 		if policy.requireURL && strings.HasPrefix(strings.TrimSpace(media.DataURL), "data:") {
 			return errors.New("当前 JSON 视频协议的参考素材不能使用内嵌数据，请先上传到对象存储或提供公网素材地址")
 		}
+		if policy.compressOversizedImage && policy.maxBytes > 0 && strings.HasPrefix(strings.TrimSpace(media.DataURL), "data:") {
+			media.DataURL = compressTextModelImageDataURL(media.DataURL, policy.maxBytes)
+		}
 		return nil
 	}
 	resourceID := strings.TrimPrefix(media.StorageKey, "resource:")
@@ -91,7 +105,11 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 	if policy.imageOnly && !strings.HasPrefix(strings.ToLower(resource.MimeType), "image/") {
 		return errors.New("看图资源不是图片")
 	}
-	if policy.imageOnly {
+	compressOversized := policy.compressOversizedImage &&
+		policy.maxBytes > 0 &&
+		strings.HasPrefix(strings.ToLower(resource.MimeType), "image/") &&
+		resource.Size > policy.maxBytes
+	if policy.imageOnly || compressOversized {
 		// 模型声明的单张图片上限不再是准入理由：超限图会在下面被压回上限以内；
 		// 只有"上限本身就把硬顶当目标"的模型才在读取前拒绝（见 textModelImageRejectable）。
 		if textModelImageRejectable(policy.maxBytes) && resource.Size > textModelImageCompressionMaxInput {
@@ -107,7 +125,7 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 	if policy.imageOnly && policy.preferURL && resourceUsesObjectStorage(resource) {
 		return errTextModelImageLimitNeedsPixels
 	}
-	useObjectURL := policy.requireURL || (policy.preferURL && resourceUsesObjectStorage(resource))
+	useObjectURL := !compressOversized && (policy.requireURL || (policy.preferURL && resourceUsesObjectStorage(resource)))
 	if useObjectURL {
 		signedURL, err := s.providerResourceURL(resource, time.Time{})
 		if err != nil {
@@ -123,7 +141,7 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 		return nil
 	}
 	// Agent 看图以归属校验后的资源文件为准，不能让附带的内嵌内容替换真实图片。
-	if !policy.imageOnly && !policy.forceBase64 && strings.HasPrefix(strings.TrimSpace(media.DataURL), "data:") {
+	if !policy.imageOnly && !compressOversized && !policy.forceBase64 && strings.HasPrefix(strings.TrimSpace(media.DataURL), "data:") {
 		return nil
 	}
 	stream, err := s.openResourceRange(resource.UserID, resource, "")
@@ -137,10 +155,10 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 		return err
 	}
 	resourceLimit := megabytes(runtimePolicy.Resource.ResourceUploadMB)
-	if !policy.imageOnly && policy.maxBytes > 0 {
+	if !policy.imageOnly && !compressOversized && policy.maxBytes > 0 {
 		resourceLimit = min(resourceLimit, policy.maxBytes)
 	}
-	if policy.imageOnly {
+	if policy.imageOnly || compressOversized {
 		// 看图的模型上限在压缩之后才核：读取口径只受解码内存硬顶约束，
 		// 否则超过模型上限的原图会在读完之前就被截断，压缩根本没机会执行。
 		resourceLimit = min(resourceLimit, textModelImageCompressionMaxInput)
@@ -152,12 +170,12 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 	if int64(len(data)) > resourceLimit {
 		return fmt.Errorf("任务参考资源超过读取上限 %d 字节", resourceLimit)
 	}
-	if policy.imageOnly && len(data) == 0 {
+	if (policy.imageOnly || compressOversized) && len(data) == 0 {
 		return errors.New("看图资源内容为空")
 	}
 	mimeType := normalizedMediaMimeType(firstNonEmpty(media.MimeType, resource.MimeType), data)
 	width, height := resource.Width, resource.Height
-	if policy.imageOnly {
+	if policy.imageOnly || compressOversized {
 		// 按渠道模型声明的单张图片上限决定：没超就不压缩，超了才压回上限以内。
 		compressed := compressImageForTextModel(data, mimeType, policy.maxBytes)
 		if compressed.Compressed {
@@ -170,7 +188,7 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 		}
 	}
 	media.DataURL = dataURL(mimeType, data)
-	if policy.imageOnly || policy.forceBase64 {
+	if policy.imageOnly || compressOversized || policy.forceBase64 {
 		media.URL = ""
 	}
 	media.MimeType = mimeType

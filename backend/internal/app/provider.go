@@ -326,12 +326,13 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 }
 
 type providerMediaHydrationPolicy struct {
-	forceBase64       bool
-	explicitTransport string
-	requireURL        bool
-	preferURL         bool
-	imageOnly         bool
-	maxBytes          int64
+	forceBase64            bool
+	explicitTransport      string
+	requireURL             bool
+	preferURL              bool
+	imageOnly              bool
+	compressOversizedImage bool
+	maxBytes               int64
 }
 
 func providerMediaHydrationPolicyFor(ctx context.Context, input canvasGenerationInput) providerMediaHydrationPolicy {
