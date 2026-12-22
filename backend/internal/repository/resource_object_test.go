@@ -466,3 +466,31 @@ func TestResourceObjectPlaybackScanRejectsObjectChangedAfterSelection(t *testing
 		})
 	}
 }
+
+func TestRemotePlaybackCandidatesWithResourceObjects(t *testing.T) {
+	r := objectTestRepository(t)
+	obj := &model.ResourceObject{
+		ID: "obj-remote-vid", Provider: "s3", Bucket: "yingpix",
+		ObjectKey: "yingpix/users/u1/video/big.mp4", MimeType: "video/mp4",
+		Size: 20 << 20, Status: "ready", PlaybackStatus: model.PlaybackStatusNone,
+	}
+	if err := r.db.Create(obj).Error; err != nil {
+		t.Fatal(err)
+	}
+	res := &model.Resource{
+		ID: "res-remote-vid", UserID: "u1", ObjectID: obj.ID, Kind: "video",
+		Status: model.ResourceStatusReady, Provider: "s3", Bucket: "yingpix",
+		ObjectKey: obj.ObjectKey, MimeType: "video/mp4", Size: 20 << 20,
+		PlaybackStatus: model.PlaybackStatusNone,
+	}
+	if err := r.db.Create(res).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.RemotePlaybackCandidates(4<<20, 10)
+	if err != nil {
+		t.Fatalf("RemotePlaybackCandidates() error = %v", err)
+	}
+	if len(got) != 1 || got[0].ID != res.ID {
+		t.Fatalf("RemotePlaybackCandidates() = %#v, want [%s]", got, res.ID)
+	}
+}

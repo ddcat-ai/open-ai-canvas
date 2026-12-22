@@ -314,7 +314,6 @@ func (r *Repository) RemotePlaybackCandidates(minBytes int64, limit int) ([]mode
 			SELECT 1 FROM resource_objects AS playback_object
 			WHERE playback_object.id = resources.object_id AND playback_object.status = 'ready'
 			AND COALESCE(playback_object.playback_status, '') IN ('', ?)
-			AND COALESCE(playback_object.playback_error, '') = ''
 		)`, model.PlaybackStatusNone, model.PlaybackStatusNone)
 	} else {
 		query = query.Where("COALESCE(playback_status, '') IN ('', ?)", model.PlaybackStatusNone)
