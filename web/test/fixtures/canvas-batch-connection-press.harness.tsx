@@ -553,6 +553,7 @@ async function mount() {
         const [nodes, setNodes] = useState(sceneNodes);
         const [connections, setConnections] = useState<CanvasConnection[]>([]);
         const [selected, setSelected] = useState(() => new Set<string>());
+        const [selectedConnections, setSelectedConnections] = useState(() => new Set<string>());
         const [k, setK] = useState(1);
         const [epoch, setEpoch] = useState(0);
         const nodesRef = useRef(nodes);
@@ -561,6 +562,8 @@ async function mount() {
         connectionsRef.current = connections;
         const selectedRef = useRef(selected);
         selectedRef.current = selected;
+        const selectedConnectionsRef = useRef(selectedConnections);
+        selectedConnectionsRef.current = selectedConnections;
         const viewportRef = useRef({ x: 0, y: 0, k });
         viewportRef.current.k = k;
         const containerRef = useRef<HTMLDivElement>(null);
@@ -581,6 +584,7 @@ async function mount() {
             defaultDrawingEngine: "excalidraw",
             nodesRef,
             connectionsRef,
+            containerRef,
             viewportRef,
             scriptScrollTopById: EMPTY_SCROLL,
             screenToCanvas,
@@ -600,11 +604,14 @@ async function mount() {
             nodesRef,
             viewportRef,
             selectedNodeIdsRef: selectedRef,
+            selectedConnectionIdsRef: selectedConnectionsRef,
+            connectionsRef,
             historyPausedRef,
             screenToCanvas,
             setNodes,
             setSelectedNodeIds: setSelected,
             setSelectedConnectionId: noop,
+            setSelectedConnectionIds: setSelectedConnections,
             cancelPendingConnectionCreate: controller.cancelPendingConnectionCreate,
             onCanvasSelectionStart: noop,
             onNodeInteractionStart: noop,

@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { resolveCanvasAppearance, resolveCanvasGridColor, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
 import { resolveCanvasPointerIntent } from "@/lib/canvas/canvas-selection";
 import { isDiscreteCanvasWheel } from "@/lib/canvas/canvas-wheel";
-import { canvasWheelBelongsToViewport, canvasWheelIntentTarget, createCanvasWheelIntent, isCanvasPopupTarget } from "@/lib/canvas/canvas-wheel-intent";
+import { canvasMenuWheelBoundary, canvasWheelBelongsToViewport, canvasWheelIntentTarget, createCanvasWheelIntent, isCanvasPopupTarget, scrollCanvasMenuWheel } from "@/lib/canvas/canvas-wheel-intent";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import { applyCanvasLiveViewport, CANVAS_GRID_BLEED, canvasGridMetrics, setCanvasGestureActive, subscribeCanvasViewportPreview } from "@/lib/canvas/canvas-live-viewport";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
@@ -229,7 +229,19 @@ export function CanvasViewport({
         (event: WheelEvent) => {
             const container = containerRef.current;
             const target = event.target instanceof Element ? event.target : null;
-            if (!container || event.defaultPrevented || !canvasWheelBelongsToViewport(target, container)) return;
+            if (!container || event.defaultPrevented) return;
+            // 鼠标停在节点二级菜单/参数面板或其下拉弹层上时，Ctrl/Cmd+滚轮不缩放画布：
+            // 菜单内容可滚则滚菜单，不可滚则无事发生。下拉弹层经 Portal 渲染，不在视口 DOM 内，单独放行拦截。
+            if (event.ctrlKey || event.metaKey) {
+                const menuBoundary = canvasMenuWheelBoundary(target);
+                const isNodePanel = menuBoundary?.hasAttribute("data-canvas-node-panel");
+                if (menuBoundary && (!isNodePanel || canvasWheelBelongsToViewport(target, container))) {
+                    event.preventDefault();
+                    scrollCanvasMenuWheel(menuBoundary, target, wheelDeltaToPixels(event.deltaX, event.deltaMode), wheelDeltaToPixels(event.deltaY, event.deltaMode));
+                    return;
+                }
+            }
+            if (!canvasWheelBelongsToViewport(target, container)) return;
             if (isCanvasPopupTarget(target)) return;
 
             const deltaX = wheelDeltaToPixels(event.deltaX, event.deltaMode);
@@ -247,14 +259,13 @@ export function CanvasViewport({
                 return;
             }
 
-            // Modifier wheel/pinch is canvas zoom only inside this canvas or its prompt panel.
+            // 普通滚轮/触控板双指滑动平移画布；仅 Ctrl/Cmd+滚轮与触控板捏合缩放。
             event.preventDefault();
             interactingRef.current = true;
             const current = viewportRef.current;
             const looksLikeMouseWheel = isDiscreteCanvasWheel(event.deltaY, event.deltaMode);
-            const looksLikeTrackpadPan = !isPinchZoom && (event.shiftKey || absX > 0 || (!looksLikeMouseWheel && absY > 0));
 
-            if (looksLikeTrackpadPan) {
+            if (!isPinchZoom) {
                 const panX = event.shiftKey && absX < 1 ? deltaY : deltaX;
                 scheduleViewportChange(
                     {

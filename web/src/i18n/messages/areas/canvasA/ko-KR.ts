@@ -30,6 +30,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         label: "오디오 설정",
     },
     connections: {
+        cut: "연결 끊기",
         clippedHint: "{{label}} (표 스크롤 영역 밖)",
         scrollToView: "{{label}} · 스크롤하여 보기",
     },

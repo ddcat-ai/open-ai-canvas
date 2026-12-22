@@ -228,6 +228,20 @@ export function useCanvasViewportController({
         );
     }, [focusNodesInView, nodesRef, selectedNodeIdsRef]);
 
+    // 空视图返回最近节点：与适应选中一致的取景（padding 88、最大缩放 1.25），并选中该节点。
+    const returnToCanvasNode = useCallback(
+        (nodeId: string) => {
+            const nodes = nodesRef.current;
+            const node = nodes.find((item) => item.id === nodeId && !isHiddenBatchChild(item, nodes) && !isNodeHiddenByCollapsedFrame(item, nodes));
+            if (!node) return;
+            setSelectedNodeIds(new Set([node.id]));
+            setSelectedConnectionId(null);
+            setDialogNodeId(null);
+            focusNodesInView([node], 1.25);
+        },
+        [focusNodesInView, nodesRef, setDialogNodeId, setSelectedConnectionId, setSelectedNodeIds],
+    );
+
     const handleCanvasDoubleClick = useCallback(
         (event: MouseEvent<HTMLDivElement>) => {
             event.preventDefault();
@@ -325,6 +339,7 @@ export function useCanvasViewportController({
         handleViewportChange,
         handleViewportPreviewChange,
         previewViewport,
+        returnToCanvasNode,
         screenToCanvas,
         setZoomScale,
         zoomCanvasIn,

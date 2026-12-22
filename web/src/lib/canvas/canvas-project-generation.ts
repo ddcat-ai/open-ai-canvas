@@ -5,7 +5,6 @@ import { configuredModelMatchesCapability, defaultConfig, isRunningHubConfigRead
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { resolveMediaUrl, resolveVideoMediaUrl } from "@/services/file-storage";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
-import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { normalizeVideoDuration, normalizeVideoResolution } from "@/lib/video-generation-options";
 import {
     modelCapabilityConfigFor,
@@ -629,18 +628,11 @@ export function supportsVideoReferenceAudio(config: AiConfig) {
 }
 
 export function resetInterruptedGeneration(nodes: CanvasNodeData[]) {
-    const configWidth = NODE_DEFAULT_SIZE[CanvasNodeType.Config].width;
-    const configHeight = NODE_DEFAULT_SIZE[CanvasNodeType.Config].height;
     let changed = false;
     const reset = nodes.map((node) => {
+        // 加载已有画布不重算任何节点尺寸（含配置/脚本的最小尺寸撑大），保持用户排版。
         const mediaNode = ensureMediaNodeMinimumSize(interruptFileUpload(node));
-        const resizedNode =
-            mediaNode.type === CanvasNodeType.Config && (mediaNode.width < configWidth || mediaNode.height < configHeight)
-                ? { ...mediaNode, width: Math.max(mediaNode.width, configWidth), height: Math.max(mediaNode.height, configHeight) }
-                : mediaNode.type === CanvasNodeType.Script && mediaNode.height < NODE_DEFAULT_SIZE[CanvasNodeType.Script].height
-                  ? { ...mediaNode, height: NODE_DEFAULT_SIZE[CanvasNodeType.Script].height }
-                  : mediaNode;
-        const restoredNode = resizedNode.metadata?.status === "loading" ? { ...resizedNode, metadata: { ...resizedNode.metadata, errorDetails: "正在从任务中心恢复生成状态..." } } : resizedNode;
+        const restoredNode = mediaNode.metadata?.status === "loading" ? { ...mediaNode, metadata: { ...mediaNode.metadata, errorDetails: "正在从任务中心恢复生成状态..." } } : mediaNode;
         if (restoredNode !== node) changed = true;
         return restoredNode;
     });

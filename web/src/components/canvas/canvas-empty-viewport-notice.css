@@ -1,0 +1,51 @@
+.canvas-empty-viewport-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 40px;
+    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+    border: var(--stroke-1) solid var(--cn-stroke);
+    border-radius: var(--r-full);
+    background: var(--dock-surface);
+    color: var(--cn-text);
+    box-shadow: var(--dock-shadow);
+    white-space: nowrap;
+}
+
+.canvas-empty-viewport-return {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 30px;
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--r-full);
+    background: var(--button-tonal-hover-bg);
+    color: var(--cn-text);
+    cursor: pointer;
+}
+
+.canvas-empty-viewport-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-full);
+    background: transparent;
+    color: var(--cn-muted);
+    cursor: pointer;
+}
+
+.canvas-empty-viewport-return:hover,
+.canvas-empty-viewport-close:hover {
+    color: var(--cn-text);
+    background: var(--cn-fill);
+}
+
+.canvas-empty-viewport-pill button:focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: -2px;
+}

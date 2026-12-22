@@ -20,6 +20,7 @@ export function CanvasPresetPicker({
     compact = false,
     dense = false,
     appearance = "default",
+    shiftIntoViewport = false,
 }: {
     mode: CanvasGenerationMode;
     skillReferences?: CanvasResourceReference[];
@@ -29,6 +30,8 @@ export function CanvasPresetPicker({
     compact?: boolean;
     dense?: boolean;
     appearance?: "default" | "quiet";
+    /** 放大编辑器内锚点靠右，允许贴边平移进视口（普通面板仍固定展开）。 */
+    shiftIntoViewport?: boolean;
 }) {
     const theme = canvasThemes[useActiveTheme()];
     const [internalOpen, setInternalOpen] = useState(false);
@@ -114,7 +117,10 @@ export function CanvasPresetPicker({
             open={actualOpen}
             onOpenChange={setOpen}
             trigger="click"
-            placement="topLeft"
+            placement="bottomLeft"
+            autoAdjustOverflow={false}
+            align={{ overflow: { adjustX: false, adjustY: false, shiftX: shiftIntoViewport, shiftY: shiftIntoViewport } }}
+            getPopupContainer={(trigger) => trigger.closest<HTMLElement>(".ant-modal") ?? document.body}
             arrow={false}
             content={content}
             classNames={{ root: "canvas-preset-picker-popover", container: "canvas-composer-popover-surface", content: "canvas-composer-popover-content" }}

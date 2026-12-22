@@ -207,8 +207,6 @@ export function CanvasNodeToolbar({
         let liveDragOffset: Position | null = null;
         let containerRect = container.getBoundingClientRect();
         let availableBounds = canvasOverlayBounds(containerRect);
-        let toolbarWidth = toolbarRef.current?.offsetWidth || 0;
-        let toolbarHeight = toolbarRef.current?.offsetHeight || 44;
         const update = () => {
             // 视口预览帧已经修改了世界层 transform；直接用节点世界坐标计算，
             // 避免随后读取 getBoundingClientRect() 强制同步布局。
@@ -219,13 +217,10 @@ export function CanvasNodeToolbar({
             const nodeLeft = liveViewport.x + (visualNode.position.x + offsetX) * scale;
             const nodeTop = liveViewport.y + (visualNode.position.y + offsetY) * scale;
             const nodeWidth = visualNode.width * scale;
-            const preferredLeft = nodeLeft + nodeWidth / 2;
-            const halfToolbar = toolbarWidth / 2;
-            const preferredAnchorLeft = Math.min(Math.max(preferredLeft, availableBounds.left + halfToolbar), Math.max(availableBounds.left + halfToolbar, availableBounds.right - halfToolbar));
-            const above = nodeTop - 30;
-            const preferredAnchorTop = Math.max(availableBounds.top + toolbarHeight, Math.min(above, availableBounds.bottom));
-            // 面板在定位时发布矩形；这里不读取 DOM，可在实时平移和尺寸收敛后继续避让。
-            const { left, top } = avoidCanvasNodePanels({ left: preferredAnchorLeft, top: preferredAnchorTop }, { width: toolbarWidth, height: toolbarHeight }, availableBounds, canvasNodePanelBounds(container));
+            // 工具条固定在节点正上方，不做视口钳制/避让移位：节点靠边时允许超出屏幕，
+            // 避免工具条被推回视口内遮盖节点；其二级菜单同样锚定工具条向上展开。
+            const left = nodeLeft + nodeWidth / 2;
+            const top = nodeTop - 30;
             if (toolbarRef.current) {
                 toolbarRef.current.style.transform = `translate3d(${left}px, ${top}px, 0)`;
                 return;
@@ -243,8 +238,6 @@ export function CanvasNodeToolbar({
         };
         const measure = () => {
             containerRect = container.getBoundingClientRect();
-            toolbarWidth = toolbarRef.current?.offsetWidth || 0;
-            toolbarHeight = toolbarRef.current?.offsetHeight || 44;
             const availableWidth = Math.max(0, availableBounds.right - availableBounds.left);
             const dock = toolbarRef.current?.firstElementChild as HTMLElement | null;
             if (dock) {
@@ -264,7 +257,6 @@ export function CanvasNodeToolbar({
             availableBounds = bounds;
             measure();
         });
-        const unsubscribePanels = subscribeCanvasNodePanelBounds(container, () => scheduleUpdate());
         const unsubscribeViewport = subscribeCanvasGraphicsViewportPreview(container, scheduleUpdate);
         const unsubscribeResize = resizeMotion?.subscribeNode(node.id, () => scheduleUpdate());
         const unsubscribeDrag = subscribeCanvasNodeDragPreview(container, (preview) => {
@@ -276,7 +268,6 @@ export function CanvasNodeToolbar({
             disposed = true;
             resizeObserver.disconnect();
             stopBounds();
-            unsubscribePanels();
             unsubscribeViewport();
             unsubscribeResize?.();
             unsubscribeDrag();
@@ -439,6 +430,7 @@ export function CanvasNodeToolbar({
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
             data-canvas-no-zoom
+            data-canvas-node-toolbar
             onKeyDown={(event) => event.stopPropagation()}
             onFocus={() => onKeep?.(node.id)}
             onBlur={(event) => {
@@ -650,10 +642,10 @@ function NodeDockMenuButton({
             open={open}
             trigger={["click"]}
             placement={placement}
-            autoAdjustOverflow
-            // rc-trigger preserves the placement offset while shifting. Use measured
-            // padding for the gap so either flipped placement stays inside the viewport.
-            align={{ offset: [0, 0], overflow: { adjustX: true, adjustY: true, shiftX: true, shiftY: true } }}
+            // 二级菜单固定在节点上方的工具条处向上展开，允许超出屏幕；
+            // 不做视口翻转/移位，否则菜单会被推回视口内遮盖节点。
+            autoAdjustOverflow={false}
+            align={{ offset: [0, 0], overflow: { adjustX: false, adjustY: false, shiftX: false, shiftY: false } }}
             styles={{ root: { paddingBlock: 12 } }}
             onOpenChange={(nextOpen, info) => {
                 if (info.source === "trigger") onOpenChange(menuId, nextOpen);

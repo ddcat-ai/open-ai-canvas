@@ -42,6 +42,8 @@ type ModelPickerProps = {
     /** 将型号与渠道拆开显示，供调用方按可用空间收纳。 */
     adaptiveTrigger?: boolean;
     /** 仅视频节点使用：插件声明支持 videoDrafts 时的样片→成片模式。 */
+    /** 节点面板内使用：菜单固定向下展开，不翻转/移位，可超出屏幕。 */
+    fixedPlacement?: boolean;
     videoDraftMode?: boolean;
     onVideoDraftModeChange?: (enabled: boolean) => void;
 };
@@ -69,6 +71,7 @@ export function ModelPicker({
     catalogSource = "session",
     modelDisabledReason,
     adaptiveTrigger = false,
+    fixedPlacement = false,
     videoDraftMode = false,
     onVideoDraftModeChange,
 }: ModelPickerProps) {
@@ -433,8 +436,9 @@ export function ModelPicker({
                 open={open}
                 onOpenChange={setPickerOpen}
                 trigger="click"
-                placement="bottomLeft"
-                align={{ overflow: { adjustY: true, shiftX: true } }}
+                placement={fixedPlacement ? "topLeft" : "bottomLeft"}
+                autoAdjustOverflow={!fixedPlacement}
+                align={{ overflow: fixedPlacement ? { adjustX: false, adjustY: false, shiftX: false, shiftY: false } : { adjustY: true, shiftX: true } }}
                 arrow={false}
                 motion={{ motionName: "" }}
                 destroyOnHidden

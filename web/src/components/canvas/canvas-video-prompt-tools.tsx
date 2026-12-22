@@ -124,6 +124,7 @@ function FrameMenu({ label, value, options, theme, onChange, disabled }: { label
             icon={selected?.previewUrl ? <img src={selected.previewUrl} alt="" className="size-6 shrink-0 rounded object-cover" /> : <ImageIcon className="size-5 shrink-0 opacity-60" />}
             disabled={disabled}
             value={value}
+            previewUrl={selected?.previewUrl}
             items={items}
             menuWidth={220}
             maxMenuHeight={208}
@@ -138,6 +139,7 @@ function CompactMenuButton({
     label,
     icon,
     value,
+    previewUrl,
     items,
     menuWidth,
     maxMenuHeight,
@@ -149,6 +151,7 @@ function CompactMenuButton({
     label: string;
     icon: ReactNode;
     value?: string;
+    previewUrl?: string;
     items: CompactMenuItem[];
     menuWidth: number;
     maxMenuHeight: number;
@@ -158,6 +161,8 @@ function CompactMenuButton({
     const triggerRef = useRef<HTMLButtonElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
     const [open, setOpen] = useState(false);
+    const [hoverPreview, setHoverPreview] = useState(false);
+    const [itemPreview, setItemPreview] = useState<{ url: string; label: string; left: number; top: number } | null>(null);
     const [position, setPosition] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
 
     const updatePosition = () => {
@@ -223,7 +228,7 @@ function CompactMenuButton({
                   <div
                       ref={menuRef}
                       data-canvas-no-zoom
-                      className="fixed z-[var(--z-toast)] overflow-hidden rounded-[var(--r-lg)] border p-1 backdrop-blur-xl"
+                      className="fixed z-[var(--z-dialog-menu)] overflow-hidden rounded-[var(--r-lg)] border p-1 backdrop-blur-xl"
                       style={menuStyle}
                       onMouseDown={(event) => event.stopPropagation()}
                       onPointerDown={(event) => event.stopPropagation()}
@@ -240,12 +245,18 @@ function CompactMenuButton({
                                       style={{ ...CONTROL_TEXT_STYLE, background: selected ? theme.toolbar.itemHover : "transparent", color: selected ? theme.toolbar.activeText : theme.node.text }}
                                       onMouseEnter={(event) => {
                                           event.currentTarget.style.background = theme.toolbar.itemHover;
+                                          if (item.previewUrl) {
+                                              const rect = event.currentTarget.getBoundingClientRect();
+                                              setItemPreview({ url: item.previewUrl, label: item.label, left: Math.max(8, Math.min(rect.right + 8, window.innerWidth - 248)), top: Math.max(8, Math.min(rect.top - 80, window.innerHeight - 204)) });
+                                          }
                                       }}
                                       onMouseLeave={(event) => {
                                           event.currentTarget.style.background = selected ? theme.toolbar.itemHover : "transparent";
+                                          setItemPreview(null);
                                       }}
                                       onClick={() => {
                                           onSelect(item.value);
+                                          setItemPreview(null);
                                           setOpen(false);
                                       }}
                                   >
@@ -273,6 +284,8 @@ function CompactMenuButton({
                 aria-expanded={open}
                 disabled={disabled}
                 onClick={() => setOpen((value) => !value)}
+                onMouseEnter={() => setHoverPreview(true)}
+                onMouseLeave={() => setHoverPreview(false)}
                 onMouseDown={(event) => event.stopPropagation()}
                 onPointerDown={(event) => event.stopPropagation()}
             >
@@ -283,6 +296,43 @@ function CompactMenuButton({
                 </span>
                 <ChevronDown className="size-3 shrink-0 opacity-55" />
             </button>
+            {hoverPreview && previewUrl && !open && typeof document !== "undefined"
+                ? createPortal(
+                      <div
+                          aria-hidden
+                          className="canvas-mention-hover-preview ra-pop-in"
+                          data-frame-hover-preview={title}
+                          style={{
+                              left: Math.max(8, Math.min(triggerRef.current?.getBoundingClientRect().left ?? 0, window.innerWidth - 248)),
+                              // 底边贴小图上方 8px：图片较矮时不再留大段空白偏上。
+                              bottom: Math.max(8, window.innerHeight - (triggerRef.current?.getBoundingClientRect().top ?? 0) + 8),
+                          }}
+                      >
+                          <div className="canvas-mention-hover-preview-media">
+                              <img src={previewUrl} alt="" draggable={false} />
+                          </div>
+                          <div className="canvas-mention-hover-preview-caption">
+                              <strong>{title}</strong>
+                              <span>{label}</span>
+                          </div>
+                      </div>,
+                      document.body,
+                  )
+                : null}
+            {itemPreview && open && typeof document !== "undefined"
+                ? createPortal(
+                      <div aria-hidden className="canvas-mention-hover-preview ra-pop-in" data-frame-item-hover-preview style={{ left: itemPreview.left, top: itemPreview.top }}>
+                          <div className="canvas-mention-hover-preview-media">
+                              <img src={itemPreview.url} alt="" draggable={false} />
+                          </div>
+                          <div className="canvas-mention-hover-preview-caption">
+                              <strong>{title}</strong>
+                              <span>{itemPreview.label}</span>
+                          </div>
+                      </div>,
+                      document.body,
+                  )
+                : null}
             {menu}
         </>
     );

@@ -82,14 +82,12 @@ export function registerCanvasScreenControl(element: HTMLElement | null) {
 export const CANVAS_GRID_BLEED = 64;
 
 /**
- * 网格跟随视口平移与缩放：间距随 k 缩放，并在 [base*2/3, base*4/3) 内按 2 倍折叠，
- * 保持屏幕密度稳定。平移只改 transform（合成层），缩放才改 background-size。
+ * 网格画在画布坐标系里：间距随 k 与节点同比例缩放，平移跟随 viewport offset。
+ * offset 按间距取模对齐，避免平移时跳动；平移只改 transform（合成层），缩放才改 background-size。
  */
 export function canvasGridMetrics(viewport: ViewportTransform, base: number) {
     let spacing = base * viewport.k;
     if (!Number.isFinite(spacing) || spacing <= 0) spacing = base;
-    while (spacing < (base * 2) / 3) spacing *= 2;
-    while (spacing >= (base * 4) / 3) spacing /= 2;
     const wrap = (value: number) => ((value % spacing) + spacing) % spacing;
     return { spacing, offsetX: wrap(viewport.x + CANVAS_GRID_BLEED), offsetY: wrap(viewport.y + CANVAS_GRID_BLEED) };
 }

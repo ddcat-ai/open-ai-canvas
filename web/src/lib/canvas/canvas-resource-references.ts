@@ -28,6 +28,9 @@ export type CanvasResourceReference = {
     drawingRevision?: number;
     text?: string;
     active: boolean;
+    /** 源节点尚无内容（未生成/生成中）：仍展示为参考，不计入生成输入。 */
+    pendingGeneration?: boolean;
+    generationState?: "ungenerated" | "generating";
     sourceType?: CanvasNodeTypeId;
     skill?: Skill;
     assetId?: string;
@@ -522,7 +525,8 @@ export function getMentionResourceNodes(nodeId: string, nodes: CanvasNodeData[],
 }
 
 export function getGenerationResourceNodes(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[]) {
-    return buildCanvasResourceInputResolver(nodes, connections)(nodeId);
+    // 未生成/生成中的参考只展示，不进生成输入。
+    return buildCanvasResourceInputResolver(nodes, connections)(nodeId).filter(hasResourceContent);
 }
 
 /** 收集节点自身及其上游链路中的视频节点，用于时间线片段导入定位真正的视频源。 */
@@ -582,6 +586,8 @@ function labelResourceNodes(nodes: CanvasNodeData[], active: boolean) {
         const kind = resourceKind(node);
         if (!kind) return [];
         const label = nextLabel(node.type === CanvasNodeType.Drawing ? "drawing" : kind);
+        const hasMediaContent = Boolean(node.metadata?.content || node.metadata?.storageKey || node.metadata?.previewContent || node.metadata?.drawingPreviewUrl);
+        const generationState = !hasMediaContent && kind !== "text" && kind !== "skill" && kind !== "character" ? (node.metadata?.status === "loading" ? "generating" : "ungenerated") : undefined;
         return [
             {
                 id: node.id,
@@ -618,6 +624,8 @@ function labelResourceNodes(nodes: CanvasNodeData[], active: boolean) {
                             ? skillResourceText(node)
                             : undefined,
                 active,
+                pendingGeneration: Boolean(generationState),
+                generationState,
                 sourceType: node.type,
             },
         ];
@@ -631,7 +639,18 @@ function isResourceNode(node: CanvasNodeData) {
 function resourceKind(node: CanvasNodeData): CanvasResourceKind | null {
     // 角色卡是跨类型覆盖：任何节点带上角色元数据都按角色处理，故先于按类型判定。
     if (node.metadata?.workflowKind === "character" && (node.metadata.characterAssetId || node.metadata.officialAssetId)) return "character";
+    // 媒体节点未生成/生成中也算参考：引用方参考架要显示「未生成/生成中」，
+    // 不能因尚无 content 被过滤掉；生成输入侧另行过滤无内容节点。
+    if (node.type === CanvasNodeType.Image) return "image";
+    if (node.type === CanvasNodeType.Video) return "video";
+    if (node.type === CanvasNodeType.Audio) return "audio";
     return getNodeResourceKind(node);
+}
+
+function hasResourceContent(node: CanvasNodeData) {
+    if (node.metadata?.workflowKind === "character") return true;
+    if (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio) return Boolean(node.metadata?.content || node.metadata?.storageKey || node.metadata?.previewContent);
+    return true;
 }
 
 function skillResourceText(node: CanvasNodeData) {

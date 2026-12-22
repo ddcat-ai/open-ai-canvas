@@ -4,7 +4,8 @@ import { Image as AntImage, Popover } from "antd";
 import { AtSign, FileText, GripVertical, ImageIcon, Link2, Maximize2, Music2, Pencil, Plus, SlidersHorizontal, UserRound, Video, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
-import { useState } from "react";
+import { referenceReorderPreviewIds, referenceReorderShift, referenceReorderTargetIndex } from "@/lib/canvas/canvas-reference-reorder";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 import { CanvasNodeType } from "@/types/canvas";
 import type { CanvasTheme } from "./canvas-node-prompt-panel";
@@ -33,9 +34,10 @@ export function ReferenceToolsPopover({
             onOpenChange={setOpen}
             trigger="click"
             placement="topRight"
+            autoAdjustOverflow={false}
             rootClassName="canvas-reference-tools-popover"
             arrow={false}
-            align={{ offset: [0, -8] }}
+            align={{ offset: [0, -8], overflow: { adjustX: false, adjustY: false, shiftX: false, shiftY: false } }}
             styles={{ root: { width: "min(280px, calc(100vw - 24px))" }, container: { width: "100%" }, content: { width: "100%", padding: 12 } }}
             content={
                 <div className="space-y-2">
@@ -105,19 +107,29 @@ export function ConnectedReferenceShelf({
     const { t } = useTranslation();
     const activeReferences = references.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool");
     const [imagePreview, setImagePreview] = useState<CanvasResourceReference | null>(null);
-    const [draggedReferenceId, setDraggedReferenceId] = useState<string | null>(null);
     const [dropTargetReferenceId, setDropTargetReferenceId] = useState<string | null>(null);
-    if (!activeReferences.length && !onPick) return null;
+    // 指针拖拽排序：拖起跟随鼠标、其他项让位、松手动画落位后才提交顺序。
+    const [reorderDrag, setReorderDrag] = useState<{ nodeId: string; sourceIndex: number; targetIndex: number; deltaX: number; deltaY: number; step: number; settling: boolean } | null>(null);
+    const trackRef = useRef<HTMLDivElement | null>(null);
+    const candidateRef = useRef<{ nodeId: string; sourceIndex: number; pointerId: number; startX: number; startY: number; startScrollLeft: number; step: number; chip: HTMLElement } | null>(null);
+    const lastClientXRef = useRef(0);
+    const suppressClickRef = useRef(false);
+    const settleTimerRef = useRef<number | null>(null);
+    const reorderDragRef = useRef(reorderDrag);
+    reorderDragRef.current = reorderDrag;
 
     const moveReference = (sourceId: string, targetId: string) => {
         if (!onReorder || sourceId === targetId) return;
         const sourceIndex = activeReferences.findIndex((reference) => reference.nodeId === sourceId);
         const targetIndex = activeReferences.findIndex((reference) => reference.nodeId === targetId);
         if (sourceIndex < 0 || targetIndex < 0) return;
-        const ordered = [...activeReferences];
-        const [moved] = ordered.splice(sourceIndex, 1);
-        ordered.splice(targetIndex, 0, moved);
-        onReorder(ordered.map((reference) => reference.nodeId));
+        onReorder(
+            referenceReorderPreviewIds(
+                activeReferences.map((reference) => reference.nodeId),
+                sourceIndex,
+                targetIndex,
+            ),
+        );
     };
 
     const moveReferenceByOffset = (sourceId: string, offset: -1 | 1) => {
@@ -127,13 +139,135 @@ export function ConnectedReferenceShelf({
         moveReference(sourceId, target.nodeId);
     };
 
+    const updateDragPosition = (clientX: number, clientY: number) => {
+        const candidate = candidateRef.current;
+        const track = trackRef.current;
+        if (!candidate || !track) return;
+        const deltaX = clientX - candidate.startX + (track.scrollLeft - candidate.startScrollLeft);
+        const deltaY = Math.max(-10, Math.min(10, clientY - candidate.startY));
+        const targetIndex = referenceReorderTargetIndex(candidate.sourceIndex, deltaX, candidate.step, activeReferences.length);
+        setReorderDrag((current) => (current && !current.settling ? { ...current, deltaX, deltaY, targetIndex } : current));
+    };
+
+    const finishDrag = (commit: boolean) => {
+        const drag = reorderDragRef.current;
+        candidateRef.current = null;
+        if (!drag || drag.settling) return;
+        suppressClickRef.current = true;
+        window.setTimeout(() => (suppressClickRef.current = false), 350);
+        const targetIndex = commit ? drag.targetIndex : drag.sourceIndex;
+        setReorderDrag({ ...drag, targetIndex, deltaX: (targetIndex - drag.sourceIndex) * drag.step, deltaY: 0, settling: true });
+        settleTimerRef.current = window.setTimeout(() => {
+            settleTimerRef.current = null;
+            setReorderDrag(null);
+            if (commit && targetIndex !== drag.sourceIndex) {
+                onReorder?.(
+                    referenceReorderPreviewIds(
+                        activeReferences.map((reference) => reference.nodeId),
+                        drag.sourceIndex,
+                        targetIndex,
+                    ),
+                );
+            }
+        }, 180);
+    };
+
+    // 拖到横向滚动容器边缘时自动滚动，落点随滚动继续推进。
+    useEffect(() => {
+        if (!reorderDrag || reorderDrag.settling) return;
+        let frame = 0;
+        const tick = () => {
+            const track = trackRef.current;
+            const candidate = candidateRef.current;
+            if (track && candidate) {
+                const rect = track.getBoundingClientRect();
+                const edge = 36;
+                const clientX = lastClientXRef.current;
+                const speed = clientX < rect.left + edge ? -Math.ceil((rect.left + edge - clientX) / 3) : clientX > rect.right - edge ? Math.ceil((clientX - (rect.right - edge)) / 3) : 0;
+                if (speed) {
+                    const before = track.scrollLeft;
+                    track.scrollLeft += speed;
+                    if (track.scrollLeft !== before) updateDragPosition(clientX, candidate.startY);
+                }
+            }
+            frame = requestAnimationFrame(tick);
+        };
+        frame = requestAnimationFrame(tick);
+        return () => cancelAnimationFrame(frame);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [Boolean(reorderDrag), reorderDrag?.settling]);
+
+    useEffect(() => {
+        if (!reorderDrag) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape") finishDrag(false);
+        };
+        window.addEventListener("keydown", onKeyDown, true);
+        return () => window.removeEventListener("keydown", onKeyDown, true);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [Boolean(reorderDrag)]);
+
+    useEffect(
+        () => () => {
+            if (settleTimerRef.current) window.clearTimeout(settleTimerRef.current);
+        },
+        [],
+    );
+
+    const handleChipPointerDown = (event: ReactPointerEvent<HTMLElement>, reference: CanvasResourceReference, index: number) => {
+        if (!onReorder || reorderDrag || event.button !== 0) return;
+        const target = event.target as HTMLElement;
+        if (target.closest(".canvas-node-reference-remove")) return;
+        // 触摸保留横向滚动，只从手柄拖；鼠标/笔从缩略图或标签拖均可。
+        if (event.pointerType === "touch" && !target.closest(".canvas-node-reference-drag-handle")) return;
+        const track = trackRef.current;
+        const chip = event.currentTarget;
+        if (!track) return;
+        const chips = [...track.querySelectorAll<HTMLElement>("[data-reference-chip]")];
+        const step = chips.length > 1 ? Math.abs(chips[1].getBoundingClientRect().left - chips[0].getBoundingClientRect().left) : chip.getBoundingClientRect().width + 8;
+        candidateRef.current = { nodeId: reference.nodeId, sourceIndex: index, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, startScrollLeft: track.scrollLeft, step, chip };
+        lastClientXRef.current = event.clientX;
+    };
+
+    const handleChipPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+        const candidate = candidateRef.current;
+        if (!candidate || candidate.pointerId !== event.pointerId) return;
+        lastClientXRef.current = event.clientX;
+        if (!reorderDragRef.current) {
+            if (Math.hypot(event.clientX - candidate.startX, event.clientY - candidate.startY) < 6) return;
+            candidate.chip.setPointerCapture(event.pointerId);
+            setReorderDrag({ nodeId: candidate.nodeId, sourceIndex: candidate.sourceIndex, targetIndex: candidate.sourceIndex, deltaX: 0, deltaY: 0, step: candidate.step, settling: false });
+        }
+        event.preventDefault();
+        updateDragPosition(event.clientX, event.clientY);
+    };
+
+    const handleChipPointerEnd = (event: ReactPointerEvent<HTMLElement>, commit: boolean) => {
+        const candidate = candidateRef.current;
+        if (!candidate || candidate.pointerId !== event.pointerId) return;
+        if (reorderDragRef.current) finishDrag(commit);
+        else candidateRef.current = null;
+    };
+
+    if (!activeReferences.length && !onPick) return null;
+    const previewIds = reorderDrag
+        ? referenceReorderPreviewIds(
+              activeReferences.map((reference) => reference.nodeId),
+              reorderDrag.sourceIndex,
+              reorderDrag.targetIndex,
+          )
+        : null;
+
     return (
         <>
             <div className="canvas-node-composer-references" role="group" aria-label="已连接素材">
-                <div className="canvas-node-composer-references-track thin-scrollbar">
+                <div ref={trackRef} className="canvas-node-composer-references-track thin-scrollbar" data-reordering={reorderDrag ? "true" : undefined}>
                     {activeReferences.map((reference, index) => {
                         const canPreview = Boolean(reference.previewUrl) && (reference.kind === "image" || reference.kind === "character" || reference.kind === "video");
                         const isDropTarget = dropTargetReferenceId === reference.id;
+                        const isDraggedChip = reorderDrag?.nodeId === reference.nodeId;
+                        const shift = reorderDrag && !isDraggedChip ? referenceReorderShift(index, reorderDrag.sourceIndex, reorderDrag.targetIndex) * reorderDrag.step : 0;
+                        const displayIndex = previewIds ? previewIds.indexOf(reference.nodeId) : index;
                         return (
                             <span
                                 key={reference.id}
@@ -144,15 +278,21 @@ export function ConnectedReferenceShelf({
                                 data-reference-label={reference.label}
                                 data-reference-title={reference.title || reference.label}
                                 data-target-node-id={targetNodeId}
-                                data-dragging={draggedReferenceId === reference.nodeId || undefined}
+                                data-dragging={isDraggedChip || undefined}
+                                data-reorder-settling={isDraggedChip && reorderDrag?.settling ? "true" : undefined}
+                                style={reorderDrag ? { transform: isDraggedChip ? `translate(${reorderDrag.deltaX}px, ${reorderDrag.deltaY}px) scale(1.04)` : shift ? `translateX(${shift}px)` : undefined } : undefined}
+                                onPointerDown={(event) => handleChipPointerDown(event, reference, index)}
+                                onPointerMove={handleChipPointerMove}
+                                onPointerUp={(event) => handleChipPointerEnd(event, true)}
+                                onPointerCancel={(event) => handleChipPointerEnd(event, false)}
+                                onClickCapture={(event) => {
+                                    if (!suppressClickRef.current) return;
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                }}
+                                onDragStart={(event) => event.preventDefault()}
                                 data-drop-target={isDropTarget ? "true" : undefined}
                                 onDragOver={(event) => {
-                                    if (draggedReferenceId) {
-                                        if (!onReorder) return;
-                                        event.preventDefault();
-                                        event.dataTransfer.dropEffect = "move";
-                                        return;
-                                    }
                                     const hasImageNode = event.dataTransfer.types.includes("application/x-canvas-image-node-id");
                                     const hasFiles = event.dataTransfer.types.includes("Files");
                                     if (hasImageNode || hasFiles) {
@@ -175,13 +315,6 @@ export function ConnectedReferenceShelf({
                                     if (dropTargetReferenceId === reference.id) {
                                         setDropTargetReferenceId(null);
                                     }
-                                    if (draggedReferenceId) {
-                                        event.preventDefault();
-                                        const sourceId = draggedReferenceId || event.dataTransfer.getData("text/plain");
-                                        setDraggedReferenceId(null);
-                                        moveReference(sourceId, reference.nodeId);
-                                        return;
-                                    }
                                     const sourceNodeId = event.dataTransfer.getData("application/x-canvas-image-node-id");
                                     if (sourceNodeId && sourceNodeId !== reference.nodeId && onReplaceReference) {
                                         event.preventDefault();
@@ -202,27 +335,19 @@ export function ConnectedReferenceShelf({
                                     <button
                                         type="button"
                                         className="canvas-node-reference-drag-handle"
-                                        draggable
                                         title={`拖动调整 ${reference.label} 的顺序`}
                                         aria-label={`调整 ${reference.label} 的顺序；使用左右方向键也可移动`}
-                                        onDragStart={(event) => {
-                                            setDraggedReferenceId(reference.nodeId);
-                                            event.dataTransfer.effectAllowed = "move";
-                                            event.dataTransfer.setData("text/plain", reference.nodeId);
-                                        }}
-                                        onDragEnd={() => setDraggedReferenceId(null)}
                                         onKeyDown={(event) => {
                                             if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
                                             event.preventDefault();
                                             moveReferenceByOffset(reference.nodeId, event.key === "ArrowLeft" ? -1 : 1);
                                         }}
-                                        onPointerDown={(event) => event.stopPropagation()}
                                     >
                                         <GripVertical className="size-3" />
                                     </button>
                                 ) : null}
                                 <span className="canvas-node-reference-order" aria-hidden>
-                                    {index + 1}
+                                    {displayIndex + 1}
                                 </span>
                                 <button
                                     type="button"
@@ -241,7 +366,11 @@ export function ConnectedReferenceShelf({
                                 </button>
                                 <button type="button" className="canvas-node-reference-label" aria-label={`插入 @${reference.label}`} title={`插入 @${reference.label}`} onClick={() => onInsert(reference)}>
                                     <span className="opacity-55">@</span>
-                                    <span className="truncate">{reference.displayLabel || reference.title || reference.label}</span>
+                                    <span className="truncate">
+                                        {reference.pendingGeneration
+                                            ? `${reference.displayLabel || reference.title || reference.label} · ${reference.generationState === "generating" ? "生成中" : "未生成"}`
+                                            : reference.displayLabel || reference.title || reference.label}
+                                    </span>
                                 </button>
                                 {onRemove ? (
                                     <button
@@ -289,9 +418,15 @@ export function ConnectedReferenceShelf({
 }
 
 export function ReferenceThumbnail({ reference }: { reference: CanvasResourceReference }) {
-    if (reference.kind === "image" && reference.previewUrl) return <img src={reference.previewUrl} alt="" className="size-full object-cover" />;
-    if (reference.kind === "video" && reference.previewUrl) return <img src={reference.previewUrl} alt="" className="size-full bg-black object-cover" loading="lazy" decoding="async" />;
-    if (reference.kind === "character" && reference.previewUrl) return <img src={reference.previewUrl} alt="" className="size-full bg-black/5 object-contain" />;
+    if (reference.pendingGeneration && !reference.previewUrl)
+        return (
+            <span className="grid size-full place-items-center bg-black/10 text-[10px] text-current dark:bg-white/10" data-pending-generation-reference>
+                {reference.generationState === "generating" ? "生成中" : "未生成"}
+            </span>
+        );
+    if (reference.kind === "image" && reference.previewUrl) return <img src={reference.previewUrl} alt="" draggable={false} className="size-full object-cover" />;
+    if (reference.kind === "video" && reference.previewUrl) return <img src={reference.previewUrl} alt="" draggable={false} className="size-full bg-black object-cover" loading="lazy" decoding="async" />;
+    if (reference.kind === "character" && reference.previewUrl) return <img src={reference.previewUrl} alt="" draggable={false} className="size-full bg-black/5 object-contain" />;
 
     const Icon = reference.sourceType === CanvasNodeType.Drawing ? Pencil : reference.kind === "character" ? UserRound : reference.kind === "audio" ? Music2 : reference.kind === "video" ? Video : reference.kind === "image" ? ImageIcon : FileText;
     return (

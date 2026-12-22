@@ -67,6 +67,8 @@ type CanvasNodeProps = {
     isFocusRelated: boolean;
     isConnectionTarget: boolean;
     isConnecting?: boolean;
+    /** 多选时隐藏单个节点加号。 */
+    hideConnectionRails?: boolean;
     connectionApproach?: Position;
     forceInputMounted?: boolean;
     showImageInfo: boolean;
@@ -118,6 +120,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     isFocusRelated,
     isConnectionTarget,
     isConnecting = false,
+    hideConnectionRails = false,
     connectionApproach,
     forceInputMounted = false,
     showImageInfo,
@@ -178,7 +181,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     const dramaStale = !readOnly && Boolean(dramaStaleNodeIds?.has(data.id));
     const showStatusTrack = Boolean(resourceLabel || data.metadata?.locked || isBatchRoot || (isBatchChild && !readOnly) || (hasMediaContent && !readOnly) || showVersionBadge || dramaStale);
     const isActive = isConnectionTarget || isSelected || isFocusRelated;
-    const showConnectionRails = !isConnecting && (hovered || isSelected || isFocusRelated);
+    const showConnectionRails = !isConnecting && !hideConnectionRails && (hovered || isSelected || isFocusRelated);
     const effectiveRenderLOD: CanvasNodeRenderLOD = renderLOD === "full" || hovered || isEditingContent || isEditingTitle || mediaActive ? "full" : renderLOD;
     const showChrome = effectiveRenderLOD === "full";
     const thumbnail = data.width * scale < CANVAS_THUMBNAIL_WIDTH;
@@ -454,7 +457,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                 ) : null}
                 {/* 批次子图操作条：成功子项提供下载/副本/设为主图，失败子项提供重试/删除 */}
                 {showChrome && isBatchChild && !readOnly && (hasImageContent || data.metadata?.status === "error") && (hovered || isSelected) ? (
-                    <div className="absolute inset-x-0 bottom-2 z-[var(--node-z-overlay)] flex justify-center" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+                    <div className="absolute inset-x-0 bottom-2 z-[var(--node-z-overlay)] flex justify-center" data-canvas-node-toolbar onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
                         <div className="flex items-center gap-0.5 rounded-[var(--r-md)] border px-1 py-1" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border }}>
                             {hasImageContent ? <BatchChildActionButton theme={theme} label="下载图片" icon={<Download className="size-3.5" />} onClick={() => downloadNode?.(data)} /> : null}
                             {hasImageContent ? <BatchChildActionButton theme={theme} label="创建副本" icon={<Copy className="size-3.5" />} onClick={() => duplicateNode?.(data)} /> : null}
@@ -500,10 +503,10 @@ export const CanvasNode = React.memo(function CanvasNode({
                 ) : null}
             </div>
 
-            {!onPickReference && (showChrome || forceInputMounted) && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.BatchTable ? (
+            {!onPickReference && !hideConnectionRails && (showChrome || forceInputMounted) && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.BatchTable ? (
                 <ConnectionSideRail side="left" theme={theme} compact={thumbnail} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "target", undefined, anchorRatio)} />
             ) : null}
-            {!onPickReference && showChrome && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.Config && showOutputConnection ? (
+            {!onPickReference && !hideConnectionRails && showChrome && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.Config && showOutputConnection ? (
                 <ConnectionSideRail side="right" theme={theme} compact={thumbnail} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "source", undefined, anchorRatio)} />
             ) : null}
             {onPickReference && (referencePickState === "available" || referencePickState === "selected") ? (
@@ -526,6 +529,7 @@ function areCanvasNodePropsEqual(previous: CanvasNodeProps, next: CanvasNodeProp
         previous.isFocusRelated === next.isFocusRelated &&
         previous.isConnectionTarget === next.isConnectionTarget &&
         previous.isConnecting === next.isConnecting &&
+        previous.hideConnectionRails === next.hideConnectionRails &&
         previous.connectionApproach?.x === next.connectionApproach?.x &&
         previous.connectionApproach?.y === next.connectionApproach?.y &&
         previous.forceInputMounted === next.forceInputMounted &&
@@ -938,10 +942,10 @@ function NodeStatusBadge({ status }: { status: "loading" | "success" | "error" }
 function ConnectionSideRail({ side, theme, compact, visible, onPointerDown }: { side: "left" | "right"; theme: CanvasTheme; compact: boolean; visible: boolean; onPointerDown: (event: React.PointerEvent, anchorRatio: number) => void }) {
     const handleRef = useRef<HTMLSpanElement>(null);
     const [railHovered, setRailHovered] = useState(false);
-    // 缩略图旁的热区不能盖住相邻图片，固定加号位置也方便精确点按。
-    const railSize = compact ? 24 : 80;
+    // 缩略图旁的热区不能盖住相邻图片；正常节点吸附范围收小，加号靠近节点边缘。
+    const railSize = compact ? 24 : 48;
     const handleSize = compact ? 16 : 20;
-    const sideOffset = compact ? 0 : side === "left" ? 25 : -25;
+    const sideOffset = compact ? 0 : side === "left" ? 9 : -9;
 
     const resetHandle = useCallback(() => {
         if (!handleRef.current) return;
@@ -953,7 +957,7 @@ function ConnectionSideRail({ side, theme, compact, visible, onPointerDown }: { 
         const bounds = event.currentTarget.getBoundingClientRect();
         const width = Math.max(bounds.width, 1);
         const height = Math.max(bounds.height, 1);
-        const followLimit = 30;
+        const followLimit = 16;
         const offsetX = Math.max(-followLimit, Math.min(followLimit, event.clientX - (bounds.left + width / 2)));
         const offsetY = Math.max(-followLimit, Math.min(followLimit, event.clientY - (bounds.top + height / 2)));
         const focus = 1 + Math.max(0, 1 - Math.hypot(offsetX, offsetY) / followLimit) * 0.1;
