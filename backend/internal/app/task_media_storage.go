@@ -19,7 +19,7 @@ import (
 	"yingce/backend/internal/model"
 )
 
-const mediaStagingBudget int64 = 512 << 20
+const mediaStagingBudget int64 = 2 << 30
 const mediaStagingTTL = 24 * time.Hour
 
 var errMediaStagingFull = errors.New("作品暂存空间不足")
