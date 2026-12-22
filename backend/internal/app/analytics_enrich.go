@@ -87,10 +87,10 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 		receipt, err := readVideoReceipt(payload, log.ProviderRequestID, format, result)
 		if err != nil {
 			log.Status, log.Error = model.ApiCallStatusFailed, err.Error()
-		} else if receipt.final && (log.RequestKind != "cancel-query" || protocol.NormalizeStatus(receipt.status) == protocol.StatusSucceeded) {
+		} else if receipt.billable(log.RequestKind, result) {
 			log.InputTokens, log.OutputTokens, log.VideoTokenKind = videoTokenUsage(receipt.usage, format.ark)
 			log.UsageAvailable = log.VideoTokenKind != ""
-			if receipt.status != "" && log.UsageAvailable {
+			if receipt.status != "" {
 				log.ProviderStatus = receipt.status
 			}
 		}

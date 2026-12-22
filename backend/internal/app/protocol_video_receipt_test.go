@@ -24,23 +24,44 @@ func videoSecondsReceiptOrder() model.BillingOrder {
 	return order
 }
 
-// 用实际插件回查、下载并结算。校验任务身份必须发生在访问媒体地址之前。
+type videoReceiptCase struct {
+	name, pkg, provider, body, manifest string
+	charge, cost                        int64
+}
+
 func TestVideoReceiptDeliveryAndSettlement(t *testing.T) {
-	allowLoopbackProviderTest(t)
-	t.Setenv("REDIS_URL", "")
-	coordinator, err := platform.NewCoordinator("sqlite")
-	if err != nil {
-		t.Fatal(err)
-	}
 	const newAPI = "newapi-video-generations-v1"
 	const openAI = "openai-videos"
+	const gateway = "seedance-v2-gateway"
+	const happy = "dashscope-happywan-video"
+	const happyResult = `"output":{"task_id":"T1","task_status":"SUCCEEDED","video_url":"VIDEO"}`
 	const detail = `"usage":{"input_video_tokens":10,"output_video_tokens":30,"output_video_duration":3.6}`
 	const poll = `{"id":"T1","status":"completed",` + detail + `}`
+	const done = `{"id":"T1","status":"completed"}`
+	const content = `{"id":"T1","status":"completed","url":"VIDEO",` + detail + `}`
 	const legacy = `{"id":"T1","status":"completed","video_url":"VIDEO",` + detail + `}`
-	for _, tc := range []struct {
-		name, pkg, provider, body, manifest string
-		charge, cost                        int64
-	}{
+	checkVideoReceiptCases(t, videoSecondsReceiptOrder(), "", []videoReceiptCase{
+		{"empty-array", openAI, "newapi", `{"id":"T1","status":"completed","data":[],"url":"VIDEO",` + detail + `}`, "", 900, 540},
+		{"empty-wrong", openAI, "newapi", `{"id":"T1","status":"completed","data":[],"output":{"task_id":"other","url":"VIDEO",` + detail + `}}`, "", 0, 0},
+		{"legacy-empty-wrong", "", "seedance", `{"id":"other","status":"completed","data":[],"video_url":"VIDEO"}`, "", 0, 0},
+		{"gateway-metadata", gateway, gateway, `{"task":{"id":"T1","status":"succeeded","metadata":{"content":{"video_url":"VIDEO"},` + detail + `}}}`, "", 900, 540},
+		{"gateway-wrong", gateway, gateway, `{"task":{"id":"T1","status":"succeeded","metadata":{"task_id":"other","content":{"video_url":"VIDEO"},` + detail + `}}}`, "", 0, 0},
+		{"gateway-content-wrong", gateway, gateway, `{"task":{"id":"T1","status":"succeeded","metadata":{"content":{"task_id":"other","video_url":"VIDEO"},` + detail + `}}}`, "", 0, 0},
+		{"gateway-unknown", gateway, gateway, `{"task":{"id":"T1","status":"UNKNOWN","metadata":{"content":{"video_url":"VIDEO"},` + detail + `}}}`, "", 0, 0},
+		{"gateway-duration", gateway, gateway, `{"task":{"id":"T1","status":"succeeded","usage":{"input_video_tokens":10,"output_video_tokens":30},"metadata":{"content":{"video_url":"VIDEO"},"usage":{"output_video_duration":3.6}}}}`, "", 900, 540},
+		{"gateway-state-conflict", gateway, gateway, `{"task":{"id":"T1","status":"succeeded","metadata":{"status":"processing","content":{"video_url":"VIDEO"},` + detail + `}}}`, "", 0, 0},
+		{"gateway-wrong-output", gateway, gateway, `{"task":{"id":"T1","status":"succeeded","outputs":[{"task_id":"other","url":"VIDEO"}],` + detail + `}}`, "", 0, 0},
+		{"gateway-asset", gateway, gateway, `{"task":{"id":"T1","status":"succeeded","outputs":[{"id":"asset","url":"VIDEO"}],` + detail + `}}`, "", 900, 540},
+		{"legacy-invalid-envelope", "", "generic", `{"status":500,"data":{"id":"T1","status":"completed","video_url":"VIDEO",` + detail + `}}`, "", 0, 0},
+		{"manifest-only", openAI, "newapi", done, content, 900, 540},
+		{"manifest-no-status", openAI, "newapi", done, `{"id":"T1","url":"VIDEO",` + detail + `}`, 900, 540},
+		{"manifest-unknown", openAI, "newapi", done, `{"id":"T1","status":"UNKNOWN","url":"VIDEO",` + detail + `}`, 0, 0},
+		{"manifest-500", openAI, "newapi", done, `{"id":"T1","status":500,"url":"VIDEO",` + detail + `}`, 0, 0},
+		{"manifest-empty-state", openAI, "newapi", done, `{"id":"T1","status":null,"url":"VIDEO",` + detail + `}`, 0, 0},
+		{"happywan-envelope", happy, happy, `{"id":"envelope",` + happyResult + `,` + detail + `}`, "", 900, 540},
+		{"happywan-asset", happy, happy, `{"data":{"id":"asset"},` + happyResult + `,` + detail + `}`, "", 900, 540},
+		{"happywan-wrong", happy, happy, `{"task_id":"other",` + happyResult + `,` + detail + `}`, "", 0, 0},
+		{"happywan-output-wrong", happy, happy, `{"id":"T1","output":{"task_id":"other","task_status":"SUCCEEDED","video_url":"VIDEO"},` + detail + `}`, "", 0, 0},
 		{"object", newAPI, "newapi-channel-2", `{"task_id":"T1","status":"succeeded","data":{"video_url":"VIDEO"},` + detail + `}`, "", 900, 540},
 		{"array", newAPI, "newapi-channel-2", `{"task_id":"T1","status":"succeeded","data":[{"url":"VIDEO"}],` + detail + `}`, "", 900, 540},
 		{"nested", newAPI, "newapi-channel-2", `{"data":{"task_id":"T1","status":"succeeded","video_url":"VIDEO",` + detail + `}}`, "", 900, 540},
@@ -61,9 +82,48 @@ func TestVideoReceiptDeliveryAndSettlement(t *testing.T) {
 		{"legacy-generic", "", "generic", legacy, "", 900, 540},
 		{"legacy-generic-wrong", "", "generic", strings.Replace(legacy, "T1", "WRONG", 1), "", 0, 0},
 		{"legacy-nested-wrong", "", "generic", `{"data":{"id":"T1","status":"completed","result":{"video":{"task_id":"other","url":"VIDEO"}},` + detail + `}}`, "", 0, 0},
-	} {
+	})
+	const nested = `"data":{"task_id":"T1","video_url":"VIDEO",` + detail + `}`
+	checkVideoReceiptCases(t, videoPollOrder(), "", []videoReceiptCase{
+		{"tokens-empty-array", openAI, "newapi", `{"id":"T1","status":"completed","data":[],"url":"VIDEO",` + detail + `}`, "", 700, 310},
+		{"tokens-nested-total", newAPI, "newapi-channel-2", `{"task_id":"T1","status":"succeeded",` + nested + `,"usage":{"total_tokens":40}}`, "", 700, 310},
+		{"tokens-nested-aggregate", newAPI, "newapi-channel-2", `{"task_id":"T1","status":"succeeded",` + nested + `,"usage":{"total_tokens":200}}`, "", 700, 310},
+		{"tokens-nested-text", newAPI, "newapi-channel-2", `{"task_id":"T1","status":"succeeded",` + nested + `,"usage":{"input_tokens":2}}`, "", 700, 310},
+		{"tokens-gateway-duration", gateway, gateway, `{"task":{"id":"T1","status":"succeeded","usage":{"output_video_duration":3.6},"metadata":{"content":{"video_url":"VIDEO"},` + detail + `}}}`, "", 700, 310},
+		{"tokens-manifest", openAI, "newapi", done, content, 700, 310},
+		{"tokens-manifest-over-total", openAI, "newapi", `{"id":"T1","status":"completed","usage":{"total_tokens":40}}`, content, 700, 310},
+		{"tokens-manifest-conflict", openAI, "newapi", done, strings.Replace(content, "T1", "other", 1), 0, 0},
+		{"tokens-manifest-pending", openAI, "newapi", done, strings.Replace(content, "completed", "processing", 1), 0, 0},
+		{"tokens-manifest-invalid", openAI, "newapi", done, strings.Replace(content, `"output_video_tokens":30`, `"output_video_tokens":-1`, 1), 1500, 650},
+		{"tokens-poll-preserved", openAI, "newapi", poll, `{"id":"T1","status":"completed","url":"VIDEO","usage":{"total_tokens":200}}`, 700, 310},
+		{"tokens-happywan", happy, happy, `{"request_id":"req-1",` + happyResult + `,` + detail + `}`, "", 700, 310},
+		{"tokens-happywan-envelope", happy, happy, `{"id":"envelope","data":{"id":"asset"},` + happyResult + `,` + detail + `}`, "", 700, 310},
+	})
+	for _, provider := range []string{"seedance", "generic"} {
+		for _, status := range []string{"missing", "running"} {
+			initial := `{"id":"T1",` + detail + `}`
+			if status == "running" {
+				initial = `{"id":"T1","status":"running",` + detail + `}`
+			}
+			checkVideoReceiptCases(t, videoPollOrder(), initial, []videoReceiptCase{
+				{"provisional-" + provider + "-" + status, "", provider, `{"id":"T1","status":"completed","video_url":"VIDEO"}`, "", 1500, 650},
+			})
+		}
+	}
+}
+
+// 用实际插件回查、下载并结算。校验任务身份必须发生在访问媒体地址之前。
+func checkVideoReceiptCases(t *testing.T, template model.BillingOrder, initial string, cases []videoReceiptCase) {
+	t.Helper()
+	allowLoopbackProviderTest(t)
+	t.Setenv("REDIS_URL", "")
+	coordinator, err := platform.NewCoordinator("sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var downloads atomic.Int32
+			var downloads, queries atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body := tc.body
 				switch {
@@ -78,6 +138,8 @@ func TestVideoReceiptDeliveryAndSettlement(t *testing.T) {
 					t.Errorf("unexpected path %s", r.URL.Path)
 					http.NotFound(w, r)
 					return
+				case queries.Add(1) == 1 && initial != "":
+					body = initial
 				}
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(strings.ReplaceAll(body, "VIDEO", "http://"+r.Host+"/clip.mp4")))
@@ -85,8 +147,8 @@ func TestVideoReceiptDeliveryAndSettlement(t *testing.T) {
 			defer server.Close()
 			s, db := newMediaRecoveryTestService(t)
 			s.coordinator = coordinator
-			order := videoSecondsReceiptOrder()
-			order.ProviderRequestID = "T1"
+			order := template
+			order.TaskID, order.ProviderRequestID = "task", "T1"
 			seedVideoSettlement(t, db, order)
 			task := model.Task{ID: order.TaskID, UserID: order.UserID, Type: "canvas_video", Status: model.TaskStatusRunning, ProviderRequestID: "T1", BillingOrderID: order.ID}
 			if err := db.Create(&task).Error; err != nil {
@@ -108,6 +170,19 @@ func TestVideoReceiptDeliveryAndSettlement(t *testing.T) {
 				adapter := imageParameterTestAdapter(t, tc.pkg, tc.provider)
 				out, _, err = queryProtocolAdapterVideoTask(ctx, input, adapter, "T1")
 			}
+			if tc.manifest != "" {
+				var manifest model.ApiCallLog
+				if e := db.Where("billing_order_id = ? AND request_kind = ? AND path = ?", order.ID, "download", "/v1/videos/T1/content").First(&manifest).Error; e != nil || manifest.UsageAvailable {
+					t.Fatalf("manifest must remain a non-billing download: usage=%v err=%v", manifest.UsageAvailable, e)
+				}
+				var stored model.ApiCallLog
+				if e := db.First(&stored, "id = ?", root.ID).Error; e != nil || stored.PollCount != 1 {
+					t.Fatalf("manifest altered polls: count=%d err=%v", stored.PollCount, e)
+				}
+				if tc.charge == 0 && !strings.Contains(tc.body, "usage") && stored.UsageAvailable {
+					t.Fatal("invalid manifest supplied billable usage")
+				}
+			}
 			if tc.charge == 0 {
 				if err == nil || downloads.Load() != 0 || out["video"] != nil {
 					t.Fatalf("invalid receipt delivered: downloads=%d err=%v", downloads.Load(), err)
@@ -120,7 +195,7 @@ func TestVideoReceiptDeliveryAndSettlement(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || downloads.Load() != 1 || out["video"] == nil {
+			if err != nil || downloads.Load() != 1 || out["video"] == nil || (initial != "" && queries.Load() != 2) {
 				t.Fatalf("downloads=%d err=%v output=%v", downloads.Load(), err, out)
 			}
 			if err := db.Model(&task).Updates(map[string]any{"status": model.TaskStatusSucceeded, "result_json": mustJSON(out)}).Error; err != nil {
@@ -132,6 +207,53 @@ func TestVideoReceiptDeliveryAndSettlement(t *testing.T) {
 			assertVideoReceiptCharge(t, s, order.ID, tc.charge, tc.cost)
 		})
 	}
+}
+
+func TestVideoManifestUsageScope(t *testing.T) {
+	order := videoPollOrder()
+	order.TaskID, order.ProviderRequestID, order.ChannelID = "task", "T1", "route"
+	s, db := videoSettlementFixture(t, order)
+	root := model.ApiCallLog{TaskID: order.TaskID, UserID: order.UserID, BillingOrderID: order.ID, ChannelID: order.ChannelID,
+		ProviderRequestID: order.ProviderRequestID, Capability: "video", RequestKind: "poll", Status: model.ApiCallStatusSucceeded, ProviderStatus: "completed"}
+	task := model.Task{ID: order.TaskID, UserID: order.UserID, BillingOrderID: order.ID, Type: "canvas_video",
+		InputJSON: mustJSON(canvasGenerationInput{Mode: "video", Config: providerConfig{ChannelID: order.ChannelID}})}
+	ctx := withProviderAnalytics(t.Context(), s, task)
+	const body = `{"id":"T1","status":"completed","url":"VIDEO","usage":{"input_video_tokens":10,"output_video_tokens":30}}`
+	for _, name := range []string{"user", "task", "channel", "order", "missing-id", "other-id", "processing", "download", "poll"} {
+		log := root
+		log.ID = name
+		switch name {
+		case "user":
+			log.UserID = "other"
+		case "task":
+			log.TaskID = "other"
+		case "channel":
+			log.ChannelID = "other"
+		case "order":
+			log.BillingOrderID = "other"
+		case "missing-id":
+			log.ProviderRequestID = ""
+		case "other-id":
+			log.ProviderRequestID = "other"
+		case "processing":
+			log.ProviderStatus = "processing"
+		case "download":
+			log.RequestKind = "download"
+		}
+		if err := db.Create(&log).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := recordVideoManifestUsage(ctx, "T1", protocol.Metadata{ID: "newapi"}, []byte(body), nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.First(&log, "id = ?", name).Error; err != nil || log.UsageAvailable != (name == "poll") {
+			t.Fatalf("%s usage=%v err=%v", name, log.UsageAvailable, err)
+		}
+	}
+	if err := s.SettleBilling(order.ID, order.ProviderRequestID); err != nil {
+		t.Fatal(err)
+	}
+	assertVideoReceiptCharge(t, s, order.ID, 700, 310)
 }
 
 func TestVideoProtocolOutputDurationSettlement(t *testing.T) {

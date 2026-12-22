@@ -223,6 +223,11 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 				media[index].URL = base.ResolveReference(reference).String()
 			}
 		}
+		if input.Mode == "video" {
+			if err := recordVideoManifestUsage(ctx, taskID, adapter.Metadata(), data, state.Result); err != nil {
+				return nil, fmt.Errorf("记录视频结果清单用量失败：%w", err)
+			}
+		}
 		if err := recordProtocolImageUsage(ctx, input, request, state.Result); err != nil {
 			return nil, err
 		}

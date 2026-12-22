@@ -257,7 +257,10 @@ func latestBillingUsage(db *gorm.DB, orderID string, video bool) (*BillingUsage,
 		if err := db.ScanRows(rows, &log); err != nil {
 			return nil, err
 		}
-		if (video || log.Capability == "video") && (log.RequestKind == "cancel-query" || strings.TrimSpace(log.ProviderStatus) != "") && protocol.NormalizeStatus(log.ProviderStatus) != protocol.StatusSucceeded {
+		// 拆价前的轮询日志可能只保存成功标记与输出合计。带分项类型的异步回执必须确认终态。
+		typedAsync := log.VideoTokenKind != "" && (log.RequestKind == "create" || log.RequestKind == "poll")
+		requireStatus := log.RequestKind == "cancel-query" || typedAsync || strings.TrimSpace(log.ProviderStatus) != ""
+		if (video || log.Capability == "video") && requireStatus && protocol.NormalizeStatus(log.ProviderStatus) != protocol.StatusSucceeded {
 			continue
 		}
 		return &BillingUsage{videoTokenKind: log.VideoTokenKind, InputTokens: log.InputTokens, OutputTokens: log.OutputTokens, CachedTokens: log.CachedTokens, CacheWriteTokens: log.CacheWriteTokens}, nil

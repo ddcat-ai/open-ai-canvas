@@ -100,7 +100,7 @@ func (s *Service) mergeAsyncMediaAPICallLog(log model.ApiCallLog) (bool, error) 
 				root.ProviderRequestID = log.ProviderRequestID
 			}
 			// 旧版本可能在处理中保存临时用量，切换状态前先丢弃。
-			if root.UsageAvailable && root.ProviderStatus != "" && protocol.NormalizeStatus(root.ProviderStatus) != protocol.StatusSucceeded {
+			if root.UsageAvailable && !successfulVideoReceipt(root) {
 				clearVideoTokenUsage(root)
 			}
 		}

@@ -171,6 +171,13 @@ func TestVideoFinalUsageSkipsNewerProcessingReceipt(t *testing.T) {
 	if err := s.repo.Save(&root); err != nil {
 		t.Fatal(err)
 	}
+	for _, kind := range []string{"create", "poll"} {
+		root.ID, root.RequestKind, root.ProviderStatus = "no-status-"+kind, kind, ""
+		root.CreatedAt = root.CreatedAt.Add(time.Second)
+		if err := s.repo.Save(&root); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := s.SettleBilling(order.ID, "upstream"); err != nil {
 		t.Fatal(err)
 	}
@@ -526,6 +533,7 @@ func TestVideoUsagePollingExistingRoot(t *testing.T) {
 	}{
 		{"processing", "video_formula", 50, 50},
 		{"queued", "video_formula", 50, 50},
+		{"", "video_formula", 50, 50},
 		{"succeeded", "provider", 10, 30},
 	} {
 		t.Run(tc.previous, func(t *testing.T) {
@@ -565,6 +573,7 @@ func TestVideoUsagePollingSettlement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, order, root := videoUsagePollFixture(t)
 			for _, body := range []string{
+				`{"usage":{"input_video_tokens":10,"output_video_tokens":30}}`,
 				`{"status":"processing","usage":{"total_tokens":999}}`,
 				`{"state":"pending","usage":{"total_tokens":999}}`,
 				`{"task_status":"processing","usage":{"completion_tokens":100}}`,

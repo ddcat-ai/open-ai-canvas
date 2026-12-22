@@ -389,6 +389,17 @@ func (r *Repository) UpdateAsyncMediaAPICallRoot(log model.ApiCallLog, update fu
 
 func (r *Repository) AsyncMediaAPICallRoot(log model.ApiCallLog) (*model.ApiCallLog, error) {
 	var root model.ApiCallLog
+	if log.Capability == "video" && log.RequestKind == "download" {
+		// 结果清单只能补充同一订单、同一上游任务已确认的回查。禁止退回无 ID 的历史记录。
+		query := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("task_id = ? AND user_id = ? AND billing_order_id = ? AND provider_request_id = ?", log.TaskID, log.UserID, log.BillingOrderID, log.ProviderRequestID).
+			Where("capability = ? AND request_kind IN ? AND status = ? AND method <> ?", "video", []string{"create", "poll"}, model.ApiCallStatusSucceeded, "INTERNAL")
+		if log.ChannelID != "" {
+			query = query.Where("channel_id = ? OR COALESCE(channel_id, '') = ''", log.ChannelID)
+		}
+		err := query.Order("created_at desc, id").First(&root).Error
+		return &root, err
+	}
 	query := r.db.Where("capability = ? AND request_kind = ? AND method <> ?", log.Capability, "create", "INTERNAL")
 	if log.TaskID != "" {
 		query = query.Where("task_id = ?", log.TaskID)

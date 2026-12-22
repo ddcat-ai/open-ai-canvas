@@ -276,6 +276,7 @@ func pollProtocolTask(ctx context.Context, config providerConfig, adapter protoc
 	}}
 	if request.Capability == protocol.CapabilityVideo {
 		receipt.videoTaskID = taskID
+		ctx = withProviderProtocol(ctx, adapter.Metadata())
 	}
 	body, err := executeProtocolRequest(withProtocolHTTPReceipt(withProviderRequestKind(ctx, "poll"), &receipt), config, spec)
 	if err != nil {

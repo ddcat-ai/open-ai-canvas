@@ -25,6 +25,10 @@ func TestVideoCancelQueryReceiptIsolation(t *testing.T) {
 		charge, cost int64
 	}{
 		{"wrong", `{"id":"other","status":"succeeded","usage":{"completion_tokens":40}}`, true, 1500, 650},
+		{"wrong-empty-array", `{"id":"other","data":[],"status":"succeeded","usage":{"completion_tokens":40}}`, true, 1500, 650},
+		{"wrong-empty-refund", `{"id":"other","data":[],"status":"cancelled"}`, true, 1500, 650},
+		{"wrong-nonempty-refund", `{"id":"other","data":[{"url":"media"}],"status":"cancelled"}`, true, 1500, 650},
+		{"empty-single", `{"id":"T1","data":[],"status":"succeeded","usage":{"completion_tokens":40}}`, false, 600, 260},
 		{"nested-wrong", `{"data":{"id":"other","status":"succeeded","usage":{"completion_tokens":40}}}`, true, 1500, 650},
 		{"outer-wrong", `{"id":"other","data":{"id":"T1","status":"succeeded","usage":{"completion_tokens":40}}}`, true, 1500, 650},
 		{"alias-wrong", `{"id":"T1","taskId":"other","status":"succeeded","usage":{"completion_tokens":40}}`, true, 1500, 650},
