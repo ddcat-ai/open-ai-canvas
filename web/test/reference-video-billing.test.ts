@@ -60,10 +60,14 @@ describe("reference video billing labels", () => {
             billingMode: "per_second",
             quantity: 13,
             amountMicrocredits: 21_000_000,
-            estimated: false,
+            estimated: true,
             referenceVideo: { count: 1, billed: true, generatedSeconds: 5, referenceSeconds: 7.2, billedSeconds: 8, estimated: false },
         });
-        expect(description).toBe("本次消耗 21 积分；生成 5 秒 + 参考视频 8 秒（参考视频另计费）");
+        expect(description).toContain("预计消耗 21 积分；生成 5 秒 + 参考视频 8 秒（参考视频另计费）");
+        expect(description).toContain("按上游返回的实际输出结算");
+        expect(description).not.toContain("总时长按");
+        const fixed = modelQuoteDescription({ logicalModelId: "", billingMode: "fixed_request", quantity: 1, amountMicrocredits: 1_000_000, estimated: false });
+        expect(fixed).toBe("本次消耗 1 积分");
     });
 });
 

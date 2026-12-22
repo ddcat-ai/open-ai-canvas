@@ -222,6 +222,9 @@ func TestReferenceVideoChannelBillingMatrix(t *testing.T) {
 				probes(wantProbes)
 				assertVideoQuoteHasNoFinancialWrites(t, db)
 				billed := tc.enabled && tc.ref && mode != "fixed_request"
+				if quote.Estimated != (mode == "token" || mode == "per_second" && billed) {
+					t.Fatalf("mode=%s billed=%t estimated=%t", mode, billed, quote.Estimated)
+				}
 				if tc.ref && mode != "fixed_request" && (quote.ReferenceVideo == nil || quote.ReferenceVideo.InputFree != (billed && tc.free)) {
 					t.Fatalf("unexpected free input flag: %+v, billed=%v free=%v", quote.ReferenceVideo, billed, tc.free)
 				}
@@ -254,6 +257,13 @@ func TestReferenceVideoChannelBillingMatrix(t *testing.T) {
 					t.Fatalf("quote=%d quantity=%d reserved=%d quantity=%d billed=%t want=%d/%t", quote.AmountMicrocredits, quote.Quantity, order.ReservedAmountMicrocredits, order.Quantity, order.ReferenceVideoBilled, reserve, billed)
 				}
 				checkVideoSettlementPaths(t, *order, task, usage, charge, expense)
+				if mode == "per_second" && billed {
+					t.Run("longer-output", func(t *testing.T) {
+						longer := task
+						longer.ResultJSON = `{"usage":{"output_video_duration":6.2}}`
+						checkVideoSettlementPaths(t, *order, longer, usage, 7*90+10*inputRate, 7*60+10*30)
+					})
+				}
 				if mode == "token" {
 					charge, expense = 108000*16, 108000*6
 					if billed {

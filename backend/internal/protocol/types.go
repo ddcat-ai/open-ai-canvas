@@ -180,6 +180,8 @@ type Result struct {
 	Text      string           `json:"text,omitempty"`
 	Reasoning string           `json:"reasoning,omitempty"`
 	Usage     map[string]any   `json:"usage,omitempty"`
+	// 区分协议没有声明用量和协议已指定来源但当前任务没有用量。
+	UsageMapped bool `json:"-"`
 }
 
 type Parameter struct {

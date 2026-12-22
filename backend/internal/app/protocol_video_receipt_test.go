@@ -16,6 +16,42 @@ import (
 	"yingce/backend/internal/protocol"
 )
 
+func TestVideoProtocolSelectedTaskUsage(t *testing.T) {
+	adapter := loadOfficialProtocolAdapterForTest(t, "seedance-v2-gateway.yingce-plugin")
+	const detail = `,"usage":{"input_video_tokens":10,"output_video_tokens":30}`
+	for _, tc := range []struct {
+		name, prefix, taskUsage string
+		charge, cost            int64
+	}{
+		{"direct", "", detail, 700, 310},
+		{"empty", `"usage":{},`, detail, 700, 310},
+		{"envelope-total", `"usage":{"total_tokens":200},`, detail, 700, 310},
+		{"http-status", `"status":200,`, detail, 700, 310},
+		{"conflicting-detail", `"usage":{"input_video_tokens":22,"output_video_tokens":55},`, detail, 700, 310},
+		{"missing-task-usage", `"usage":{"total_tokens":200},`, "", 1500, 650},
+		{"metadata", `"usage":{"total_tokens":200},`, `,"metadata":{"usage":{"input_video_tokens":10,"output_video_tokens":30}}`, 700, 310},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(`{` + tc.prefix + `"task":{"id":"T1","status":"succeeded","outputs":["https://example.org/video.mp4"]` + tc.taskUsage + `}}`)
+			result, err := adapter.ParsePoll(t.Context(), protocol.PollContext{TaskID: "T1"}, body)
+			if err != nil || result.Result == nil || result.Status != protocol.StatusSucceeded {
+				t.Fatalf("status=%s err=%v", result.Status, err)
+			}
+			s, order, root := videoUsagePollFixture(t)
+			poll := model.ApiCallLog{TaskID: root.TaskID, BillingOrderID: order.ID, RequestKind: "poll", ProviderRequestID: "T1", Capability: "video", Status: model.ApiCallStatusSucceeded, CreatedAt: time.Now()}
+			s.enrichProviderCallLog(&poll, body, result.Result)
+			poll.ProviderStatus = firstNonEmpty(poll.ProviderStatus, string(result.Status))
+			if merged, err := s.mergeAsyncMediaAPICallLog(poll); !merged || err != nil {
+				t.Fatalf("merged=%v err=%v", merged, err)
+			}
+			if err := s.SettleBilling(order.ID, "T1"); err != nil {
+				t.Fatal(err)
+			}
+			assertVideoReceiptCharge(t, s, order.ID, tc.charge, tc.cost)
+		})
+	}
+}
+
 func TestKlingDetachedPollingKeepsCreationReceipt(t *testing.T) {
 	for _, withUsage := range []bool{false, true} {
 		t.Run(map[bool]string{false: "no-usage", true: "selected-usage"}[withUsage], func(t *testing.T) { testKlingDetachedReceipt(t, withUsage) })

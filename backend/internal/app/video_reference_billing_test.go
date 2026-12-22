@@ -284,7 +284,7 @@ func TestPerSecondReferenceQuoteUsesDeclaredDurationsAndBreakdown(t *testing.T) 
 		t.Fatal(err)
 	}
 	want := QuoteReferenceVideo{Count: 2, Billed: true, GeneratedSeconds: 5, ReferenceSeconds: 7.5, BilledSeconds: 8}
-	if quote.ReferenceVideo == nil || *quote.ReferenceVideo != want || quote.Quantity != 13 || quote.AmountMicrocredits != 21_000_000 || quote.Estimated {
+	if quote.ReferenceVideo == nil || *quote.ReferenceVideo != want || quote.Quantity != 13 || quote.AmountMicrocredits != 21_000_000 || !quote.Estimated {
 		t.Fatalf("quote = %#v reference = %#v", quote, quote.ReferenceVideo)
 	}
 

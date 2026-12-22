@@ -138,6 +138,9 @@ export function modelQuoteDescription(quote: LogicalModelQuote) {
     const descriptions = [`${quote.estimated ? "预计" : "本次"}消耗 ${amount} 积分`];
     const breakdown = referenceVideoQuoteBreakdown(quote.referenceVideo);
     if (breakdown) descriptions.push(breakdown);
+    if (quote.billingMode === "per_second" && quote.estimated && quote.referenceVideo?.billed) {
+        descriptions.push("参考时长以服务端实测为准，生成时长按上游返回的实际输出结算，未返回时按请求时长结算");
+    }
     const estimate = quote.videoTokenEstimate;
     if (estimate) {
         descriptions.push(`公式预估 ${estimate.formulaTokens.toLocaleString("zh-CN")} 视频 Token，平台额外预留 ${estimate.reservationMarginPercent}%（共 ${estimate.reservedTokens.toLocaleString("zh-CN")} Token）`);

@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -348,6 +349,44 @@ func visibleAPICallLogQuery(query *gorm.DB) *gorm.DB {
 	return query.Where("api_call_logs.request_kind <> ?", "poll")
 }
 
+// 视频轮询与结算使用相同的渠道和上游任务边界。旧日志可能缺少标识，优先匹配明确的任务。
+func videoReceiptScope(query *gorm.DB, channelID, requestID string) *gorm.DB {
+	if channelID != "" {
+		query = query.Where("channel_id = ? OR COALESCE(channel_id, '') = ''", channelID)
+	}
+	if requestID != "" {
+		query = query.Where("provider_request_id = ? OR COALESCE(provider_request_id, '') = ''", requestID).
+			Order("CASE WHEN COALESCE(provider_request_id, '') = '' THEN 1 ELSE 0 END")
+	}
+	return query
+}
+
+// 同一视频任务的轮询和终态回写可能并发到达。读取和更新根日志必须共用同一把行锁。
+func (r *Repository) UpdateAsyncMediaAPICallRoot(log model.ApiCallLog, update func(*model.ApiCallLog) bool) (bool, error) {
+	found := false
+	run := func(repo *Repository) error {
+		root, err := repo.AsyncMediaAPICallRoot(log)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		found = true
+		if !update(root) {
+			return nil
+		}
+		return repo.Save(root)
+	}
+	var err error
+	if log.Capability == "video" {
+		err = r.Transaction(run)
+	} else {
+		err = run(r)
+	}
+	return found, err
+}
+
 func (r *Repository) AsyncMediaAPICallRoot(log model.ApiCallLog) (*model.ApiCallLog, error) {
 	var root model.ApiCallLog
 	query := r.db.Where("capability = ? AND request_kind = ? AND method <> ?", log.Capability, "create", "INTERNAL")
@@ -355,6 +394,16 @@ func (r *Repository) AsyncMediaAPICallRoot(log model.ApiCallLog) (*model.ApiCall
 		query = query.Where("task_id = ?", log.TaskID)
 	} else {
 		query = query.Where("user_id = ? AND channel_id = ? AND provider_request_id = ?", log.UserID, log.ChannelID, log.ProviderRequestID)
+	}
+	if log.Capability == "video" {
+		query = videoReceiptScope(query, log.ChannelID, log.ProviderRequestID).Clauses(clause.Locking{Strength: "UPDATE"})
+		if log.ProviderRequestID != "" {
+			// 无 ID 的历史用量不能被重新标成另一次请求的用量。
+			query = query.Where("provider_request_id = ? OR usage_available = ?", log.ProviderRequestID, false)
+		}
+		if log.BillingOrderID != "" {
+			query = query.Where("billing_order_id = ? OR COALESCE(billing_order_id, '') = ''", log.BillingOrderID)
+		}
 	}
 	if err := query.Order("created_at desc").First(&root).Error; err != nil {
 		return nil, err

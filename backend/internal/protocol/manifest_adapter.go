@@ -462,6 +462,7 @@ func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResu
 	result.Videos = manifestResponseMedia(response.Videos, env, "video", response.ResultEphemeral)
 	result.Audios = manifestResponseMedia(response.Audios, env, "audio", response.ResultEphemeral)
 	if response.Usage != nil {
+		result.UsageMapped = true
 		if value, err := evaluateManifestValue(response.Usage, env); err == nil {
 			result.Usage = manifestObject(value)
 		}

@@ -17,6 +17,10 @@ func TestVideoFinalUsageFromProtocol(t *testing.T) {
 	}{
 		{"mapped", `{"billing":{"total_tokens":42}}`, 42.0, 42},
 		{"pending", `{"output":{"task_status":"processing"}}`, 42.0, 0},
+		{"nested-pending", `{"status":200,"task":{"status":"processing"}}`, 42.0, 0},
+		{"nested-failed", `{"status":200,"task":{"status":"failed"}}`, 42.0, 0},
+		{"failed-envelope", `{"status":500,"task":{"status":"succeeded"}}`, 42.0, 0},
+		{"nested-precision", `{"status":200,"task":{"status":"succeeded","usage":{"total_tokens":9007199254740993}}}`, float64(1 << 53), 9007199254740993},
 		{"unmatched", batch, nil, 0},
 		{"fraction", batch, 0.5, 0},
 		{"unsafe", batch, float64(1 << 53), 0},

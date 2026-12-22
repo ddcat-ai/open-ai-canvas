@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 
 	"gorm.io/gorm"
@@ -113,16 +114,36 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 	}
 	if log.Capability == "video" {
 		log.CachedTokens, log.CacheWriteTokens = 0, 0
-		// 批量轮询的顶层 usage 属于整批，只使用协议按任务 ID 选中的结果。
-		// 普通回执优先保留原始 JSON 整数精度，也支持协议将 billing 等字段映射为 usage。
-		if _, batch := payload["data"].([]any); batch && (log.RequestKind == "poll" || log.RequestKind == "cancel-query") {
+		_, batch := payload["data"].([]any)
+		if batch && (log.RequestKind == "poll" || log.RequestKind == "cancel-query") {
+			// 批量轮询的顶层用量属于整批，只接受插件选中的任务。
 			delete(payload, "usage")
-			usage = nil
+			if result != nil {
+				payload["usage"] = result.Usage
+			}
+		} else if result != nil && (result.UsageMapped || result.Usage != nil) {
+			task, _ := payload["task"].(map[string]any)
+			metadata, _ := task["metadata"].(map[string]any)
+			if nested, _ := task["usage"].(map[string]any); len(nested) > 0 {
+				usage = nested
+			} else if nested, ok := metadata["usage"].(map[string]any); ok {
+				usage = nested
+			}
+			payload["usage"] = mappedVideoUsage(result.Usage, usage)
 		}
-		if result != nil && usage == nil {
-			payload["usage"] = result.Usage
+		if code, ok := payload["status"].(json.Number); ok && result != nil && !arkVideo {
+			// 网关的 HTTP 状态码不代表任务状态，仍须检查内层状态和插件终态。
+			if n, err := code.Int64(); err == nil && n >= 200 && n < 300 {
+				delete(payload, "status")
+			}
 		}
-		log.InputTokens, log.OutputTokens, log.VideoTokenKind = videoTokenUsage(payload, arkVideo)
+		clearVideoTokenUsage(log)
+		if status, final := videoUsageFinal(payload, arkVideo); final {
+			log.InputTokens, log.OutputTokens, log.VideoTokenKind = videoTokenUsage(payload, arkVideo)
+			if status != "" && log.VideoTokenKind != "" {
+				log.ProviderStatus = status
+			}
+		}
 		log.UsageAvailable = log.VideoTokenKind != ""
 	} else if usage != nil {
 		applyTextTokenUsage(log, usage)
@@ -215,27 +236,41 @@ func clearVideoTokenUsage(log *model.ApiCallLog) {
 	log.InputTokens, log.OutputTokens, log.CachedTokens, log.CacheWriteTokens = 0, 0, 0, 0
 }
 
-func videoUsageFinal(payload map[string]any, arkProtocol bool) bool {
+// 用量来源由插件选择。使用同一字段的原始 JSON 数字，避免插件解码为 float64 后丢失整数精度。
+func mappedVideoUsage(mapped, raw map[string]any) map[string]any {
+	usage := maps.Clone(mapped)
+	for key, value := range mapped {
+		n, ok := value.(float64)
+		number, present := raw[key].(json.Number)
+		if ok && present {
+			if decoded, err := number.Float64(); err == nil && decoded == n {
+				usage[key] = number
+			}
+		}
+	}
+	return usage
+}
+
+func videoUsageFinal(payload map[string]any, arkProtocol bool) (string, bool) {
 	// 普通 HTTP 回执也可能把任务状态放在 task 或 output 内。同步结果允许无状态。
 	task, _ := payload["task"].(map[string]any)
 	output, _ := payload["output"].(map[string]any)
+	var terminal string
 	for _, fields := range []map[string]any{payload, task, output} {
 		for _, key := range []string{"status", "state", "task_status"} {
 			if raw, exists := fields[key]; exists {
 				status, _ := raw.(string)
 				if protocol.NormalizeStatus(status) != protocol.StatusSucceeded || (arkProtocol && !strings.EqualFold(strings.TrimSpace(status), "succeeded")) {
-					return false
+					return "", false
 				}
+				terminal = status
 			}
 		}
 	}
-	return true
+	return terminal, true
 }
 
 func videoTokenUsage(payload map[string]any, arkProtocol bool) (int64, int64, string) {
-	if !videoUsageFinal(payload, arkProtocol) {
-		return 0, 0, ""
-	}
 	usage, _ := payload["usage"].(map[string]any)
 	// 只采信明确的视频输入字段。显式的零值与缺失值含义不同。
 	rawInput, hasInput := usage["input_video_tokens"]

@@ -326,7 +326,43 @@ func (s tokenSettlement) apply(updates map[string]any, rule int) {
 	}
 }
 
-func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder) (tokenSettlement, error) {
+func billedVideoTask(db *gorm.DB, order model.BillingOrder) *gorm.DB {
+	owner := order.UserID
+	if order.TeamID != "" {
+		owner = model.TeamContentKey(order.TeamID)
+	}
+	return db.Where("id = ? AND user_id = ? AND billing_order_id = ?", order.TaskID, owner, order.ID)
+}
+
+// 拆价前的统一定价只保存合计公式，必须在原任务中确认有参考视频，不能把普通生成或视频处理当成参考输入。
+func legacyCombinedVideoPrice(db *gorm.DB, order model.BillingOrder) (bool, error) {
+	if order.BillingMode != "token" || order.VideoInputFormulaTokens != 0 {
+		return false, nil
+	}
+	if order.ReferenceVideoBilled {
+		return true, nil
+	}
+	if order.PriceTierID != "" || order.ReferenceVideoCount != 0 || order.TaskID == "" || order.VideoFormulaTokens <= 0 {
+		return false, nil
+	}
+	var task model.Task
+	err := billedVideoTask(db, order).Select("input_json").First(&task).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var input struct {
+		ReferenceVideos []json.RawMessage `json:"referenceVideos"`
+		Metadata        struct {
+			VideoProcessing bool `json:"videoProcessing"`
+		} `json:"metadata"`
+	}
+	return json.Unmarshal([]byte(task.InputJSON), &input) == nil && !input.Metadata.VideoProcessing && len(input.ReferenceVideos) > 0, nil
+}
+
+func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder, providerRequestID string) (tokenSettlement, error) {
 	// 只读一次回执，分别保存用户和供应商用量。按次、按秒销售也可能需要 Token 成本。
 	sale := order.BillingMode == "token" && !zeroPricedTokenOrder(order)
 	cost := order.Capability == "video" && order.CostPricing.Configured && order.CostBillingMode == "token"
@@ -342,18 +378,33 @@ func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder) (tokenSettlemen
 	var raw *BillingUsage
 	var err error
 	if (sale && !outputFormulaOnly) || cost {
-		raw, err = latestBillingUsage(db, order.ID, true)
+		if providerRequestID == "" {
+			providerRequestID = order.ProviderRequestID
+		}
+		query := videoReceiptScope(db, order.ChannelID, providerRequestID)
+		if order.TaskID != "" {
+			query = query.Where("task_id = ? OR COALESCE(task_id, '') = ''", order.TaskID)
+		}
+		if order.ProviderRequestID != "" && order.ProviderRequestID != providerRequestID {
+			// 人工更正了上游任务 ID，不允许复用原任务或缺少标识的历史用量。
+			query = query.Where("provider_request_id = ?", providerRequestID)
+		}
+		raw, err = latestBillingUsage(query, order.ID, true)
 		if err != nil && !errors.Is(err, ErrBillingUsageUnavailable) {
 			return tokenSettlement{}, err
 		}
 	}
-	// 拆价前的渠道订单把含参考输入的单价保存在输出价中。新回执即使拆成两项，
-	// 也要按下单时的口径合并，保留明确的零值，不能把文本输入或缓存加进来。
-	if order.ReferenceVideoBilled && order.BillingMode == "token" && order.VideoInputFormulaTokens == 0 && raw != nil && raw.videoTokenKind == model.VideoTokensDetail {
-		if raw.InputTokens < 0 || raw.OutputTokens < 0 || raw.InputTokens > math.MaxInt64-raw.OutputTokens {
-			return tokenSettlement{}, kernel.ErrTokenBillingOverflow
+	if raw != nil && raw.videoTokenKind == model.VideoTokensDetail && raw.InputTokens != 0 {
+		combined, err := legacyCombinedVideoPrice(db, order)
+		if err != nil {
+			return tokenSettlement{}, err
 		}
-		raw = &BillingUsage{OutputTokens: raw.InputTokens + raw.OutputTokens, videoTokenKind: model.VideoTokensDetail}
+		if combined {
+			if raw.InputTokens < 0 || raw.OutputTokens < 0 || raw.InputTokens > math.MaxInt64-raw.OutputTokens {
+				return tokenSettlement{}, kernel.ErrTokenBillingOverflow
+			}
+			raw = &BillingUsage{OutputTokens: raw.InputTokens + raw.OutputTokens, videoTokenKind: model.VideoTokensDetail}
+		}
 	}
 	var result tokenSettlement
 	if sale && outputFormulaOnly {
@@ -555,12 +606,8 @@ func videoSettlementDuration(tx *gorm.DB, order model.BillingOrder, measuredMs *
 	if !chargeByDuration && !costByDuration {
 		return nil, 0, nil
 	}
-	owner := order.UserID
-	if order.TeamID != "" {
-		owner = model.TeamContentKey(order.TeamID)
-	}
 	var task model.Task
-	if err := tx.Select("status", "result_json").Where("id = ? AND user_id = ? AND billing_order_id = ?", order.TaskID, owner, order.ID).First(&task).Error; err != nil {
+	if err := billedVideoTask(tx, order).Select("status", "result_json").First(&task).Error; err != nil {
 		return nil, 0, err
 	}
 	// usage.duration 可能包含参考时长，不能作为输出时长。
@@ -661,7 +708,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, dur
 				return err
 			}
 		}
-		tokens, err := tokenSettlementUsage(tx, order)
+		tokens, err := tokenSettlementUsage(tx, order, providerRequestID)
 		if err != nil {
 			return err
 		}
@@ -935,7 +982,7 @@ func (r *Repository) restoreRefundedBillingOrder(id string, providerRequestID st
 				return err
 			}
 		}
-		tokens, err := tokenSettlementUsage(tx, order)
+		tokens, err := tokenSettlementUsage(tx, order, providerRequestID)
 		if err != nil {
 			return err
 		}

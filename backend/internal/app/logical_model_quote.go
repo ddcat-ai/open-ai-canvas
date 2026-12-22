@@ -156,7 +156,10 @@ func quoteFromOrder(logicalModelID string, order *model.BillingOrder, estimate t
 		}
 	}
 	quote.ReferenceVideo = quoteReferenceVideo(order, estimate)
-	if quote.ReferenceVideo != nil && quote.ReferenceVideo.Estimated {
+	// 参考时长已知时，生成时长仍可能按上游实际输出多退少补。
+	variableOutput := order.Capability == "video" && order.BillingMode == "per_second" &&
+		order.ReferenceVideoBilled && order.VideoInputSeconds > 0 && order.UnitPriceMicrocredits > 0
+	if variableOutput || (quote.ReferenceVideo != nil && quote.ReferenceVideo.Estimated) {
 		quote.Estimated = true
 	}
 	return quote
