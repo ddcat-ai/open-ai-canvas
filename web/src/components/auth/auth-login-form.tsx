@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { VerificationFields } from "@/components/auth/verification-fields";
 import { CaptchaCancelledError, useAuthCaptcha } from "@/components/auth/use-auth-captcha";
 import { clearReferralCode, readReferralCode, type AuthView } from "@/lib/auth-entry";
-import { getAuthSession, invalidateAuthSessionCache, linuxDOLoginURL, login, oidcLoginURL, register, type AuthSettings } from "@/services/api/auth";
+import { getAuthSession, invalidateAuthSessionCache, linuxDOLoginURL, login, oidcLoginURL, register, zenoLoginURL, type AuthSettings } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
 import { wechatLoginURL } from "@/services/api/wechat";
 import { emptyVerification, loginVerification, registrationVerificationRequired, verificationMethods, type VerificationMethod } from "@/services/api/verification";
@@ -60,6 +60,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const showLinuxDO = Boolean(settings?.linuxdoEnabled && !settings.smsAndEmailRegistration && !pending);
     const showOIDC = Boolean(settings?.oidcEnabled && !pending);
     const showWechat = Boolean(settings?.wechatEnabled && !pending);
+    const showZeno = Boolean(settings?.zenoEnabled && !pending);
     const showAgreement = Boolean(settings && (pending || canRegister || showOIDC));
     const verificationRequired = Boolean(settings && (pending?.direct || registrationVerificationRequired(settings)));
     const registerMethods = settings && verificationRequired ? verificationMethods(settings, "register") : [];
@@ -361,11 +362,28 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                 </div>
             )}
             {!pending && canRegister && method === "password" ? <p className="auth-form-switch">{t("auth.login.autoRegisterHint")}</p> : null}
-            {showLinuxDO || showOIDC || showWechat ? (
+            {showZeno || showLinuxDO || showOIDC || showWechat ? (
                 <>
                     <Divider plain className="auth-scene-divider auth-form-divider">
                         {t("common.or")}
                     </Divider>
+                    {showZeno ? (
+                        <Button
+                            size="large"
+                            block
+                            href={zenoLoginURL(next)}
+                            icon={
+                                <span
+                                    aria-hidden="true"
+                                    className="inline-flex size-5 items-center justify-center rounded bg-foreground text-[11px] font-bold leading-none text-background"
+                                >
+                                    Z
+                                </span>
+                            }
+                        >
+                            使用 Zeno 账号授权登录
+                        </Button>
+                    ) : null}
                     {/* 新 Linux.do 账号同样需要同意协议：勾选后才携带同意标志，否则只能登录已绑定账号。 */}
                     {showLinuxDO ? (
                         <Button size="large" block icon={<LinuxDOIcon />} href={linuxDOLoginURL(next, agreementAccepted || undefined)}>

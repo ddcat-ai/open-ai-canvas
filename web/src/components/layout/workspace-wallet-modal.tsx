@@ -286,18 +286,20 @@ export function WorkspaceWalletModal({
                         <div className="workspace-wallet-stats">
                             {creditsEnabled ? (
                                 <div className="workspace-wallet-balance">
-                                    <span>{t("shell.account.availableCredits")}</span>
+                                    <span>{wallet?.zenoManaged ? "Zeno 可用余额" : t("shell.account.availableCredits")}</span>
                                     <strong>{wallet ? formatCredits(available, 6) : "--"}</strong>
                                     <small>
-                                        {hasRestrictedCredits && account
-                                            ? [
-                                                  `通用 ${formatCredits(account.availableMicrocredits, 6)}`,
-                                                  (account.imageAvailableMicrocredits || 0) > 0 ? `仅图片 ${formatCredits(account.imageAvailableMicrocredits || 0, 6)}` : null,
-                                                  (account.videoAvailableMicrocredits || 0) > 0 ? `仅视频 ${formatCredits(account.videoAvailableMicrocredits || 0, 6)}` : null,
-                                              ]
-                                                  .filter(Boolean)
-                                                  .join(" · ")
-                                            : t("account.wallet.reserved", { amount: wallet ? formatCredits(reserved, 6) : "--" })}
+                                        {wallet?.zenoManaged
+                                            ? `已关联 Zeno${wallet.zenoEmail ? `（${wallet.zenoEmail}）` : ""} · 消耗由 Zeno 账户实时扣减`
+                                            : hasRestrictedCredits && account
+                                              ? [
+                                                    `通用 ${formatCredits(account.availableMicrocredits, 6)}`,
+                                                    (account.imageAvailableMicrocredits || 0) > 0 ? `仅图片 ${formatCredits(account.imageAvailableMicrocredits || 0, 6)}` : null,
+                                                    (account.videoAvailableMicrocredits || 0) > 0 ? `仅视频 ${formatCredits(account.videoAvailableMicrocredits || 0, 6)}` : null,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(" · ")
+                                              : t("account.wallet.reserved", { amount: wallet ? formatCredits(reserved, 6) : "--" })}
                                     </small>
                                 </div>
                             ) : null}
@@ -352,7 +354,28 @@ export function WorkspaceWalletModal({
                     {activeTab === "orders" ? (
                         <PaymentOrdersPanel onOpen={(id) => void payment.showOrder(id)} />
                     ) : activeTab === "topup" ? (
-                        <WalletTopupPanel
+                        <>
+                            {wallet?.zenoManaged ? (
+                                <div className="mx-6 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">
+                                    <div className="min-w-0">
+                                        <strong className="block font-medium text-foreground">已通过 Zeno 授权接入</strong>
+                                        <span className="text-xs text-muted-foreground">
+                                            画布、短剧与全系模型已自动使用您的 Zeno 账号密钥并直接从 Zeno 余额扣费，无需在影绘单独充值积分。
+                                        </span>
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-2">
+                                        <Button size="small" icon={<RefreshCw className="size-3.5" />} loading={walletLoading} onClick={() => void reloadWallet(1)}>
+                                            刷新余额
+                                        </Button>
+                                        {wallet.zenoRechargeUrl ? (
+                                            <Button type="primary" size="small" href={wallet.zenoRechargeUrl} target="_blank" rel="noopener noreferrer">
+                                                前往 Zeno 充值
+                                            </Button>
+                                        ) : null}
+                                    </div>
+                                </div>
+                            ) : null}
+                            <WalletTopupPanel
                             loading={paymentsLoading}
                             products={products}
                             membership={membership.data}
@@ -369,11 +392,12 @@ export function WorkspaceWalletModal({
                             onPay={() => void startPayment()}
                             storageUsage={storageQuery.data}
                             storageGrants={grantsQuery.data?.grants || []}
-                            onCleanAssets={() => {
-                                onClose();
-                                navigate("/assets");
-                            }}
-                        />
+                                onCleanAssets={() => {
+                                    onClose();
+                                    navigate("/assets");
+                                }}
+                            />
+                        </>
                     ) : activeTab === "redeem" ? (
                         <div className="workspace-wallet-content is-redeem">
                             <section className="workspace-wallet-section is-redeem">

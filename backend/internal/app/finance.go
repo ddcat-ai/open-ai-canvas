@@ -33,12 +33,15 @@ type WalletSummary struct {
 }
 
 type WalletHistorySummary struct {
-	Account model.CreditAccount             `json:"account"`
-	Entries []repository.WalletHistoryEntry `json:"entries"`
-	Total   int64                           `json:"total"`
-	Page    int                             `json:"page"`
-	Limit   int                             `json:"pageSize"`
-	Policy  PublicCreditPolicy              `json:"policy"`
+	Account         model.CreditAccount             `json:"account"`
+	Entries         []repository.WalletHistoryEntry `json:"entries"`
+	Total           int64                           `json:"total"`
+	Page            int                             `json:"page"`
+	Limit           int                             `json:"pageSize"`
+	Policy          PublicCreditPolicy              `json:"policy"`
+	ZenoManaged     bool                            `json:"zenoManaged,omitempty"`
+	ZenoRechargeURL string                          `json:"zenoRechargeUrl,omitempty"`
+	ZenoEmail       string                          `json:"zenoEmail,omitempty"`
 }
 
 type RedeemBatchPage struct {
@@ -160,7 +163,9 @@ func (s *Service) Wallet(user *model.User, entryType string, page int, limit int
 	if err != nil {
 		return nil, err
 	}
-	return &WalletHistorySummary{Account: *account, Entries: entries, Total: total, Page: page, Limit: limit, Policy: policy}, nil
+	summary := &WalletHistorySummary{Account: *account, Entries: entries, Total: total, Page: page, Limit: limit, Policy: policy}
+	s.applyZenoWalletOverlay(user.ID, summary)
+	return summary, nil
 }
 
 func (s *Service) RedeemCredits(user *model.User, code string, redeemedIP string) (*model.CreditAccount, error) {
@@ -501,6 +506,22 @@ func (s *Service) taskBillingOrder(userID string, task *model.Task, input map[st
 		return nil, nil
 	}
 	if task.LogicalModelID != "" {
+		if task.ChannelModelID != "" {
+			if cm, cmErr := s.repo.ChannelModel(task.ChannelModelID); cmErr == nil && cm != nil {
+				if usesZeno, zenoErr := s.userUsesOwnZenoBilling(userID, cm.ChannelID); zenoErr != nil {
+					return nil, zenoErr
+				} else if usesZeno {
+					access, accessErr := s.userGroupAccess(userID)
+					if accessErr != nil {
+						return nil, accessErr
+					}
+					if err := access.requireChannel(cm.ChannelID); err != nil {
+						return nil, err
+					}
+					return nil, nil
+				}
+			}
+		}
 		return s.newLogicalModelBillingOrder(userID, task, input)
 	}
 	config, _ := input["config"].(map[string]any)
@@ -512,6 +533,18 @@ func (s *Service) taskBillingOrder(userID string, task *model.Task, input map[st
 		channelID = systemChannelIDFromBaseURL(fmt.Sprint(config["baseUrl"]))
 	}
 	if channelID == "" {
+		return nil, nil
+	}
+	if usesZeno, zenoErr := s.userUsesOwnZenoBilling(userID, channelID); zenoErr != nil {
+		return nil, zenoErr
+	} else if usesZeno {
+		access, accessErr := s.userGroupAccess(userID)
+		if accessErr != nil {
+			return nil, accessErr
+		}
+		if err := access.requireChannel(channelID); err != nil {
+			return nil, err
+		}
 		return nil, nil
 	}
 	modelKey := strings.TrimPrefix(strings.TrimSpace(fmt.Sprint(config["model"])), "models/")
@@ -662,6 +695,11 @@ func (s *Service) ReserveProxyBillingWithBody(userID string, channelID string, m
 		return nil, err
 	}
 	if !enabled {
+		return nil, nil
+	}
+	if usesZeno, zenoErr := s.userUsesOwnZenoBilling(userID, channelID); zenoErr != nil {
+		return nil, zenoErr
+	} else if usesZeno {
 		return nil, nil
 	}
 	if strings.TrimSpace(idempotencyKey) == "" {

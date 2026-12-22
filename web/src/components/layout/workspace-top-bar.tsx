@@ -34,13 +34,15 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
     const BalanceMark = useThemePack()?.creditMark ?? Coins;
     const { pathname } = useLocation();
     const teamId = teamIdFromPath(pathname);
-    const { availableMicrocredits } = useWalletBalance(user?.id, creditsEnabled && !teamsEnabled);
+    const { availableMicrocredits, zenoManaged: walletZenoManaged, zenoRechargeUrl: walletZenoRechargeUrl } = useWalletBalance(user?.id, creditsEnabled && !teamsEnabled);
     const overview = useSpaceCreditOverview();
     const data = overview.isError ? undefined : overview.data;
+    const zenoManaged = Boolean(data?.zenoManaged || walletZenoManaged);
+    const zenoRechargeUrl = data?.zenoRechargeUrl || walletZenoRechargeUrl || "";
     const scopedCredit = data?.spaces.find((space) => space.teamId === teamId);
     const spaceCredit = teamId ? scopedCredit : data?.personal;
     const spaceBalance = spaceCredit ? teamCredits(spaceCredit.availableMicrocredits, 2) : "—";
-    const spaceTitle = teamId ? "本空间积分" : "个人积分";
+    const spaceTitle = teamId ? "本空间积分" : zenoManaged ? "Zeno 余额" : "个人积分";
     const teamTotal =
         !teamId && data?.spaces.length
             ? `团队 ${teamCredits(
@@ -113,7 +115,7 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
                         ) : (
                             <button type="button" className="app-workspace-topbar-credit-pill" aria-label={t("shell.openWallet", { balance })} onClick={() => openWorkspaceWallet()}>
                                 <BalanceMark aria-hidden />
-                                <span>{t("shell.credits")}</span>
+                                <span>{zenoManaged ? "Zeno 余额" : t("shell.credits")}</span>
                                 <strong>{balance}</strong>
                             </button>
                         )}
@@ -121,6 +123,10 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
                             <Link className="app-workspace-topbar-topup" to={`/teams/${encodeURIComponent(teamId)}/wallet`}>
                                 查看额度
                             </Link>
+                        ) : zenoManaged && zenoRechargeUrl ? (
+                            <a className="app-workspace-topbar-topup" href={zenoRechargeUrl} target="_blank" rel="noopener noreferrer">
+                                {t("account.wallet.tabTopup")}
+                            </a>
                         ) : (
                             <button type="button" className="app-workspace-topbar-topup" onClick={() => openWorkspaceWallet({ tab: "topup", category: "credits" })}>
                                 {t("account.wallet.tabTopup")}

@@ -5,6 +5,10 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## Zeno OAuth 授权密钥绑定（Schema 131）
+
+版本 131 `user_zeno_bindings` 新增单表 `user_zeno_bindings`，用于保存通过 Zeno OAuth2 授权登录的用户的 Zeno 账号映射与 AES-GCM 加密后的分组 API Key（`user_id` 主键、`zeno_user_id` 唯一索引、`zeno_email`、`zeno_username`、`encrypted_keys_json`、`last_synced_at`）。密钥仅在服务端解密用于调用 Zeno 系统渠道（画布、短剧、电商 Agent、直连代理），不下发至浏览器；已绑定用户在 Zeno 渠道上的调用由 Zeno 账户直接计费，影绘侧跳过内部积分扣减并在钱包接口实时同步展示 Zeno 余额。升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。
+
 ## 短剧集警告（Schema 127）
 
 版本 127 为 `drama_episodes` 增加 `warning` 文本列。它保存可以继续使用剧本时的非阻断诊断，例如改编台词出处待复核或部分分镜被忽略。`error` 仍只表示阻止本集继续制作的失败，调度器不会因为 `warning` 自动重试或暂停作品。升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。

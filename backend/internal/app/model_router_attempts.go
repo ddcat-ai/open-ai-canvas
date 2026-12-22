@@ -341,6 +341,11 @@ func (s *Service) nextRouteAttemptAfterFailure(task *model.Task, attempt *model.
 	if errors.Is(taskErr, context.Canceled) || errors.Is(taskErr, context.DeadlineExceeded) {
 		return nil, nil
 	}
+	if attempt.FailureCode == "upstream_401" || attempt.FailureCode == "upstream_403" {
+		if usesZeno, _ := s.userUsesOwnZenoBilling(task.UserID, attempt.ChannelID); usesZeno {
+			return nil, nil
+		}
+	}
 	s.blockLogicalRouteForFailure(attempt, taskErr)
 	attempts, err := s.repo.RouteAttempts(task.ID, task.RouteRun)
 	if err != nil {

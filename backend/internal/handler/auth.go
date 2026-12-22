@@ -165,6 +165,7 @@ func RegisterAuthRoutes(r *gin.RouterGroup, svc *service.Service) {
 	})
 	r.GET("/auth/linuxdo/callback", rejectedLoginAudit(svc, "linuxdo"), linuxDOCallbackHandler(svc))
 	registerOIDCRoutes(r, svc)
+	registerZenoRoutes(r, svc)
 	r.POST("/auth/logout", func(c *gin.Context) {
 		if err := svc.LogoutForExpectedUser(sessionCookie(c), c.GetHeader("X-Canvas-Expected-User"), loginRequestContext(c)); err != nil {
 			failService(c, err)
@@ -467,6 +468,12 @@ func proxySystemRequestPath(c *gin.Context, svc *service.Service, user *model.Us
 			}
 		}
 	}
+	effectiveChannel, err := svc.ResolveSystemChannelForUser(user.ID, channel)
+	if err != nil {
+		refundSystemProxyBilling(svc, billingOrderID, "用户 Zeno 密钥解析失败")
+		failService(c, err)
+		return
+	}
 	newUpstreamRequest := func(payload []byte) (*http.Request, error) {
 		upstreamReq, err := http.NewRequestWithContext(c.Request.Context(), c.Request.Method, validatedTarget.String(), bytes.NewReader(payload))
 		if err != nil {
@@ -481,7 +488,7 @@ func proxySystemRequestPath(c *gin.Context, svc *service.Service, user *model.Us
 		service.ApplyOutboundHeaders(upstreamReq, channelHeaders)
 		service.ApplyDefaultOutboundHeaders(upstreamReq)
 		// 鉴权按插件声明写（bearer / header / anthropic / google-api-key / 签名等），未声明时沿用内置写法。
-		if err := contract.ApplyAuth(upstreamReq, channel); err != nil {
+		if err := contract.ApplyAuth(upstreamReq, effectiveChannel); err != nil {
 			return nil, err
 		}
 		return upstreamReq, nil

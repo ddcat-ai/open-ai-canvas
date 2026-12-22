@@ -76,6 +76,9 @@ export type WalletSummary = {
         checkinBonusMicrocredits: number;
         checkedInToday: boolean;
     };
+    zenoManaged?: boolean;
+    zenoRechargeUrl?: string;
+    zenoEmail?: string;
 };
 
 export type CreditPolicy = {

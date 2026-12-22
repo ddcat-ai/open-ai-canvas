@@ -127,6 +127,8 @@ type Service struct {
 	// dramaTails 跟踪调度循环之外的尾帧抽取；dramaBackgroundRunner 为空时用后台 worker，测试替换为同步执行。
 	dramaTails            dramaTailWorker
 	dramaBackgroundRunner func(fn func()) bool
+	zenoBalanceMu         sync.Mutex
+	zenoBalanceCache      map[int64]zenoBalanceCacheEntry
 }
 
 const taskWorkerConcurrency = 3

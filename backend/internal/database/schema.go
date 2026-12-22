@@ -48,6 +48,7 @@ func Models() []any {
 		&model.AuthSession{},
 		&model.LoginLog{},
 		&model.UserIdentity{},
+		&model.UserZenoBinding{},
 		&model.OAuthState{},
 		&model.EmailVerificationCode{},
 		&model.EmailLog{},

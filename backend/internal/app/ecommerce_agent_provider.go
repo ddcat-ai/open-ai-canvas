@@ -157,7 +157,7 @@ func (s *Service) ecommerceConfiguredTextFor(userID string, cfg ecommerceProvide
 	if err := access.requireChannel(channelID); err != nil {
 		return cfg, err
 	}
-	resolved, err := s.resolveProviderConfig(providerConfig{ChannelID: channelID, Model: modelKey}, nil)
+	resolved, err := s.resolveProviderConfigForUser(userID, providerConfig{ChannelID: channelID, Model: modelKey}, nil)
 	if err != nil {
 		return cfg, ecommerceErr("UNAVAILABLE", "电商 Agent "+stage+"渠道不可用")
 	}

@@ -20,7 +20,12 @@ func (s *Service) MySpaceCreditOverview(userID string) (*repository.SpaceCreditO
 	if err := s.RequireFeature(FeatureCredits); err != nil {
 		return nil, err
 	}
-	return s.repo.MySpaceCredits(userID)
+	overview, err := s.repo.MySpaceCredits(userID)
+	if err != nil {
+		return nil, err
+	}
+	s.applyZenoSpaceOverviewOverlay(userID, overview)
+	return overview, nil
 }
 
 func teamWalletError(err error) error {

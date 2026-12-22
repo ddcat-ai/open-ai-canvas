@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 130
+const CurrentSchemaVersion int64 = 131
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -512,6 +512,9 @@ var schemaMigrations = []migration{
 	}},
 	{version: 130, name: "public_api_keys", checksum: "sha256:public-api-keys-v130-20261221", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.PublicAPIKey{}, &model.PublicGenerationRequest{})
+	}},
+	{version: 131, name: "user_zeno_bindings", checksum: "sha256:user-zeno-bindings-v131-20261222", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.UserZenoBinding{})
 	}},
 }
 

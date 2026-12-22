@@ -305,6 +305,13 @@ func (s *Service) ecommerceAgentOrder(userID, runID, key string, req ecommerceag
 	order.ReservedAmountMicrocredits = order.AmountMicrocredits
 	order.ChargeLimitSet = true
 	order.ChargeLimitMicrocredits = order.AmountMicrocredits
+	if usesZeno, zenoErr := s.userUsesOwnZenoBilling(userID, channelID); zenoErr != nil {
+		return nil, 0, zenoErr
+	} else if usesZeno {
+		order.AmountMicrocredits = 0
+		order.ReservedAmountMicrocredits = 0
+		order.ChargeLimitMicrocredits = 0
+	}
 	return order, unit, nil
 }
 
@@ -321,7 +328,7 @@ func (s *Service) QuoteEcommerceAgent(userID string, req ecommerceagent.Request)
 	}
 	cfg := ecommerceConfig()
 	if cfg.Mode == "live" {
-		cfg, err = s.ecommerceLiveImageConfig(req, cfg)
+		cfg, err = s.ecommerceLiveImageConfigForUser(userID, req, cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -338,6 +345,10 @@ func (s *Service) QuoteEcommerceAgent(userID string, req ecommerceagent.Request)
 }
 
 func (s *Service) ecommerceLiveImageConfig(req ecommerceagent.Request, cfg ecommerceProviderConfig) (ecommerceProviderConfig, error) {
+	return s.ecommerceLiveImageConfigForUser("", req, cfg)
+}
+
+func (s *Service) ecommerceLiveImageConfigForUser(userID string, req ecommerceagent.Request, cfg ecommerceProviderConfig) (ecommerceProviderConfig, error) {
 	channel := req.Channel
 	if channel == "" {
 		channel = "promotion"
@@ -350,7 +361,7 @@ func (s *Service) ecommerceLiveImageConfig(req ecommerceagent.Request, cfg ecomm
 	if modelKey == "" {
 		modelKey = cfg.ImageModel
 	}
-	provider, err := s.resolveProviderConfig(providerConfig{ChannelID: channelID, Model: modelKey}, nil)
+	provider, err := s.resolveProviderConfigForUser(userID, providerConfig{ChannelID: channelID, Model: modelKey}, nil)
 	if err != nil {
 		return cfg, ecommerceErr("INVALID_INPUT", "出图渠道配置不可用")
 	}
@@ -427,7 +438,7 @@ func (s *Service) GenerateEcommerceAgent(ctx context.Context, userID string, req
 		return nil, err
 	}
 	if cfg.Mode == "live" {
-		cfg, err = s.ecommerceLiveImageConfig(req, cfg)
+		cfg, err = s.ecommerceLiveImageConfigForUser(userID, req, cfg)
 		if err != nil {
 			return nil, err
 		}
