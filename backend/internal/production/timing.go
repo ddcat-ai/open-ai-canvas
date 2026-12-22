@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -100,12 +101,57 @@ func (c *CastIndex) Add(id string, names ...string) {
 }
 
 func (c *CastIndex) Lookup(name string) (string, bool) {
+	if c == nil {
+		return "", false
+	}
 	key := NormalizeName(name)
 	if key == "" {
 		return "", false
 	}
 	id, ok := c.byName[key]
 	return id, ok
+}
+
+// LookupSpeaker 优先精确匹配标准名与别名；若未命中，则在带动作、语气、声部或时期修饰的
+// 说话人标签（如“沈砚低声”“薇澜画外音”“前世沈砚现场对白”）中识别对应的已知角色。
+func (c *CastIndex) LookupSpeaker(label string) (string, bool) {
+	if c == nil {
+		return "", false
+	}
+	key := NormalizeName(label)
+	if key == "" {
+		return "", false
+	}
+	if id, ok := c.byName[key]; ok {
+		return id, true
+	}
+	// 1. 角色名在开头（最常见的“角色+动作/语气/声部”写法），取最长命中避免短别名截断长别名。
+	bestID, bestLen := "", 0
+	for name, id := range c.byName {
+		if name != "" && strings.HasPrefix(key, name) && len(name) > bestLen {
+			bestID, bestLen = id, len(name)
+		}
+	}
+	if bestID != "" {
+		return bestID, true
+	}
+	// 2. 时期/身份前缀 + 角色名（如“前世薇澜”“前世沈砚轻声”）：仅在 2 字及以上角色名命中且不跨角色冲突时归并。
+	matchedID := ""
+	for name, id := range c.byName {
+		if utf8.RuneCountInString(name) < 2 {
+			continue
+		}
+		if strings.Contains(key, name) {
+			if matchedID != "" && matchedID != id {
+				return "", false
+			}
+			matchedID = id
+		}
+	}
+	if matchedID != "" {
+		return matchedID, true
+	}
+	return "", false
 }
 
 // IsNarrator 判断说话人是否为旁白。

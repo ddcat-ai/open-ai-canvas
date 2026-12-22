@@ -32,14 +32,19 @@ const (
 	// 解码要在内存里放整张图，而 ResourceUploadMB 在自用态可配到几百 MB；
 	// 取 32 MB 与出站内镜的单张读取上限同口径（模型单图上限的常见最大值就是 30 MB）。
 	textModelImageCompressionMaxInput int64 = 32 << 20
-	// textModelImageMaxEdge 是发送前的最长边上限。主流视觉模型本来就会把更长的边缩到
+	// textModelImageMaxEdge 是文本识图发送前的最长边上限。主流视觉模型本来就会把更长的边缩到
 	// 一千多像素再编码，保留更多像素只会多付视觉 token 与带宽，换不到可用细节。
 	textModelImageMaxEdge = 1568
+	// imageModelReferenceMaxEdge 是生图参考图超限自动压缩时的最长边上限（4K 级），
+	// 在把超限大图（如 25MB+ 8K 设计稿）压回模型字节上限的同时保留字体与构图细节。
+	imageModelReferenceMaxEdge = 3840
 	// textModelImageMinEdge 是缩放的最长边下限：再小就看不清画面了。到这里仍超上限时
 	// 交出已得到的最小结果，由模型自己声明的上限决定这次请求是否成立。
 	textModelImageMinEdge = 256
 	// textModelImageQualityProbe 是每次尺寸档上的第一个探针质量：命中就只用这一次编码。
 	textModelImageQualityProbe = 80
+	// imageModelReferenceQualityProbe 是生图参考图压缩的首探针质量，优先保证画质细节。
+	imageModelReferenceQualityProbe = 90
 	// textModelImageQualityFloor 是质量地板。到这里仍超上限就缩一档尺寸继续，
 	// 而不是把图压成一团马赛克。
 	textModelImageQualityFloor = 45
@@ -71,6 +76,10 @@ func textModelImageRejectable(limit int64) bool {
 // compressTextModelImageDataURL 按模型上限处理一份内联图片：没超过原样返回，超过才压缩。
 // 非 image/ 或非 base64 的内联数据原样返回，交给调用方原有的校验。
 func compressTextModelImageDataURL(value string, limit int64) string {
+	return compressImageDataURL(value, limit, textModelImageMaxEdge, textModelImageQualityProbe)
+}
+
+func compressImageDataURL(value string, limit int64, maxEdge int, initialQuality int) string {
 	if limit <= 0 {
 		return value
 	}
@@ -86,14 +95,14 @@ func compressTextModelImageDataURL(value string, limit int64) string {
 	if err != nil || int64(len(data)) <= limit {
 		return value
 	}
-	compressed := compressImageForTextModel(data, mime, limit)
+	compressed := compressImageForLimit(data, mime, limit, maxEdge, initialQuality)
 	if !compressed.Compressed {
 		return value
 	}
 	return dataURL(compressed.MIME, compressed.Data)
 }
 
-// textModelImage 是一张准备发给文本模型的图片（可能是压缩后的副本）。
+// textModelImage 是一张准备发给模型的图片（可能是压缩后的副本）。
 type textModelImage struct {
 	Data       []byte
 	MIME       string
@@ -107,9 +116,19 @@ type textModelImage struct {
 // 未超限、或解码器认不出的编码（HEIC/TIFF 等）同样原样返回，
 // 后者交给调用方原有的上限判断决定这次请求是否成立。
 func compressImageForTextModel(data []byte, mimeType string, limit int64) textModelImage {
+	return compressImageForLimit(data, mimeType, limit, textModelImageMaxEdge, textModelImageQualityProbe)
+}
+
+func compressImageForLimit(data []byte, mimeType string, limit int64, maxEdge int, initialQuality int) textModelImage {
 	unchanged := textModelImage{Data: data, MIME: mimeType}
 	if limit <= 0 || int64(len(data)) <= limit {
 		return unchanged
+	}
+	if maxEdge <= 0 {
+		maxEdge = textModelImageMaxEdge
+	}
+	if initialQuality <= 0 {
+		initialQuality = textModelImageQualityProbe
 	}
 	source, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -121,7 +140,7 @@ func compressImageForTextModel(data []byte, mimeType string, limit int64) textMo
 		return unchanged
 	}
 	alpha := !imageIsOpaque(source)
-	edge := min(textModelImageMaxEdge, max(width, height))
+	edge := min(maxEdge, max(width, height))
 	var best textModelImage
 	for {
 		frame, frameWidth, frameHeight := scaleTextModelImage(source, edge)
@@ -138,7 +157,7 @@ func compressImageForTextModel(data []byte, mimeType string, limit int64) textMo
 		if alpha {
 			canvas = flattenTextModelImage(frame)
 		}
-		encoded, fits := fitTextModelJPEG(canvas, limit)
+		encoded, fits := fitImageJPEG(canvas, limit, initialQuality)
 		if encoded != nil {
 			candidate := textModelImage{Data: encoded, MIME: "image/jpeg", Width: frameWidth, Height: frameHeight, Compressed: true}
 			if fits {
@@ -160,12 +179,19 @@ func compressImageForTextModel(data []byte, mimeType string, limit int64) textMo
 
 // fitTextModelJPEG 在一个尺寸档上找"能塞进上限的最高质量"。
 //
-// 先用 q80 探一次：命中就直接用（常见情况只有这一次编码，比固定档位从高往低试更快，
+// 先用探针质量探一次：命中就直接用（常见情况只有这一次编码，比固定档位从高往低试更快，
 // 也不会像"首个可行即停"那样在 1 MB 预算下只发 122 KB）。
 // 没命中就按实测比例解析式估出目标质量，最多再校验两次；到质量地板还不行就返回最小结果，
 // 由调用方缩一档尺寸继续。
 func fitTextModelJPEG(source image.Image, limit int64) ([]byte, bool) {
-	quality := textModelImageQualityProbe
+	return fitImageJPEG(source, limit, textModelImageQualityProbe)
+}
+
+func fitImageJPEG(source image.Image, limit int64, initialQuality int) ([]byte, bool) {
+	quality := initialQuality
+	if quality < textModelImageQualityFloor {
+		quality = textModelImageQualityProbe
+	}
 	encoded := encodeTextModelJPEG(source, quality)
 	if encoded == nil {
 		return nil, false

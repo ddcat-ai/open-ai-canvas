@@ -339,3 +339,84 @@ func TestHydrateGenerationMediaCompressesOversizedTextChatImage(t *testing.T) {
 		t.Fatalf("compressed bytes=%d (media=%d) exceeds limit=%d", len(data), got.Bytes, modelLimit)
 	}
 }
+
+func TestImageGenerationCompressesOversizedReferenceImage(t *testing.T) {
+	profile := &ImageCapabilityConfig{
+		References: ImageReferenceConfig{MaxImages: 14, MaxImageBytes: 20 << 20},
+		Size:       ImageSizeConfig{Parameter: "aspect_ratio", Values: []string{"16:9"}, Default: "16:9"},
+		MaxOutputs: 4,
+	}
+	baseInput := canvasGenerationInput{
+		Mode:   "image",
+		Prompt: "重构主 KV 保留文字",
+		Config: providerConfig{
+			Model:         "nano-banana-3",
+			InterfaceType: string(model.ChannelInterfaceGeminiImage),
+			Size:          "16:9",
+		},
+		ReferenceImages: []providerMedia{{
+			StorageKey: "resource:ref-kv-25mb",
+			MimeType:   "image/png",
+			Bytes:      25 << 20,
+		}},
+	}
+	if err := validateImageTask(profile, baseInput); err != nil {
+		t.Fatalf("compressible 25MB reference on 20MB image model should pass admission, got: %v", err)
+	}
+
+	tooBig := baseInput
+	tooBig.ReferenceImages = []providerMedia{{StorageKey: "resource:ref-kv-40mb", MimeType: "image/png", Bytes: 40 << 20}}
+	if err := validateImageTask(profile, tooBig); err == nil || !strings.Contains(err.Error(), "参考图片文件超过当前模型大小限制") {
+		t.Fatalf("image over 32MB decode cap must be rejected at admission, got: %v", err)
+	}
+
+	withMask := baseInput
+	withMask.Mask = &providerMedia{StorageKey: "resource:mask"}
+	profileWithMask := *profile
+	profileWithMask.References.MaskSupported = true
+	if err := validateImageTask(&profileWithMask, withMask); err == nil || !strings.Contains(err.Error(), "参考图片文件超过当前模型大小限制") {
+		t.Fatalf("masked edit must not resize reference image, got: %v", err)
+	}
+
+	// 验证执行期水合确实把超限生图参考图压到模型上限内，且保留更高清晰度（>1568px 边长）。
+	s, db := textModelTestService(t)
+	original := textModelTestNoisyPNG(t, 2200, 1200, false)
+	textModelTestResource(t, s, db, "ref-kv-2200", original)
+	const modelLimit = 3 << 20
+	if int64(len(original)) <= modelLimit {
+		t.Fatalf("fixture must exceed limit, got %d bytes", len(original))
+	}
+	hydrateInput := canvasGenerationInput{
+		Mode:   "image",
+		Prompt: "重构主 KV",
+		ReferenceImages: []providerMedia{{
+			StorageKey: "resource:ref-kv-2200",
+			URL:        "https://media.yingpix.com/kv.png",
+			MimeType:   "image/png",
+			Bytes:      int64(len(original)),
+		}},
+		Config: providerConfig{
+			Model:         "nano-banana-3",
+			InterfaceType: string(model.ChannelInterfaceGeminiImage),
+			APIKey:        "test-only",
+			CapabilityConfig: &ModelCapabilityConfig{
+				Image: &ImageCapabilityConfig{
+					References: ImageReferenceConfig{MaxImages: 14, MaxImageBytes: modelLimit},
+				},
+			},
+		},
+	}
+	if err := s.hydrateGenerationMedia("user", &hydrateInput, providerMediaHydrationPolicy{}); err != nil {
+		t.Fatalf("hydrateGenerationMedia() error = %v", err)
+	}
+	got := hydrateInput.ReferenceImages[0]
+	if got.URL != "" {
+		t.Fatalf("oversized image reference must clear raw URL, got URL=%q", got.URL)
+	}
+	if got.Bytes <= 0 || got.Bytes > modelLimit {
+		t.Fatalf("compressed image reference bytes=%d exceeds limit=%d", got.Bytes, modelLimit)
+	}
+	if got.Width != 2200 || got.Height != 1200 {
+		t.Fatalf("expected 4K-capable image reference compression to preserve 2200x1200 dimensions, got %dx%d", got.Width, got.Height)
+	}
+}

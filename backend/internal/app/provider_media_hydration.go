@@ -52,6 +52,19 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 					}
 				}
 			}
+			// 生图参考图超过模型单图上限（例如 25MB+ 8K 设计稿交给 20MB 上限的 Nano Banana 3）时，
+			// 在无蒙版且不强制 URL 交付的场景下自动压缩发送副本（4K 级清晰度，保留原图不动）。
+			if groupIndex == 0 && input.Mode == "image" && input.Mask == nil && input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Image != nil {
+				limits := input.Config.CapabilityConfig.Image.References
+				if limits.MaxImageBytes > 0 {
+					mediaPolicy.maxBytes = limits.MaxImageBytes
+					if mediaPolicy.explicitTransport != "url" && !mediaPolicy.requireURL {
+						mediaPolicy.compressOversizedImage = true
+						mediaPolicy.compressMaxEdge = imageModelReferenceMaxEdge
+						mediaPolicy.compressQuality = imageModelReferenceQualityProbe
+					}
+				}
+			}
 		}
 		for index := range group {
 			if err := s.hydrateProviderMedia(userID, &group[index], mediaPolicy); err != nil {
@@ -90,7 +103,7 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 			return errors.New("当前 JSON 视频协议的参考素材不能使用内嵌数据，请先上传到对象存储或提供公网素材地址")
 		}
 		if policy.compressOversizedImage && policy.maxBytes > 0 && strings.HasPrefix(strings.TrimSpace(media.DataURL), "data:") {
-			media.DataURL = compressTextModelImageDataURL(media.DataURL, policy.maxBytes)
+			media.DataURL = compressImageDataURL(media.DataURL, policy.maxBytes, policy.compressMaxEdge, policy.compressQuality)
 		}
 		return nil
 	}
@@ -177,7 +190,7 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 	width, height := resource.Width, resource.Height
 	if policy.imageOnly || compressOversized {
 		// 按渠道模型声明的单张图片上限决定：没超就不压缩，超了才压回上限以内。
-		compressed := compressImageForTextModel(data, mimeType, policy.maxBytes)
+		compressed := compressImageForLimit(data, mimeType, policy.maxBytes, policy.compressMaxEdge, policy.compressQuality)
 		if compressed.Compressed {
 			data, mimeType = compressed.Data, compressed.MIME
 			width, height = compressed.Width, compressed.Height

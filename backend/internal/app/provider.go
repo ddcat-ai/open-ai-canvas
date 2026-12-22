@@ -332,6 +332,8 @@ type providerMediaHydrationPolicy struct {
 	preferURL              bool
 	imageOnly              bool
 	compressOversizedImage bool
+	compressMaxEdge        int
+	compressQuality        int
 	maxBytes               int64
 }
 
