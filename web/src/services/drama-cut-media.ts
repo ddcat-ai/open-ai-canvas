@@ -83,7 +83,7 @@ export function cutLocalThumbnails(asset: CutAsset, key: string) {
 
 export async function cutAssetUrl(asset: Pick<CutAsset, "origin" | "id" | "name">, key: string) {
     if (asset.origin === "episode") {
-        const access = await getResourceAccess(`resource:${asset.id}`, "display", "original");
+        const access = await getResourceAccess(`resource:${asset.id}`, "display", "playback");
         return { url: resolveResourceAccessURL(access.url), release: () => {} };
     }
     const blob = await media.getItem<Blob>(`${key}:${asset.id}`);

@@ -152,13 +152,22 @@ func ResolveAccess(resource *model.Resource, setting storage.Settings, options A
 	access := &ResourceAccess{ResourceID: resource.ID, RequestedVariant: options.Variant, ActualVariant: VariantOriginal,
 		IssuedAt: now, ExpiresAt: &expires, RefreshAt: now.Add(expires.Sub(now) * 4 / 5), Revision: resource.ETag + ":" + resource.PlaybackStatus + ":" + storage.DeliveryRevision(setting)}
 	if options.Variant == VariantPlayback {
-		if resource.Provider == "local" && resource.PlaybackStatus == model.PlaybackStatusReady && resource.PlaybackObjectKey != "" {
+		if resource.PlaybackStatus == model.PlaybackStatusReady && resource.PlaybackObjectKey != "" {
 			access.ActualVariant = VariantPlayback
 		} else {
 			access.FallbackReason = "playback_not_ready"
+			if resource.PlaybackStatus == model.PlaybackStatusProcessing {
+				soon := now.Add(15 * time.Second)
+				if soon.Before(access.RefreshAt) {
+					access.RefreshAt = soon
+				}
+			}
 		}
 	}
 	objectKey := resource.ObjectKey
+	if access.ActualVariant == VariantPlayback && resource.Provider != "local" {
+		objectKey = resource.PlaybackObjectKey
+	}
 	if options.Variant == VariantThumbnail {
 		access.ActualVariant, access.FallbackReason = ThumbnailVariant(resource)
 		if access.ActualVariant == VariantThumbnail {

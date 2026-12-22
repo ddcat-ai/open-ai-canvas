@@ -299,6 +299,67 @@ func (r *Repository) PlaybackNoneVideos(limit int) ([]model.Resource, error) {
 	return r.localVideosWithPlaybackStatus(model.PlaybackStatusNone, limit)
 }
 
+// RemotePlaybackCandidates 返回对象存储上就绪、体积达到阈值且尚未生成轻量预览副本的视频。
+// 跳过 playback_error 非空的记录（含“压缩收益不足已跳过”标记），避免进程重启后重复拉取。
+func (r *Repository) RemotePlaybackCandidates(minBytes int64, limit int) ([]model.Resource, error) {
+	var resources []model.Resource
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	query := r.db.Model(&model.Resource{}).
+		Where("kind = ? AND status = ? AND provider <> ? AND size >= ?", "video", model.ResourceStatusReady, "local", minBytes).
+		Where("COALESCE(playback_error, '') = ''")
+	if r.db.Migrator().HasTable(&model.ResourceObject{}) {
+		query = query.Where(`(COALESCE(object_id, '') = '' AND COALESCE(playback_status, '') IN ('', ?)) OR EXISTS (
+			SELECT 1 FROM resource_objects AS playback_object
+			WHERE playback_object.id = resources.object_id AND playback_object.status = 'ready'
+			AND COALESCE(playback_object.playback_status, '') IN ('', ?)
+			AND COALESCE(playback_object.playback_error, '') = ''
+		)`, model.PlaybackStatusNone, model.PlaybackStatusNone)
+	} else {
+		query = query.Where("COALESCE(playback_status, '') IN ('', ?)", model.PlaybackStatusNone)
+	}
+	if err := query.Order("created_at desc, id desc").Limit(limit).Find(&resources).Error; err != nil {
+		return nil, err
+	}
+	return r.hydrateResourceObjectsBatch(resources)
+}
+
+func (r *Repository) hydrateResourceObjectsBatch(resources []model.Resource) ([]model.Resource, error) {
+	objectIDs := make([]string, 0, len(resources))
+	seen := make(map[string]bool, len(resources))
+	for _, resource := range resources {
+		if resource.ObjectID != "" && !seen[resource.ObjectID] {
+			seen[resource.ObjectID] = true
+			objectIDs = append(objectIDs, resource.ObjectID)
+		}
+	}
+	if len(objectIDs) == 0 {
+		return resources, nil
+	}
+	var objects []model.ResourceObject
+	if err := r.db.Where("id IN ?", objectIDs).Find(&objects).Error; err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*model.ResourceObject, len(objects))
+	for index := range objects {
+		byID[objects[index].ID] = &objects[index]
+	}
+	for index := range resources {
+		if resources[index].ObjectID == "" {
+			continue
+		}
+		object := byID[resources[index].ObjectID]
+		if object == nil {
+			return nil, gorm.ErrRecordNotFound
+		}
+		if err := applyResourceObject(&resources[index], object); err != nil {
+			return nil, err
+		}
+	}
+	return resources, nil
+}
+
 func (r *Repository) localVideosWithPlaybackStatus(status string, limit int) ([]model.Resource, error) {
 	var resources []model.Resource
 	if limit <= 0 || limit > 100 {

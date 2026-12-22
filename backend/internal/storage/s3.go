@@ -110,7 +110,12 @@ func putS3Object(ctx context.Context, setting Settings, objectKey string, mimeTy
 		}
 		seekable = bytes.NewReader(data)
 	}
-	input := &awss3.PutObjectInput{Bucket: aws.String(setting.Bucket), Key: aws.String(strings.TrimLeft(objectKey, "/")), Body: seekable}
+	input := &awss3.PutObjectInput{
+		Bucket:       aws.String(setting.Bucket),
+		Key:          aws.String(strings.TrimLeft(objectKey, "/")),
+		Body:         seekable,
+		CacheControl: aws.String("public, max-age=31536000, immutable"),
+	}
 	if mimeType != "" {
 		input.ContentType = aws.String(mimeType)
 	}

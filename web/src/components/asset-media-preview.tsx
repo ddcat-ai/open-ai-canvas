@@ -20,10 +20,13 @@ export function AssetMediaPreview({ asset, alt, className = "", fallback = null,
 
     if (asset.kind === "video" && asset.data.url) {
         const poster = asset.coverUrl && asset.coverUrl !== asset.data.url ? asset.coverUrl : undefined;
+        // 卡片静态预览已有封面图时直接渲染图片，避免列表页并发拉取多个 MP4 分片抢占带宽。
+        if (poster) {
+            return <CachedResourceImage src={poster} alt={alt} loading="lazy" decoding="async" className={className} fallback={fallback} loadingFallback={loadingFallback} onLoad={onLoad} onError={onError} />;
+        }
         return (
             <video
                 src={asset.data.url}
-                poster={poster}
                 aria-label={alt}
                 muted
                 playsInline
@@ -32,9 +35,7 @@ export function AssetMediaPreview({ asset, alt, className = "", fallback = null,
                 onLoadedMetadata={(event) => {
                     // 主动触发首帧附近的解码，避免只有 metadata 时长期停留在空白画面。
                     const video = event.currentTarget;
-                    // 有封面时显示的是 poster，preload=metadata 下不一定再触发 loadeddata。
-                    if (poster) onLoad?.();
-                    else if (video.currentTime === 0 && video.duration > 0) video.currentTime = Math.min(0.001, video.duration);
+                    if (video.currentTime === 0 && video.duration > 0) video.currentTime = Math.min(0.001, video.duration);
                 }}
                 onLoadedData={onLoad}
                 onError={onError}

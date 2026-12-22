@@ -138,6 +138,30 @@ func TestResolveAccessVariantAndExpiryContract(t *testing.T) {
 	if provider.ExpiresAt == nil || !provider.ExpiresAt.Equal(now.Add(4*time.Hour)) {
 		t.Fatalf("provider access expiry = %v, want %v", provider.ExpiresAt, now.Add(4*time.Hour))
 	}
+
+	remote := testReadyResource("s3")
+	remote.Kind = "video"
+	remote.ObjectKey = "yingpix/users/u1/video/clip.mp4"
+	remote.PlaybackStatus = model.PlaybackStatusReady
+	remote.PlaybackObjectKey = "yingpix/users/u1/video/clip.mp4.playback-v1.mp4"
+	cdnSetting := storage.Settings{
+		Provider: "s3", CDNBaseURL: "https://cdn.example.com",
+		Delivery: storage.DeliverySettings{CDNAuthMode: "public"},
+	}
+	remotePlayback, err := ResolveAccess(remote, cdnSetting, AccessOptions{Purpose: PurposeDisplay, Variant: VariantPlayback}, now, testPlatformURL(&variants))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if remotePlayback.ActualVariant != VariantPlayback || remotePlayback.Delivery != DeliveryCDN || remotePlayback.URL != "https://cdn.example.com/yingpix/users/u1/video/clip.mp4.playback-v1.mp4" {
+		t.Fatalf("remote playback access = %#v", remotePlayback)
+	}
+	remoteDownload, err := ResolveAccess(remote, cdnSetting, AccessOptions{Purpose: PurposeDownload, Variant: VariantOriginal}, now, testPlatformURL(&variants))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if remoteDownload.ActualVariant != VariantOriginal || !strings.Contains(remoteDownload.URL, "/yingpix/users/u1/video/clip.mp4") || strings.Contains(remoteDownload.URL, ".playback-v1.mp4") {
+		t.Fatalf("remote download must stay on original file: %#v", remoteDownload)
+	}
 }
 
 func TestResolveDownloadUsesPublicCDNAttachment(t *testing.T) {

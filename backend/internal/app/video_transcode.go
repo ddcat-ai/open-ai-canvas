@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -10,11 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"errors"
 	"strings"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/storage"
 )
 
 // 播放副本转码：HEVC/H.265 原片在 Chrome/Firefox 等无法解码（<video> 黑屏），
@@ -27,15 +30,23 @@ import (
 var ErrPlaybackNotReady = errors.New("播放副本尚未就绪")
 
 const (
-	playbackDirName         = "playback"
-	videoCodecH264          = "h264"
-	videoCodecH265          = "h265"
-	videoCodecAV1           = "av1"
-	videoCodecVP9           = "vp9"
-	videoCodecMPEG4         = "mpeg4"
-	probeMaxMoovSize        = 128 << 20
-	playbackPersistAttempts = 3
+	playbackDirName             = "playback"
+	videoCodecH264              = "h264"
+	videoCodecH265              = "h265"
+	videoCodecAV1               = "av1"
+	videoCodecVP9               = "vp9"
+	videoCodecMPEG4             = "mpeg4"
+	probeMaxMoovSize            = 128 << 20
+	playbackPersistAttempts     = 3
+	remotePlaybackMinBytes      = 4 << 20
+	remotePlaybackMaxInputBytes = 300 << 20
+	remotePlaybackMinBitrateBps = 3_500_000
+	remotePlaybackSuffix        = ".playback-v1.mp4"
+	remotePlaybackSkipMarker    = "preview_skipped"
 )
+
+// remotePlaybackTranscodeSem 限制远端视频轻量预览转码并发数，避免批量生成或启动回填占满 CPU/内存。
+var remotePlaybackTranscodeSem = make(chan struct{}, 1)
 
 // probeVideoCodec 解析本地 mp4 的 stsd 首个视频 sample entry fourcc，返回 h264/h265 等。
 // 非 mp4 容器或解析失败返回空串（调用方按“无需转码”处理，前端仍可用原件）。
@@ -157,18 +168,59 @@ func boxBodies(data []byte, want string) []int {
 	return out
 }
 
-// maybeStartPlaybackTranscode 由上传就绪路径调用；H.265 且 ffmpeg 可用时置
-// processing 并异步转码。H.264 直接标记 none，避免每次上传重复探测。
+func shouldTranscodeRemotePreview(resource *model.Resource) bool {
+	if resource == nil || resource.Kind != "video" || resource.Status != model.ResourceStatusReady || resource.Provider == "local" {
+		return false
+	}
+	if resource.ObjectKey == "" || strings.HasSuffix(resource.ObjectKey, remotePlaybackSuffix) {
+		return false
+	}
+	if resource.Size < remotePlaybackMinBytes || resource.Size > remotePlaybackMaxInputBytes {
+		return false
+	}
+	if resource.DurationMs > 0 {
+		bps := (resource.Size * 8 * 1000) / resource.DurationMs
+		if bps < remotePlaybackMinBitrateBps {
+			return false
+		}
+	}
+	return true
+}
+
+func remotePlaybackObjectKey(objectKey string) string {
+	return strings.TrimLeft(objectKey, "/") + remotePlaybackSuffix
+}
+
+// maybeStartPlaybackTranscode 由上传就绪路径调用；本地 H.265/MPEG-4 转兼容副本，
+// 对象存储高码率视频异步生成 720p 轻量预览副本供在线播放秒开（下载与导出仍用原片）。
 func (s *Service) maybeStartPlaybackTranscode(resource *model.Resource) {
 	if resource == nil || resource.Kind != "video" {
 		return
 	}
-	// 远端存储（OSS 等）不落本地副本：标 none 表示无需转码，前端按原生播放/直链处理，
-	// 避免状态留空被当成 processing 无限轮询（markPlaybackNone 幂等）。
-	if resource.Provider != "local" || resource.Status != model.ResourceStatusReady {
-		if resource.Provider != "local" {
-			markPlaybackNone(s, resource)
+	if resource.Status != model.ResourceStatusReady {
+		return
+	}
+	if resource.Provider != "local" {
+		if resource.PlaybackStatus == model.PlaybackStatusReady || resource.PlaybackStatus == model.PlaybackStatusProcessing {
+			return
 		}
+		if resource.PlaybackStatus == model.PlaybackStatusNone && strings.TrimSpace(resource.PlaybackError) != "" {
+			return
+		}
+		if !shouldTranscodeRemotePreview(resource) {
+			markPlaybackNone(s, resource)
+			return
+		}
+		if _, err := exec.LookPath("ffmpeg"); err != nil {
+			markPlaybackNone(s, resource)
+			return
+		}
+		claimed, err := s.repo.ClaimPlaybackTranscode(resource.ID)
+		if err != nil || !claimed {
+			return
+		}
+		resource.PlaybackStatus = model.PlaybackStatusProcessing
+		go s.runRemotePlaybackTranscode(resource.UserID, resource.ID)
 		return
 	}
 	if resource.PlaybackStatus != "" && resource.PlaybackStatus != model.PlaybackStatusNone {
@@ -291,6 +343,177 @@ func runH264Transcode(src string, dst string) error {
 	return nil
 }
 
+// runPreviewH264Transcode 为在线预览压制轻量 H.264/AAC mp4（长边不超 1280、码率封顶 2.5Mbps、faststart）。
+func runPreviewH264Transcode(src string, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+		return err
+	}
+	cmd := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+		"-threads", "2",
+		"-i", src,
+		"-c:v", "libx264", "-preset", "veryfast", "-crf", "25",
+		"-maxrate", "2500k", "-bufsize", "5000k",
+		"-pix_fmt", "yuv420p",
+		"-vf", "scale='if(gte(iw,ih),min(1280,iw),-2)':'if(gte(iw,ih),-2,min(1280,ih))',scale=trunc(iw/2)*2:trunc(ih/2)*2",
+		"-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
+		dst)
+	hideCommandWindow(cmd)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("ffmpeg 预览转码失败：%s", clipText(msg, 800))
+	}
+	return nil
+}
+
+// runRemotePlaybackTranscode 从对象存储拉取高码率原片，压制轻量预览副本并上传回对象存储。
+func (s *Service) runRemotePlaybackTranscode(userID string, resourceID string) {
+	remotePlaybackTranscodeSem <- struct{}{}
+	defer func() { <-remotePlaybackTranscodeSem }()
+	defer func() {
+		if r := recover(); r != nil {
+			if res, err := s.repo.ResourceForUser(userID, resourceID); err == nil && res != nil {
+				res.PlaybackStatus = model.PlaybackStatusFailed
+				res.PlaybackError = clipText(fmt.Sprintf("预览转码 panic：%v", r), 1000)
+				_ = persistPlaybackResource(s.repo, res, "remote_panic")
+			}
+		}
+	}()
+
+	res, err := s.repo.ResourceForUser(userID, resourceID)
+	if err != nil || res == nil || res.Provider == "local" || res.Status != model.ResourceStatusReady {
+		return
+	}
+	setting, err := s.ossSettingForResource(res.UserID, res)
+	if err != nil {
+		res.PlaybackStatus = model.PlaybackStatusNone
+		res.PlaybackError = remotePlaybackSkipMarker
+		_ = persistPlaybackResource(s.repo, res, "remote_setting_missing")
+		return
+	}
+	tmpDir, err := os.MkdirTemp("", "yingce-preview-*")
+	if err != nil {
+		res.PlaybackStatus = model.PlaybackStatusFailed
+		res.PlaybackError = clipText(err.Error(), 1000)
+		_ = persistPlaybackResource(s.repo, res, "remote_tmpdir")
+		return
+	}
+	defer os.RemoveAll(tmpDir)
+
+	srcPath := filepath.Join(tmpDir, "source.mp4")
+	dstPath := filepath.Join(tmpDir, "preview.mp4")
+	stream, err := s.openResourceRange(res.UserID, res, "")
+	if err != nil {
+		res.PlaybackStatus = model.PlaybackStatusFailed
+		res.PlaybackError = clipText("读取原片失败："+err.Error(), 1000)
+		_ = persistPlaybackResource(s.repo, res, "remote_download")
+		return
+	}
+	srcFile, err := os.Create(srcPath)
+	if err != nil {
+		stream.Body.Close()
+		res.PlaybackStatus = model.PlaybackStatusFailed
+		res.PlaybackError = clipText(err.Error(), 1000)
+		_ = persistPlaybackResource(s.repo, res, "remote_srcfile")
+		return
+	}
+	copied, copyErr := io.Copy(srcFile, io.LimitReader(stream.Body, remotePlaybackMaxInputBytes+1))
+	closeErr := srcFile.Close()
+	stream.Body.Close()
+	if copyErr != nil || closeErr != nil || copied > remotePlaybackMaxInputBytes {
+		msg := "下载原片失败"
+		if copyErr != nil {
+			msg = copyErr.Error()
+		} else if closeErr != nil {
+			msg = closeErr.Error()
+		} else {
+			msg = "原片超过预览转码上限"
+		}
+		res.PlaybackStatus = model.PlaybackStatusFailed
+		res.PlaybackError = clipText(msg, 1000)
+		_ = persistPlaybackResource(s.repo, res, "remote_copy")
+		return
+	}
+
+	if err := runPreviewH264Transcode(srcPath, dstPath); err != nil {
+		res.PlaybackStatus = model.PlaybackStatusFailed
+		res.PlaybackError = clipText(err.Error(), 1000)
+		_ = persistPlaybackResource(s.repo, res, "remote_ffmpeg")
+		return
+	}
+	st, err := os.Stat(dstPath)
+	if err != nil || st.Size() <= 0 {
+		res.PlaybackStatus = model.PlaybackStatusFailed
+		res.PlaybackError = "预览转码产物为空"
+		_ = persistPlaybackResource(s.repo, res, "remote_stat")
+		return
+	}
+	// 压缩后未明显变小（>= 原片 80%）时直接保留原片，标记跳过以免重复回填。
+	if res.Size > 0 && st.Size() >= res.Size*80/100 {
+		res.PlaybackStatus = model.PlaybackStatusNone
+		res.PlaybackObjectKey = ""
+		res.PlaybackError = remotePlaybackSkipMarker
+		_ = persistPlaybackResource(s.repo, res, "remote_no_gain")
+		return
+	}
+	dstFile, err := os.Open(dstPath)
+	if err != nil {
+		res.PlaybackStatus = model.PlaybackStatusFailed
+		res.PlaybackError = clipText(err.Error(), 1000)
+		_ = persistPlaybackResource(s.repo, res, "remote_open_dst")
+		return
+	}
+	defer dstFile.Close()
+
+	playbackKey := remotePlaybackObjectKey(res.ObjectKey)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	if _, err := storage.PutOSSObjectContext(ctx, s.storageSettingWithRuntimePolicy(setting), playbackKey, "video/mp4", st.Size(), dstFile); err != nil {
+		res.PlaybackStatus = model.PlaybackStatusFailed
+		res.PlaybackError = clipText("上传预览副本失败："+err.Error(), 1000)
+		_ = persistPlaybackResource(s.repo, res, "remote_upload")
+		return
+	}
+	latest, err := s.repo.ResourceForUser(userID, resourceID)
+	if err != nil || latest == nil {
+		return
+	}
+	latest.PlaybackStatus = model.PlaybackStatusReady
+	latest.PlaybackObjectKey = playbackKey
+	latest.PlaybackError = ""
+	if err := persistPlaybackResource(s.repo, latest, "remote_complete"); err == nil {
+		log.Printf("remote playback preview ready: resource=%s orig=%dB preview=%dB key=%s", resourceID, res.Size, st.Size(), playbackKey)
+	}
+}
+
+func (s *Service) backfillRemotePlaybackTranscodes() {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		return
+	}
+	candidates, err := s.repo.RemotePlaybackCandidates(remotePlaybackMinBytes, 50)
+	if err != nil || len(candidates) == 0 {
+		return
+	}
+	for i := range candidates {
+		res := &candidates[i]
+		if !shouldTranscodeRemotePreview(res) {
+			res.PlaybackStatus = model.PlaybackStatusNone
+			res.PlaybackError = remotePlaybackSkipMarker
+			_ = persistPlaybackResource(s.repo, res, "remote_backfill_skip")
+			continue
+		}
+		claimed, claimErr := s.repo.ClaimPlaybackTranscode(res.ID)
+		if claimErr != nil || !claimed {
+			continue
+		}
+		s.runRemotePlaybackTranscode(res.UserID, res.ID)
+	}
+}
+
 func clipText(s string, max int) string {
 	if len(s) <= max {
 		return s
@@ -349,4 +572,5 @@ func (s *Service) BackfillPlaybackTranscodes() {
 			s.maybeStartPlaybackTranscode(&legacy[i])
 		}
 	}
+	go s.backfillRemotePlaybackTranscodes()
 }

@@ -176,3 +176,42 @@ func TestPersistPlaybackResourceReturnsAfterExhaustedRetries(t *testing.T) {
 		t.Fatalf("calls = %d, want %d", saver.calls, playbackPersistAttempts)
 	}
 }
+
+func TestShouldTranscodeRemotePreview(t *testing.T) {
+	cases := []struct {
+		name string
+		res  model.Resource
+		want bool
+	}{
+		{
+			name: "high bitrate 1080p R2 video",
+			res:  model.Resource{Kind: "video", Status: model.ResourceStatusReady, Provider: "s3", ObjectKey: "u/a.mp4", Size: 22 << 20, DurationMs: 9000},
+			want: true,
+		},
+		{
+			name: "small video skipped",
+			res:  model.Resource{Kind: "video", Status: model.ResourceStatusReady, Provider: "s3", ObjectKey: "u/small.mp4", Size: 2 << 20, DurationMs: 4000},
+			want: false,
+		},
+		{
+			name: "long low-bitrate video skipped",
+			res:  model.Resource{Kind: "video", Status: model.ResourceStatusReady, Provider: "s3", ObjectKey: "u/low.mp4", Size: 6 << 20, DurationMs: 30000},
+			want: false,
+		},
+		{
+			name: "already preview suffix skipped",
+			res:  model.Resource{Kind: "video", Status: model.ResourceStatusReady, Provider: "s3", ObjectKey: "u/a.mp4.playback-v1.mp4", Size: 10 << 20, DurationMs: 5000},
+			want: false,
+		},
+		{
+			name: "local video handled by local path",
+			res:  model.Resource{Kind: "video", Status: model.ResourceStatusReady, Provider: "local", ObjectKey: "u/a.mp4", Size: 22 << 20, DurationMs: 9000},
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		if got := shouldTranscodeRemotePreview(&tc.res); got != tc.want {
+			t.Errorf("%s: shouldTranscodeRemotePreview() = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
