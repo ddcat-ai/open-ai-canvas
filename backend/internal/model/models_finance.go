@@ -114,6 +114,8 @@ type BillingOrder struct {
 	VideoInputFormulaTokens         int64 `json:"videoInputFormulaTokens" gorm:"not null;default:0"`
 	// 本地已取消且上游成功时没有交付结果，核对和补扣复用这次确认的输出时长。
 	CancelVideoOutputMs int64 `json:"-" gorm:"not null;default:0"`
+	// 管理员更正任务后的用量归属。没有更正时为空，沿用原有回执匹配规则。
+	RecoveredVideoRequestID string `json:"-" gorm:"size:160;not null;default:''"`
 	// ReferenceVideo* 记录参考视频数量、总毫秒数及是否启用输入计费。
 	ReferenceVideoCount  int           `json:"referenceVideoCount" gorm:"not null;default:0"`
 	ReferenceVideoMillis int64         `json:"referenceVideoMillis" gorm:"not null;default:0"`

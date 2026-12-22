@@ -90,10 +90,11 @@ func uploadProtocolMedia(ctx context.Context, input canvasGenerationInput, adapt
 }
 
 type protocolHTTPReceipt struct {
-	parse  func([]byte) (protocol.CreateResult, error)
-	result protocol.CreateResult
-	err    error
-	parsed bool
+	videoTaskID string
+	parse       func([]byte) (protocol.CreateResult, error)
+	result      protocol.CreateResult
+	err         error
+	parsed      bool
 }
 
 func (receipt *protocolHTTPReceipt) decode(body []byte) (protocol.CreateResult, error) {
@@ -107,6 +108,9 @@ func (receipt *protocolHTTPReceipt) decode(body []byte) (protocol.CreateResult, 
 func withProtocolHTTPReceipt(ctx context.Context, receipt *protocolHTTPReceipt) context.Context {
 	if metadata, ok := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext); ok {
 		metadata.ProtocolReceipt = receipt
+		if receipt.videoTaskID != "" {
+			metadata.ProviderRequestID = receipt.videoTaskID
+		}
 		return context.WithValue(ctx, providerAnalyticsKey{}, metadata)
 	}
 	return ctx
@@ -114,10 +118,19 @@ func withProtocolHTTPReceipt(ctx context.Context, receipt *protocolHTTPReceipt) 
 
 func submitProtocolMediaTask(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter, request protocol.GenerationRequest, spec protocol.RequestSpec) (protocol.CreateResult, error) {
 	receipt := protocolHTTPReceipt{parse: func(body []byte) (protocol.CreateResult, error) {
+		var state protocol.CreateResult
+		var err error
 		if parser, ok := adapter.(protocol.RequestAwareCreateParser); ok {
-			return parser.ParseCreateWithRequest(ctx, request, body)
+			state, err = parser.ParseCreateWithRequest(ctx, request, body)
+		} else {
+			state, err = adapter.ParseCreate(ctx, body)
 		}
-		return adapter.ParseCreate(ctx, body)
+		if err == nil && input.Mode == "video" {
+			if err := normalizeVideoResult(body, state.TaskID, adapter.Metadata(), &state); err != nil {
+				return protocol.CreateResult{}, err
+			}
+		}
+		return state, err
 	}}
 	if adapter.Metadata().Poll != "" {
 		ctx = withProtocolHTTPReceipt(ctx, &receipt)

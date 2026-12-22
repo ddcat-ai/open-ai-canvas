@@ -384,7 +384,7 @@ func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder, providerRequest
 		if order.TaskID != "" {
 			query = query.Where("task_id = ? OR COALESCE(task_id, '') = ''", order.TaskID)
 		}
-		if order.ProviderRequestID != "" && order.ProviderRequestID != providerRequestID {
+		if order.RecoveredVideoRequestID != "" || (order.ProviderRequestID != "" && order.ProviderRequestID != providerRequestID) {
 			// 人工更正了上游任务 ID，不允许复用原任务或缺少标识的历史用量。
 			query = query.Where("provider_request_id = ?", providerRequestID)
 		} else if providerRequestID != "" {
@@ -722,6 +722,9 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, dur
 				return err
 			}
 		}
+		if order.RecoveredVideoRequestID != "" {
+			providerRequestID = order.RecoveredVideoRequestID
+		}
 		tokens, err := tokenSettlementUsage(tx, order, providerRequestID)
 		if err != nil {
 			return err
@@ -995,6 +998,9 @@ func (r *Repository) restoreRefundedBillingOrder(id string, providerRequestID st
 			if err != nil {
 				return err
 			}
+		}
+		if order.RecoveredVideoRequestID != "" {
+			providerRequestID = order.RecoveredVideoRequestID
 		}
 		tokens, err := tokenSettlementUsage(tx, order, providerRequestID)
 		if err != nil {

@@ -232,6 +232,25 @@ func (r *Repository) SaveTaskCompletionWithRegistration(task *model.Task, expect
 		if updated.RowsAffected != 1 {
 			return ErrTaskStateConflict
 		}
+		if task.VideoReceiptRebound && task.BillingOrderID != "" {
+			if expected != model.TaskStatusFailed || task.Status != model.TaskStatusSucceeded || task.ProviderRequestID == "" {
+				return ErrBillingStateConflict
+			}
+			// 与交付同一事务提交，保存失败时仍可用原 ID 恢复；普通结算不依赖任务表。
+			binding := tx.Model(&model.BillingOrder{}).Where("id = ? AND task_id = ? AND capability = ?", task.BillingOrderID, task.ID, "video")
+			if teamID, team := model.TeamIDFromContentKey(task.UserID); team {
+				binding = binding.Where("team_id = ?", teamID)
+			} else {
+				binding = binding.Where("user_id = ? AND COALESCE(team_id, '') = ''", task.UserID)
+			}
+			change := binding.Update("recovered_video_request_id", task.ProviderRequestID)
+			if change.Error != nil {
+				return change.Error
+			}
+			if change.RowsAffected != 1 {
+				return ErrBillingStateConflict
+			}
+		}
 		for index := range results {
 			if err := tx.Create(&results[index]).Error; err != nil {
 				return err

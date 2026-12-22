@@ -274,6 +274,9 @@ func pollProtocolTask(ctx context.Context, config providerConfig, adapter protoc
 		state, err := parseProtocolPoll(ctx, poll, body, adapter, config.videoResultParser)
 		return protocol.CreateResult(state), err
 	}}
+	if request.Capability == protocol.CapabilityVideo {
+		receipt.videoTaskID = taskID
+	}
 	body, err := executeProtocolRequest(withProtocolHTTPReceipt(withProviderRequestKind(ctx, "poll"), &receipt), config, spec)
 	if err != nil {
 		return protocol.PollResult{}, err

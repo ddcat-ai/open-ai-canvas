@@ -340,27 +340,18 @@ func queryProviderCancellation(ctx context.Context, config providerConfig, provi
 		if err := getJSON(ctx, config, "/contents/generations/tasks/"+url.PathEscape(providerRequestID), &state); err != nil {
 			return providerCancellationResult{}, err
 		}
-		outerUsage, _ := state["usage"].(map[string]any)
-		if data, ok := state["data"].(map[string]any); ok {
-			state = data
+		receipt, err := readVideoReceipt(state, providerRequestID, true, nil)
+		if err != nil {
+			return providerCancellationResult{}, err
 		}
-		if id := stringField(state, "id"); id != "" && id != providerRequestID {
-			return providerCancellationResult{}, errors.New("上游回查返回了不匹配的任务 ID")
-		}
-		status := strings.ToLower(strings.TrimSpace(stringField(state, "status")))
-		switch status {
-		case "cancelled", "canceled":
+		status := receipt.status
+		switch protocol.NormalizeStatus(status) {
+		case protocol.StatusCancelled:
 			return providerCancellationResult{outcome: providerCancellationConfirmed, status: status}, nil
-		case "succeeded", "completed":
-			usage, _ := state["usage"].(map[string]any)
-			if usage == nil {
-				usage = outerUsage
-			}
-			return completedCancellation(status, usage), nil
-		case "failed", "expired":
+		case protocol.StatusSucceeded:
+			return completedCancellation(status, receipt.usage), nil
+		case protocol.StatusFailed:
 			return providerCancellationResult{outcome: providerCancellationFailed, status: status}, nil
-		case "queued", "running", "processing", "pending":
-			return providerCancellationResult{outcome: providerCancellationPending, status: status}, nil
 		default:
 			return providerCancellationResult{outcome: providerCancellationPending, status: firstNonEmpty(status, "unknown")}, nil
 		}

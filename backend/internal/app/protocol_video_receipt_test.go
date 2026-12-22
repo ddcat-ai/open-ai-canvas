@@ -16,6 +16,52 @@ import (
 	"yingce/backend/internal/protocol"
 )
 
+func TestVideoProtocolOutputDurationSettlement(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		_, _ = w.Write([]byte("\x00\x00\x00\x14ftypisom\x00\x00\x00\x00isom"))
+	}))
+	defer server.Close()
+	for _, plugin := range []string{"volcengine-ark-seedance", "volcengine-ark-seedance-25"} {
+		adapter := loadOfficialProtocolAdapterForTest(t, plugin+".yingce-plugin")
+		for _, tc := range []struct {
+			name, envelope, usage string
+			charge, cost          int64
+		}{
+			{"data", "", `{"output_video_duration":3.6}`, 900, 540},
+			{"outer-token", `"usage":{"completion_tokens":40},`, `{"output_video_duration":6.2}`, 1170, 720},
+			{"prefer-explicit", `"usage":{"output_video_duration":3.6},`, `{"output_video_duration":6.2}`, 900, 540},
+			{"invalid", "", `{"output_video_duration":"3.6","duration":14}`, 990, 600},
+			{"combined-duration", "", `{"duration":14}`, 990, 600},
+		} {
+			t.Run(plugin+"/"+tc.name, func(t *testing.T) {
+				body := []byte(`{` + tc.envelope + `"id":"T1","data":{"status":"succeeded","video_url":"` + server.URL + `/clip.mp4","usage":` + tc.usage + `}}`)
+				state, err := parseProtocolPoll(t.Context(), protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: "video"}}, body, adapter, nil)
+				if err != nil || state.Status != protocol.StatusSucceeded || state.Result == nil {
+					t.Fatalf("state=%+v err=%v", state, err)
+				}
+				output, err := finishProtocolResult(t.Context(), providerConfig{Model: plugin, InterfaceType: plugin}, "video", "T1", state.Result, fastVideoPollPolicy())
+				if err != nil {
+					t.Fatal(err)
+				}
+				order := model.BillingOrder{ID: "order", UserID: "user", TaskID: "task", Capability: "video", BillingMode: "per_second", Status: model.BillingStatusRunning, Quantity: 15, ReferenceVideoCount: 1, ReferenceVideoBilled: true, VideoInputSeconds: 10, ReferenceVideoMillis: 10000, VideoInputUnitPriceMicrocredits: 54, UnitPriceMicrocredits: 90, MultiplierBasisPoints: 10000, AmountMicrocredits: 990}
+				order.CostBillingMode, order.CostQuantity, order.CostVideoInputSeconds = "per_second", 5, 10
+				order.CostPricing = model.CreditCostPricing{Configured: true, ReferenceVideoUnitPriceMicrocredits: 30, UnitPriceMicrocredits: 60}
+				s, db := videoSettlementFixture(t, order)
+				task := model.Task{ID: order.TaskID, UserID: order.UserID, Type: "canvas_video", Status: model.TaskStatusSucceeded, BillingOrderID: order.ID, ProviderRequestID: "T1", ResultJSON: mustJSON(output)}
+				if err := db.Create(&task).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := s.SettleBilling(order.ID, "T1"); err != nil {
+					t.Fatal(err)
+				}
+				assertVideoReceiptCharge(t, s, order.ID, tc.charge, tc.cost)
+			})
+		}
+	}
+}
+
 func TestVideoProtocolSelectedTaskUsage(t *testing.T) {
 	adapter := loadOfficialProtocolAdapterForTest(t, "seedance-v2-gateway.yingce-plugin")
 	const detail = `,"usage":{"input_video_tokens":10,"output_video_tokens":30}`
@@ -69,16 +115,28 @@ func TestVideoProtocolSingleTaskTokenUsage(t *testing.T) {
 		{"top", ark, arkPath, `{"id":"T1","status":"succeeded","content":{"video_url":"https://example.org/a.mp4"},"usage":{"completion_tokens":40}}`, 600, 260},
 		{"nested", ark, arkPath, nested, 600, 260},
 		{"nested-25", ark + "-25", arkPath, nested, 600, 260},
+		{"outer-id", ark, arkPath, strings.Replace(nested, `"data":{"id":"T1",`, `"id":"T1","data":{`, 1), 600, 260},
+		{"completed", ark, arkPath, strings.Replace(nested, "succeeded", "completed", 1), 600, 260},
+		{"outer-completed", ark, arkPath, `{"id":"T1","status":"completed","video_url":"https://example.org/a.mp4","usage":{"completion_tokens":40}}`, 600, 260},
 		{"empty-envelope", ark, arkPath, strings.Replace(nested, `"data":`, `"usage":{},"data":`, 1), 600, 260},
 		{"metadata-envelope", ark, arkPath, strings.Replace(nested, `"data":`, `"usage":{"duration":4},"data":`, 1), 600, 260},
 		{"mapped-zero", ark, arkPath, strings.Replace(nested, `"data":`, `"usage":{"input_video_tokens":0,"output_video_tokens":0},"data":`, 1), 0, 0},
 		{"mapped-invalid", ark, arkPath, strings.Replace(nested, `"data":`, `"usage":{"completion_tokens":-1},"data":`, 1), 1500, 650},
 		{"other-task", ark, arkPath, strings.Replace(nested, "T1", "other", 1), 0, 0},
-		{"other-nested-task", ark, arkPath, `{"id":"T1","status":"succeeded","data":{"id":"other","video_url":"https://example.org/a.mp4","usage":{"completion_tokens":40}}}`, 1500, 650},
-		{"pending-nested-task", ark, arkPath, `{"id":"T1","status":"succeeded","data":{"id":"T1","status":"processing","video_url":"https://example.org/a.mp4","usage":{"completion_tokens":40}}}`, 1500, 650},
+		{"other-nested-task", ark, arkPath, `{"id":"T1","status":"succeeded","data":{"id":"other","video_url":"https://example.org/a.mp4","usage":{"completion_tokens":40}}}`, 0, 0},
+		{"other-alias-task", ark + "-25", arkPath, `{"id":"T1","status":"succeeded","data":{"task_id":"other","video_url":"https://example.org/a.mp4"},"usage":{"completion_tokens":40}}`, 0, 0},
+		{"pending-nested-task", ark, arkPath, `{"id":"T1","status":"succeeded","data":{"id":"T1","status":"processing","video_url":"https://example.org/a.mp4","usage":{"completion_tokens":40}}}`, 0, 0},
 		{"malformed", ark, arkPath, strings.Replace(nested, ":40", ":40.5", 1), 1500, 650},
 		{"zero-detail", ark, arkPath, strings.Replace(nested, `"completion_tokens":40`, `"input_video_tokens":0,"output_video_tokens":0`, 1), 0, 0},
 		{"duration-only-mapping", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","duration":4,"usage":{"input_video_tokens":10,"output_video_tokens":30}}`, 700, 310},
+		{"only-output", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","duration":4,"usage":{"output_video_tokens":30}}`, 1100, 470},
+		{"no-reference-output", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","url":"https://example.org/mini.mp4","duration":4,"usage":{"output_video_tokens":30}}`, 600, 270},
+		{"no-reference-total", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","url":"https://example.org/mini.mp4","duration":4,"usage":{"total_tokens":40}}`, 800, 360},
+		{"only-total", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","duration":4,"usage":{"total_tokens":40}}`, 600, 260},
+		{"total-output", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","duration":4,"usage":{"total_tokens":40,"output_video_tokens":30}}`, 700, 310},
+		{"total-zero-input", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","duration":4,"usage":{"total_tokens":40,"input_video_tokens":0}}`, 800, 360},
+		{"mixed-total", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","duration":4,"usage":{"input_tokens":10,"total_tokens":40,"output_video_tokens":30}}`, 1100, 470},
+		{"invalid-total", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","duration":4,"usage":{"output_video_tokens":41,"total_tokens":40}}`, 1500, 650},
 		{"dimensions-only-mapping", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","width":1280,"usage":{"input_video_tokens":10,"output_video_tokens":30}}`, 700, 310},
 		{"happywan", "dashscope-happywan-video", "/api/v1/tasks/T1", `{"output":{"task_id":"T1","task_status":"SUCCEEDED","video_url":"https://example.org/a.mp4"},"usage":{"input_video_tokens":10,"output_video_tokens":30,"output_video_duration":4}}`, 700, 310},
 	} {
@@ -96,6 +154,12 @@ func TestVideoProtocolSingleTaskTokenUsage(t *testing.T) {
 			s.coordinator = coordinator
 			order := videoPollOrder()
 			order.TaskID = "task"
+			if strings.HasPrefix(tc.name, "no-reference-") {
+				order.ReferenceVideoCount, order.ReferenceVideoBilled = 0, false
+				order.VideoInputFormulaTokens, order.CostVideoInputFormulaTokens = 0, 0
+				order.InputTokenPriceMicrocredits, order.CostPricing.ReferenceVideoOutputTokenPriceMicrocredits = 0, 0
+				order.AmountMicrocredits = 2200
+			}
 			seedVideoSettlement(t, db, order)
 			task := model.Task{ID: order.TaskID, UserID: order.UserID, Type: "canvas_video", BillingOrderID: order.ID, Status: model.TaskStatusRunning}
 			if err := db.Create(&task).Error; err != nil {
@@ -110,8 +174,8 @@ func TestVideoProtocolSingleTaskTokenUsage(t *testing.T) {
 			if err := db.First(&root, "id = ?", root.ID).Error; err != nil || root.PollCount != 1 {
 				t.Fatalf("polls=%d err=%v", root.PollCount, err)
 			}
-			if tc.name == "other-task" {
-				if err == nil || root.UsageAvailable {
+			if strings.HasSuffix(tc.name, "-task") {
+				if err == nil || result.Result != nil || root.UsageAvailable {
 					t.Fatalf("mismatched task accepted: usage=%v err=%v", root.UsageAvailable, err)
 				}
 				return

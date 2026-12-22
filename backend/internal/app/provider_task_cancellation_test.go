@@ -11,6 +11,68 @@ import (
 	"yingce/backend/internal/platform"
 )
 
+func TestVideoCancelQueryReceiptIsolation(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	t.Setenv("REDIS_URL", "")
+	coordinator, err := platform.NewCoordinator("sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, first  string
+		retry        bool
+		charge, cost int64
+	}{
+		{"wrong", `{"id":"other","status":"succeeded","usage":{"completion_tokens":40}}`, true, 1500, 650},
+		{"nested-wrong", `{"data":{"id":"other","status":"succeeded","usage":{"completion_tokens":40}}}`, true, 1500, 650},
+		{"outer-wrong", `{"id":"other","data":{"id":"T1","status":"succeeded","usage":{"completion_tokens":40}}}`, true, 1500, 650},
+		{"alias-wrong", `{"id":"T1","taskId":"other","status":"succeeded","usage":{"completion_tokens":40}}`, true, 1500, 650},
+		{"pending", `{"id":"T1","status":"running","usage":{"completion_tokens":40}}`, true, 1500, 650},
+		{"completed", `{"id":"T1","status":"completed","usage":{"completion_tokens":40}}`, false, 600, 260},
+		{"nested", `{"id":"T1","data":{"status":"succeeded","usage":{"completion_tokens":40}}}`, false, 600, 260},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if calls == 1 {
+					_, _ = w.Write([]byte(tc.first))
+					return
+				}
+				_, _ = w.Write([]byte(`{"id":"T1","status":"succeeded"}`))
+			}))
+			defer server.Close()
+			s, db := newMediaRecoveryTestService(t)
+			s.coordinator = coordinator
+			order := videoPollOrder()
+			order.TaskID, order.ProviderRequestID = "task", "T1"
+			seedVideoSettlement(t, db, order)
+			input := canvasGenerationInput{Mode: "video", Config: providerConfig{BaseURL: server.URL + "/api/v3", APIKey: "test", InterfaceType: "volcengine-ark-video", Model: "m"}}
+			task := model.Task{ID: order.TaskID, UserID: order.UserID, Type: "canvas_video", Status: model.TaskStatusCancelled, ProviderRequestID: order.ProviderRequestID, BillingOrderID: order.ID, ProviderCancelStatus: model.ProviderCancelStatusRequested, InputJSON: mustJSON(input)}
+			if err := db.Create(&task).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := s.reconcileProviderCancellation(t.Context(), &task); err != nil {
+				t.Fatal(err)
+			}
+			if tc.retry {
+				got, err := s.repo.BillingOrder(order.ID)
+				if err != nil || got.Status != model.BillingStatusRunning {
+					t.Fatalf("premature settlement: %+v, %v", got, err)
+				}
+				var log model.ApiCallLog
+				if err := db.First(&log, "billing_order_id = ? AND request_kind = ?", order.ID, "cancel-query").Error; err != nil || log.UsageAvailable || log.OutputTokens != 0 {
+					t.Errorf("invalid receipt available=%v tokens=%d err=%v", log.UsageAvailable, log.OutputTokens, err)
+				}
+				if err := s.reconcileProviderCancellation(t.Context(), &task); err != nil {
+					t.Fatal(err)
+				}
+			}
+			assertVideoReceiptCharge(t, s, order.ID, tc.charge, tc.cost)
+		})
+	}
+}
+
 func TestVideoCancellationCompletedBeforeCancel(t *testing.T) {
 	allowLoopbackProviderTest(t)
 	t.Setenv("REDIS_URL", "")

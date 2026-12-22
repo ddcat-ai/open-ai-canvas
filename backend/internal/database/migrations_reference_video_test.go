@@ -122,16 +122,19 @@ func TestMigrateVideoUsageSourcesPreservesExistingRows(t *testing.T) {
 		if err := migrateCancelVideoOutput(db); err != nil {
 			t.Fatal(err)
 		}
+		if err := migrateRecoveredVideoRequestID(db); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var order model.BillingOrder
-	if err := db.Select("output_tokens", "cost_video_input_tokens", "cost_video_output_tokens", "cost_video_usage_source", "cancel_video_output_ms").First(&order).Error; err != nil {
+	if err := db.Select("output_tokens", "cost_video_input_tokens", "cost_video_output_tokens", "cost_video_usage_source", "cancel_video_output_ms", "recovered_video_request_id").First(&order).Error; err != nil {
 		t.Fatal(err)
 	}
 	var log model.ApiCallLog
 	if err := db.Select("output_tokens", "video_token_kind").First(&log).Error; err != nil {
 		t.Fatal(err)
 	}
-	if order.OutputTokens != 42 || order.CostVideoInputTokens != 0 || order.CostVideoOutputTokens != 0 || order.CostVideoUsageSource != "" || order.CancelVideoOutputMs != 0 || log.OutputTokens != 47 || log.VideoTokenKind != "" {
+	if order.RecoveredVideoRequestID != "" || order.OutputTokens != 42 || order.CostVideoInputTokens != 0 || order.CostVideoOutputTokens != 0 || order.CostVideoUsageSource != "" || order.CancelVideoOutputMs != 0 || log.OutputTokens != 47 || log.VideoTokenKind != "" {
 		t.Fatal("migration changed historical usage")
 	}
 }

@@ -22,6 +22,11 @@ func parseProtocolPoll(ctx context.Context, poll protocol.PollContext, body []by
 		if err == nil && state.TaskID != "" && state.TaskID != poll.TaskID {
 			return protocol.PollResult{}, errors.New("上游回查返回了不匹配的任务 ID，请核对原任务")
 		}
+		if err == nil && (poll.Request.Capability == protocol.CapabilityVideo || (poll.Request.Capability == "" && state.Result != nil && len(state.Result.Videos) > 0)) {
+			if err := normalizeVideoResult(body, poll.TaskID, original.Metadata(), (*protocol.CreateResult)(&state)); err != nil {
+				return protocol.PollResult{}, err
+			}
+		}
 		return state, err
 	}
 	state, err := parse(original.ParsePoll)
@@ -172,7 +177,14 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 	}
 	mimeType = strings.TrimSpace(strings.Split(mimeType, ";")[0])
 	if mimeType == "application/json" || strings.HasSuffix(mimeType, "+json") {
-		state, parseErr := adapter.ParsePoll(ctx, protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: taskID}, data)
+		poll := protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: taskID}
+		var state protocol.PollResult
+		var parseErr error
+		if input.Mode == "video" {
+			state, parseErr = parseProtocolPoll(ctx, poll, data, adapter, nil)
+		} else {
+			state, parseErr = adapter.ParsePoll(ctx, poll, data)
+		}
 		if parseErr != nil {
 			return nil, fmt.Errorf("解析声明式协议结果清单失败：%w", parseErr)
 		}

@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 132
+const CurrentSchemaVersion int64 = 133
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -513,6 +513,16 @@ var schemaMigrations = []migration{
 	{version: 130, name: "video_input_pricing", checksum: "sha256:video-input-pricing-v130", apply: migrateVideoInputPricing},
 	{version: 131, name: "video_usage_sources", checksum: "sha256:video-usage-sources-v131", apply: migrateVideoUsageSources},
 	{version: 132, name: "cancel_video_output", checksum: "sha256:cancel-video-output-v132", apply: migrateCancelVideoOutput},
+	{version: 133, name: "recovered_video_request_id", checksum: "sha256:recovered-video-request-id-v133", apply: migrateRecoveredVideoRequestID},
+}
+
+func migrateRecoveredVideoRequestID(tx *gorm.DB) error {
+	m := tx.Migrator()
+	order := &model.BillingOrder{}
+	if !m.HasTable(order) || m.HasColumn(order, "RecoveredVideoRequestID") {
+		return nil
+	}
+	return m.AddColumn(order, "RecoveredVideoRequestID")
 }
 
 func migrateCancelVideoOutput(tx *gorm.DB) error {

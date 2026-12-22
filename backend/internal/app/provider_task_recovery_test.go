@@ -14,7 +14,173 @@ import (
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/repository"
 )
+
+func TestVideoRecoveryBindingRollsBackWithDelivery(t *testing.T) {
+	s, db := newMediaRecoveryTestService(t)
+	order := videoPollOrder()
+	order.Status, order.TaskID = model.BillingStatusRefunded, "task"
+	seedVideoSettlement(t, db, order)
+	task := model.Task{ID: order.TaskID, UserID: order.UserID, Type: "canvas_video", Status: model.TaskStatusFailed, BillingOrderID: order.ID, ProviderRequestID: "old"}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	selectRecoveredVideoRequest(&task, "old", "new")
+	task.Status = model.TaskStatusSucceeded
+	failed := errors.New("registration failed")
+	err := s.repo.SaveTaskCompletionWithRegistration(&task, model.TaskStatusFailed, nil, func(tx *repository.Repository) error {
+		current, err := tx.BillingOrder(order.ID)
+		if err != nil || current.RecoveredVideoRequestID != "new" {
+			t.Fatalf("missing binding inside transaction: %+v %v", current, err)
+		}
+		return failed
+	})
+	if !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	got, err := s.repo.BillingOrder(order.ID)
+	if err != nil || got.RecoveredVideoRequestID != "" || got.Status != model.BillingStatusRefunded {
+		t.Fatalf("order not rolled back: %+v %v", got, err)
+	}
+	original, err := s.repo.Task(task.ID)
+	if err != nil || original.Status != model.TaskStatusFailed || original.ProviderRequestID != "old" {
+		t.Fatalf("task not rolled back: %+v %v", original, err)
+	}
+}
+
+func TestVideoRecoveryRejectsConflictingReceiptBeforeDownload(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	var downloads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/other.mp4" {
+			downloads.Add(1)
+			w.Header().Set("Content-Type", "video/mp4")
+			_, _ = w.Write([]byte("\x00\x00\x00\x14ftypisom\x00\x00\x00\x00isom"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"id":"T1","status":"succeeded","data":{"id":"other","video_url":"http://%s/other.mp4","usage":{"completion_tokens":40}}}`, r.Host)
+	}))
+	defer server.Close()
+	for _, plugin := range []string{"volcengine-ark-seedance", "volcengine-ark-seedance-25"} {
+		adapter := loadOfficialProtocolAdapterForTest(t, plugin+".yingce-plugin")
+		input := canvasGenerationInput{Mode: "video", Config: providerConfig{BaseURL: server.URL, APIKey: "test", Model: plugin, InterfaceType: adapter.Metadata().ID}}
+		output, _, err := queryProtocolAdapterVideoTask(t.Context(), input, adapter, "T1")
+		if err == nil || !strings.Contains(err.Error(), "不匹配") || output != nil || downloads.Load() != 0 {
+			t.Fatalf("%s downloaded mismatched media: %d, %v", plugin, downloads.Load(), err)
+		}
+	}
+}
+
+func TestVideoCorrectedReceiptManualRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name, oldID  string
+		exact        bool
+		charge, cost int64
+	}{
+		{"blank", "", false, 1500, 650},
+		{"old", "old", false, 1500, 650},
+		{"new-usage", "old", true, 1100, 485},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := videoPollOrder()
+			o.Status, o.TaskID, o.ProviderRequestID = model.BillingStatusUncertain, "task", tc.oldID
+			o.RecoveredVideoRequestID = "new"
+			s, db := newMediaRecoveryTestService(t)
+			seedVideoSettlement(t, db, o)
+			log := model.ApiCallLog{ID: "log", UserID: o.UserID, TaskID: o.TaskID, BillingOrderID: o.ID, ProviderRequestID: tc.oldID, RequestKind: "create", Capability: "video", Status: model.ApiCallStatusSucceeded, ProviderStatus: "succeeded", UsageAvailable: true, InputTokens: 10, OutputTokens: 30, VideoTokenKind: model.VideoTokensDetail}
+			if err := db.Create(&log).Error; err != nil {
+				t.Fatal(err)
+			}
+			if tc.exact {
+				log.ID, log.ProviderRequestID, log.InputTokens, log.OutputTokens = "new-log", "new", 20, 45
+				if err := db.Create(&log).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := s.resolveBillingOrder(&model.User{ID: "admin"}, o.ID, "settle", "核对更正后的任务")
+			if err != nil || got.ProviderRequestID != "new" {
+				t.Fatalf("wrong receipt: %+v, %v", got, err)
+			}
+			assertVideoReceiptCharge(t, s, o.ID, tc.charge, tc.cost)
+		})
+	}
+}
+
+func TestVideoURLRecoveryReceiptIdentity(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	t.Setenv("REDIS_URL", "")
+	coordinator, err := platform.NewCoordinator("sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		_, _ = w.Write([]byte("\x00\x00\x00\x14ftypisom\x00\x00\x00\x00isom"))
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		name, orderID, requested string
+		exact                    bool
+		charge, cost             int64
+	}{
+		{"changed", "", "new", false, 1500, 650},
+		{"changed-named-order", "old", "new", false, 1500, 650},
+		{"changed-exact", "", "new", true, 1100, 485},
+		{"other-task", "", "new", false, 0, 0},
+		{"same", "", "old", false, 700, 310},
+		{"unchanged", "", "", false, 700, 310},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, db := newMediaRecoveryTestService(t)
+			s.coordinator = coordinator
+			order := videoPollOrder()
+			order.Status, order.ProviderRequestID, order.TaskID, order.ChannelID = model.BillingStatusRefunded, tc.orderID, "task", "channel"
+			order.UserID = testGroupUserID(s)
+			seedVideoSettlement(t, db, order)
+			root := model.ApiCallLog{ID: "log", UserID: order.UserID, ChannelID: order.ChannelID, TaskID: order.TaskID, BillingOrderID: order.ID, RequestKind: "create", Capability: "video", Status: model.ApiCallStatusSucceeded, ProviderStatus: "succeeded", Billable: true, UsageAvailable: true, InputTokens: 10, OutputTokens: 30, VideoTokenKind: model.VideoTokensDetail}
+			if err := db.Create(&root).Error; err != nil {
+				t.Fatal(err)
+			}
+			if tc.exact {
+				poll := root
+				poll.ID, poll.RequestKind, poll.ProviderRequestID, poll.InputTokens, poll.OutputTokens = "poll", "poll", "new", 20, 45
+				if err := db.Create(&poll).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			task := model.Task{ID: order.TaskID, UserID: order.UserID, Type: "canvas_video", Status: model.TaskStatusFailed, BillingOrderID: order.ID, ProviderRequestID: "old", InputJSON: `{"mode":"video"}`, Error: "download failed"}
+			if err := db.Create(&task).Error; err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "other-task" {
+				if err := db.Model(&order).Update("task_id", "other").Error; err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.AdminRecoverVideoByURL(t.Context(), &model.User{ID: "admin", Role: model.UserRoleAdmin}, root.ID, server.URL+"/clip.mp4", tc.requested); err == nil || !strings.Contains(err.Error(), "归属") {
+					t.Fatalf("unrelated billing order error=%v", err)
+				}
+				got, err := s.repo.BillingOrder(order.ID)
+				if err != nil || got.Status != model.BillingStatusRefunded {
+					t.Fatalf("unrelated order changed: %+v err=%v", got, err)
+				}
+				return
+			}
+			for range 2 {
+				result, err := s.AdminRecoverVideoByURL(t.Context(), &model.User{ID: "admin", Role: model.UserRoleAdmin}, root.ID, server.URL+"/clip.mp4", tc.requested)
+				if err != nil || !result.Recovered || !result.BillingSettled {
+					t.Fatalf("recovery=%+v err=%v", result, err)
+				}
+				assertVideoReceiptCharge(t, s, order.ID, tc.charge, tc.cost)
+				stored, err := s.repo.BillingOrder(order.ID)
+				if err != nil || (stored.RecoveredVideoRequestID == "new") != (tc.requested == "new") {
+					t.Fatalf("recovery binding=%+v err=%v", stored, err)
+				}
+			}
+		})
+	}
+}
 
 func TestVideoResultParserRequiresSameCompletedTask(t *testing.T) {
 	adapter := loadOfficialProtocolAdapterForTest(t, "seedance-videos-compatible.yingce-plugin")

@@ -320,6 +320,9 @@ func runSeedanceAgentPlanVideoTask(ctx context.Context, input canvasGenerationIn
 			return nil, err
 		}
 		if data, ok := created["data"].(map[string]interface{}); ok {
+			if err := checkArkTaskIDs("", created, data); err != nil {
+				return nil, err
+			}
 			created = data
 		}
 		extracted, err := firstJSONString(created, "id")
@@ -336,11 +339,15 @@ func runSeedanceAgentPlanVideoTask(ctx context.Context, input canvasGenerationIn
 		if err := getJSON(ctx, input.Config, "/contents/generations/tasks/"+id, &state); err != nil {
 			return videoPollOutcome{}, err
 		}
+		receipt, err := readVideoReceipt(state, id, true, nil)
+		if err != nil {
+			return videoPollOutcome{}, err
+		}
 		if data, ok := state["data"].(map[string]interface{}); ok {
 			state = data
 		}
-		status := strings.ToLower(strings.TrimSpace(stringField(state, "status")))
-		if status == "succeeded" {
+		status := protocol.NormalizeStatus(receipt.status)
+		if status == protocol.StatusSucceeded {
 			content, _ := state["content"].(map[string]interface{})
 			videoURL := stringField(content, "video_url")
 			if videoURL == "" {
@@ -352,9 +359,13 @@ func runSeedanceAgentPlanVideoTask(ctx context.Context, input canvasGenerationIn
 			if err != nil {
 				return videoPollOutcome{}, fmt.Errorf("视频结果下载失败：%w", err)
 			}
-			return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+			output := map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}
+			if seconds := generatedVideoOutputSeconds(receipt.usage); seconds > 0 {
+				output["usage"] = map[string]any{"output_video_duration": seconds}
+			}
+			return videoPollOutcome{Done: true, Result: output}, nil
 		}
-		if status == "failed" || status == "cancelled" || status == "expired" {
+		if status == protocol.StatusFailed || status == protocol.StatusCancelled {
 			return videoPollOutcome{}, fmt.Errorf("%s视频生成失败", providerName)
 		}
 		return videoPollOutcome{}, nil

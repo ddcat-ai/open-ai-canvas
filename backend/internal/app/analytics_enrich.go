@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"maps"
 	"strings"
 
 	"gorm.io/gorm"
@@ -106,38 +105,24 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 			log.Error = errorMessage
 		}
 	}
-	arkVideo := log.Capability == "video" && strings.Contains(log.Path, "/contents/generations/tasks")
+	arkVideo := log.Capability == "video" && (strings.Contains(log.Path, "/contents/generations/tasks") || model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(log.ProtocolProviderID)))
 	usage, _ := payload["usage"].(map[string]any)
 	// Anthropic 流式把输入与缓存用量放在 message_start.message.usage，message_delta 只补输出。
 	if message, ok := payload["message"].(map[string]any); ok && usage == nil {
 		usage, _ = message["usage"].(map[string]any)
 	}
 	if log.Capability == "video" {
-		log.CachedTokens, log.CacheWriteTokens = 0, 0
-		_, batch := payload["data"].([]any)
-		if batch && (log.RequestKind == "poll" || log.RequestKind == "cancel-query") {
-			// 批量轮询的顶层用量属于整批，只接受插件选中的任务。
-			delete(payload, "usage")
-			if result != nil {
-				payload["usage"] = result.Usage
-			}
-		} else if result != nil && (result.UsageMapped || result.Usage != nil) {
-			payload["usage"] = singleVideoTaskUsage(payload, result.Usage, log.ProviderRequestID, arkVideo)
-		}
-		if code, ok := payload["status"].(json.Number); ok && result != nil && !arkVideo {
-			// 网关的 HTTP 状态码不代表任务状态，仍须检查内层状态和插件终态。
-			if n, err := code.Int64(); err == nil && n >= 200 && n < 300 {
-				delete(payload, "status")
-			}
-		}
 		clearVideoTokenUsage(log)
-		if status, final := videoUsageFinal(payload, arkVideo); final {
-			log.InputTokens, log.OutputTokens, log.VideoTokenKind = videoTokenUsage(payload, arkVideo)
-			if status != "" && log.VideoTokenKind != "" {
-				log.ProviderStatus = status
+		receipt, err := readVideoReceipt(payload, log.ProviderRequestID, arkVideo, result)
+		if err != nil {
+			log.Status, log.Error = model.ApiCallStatusFailed, err.Error()
+		} else if receipt.final {
+			log.InputTokens, log.OutputTokens, log.VideoTokenKind = videoTokenUsage(receipt.usage, arkVideo)
+			log.UsageAvailable = log.VideoTokenKind != ""
+			if receipt.status != "" && log.UsageAvailable {
+				log.ProviderStatus = receipt.status
 			}
 		}
-		log.UsageAvailable = log.VideoTokenKind != ""
 	} else if usage != nil {
 		applyTextTokenUsage(log, usage)
 	}
@@ -229,80 +214,7 @@ func clearVideoTokenUsage(log *model.ApiCallLog) {
 	log.InputTokens, log.OutputTokens, log.CachedTokens, log.CacheWriteTokens = 0, 0, 0, 0
 }
 
-// 只补读能确认属于本次任务的用量。网关使用 task 时，外层 usage 可能是汇总值。
-func singleVideoTaskUsage(payload, mapped map[string]any, requestID string, ark bool) map[string]any {
-	if task, ok := payload["task"].(map[string]any); ok {
-		raw, _ := task["usage"].(map[string]any)
-		if len(raw) == 0 {
-			metadata, _ := task["metadata"].(map[string]any)
-			raw, _ = metadata["usage"].(map[string]any)
-		}
-		return mappedVideoUsage(mapped, raw)
-	}
-	raw, _ := payload["usage"].(map[string]any)
-	if requestID == "" {
-		return mappedVideoUsage(mapped, raw)
-	}
-	// 已映射的 Token 字段（包括零值或非法值）优先，不能用另一组用量覆盖。
-	for key := range mapped {
-		if strings.Contains(strings.ToLower(key), "tokens") {
-			return mappedVideoUsage(mapped, raw)
-		}
-	}
-	// 方舟插件也能解析 data 中的单任务结果，但默认只映射顶层 usage。
-	if data, ok := payload["data"].(map[string]any); ok && ark {
-		id, _ := firstJSONString(data, "id", "task_id", "taskId")
-		if _, final := videoUsageFinal(data, true); final && id == requestID {
-			nested, _ := data["usage"].(map[string]any)
-			return nested
-		}
-	}
-	// 只映射时长、尺寸的插件仍可返回显式的视频 Token 明细。
-	if payload["data"] == nil && raw["input_video_tokens"] != nil && raw["output_video_tokens"] != nil {
-		id, _ := firstJSONString(payload, "id", "task_id", "taskId")
-		if id == requestID {
-			return raw
-		}
-	}
-	return mappedVideoUsage(mapped, raw)
-}
-
-// 用量来源由插件选择。使用同一字段的原始 JSON 数字，避免插件解码为 float64 后丢失整数精度。
-func mappedVideoUsage(mapped, raw map[string]any) map[string]any {
-	usage := maps.Clone(mapped)
-	for key, value := range mapped {
-		n, ok := value.(float64)
-		number, present := raw[key].(json.Number)
-		if ok && present {
-			if decoded, err := number.Float64(); err == nil && decoded == n {
-				usage[key] = number
-			}
-		}
-	}
-	return usage
-}
-
-func videoUsageFinal(payload map[string]any, arkProtocol bool) (string, bool) {
-	// 普通 HTTP 回执也可能把任务状态放在 task 或 output 内。同步结果允许无状态。
-	task, _ := payload["task"].(map[string]any)
-	output, _ := payload["output"].(map[string]any)
-	var terminal string
-	for _, fields := range []map[string]any{payload, task, output} {
-		for _, key := range []string{"status", "state", "task_status"} {
-			if raw, exists := fields[key]; exists {
-				status, _ := raw.(string)
-				if protocol.NormalizeStatus(status) != protocol.StatusSucceeded || (arkProtocol && !strings.EqualFold(strings.TrimSpace(status), "succeeded")) {
-					return "", false
-				}
-				terminal = status
-			}
-		}
-	}
-	return terminal, true
-}
-
-func videoTokenUsage(payload map[string]any, arkProtocol bool) (int64, int64, string) {
-	usage, _ := payload["usage"].(map[string]any)
+func videoTokenUsage(usage map[string]any, arkProtocol bool) (int64, int64, string) {
 	// 只采信明确的视频输入字段。显式的零值与缺失值含义不同。
 	rawInput, hasInput := usage["input_video_tokens"]
 	rawOutput, hasOutput := usage["output_video_tokens"]
