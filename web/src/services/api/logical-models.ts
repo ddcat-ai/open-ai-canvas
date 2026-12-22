@@ -158,8 +158,9 @@ export type LogicalModelQuote = {
     /** 仅视频请求挂参考视频时返回的报价构成。 */
     referenceVideo?: {
         count: number;
-        /** true：参考视频按带参考视频价格另计费；false：参考视频不计费。 */
+        /** 使用参考输入定价，单价可以为零。 */
         billed: boolean;
+        inputFree?: boolean;
         generatedSeconds: number;
         referenceSeconds: number;
         /** 按秒计费时计入数量的参考视频秒数（向上取整）；Token 计费为 0。 */

@@ -103,8 +103,9 @@ const maxQuoteReferenceVideoMillis int64 = 3_600_000
 // QuoteReferenceVideo 是挂参考视频时的报价构成，供创作端写出“生成 5 秒 + 参考视频 8 秒”。
 type QuoteReferenceVideo struct {
 	Count int `json:"count"`
-	// Billed 为 true 表示参考视频按带参考视频价格计入本次费用。
+	// Billed 表示采用参考输入定价。输入单价允许为零。
 	Billed           bool    `json:"billed"`
+	InputFree        bool    `json:"inputFree,omitempty"`
 	GeneratedSeconds int64   `json:"generatedSeconds"`
 	ReferenceSeconds float64 `json:"referenceSeconds"`
 	// BilledSeconds 是按秒计费时计入数量的参考视频秒数（向上取整）；Token 计费为 0。
@@ -123,11 +124,13 @@ func quoteReferenceVideo(order *model.BillingOrder, estimate tokenBillingEstimat
 	switch order.BillingMode {
 	case "per_second":
 		if order.ReferenceVideoBilled {
+			detail.InputFree = order.VideoInputUnitPriceMicrocredits == 0
 			detail.BilledSeconds = (order.ReferenceVideoMillis + 999) / 1000
 			detail.Estimated = references.Measure == nil && !references.RecordedKnown
 		}
 		detail.GeneratedSeconds = order.Quantity - detail.BilledSeconds
 	case "token":
+		detail.InputFree = order.ReferenceVideoBilled && order.InputTokenPriceMicrocredits == 0
 		if estimate.Video != nil {
 			detail.GeneratedSeconds = estimate.Video.OutputSeconds
 			if order.ReferenceVideoBilled {

@@ -52,6 +52,18 @@ func proxyHasVideoInput(value any) bool {
 	return false
 }
 
+// duration 可能包含输入。取消回查和交付恢复只接受明确的输出秒数。
+func generatedVideoOutputSeconds(usage map[string]any) float64 {
+	raw := usage["output_video_duration"]
+	switch raw.(type) {
+	case float64, float32, json.Number, int, int64:
+		if seconds, ok := numericScalar(raw); ok && seconds > 0 && seconds < float64(math.MaxInt64)/1000 {
+			return seconds
+		}
+	}
+	return 0
+}
+
 // RecordedMillis 初始值来自请求的 durationMs，实测后改用资源库中全部参考视频的总时长。
 type referenceVideoUsage struct {
 	Count          int

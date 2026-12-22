@@ -20,6 +20,7 @@ import (
 	"yingce/backend/internal/imagebilling"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
 )
 
 func (r *Repository) ReserveBillingOrder(order *model.BillingOrder) error {
@@ -238,18 +239,33 @@ func (r *Repository) BillingUsage(orderID string) (*BillingUsage, error) {
 }
 
 func billingUsage(db *gorm.DB, orderID string) (*BillingUsage, error) {
-	var log model.ApiCallLog
-	// 异步视频的真实 usage 由非计费的轮询请求返回；订单本身已经限定了归属，
-	// 结算应读取同订单最新的成功 usage，而不是只看创建请求。
-	err := db.Where("billing_order_id = ? AND status = ? AND usage_available = ?", orderID, model.ApiCallStatusSucceeded, true).
-		Order("created_at desc").First(&log).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrBillingUsageUnavailable
-	}
+	return latestBillingUsage(db, orderID, false)
+}
+
+func latestBillingUsage(db *gorm.DB, orderID string, video bool) (*BillingUsage, error) {
+	// 人工核对、退款恢复可能不再轮询。跳过旧日志中 HTTP 成功但任务尚未成功的临时用量。
+	rows, err := db.Model(&model.ApiCallLog{}).
+		Select("capability", "provider_status", "video_token_kind", "input_tokens", "output_tokens", "cached_tokens", "cache_write_tokens").
+		Where("billing_order_id = ? AND status = ? AND usage_available = ?", orderID, model.ApiCallStatusSucceeded, true).
+		Order("created_at desc, id").Rows()
 	if err != nil {
 		return nil, err
 	}
-	return &BillingUsage{videoTokenKind: log.VideoTokenKind, InputTokens: log.InputTokens, OutputTokens: log.OutputTokens, CachedTokens: log.CachedTokens, CacheWriteTokens: log.CacheWriteTokens}, nil
+	defer rows.Close()
+	for rows.Next() {
+		var log model.ApiCallLog
+		if err := db.ScanRows(rows, &log); err != nil {
+			return nil, err
+		}
+		if (video || log.Capability == "video") && strings.TrimSpace(log.ProviderStatus) != "" && protocol.NormalizeStatus(log.ProviderStatus) != protocol.StatusSucceeded {
+			continue
+		}
+		return &BillingUsage{videoTokenKind: log.VideoTokenKind, InputTokens: log.InputTokens, OutputTokens: log.OutputTokens, CachedTokens: log.CachedTokens, CacheWriteTokens: log.CacheWriteTokens}, nil
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return nil, ErrBillingUsageUnavailable
 }
 
 const (
@@ -326,10 +342,18 @@ func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder) (tokenSettlemen
 	var raw *BillingUsage
 	var err error
 	if (sale && !outputFormulaOnly) || cost {
-		raw, err = billingUsage(db, order.ID)
+		raw, err = latestBillingUsage(db, order.ID, true)
 		if err != nil && !errors.Is(err, ErrBillingUsageUnavailable) {
 			return tokenSettlement{}, err
 		}
+	}
+	// 拆价前的渠道订单把含参考输入的单价保存在输出价中。新回执即使拆成两项，
+	// 也要按下单时的口径合并，保留明确的零值，不能把文本输入或缓存加进来。
+	if order.ReferenceVideoBilled && order.BillingMode == "token" && order.VideoInputFormulaTokens == 0 && raw != nil && raw.videoTokenKind == model.VideoTokensDetail {
+		if raw.InputTokens < 0 || raw.OutputTokens < 0 || raw.InputTokens > math.MaxInt64-raw.OutputTokens {
+			return tokenSettlement{}, kernel.ErrTokenBillingOverflow
+		}
+		raw = &BillingUsage{OutputTokens: raw.InputTokens + raw.OutputTokens, videoTokenKind: model.VideoTokensDetail}
 	}
 	var result tokenSettlement
 	if sale && outputFormulaOnly {
@@ -466,6 +490,56 @@ func (r *Repository) SettleBillingOrderWithAudioDuration(id string, providerRequ
 	return r.settleBillingOrder(id, providerRequestID, &durationMs)
 }
 
+func videoDurationPricing(order model.BillingOrder) (charge, cost bool) {
+	if order.Capability != "video" || order.TaskID == "" {
+		return false, false
+	}
+	// 拆价前的按秒订单已按同一单价保存输入和输出合计，单独回写输出秒数会抹掉参考成本。
+	if order.BillingMode == "per_second" && order.ReferenceVideoBilled && order.VideoInputSeconds == 0 {
+		return false, false
+	}
+	charge = order.BillingMode == "per_second" && order.VideoInputSeconds > 0
+	cost = order.CostPricing.Configured && order.CostBillingMode == "per_second" && (order.ReferenceVideoCount > 0 || order.CostVideoInputSeconds > 0)
+	return charge, cost
+}
+
+// 先保存回查凭据，再尝试扣款。余额不足或进程重启后，人工结算仍能读取确认的秒数。
+func (r *Repository) RecordCancelledVideoOutput(task model.Task, ms int64) error {
+	if task.ID == "" || task.UserID == "" || task.ProviderRequestID == "" || task.BillingOrderID == "" || ms <= 0 {
+		return ErrBillingStateConflict
+	}
+	order, err := r.BillingOrder(task.BillingOrderID)
+	if err != nil {
+		return err
+	}
+	charge, cost := videoDurationPricing(*order)
+	if (!charge && !cost) || order.Status == model.BillingStatusSettled {
+		return nil
+	}
+	owner := order.UserID
+	if order.TeamID != "" {
+		owner = model.TeamContentKey(order.TeamID)
+	}
+	if owner != task.UserID || order.TaskID != task.ID {
+		return ErrBillingStateConflict
+	}
+	current := r.db.Model(&model.Task{}).Select("id").
+		Where("id = ? AND user_id = ? AND billing_order_id = ? AND provider_request_id = ?", task.ID, task.UserID, task.BillingOrderID, task.ProviderRequestID).
+		Where("status = ? AND provider_cancel_status = ?", model.TaskStatusCancelled, model.ProviderCancelStatusRequested)
+	result := r.db.Model(&model.BillingOrder{}).
+		Where("id = ? AND task_id IN (?) AND capability = ?", task.BillingOrderID, current, "video").
+		Where("(provider_request_id = '' OR provider_request_id IS NULL OR provider_request_id = ?)", task.ProviderRequestID).
+		Where("status IN ? AND (cancel_video_output_ms = 0 OR cancel_video_output_ms = ?)", []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning, model.BillingStatusUncertain}, ms).
+		Update("cancel_video_output_ms", ms)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrBillingStateConflict
+	}
+	return nil
+}
+
 // 按秒拆价的订单用实际时长结算售价和成本。其他售价保持原规则，只更新按秒成本。
 func videoSettlementDuration(tx *gorm.DB, order model.BillingOrder, measuredMs *int64) (chargeMs *int64, costSeconds int64, err error) {
 	if measuredMs != nil {
@@ -477,15 +551,7 @@ func videoSettlementDuration(tx *gorm.DB, order model.BillingOrder, measuredMs *
 		}
 		return nil, 1 + (*measuredMs-1)/1000, nil
 	}
-	if order.Capability != "video" || order.TaskID == "" {
-		return nil, 0, nil
-	}
-	// 拆价前的按秒订单已按同一单价保存输入和输出合计，单独回写输出秒数会抹掉参考成本。
-	if order.BillingMode == "per_second" && order.ReferenceVideoBilled && order.VideoInputSeconds == 0 {
-		return nil, 0, nil
-	}
-	chargeByDuration := order.BillingMode == "per_second" && order.VideoInputSeconds > 0
-	costByDuration := order.CostPricing.Configured && order.CostBillingMode == "per_second" && (order.ReferenceVideoCount > 0 || order.CostVideoInputSeconds > 0)
+	chargeByDuration, costByDuration := videoDurationPricing(order)
 	if !chargeByDuration && !costByDuration {
 		return nil, 0, nil
 	}
@@ -503,10 +569,18 @@ func videoSettlementDuration(tx *gorm.DB, order model.BillingOrder, measuredMs *
 			Seconds float64 `json:"output_video_duration"`
 		} `json:"usage"`
 	}
-	if task.Status != model.TaskStatusSucceeded || json.Unmarshal([]byte(task.ResultJSON), &result) != nil || result.Usage.Seconds <= 0 || result.Usage.Seconds >= float64(math.MaxInt64)/1000 {
+	var ms int64
+	switch task.Status {
+	case model.TaskStatusCancelled:
+		ms = order.CancelVideoOutputMs
+	case model.TaskStatusSucceeded:
+		if json.Unmarshal([]byte(task.ResultJSON), &result) == nil && result.Usage.Seconds > 0 && result.Usage.Seconds < float64(math.MaxInt64)/1000 {
+			ms = int64(math.Ceil(result.Usage.Seconds * 1000))
+		}
+	}
+	if ms <= 0 {
 		return nil, 0, nil
 	}
-	ms := int64(math.Ceil(result.Usage.Seconds * 1000))
 	if chargeByDuration {
 		return &ms, 0, nil
 	}

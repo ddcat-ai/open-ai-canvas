@@ -17,6 +17,12 @@ import (
 )
 
 func TestKlingDetachedPollingKeepsCreationReceipt(t *testing.T) {
+	for _, withUsage := range []bool{false, true} {
+		t.Run(map[bool]string{false: "no-usage", true: "selected-usage"}[withUsage], func(t *testing.T) { testKlingDetachedReceipt(t, withUsage) })
+	}
+}
+
+func testKlingDetachedReceipt(t *testing.T, withUsage bool) {
 	allowLoopbackProviderTest(t)
 	t.Setenv("REDIS_URL", "")
 	service, db := newMediaRecoveryTestService(t)
@@ -41,7 +47,11 @@ func TestKlingDetachedPollingKeepsCreationReceipt(t *testing.T) {
 				_, _ = w.Write([]byte(`{"code":0,"request_id":"trace-poll-a","data":[{"id":"other","status":"failed"},{"id":"upstream-generation","status":"processing"}],"usage":{"total_tokens":123}}`))
 				return
 			}
-			_, _ = w.Write([]byte(`{"code":0,"request_id":"trace-poll-b","data":[{"id":"other","status":"processing"},{"id":"upstream-generation","status":"succeeded","outputs":[{"type":"video","url":"https://cdn.example.org/video.mp4"}]}]}`))
+			usage := ""
+			if withUsage {
+				usage = `"usage":{"input_video_tokens":10,"output_video_tokens":30},`
+			}
+			_, _ = w.Write([]byte(`{"code":0,"request_id":"trace-poll-b","usage":{"total_tokens":999},"data":[{"id":"other","status":"succeeded","usage":{"total_tokens":888}},{"id":"upstream-generation","status":"succeeded",` + usage + `"outputs":[{"type":"video","url":"https://cdn.example.org/video.mp4"}]}]}`))
 		default:
 			t.Errorf("unexpected %s %s", req.Method, req.URL)
 			http.NotFound(w, req)
@@ -55,11 +65,11 @@ func TestKlingDetachedPollingKeepsCreationReceipt(t *testing.T) {
 	}
 	start := time.Now()
 	task := model.Task{ID: newID(), UserID: "local-user", Type: "canvas_video", StartedAt: &start, Status: model.TaskStatusRunning, InputJSON: string(encoded), BillingOrderID: newID()}
-	order := model.BillingOrder{ID: task.BillingOrderID, UserID: task.UserID, TaskID: task.ID, IdempotencyKey: newID(), Status: model.BillingStatusRunning}
-	for _, item := range []any{&task, &order} {
-		if err := db.Create(item).Error; err != nil {
-			t.Fatal(err)
-		}
+	order := videoPollOrder()
+	order.ID, order.UserID, order.TaskID = task.BillingOrderID, task.UserID, task.ID
+	seedVideoSettlement(t, db, order)
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatal(err)
 	}
 	for range 2 {
 		stored, err := service.repo.Task(task.ID)
@@ -92,11 +102,30 @@ func TestKlingDetachedPollingKeepsCreationReceipt(t *testing.T) {
 	if err := db.First(&root, "task_id = ? AND request_kind = 'create'", task.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if root.UsageAvailable || root.OutputTokens != 0 || root.VideoTokenKind != "" {
+	if withUsage {
+		if !root.UsageAvailable || root.InputTokens != 10 || root.OutputTokens != 30 || root.VideoTokenKind != model.VideoTokensDetail {
+			t.Fatalf("wrong selected usage: %s %d/%d", root.VideoTokenKind, root.InputTokens, root.OutputTokens)
+		}
+	} else if root.UsageAvailable || root.OutputTokens != 0 || root.VideoTokenKind != "" {
 		t.Fatalf("processing usage leaked into final log: %s %d", root.VideoTokenKind, root.OutputTokens)
 	}
 	if root.ProviderRequestID != id || root.PollCount != 2 || root.ProviderStatus != "succeeded" || !strings.Contains(root.ResponseBody, "trace-create") || strings.Contains(root.ResponseBody, "trace-poll") {
 		t.Fatalf("root=%+v", root)
+	}
+	if err := service.SettleBilling(order.ID, id); err != nil {
+		t.Fatal(err)
+	}
+	settled, err := service.repo.BillingOrder(order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	charge, cost := int64(1500), int64(650)
+	if withUsage {
+		charge, cost = 700, 310
+	}
+	expense, err := billingCreditCost(*settled)
+	if err != nil || expense == nil || *expense != cost || settled.ActualAmountMicrocredits != charge {
+		t.Fatalf("settled charge=%d cost tokens=%d/%d want=%d/%d err=%v", settled.ActualAmountMicrocredits, settled.CostVideoInputTokens, settled.CostVideoOutputTokens, charge, cost, err)
 	}
 }
 

@@ -6,7 +6,135 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/platform"
 )
+
+func TestVideoCancellationCompletedBeforeCancel(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	t.Setenv("REDIS_URL", "")
+	for _, tc := range []struct {
+		name, usage  string
+		charge, cost int64
+	}{
+		{"shorter", `{"output_video_duration":3.6,"duration":13.6}`, 900, 540},
+		{"longer", `{"output_video_duration":6.2}`, 1170, 720},
+		{"retry", `{"output_video_duration":6.2}`, 1170, 720},
+		{"fixed-sale", `{"output_video_duration":3.6}`, 90, 540},
+		{"fixed-both", `{"output_video_duration":3.6}`, 90, 60},
+		{"unbilled-reference", `{"output_video_duration":3.6}`, 450, 540},
+		{"missing", `{"duration":13.6}`, 990, 600},
+		{"invalid", `{"output_video_duration":"4"}`, 990, 600},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" || r.URL.Path != "/api/v3/contents/generations/tasks/upstream" {
+					t.Errorf("unexpected %s %s", r.Method, r.URL)
+					http.NotFound(w, r)
+					return
+				}
+				_, _ = w.Write([]byte(`{"data":{"id":"upstream","status":"succeeded","usage":` + tc.usage + `}}`))
+			}))
+			defer server.Close()
+			s, db := newMediaRecoveryTestService(t)
+			coordinator, err := platform.NewCoordinator("sqlite")
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.coordinator = coordinator
+			order := model.BillingOrder{ID: "order", UserID: "user", TaskID: "task", ProviderRequestID: "upstream", Status: model.BillingStatusRunning, Capability: "video", BillingMode: "per_second", MultiplierBasisPoints: 10000, Quantity: 15, AmountMicrocredits: 990, VideoInputSeconds: 10, VideoInputUnitPriceMicrocredits: 54, UnitPriceMicrocredits: 90, ReferenceVideoCount: 1, ReferenceVideoBilled: true}
+			order.CostPricing = model.CreditCostPricing{Configured: true, ReferenceVideoUnitPriceMicrocredits: 30, UnitPriceMicrocredits: 60}
+			order.CostBillingMode, order.CostQuantity, order.CostVideoInputSeconds = "per_second", 5, 10
+			switch tc.name {
+			case "fixed-sale", "fixed-both":
+				order.BillingMode, order.Quantity, order.AmountMicrocredits = "fixed_request", 1, 90
+				order.ReferenceVideoBilled, order.VideoInputSeconds = false, 0
+				if tc.name == "fixed-both" {
+					order.CostBillingMode, order.CostQuantity, order.CostVideoInputSeconds = "fixed_request", 1, 0
+				}
+			case "unbilled-reference":
+				order.Quantity, order.AmountMicrocredits = 5, 450
+				order.ReferenceVideoBilled, order.VideoInputSeconds = false, 0
+			}
+			seedVideoSettlement(t, db, order)
+			input := canvasGenerationInput{Mode: "video", Config: providerConfig{BaseURL: server.URL + "/api/v3", APIKey: "test", InterfaceType: "volcengine-ark-video", Model: "m"}}
+			task := model.Task{ID: "task", UserID: "user", Type: "canvas_video", Status: model.TaskStatusCancelled, ProviderRequestID: "upstream", BillingOrderID: order.ID, ProviderCancelStatus: model.ProviderCancelStatusRequested, InputJSON: mustJSON(input)}
+			if err := db.Create(&task).Error; err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "retry" {
+				setAvailable := func(amount int64) {
+					t.Helper()
+					if err := db.Model(&model.CreditAccount{}).Where("user_id = ?", order.UserID).Update("available_microcredits", amount).Error; err != nil {
+						t.Fatal(err)
+					}
+				}
+				setAvailable(0)
+				if err := s.reconcileProviderCancellation(t.Context(), &task); err == nil {
+					t.Fatal("expected insufficient balance")
+				}
+				uncertain, err := s.repo.BillingOrder(order.ID)
+				if err != nil || uncertain.Status != model.BillingStatusUncertain || uncertain.CancelVideoOutputMs != 6200 {
+					t.Fatalf("lost duration on failed charge: %+v err=%v", uncertain, err)
+				}
+				setAvailable(1000)
+				if _, err := s.resolveBillingOrder(&model.User{ID: "admin"}, order.ID, "settle", "确认上游完成"); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := s.reconcileProviderCancellation(t.Context(), &task); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.SettleBilling(order.ID, task.ProviderRequestID); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.repo.BillingOrder(order.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "fixed-both" && got.CancelVideoOutputMs != 0 {
+				t.Fatal("fixed-price order recorded an unused duration")
+			}
+			cost, err := billingCreditCost(*got)
+			if err != nil || cost == nil || *cost != tc.cost || got.ActualAmountMicrocredits != tc.charge {
+				t.Fatalf("charge=%d cost seconds=%d want=%d/%d err=%v", got.ActualAmountMicrocredits, got.CostQuantity, tc.charge, tc.cost, err)
+			}
+		})
+	}
+}
+
+func TestVideoCancellationDurationRequiresSameReceipt(t *testing.T) {
+	order := model.BillingOrder{ID: "order", UserID: "user", TaskID: "task", ProviderRequestID: "upstream", Status: model.BillingStatusRunning,
+		Capability: "video", BillingMode: "per_second", VideoInputSeconds: 10, ReferenceVideoBilled: true}
+	s, db := videoSettlementFixture(t, order)
+	task := model.Task{ID: order.TaskID, UserID: order.UserID, BillingOrderID: order.ID, ProviderRequestID: order.ProviderRequestID, Status: model.TaskStatusCancelled, ProviderCancelStatus: model.ProviderCancelStatusRequested}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, mutate := range []func(*model.Task){
+		func(t *model.Task) { t.ProviderRequestID = "other" },
+		func(t *model.Task) { t.UserID = "another-user" },
+		func(t *model.Task) { t.ID = "other-task" },
+	} {
+		stale := task
+		mutate(&stale)
+		if err := s.repo.RecordCancelledVideoOutput(stale, 9999); err == nil {
+			t.Fatal("accepted mismatched receipt")
+		}
+	}
+	for range 2 {
+		if err := s.repo.RecordCancelledVideoOutput(task, 3600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.repo.RecordCancelledVideoOutput(task, 9999); err == nil {
+		t.Fatal("overwrote confirmed duration")
+	}
+	got, err := s.repo.BillingOrder(order.ID)
+	if err != nil || got.CancelVideoOutputMs != 3600 {
+		t.Fatalf("duration=%+v err=%v", got, err)
+	}
+}
 
 func TestGeminiProviderCancellationAndConfirmation(t *testing.T) {
 	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
@@ -33,12 +161,12 @@ func TestGeminiProviderCancellationAndConfirmation(t *testing.T) {
 	if err := cancelProviderTask(context.Background(), config, "operations/video-1"); err != nil {
 		t.Fatal(err)
 	}
-	outcome, _, err := queryProviderCancellation(context.Background(), config, "operations/video-1")
+	result, err := queryProviderCancellation(context.Background(), config, "operations/video-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if requests != 1 || outcome != providerCancellationConfirmed {
-		t.Fatalf("unexpected Gemini cancellation result: requests=%d outcome=%s", requests, outcome)
+	if requests != 1 || result.outcome != providerCancellationConfirmed {
+		t.Fatalf("unexpected Gemini cancellation result: requests=%d outcome=%s", requests, result.outcome)
 	}
 }
 

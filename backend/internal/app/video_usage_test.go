@@ -5,7 +5,37 @@ import (
 	"testing"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
 )
+
+func TestVideoFinalUsageFromProtocol(t *testing.T) {
+	const batch = `{"data":[{"id":"other"}],"usage":{"total_tokens":999}}`
+	for _, tc := range []struct {
+		name, payload string
+		tokens        any
+		want          int64
+	}{
+		{"mapped", `{"billing":{"total_tokens":42}}`, 42.0, 42},
+		{"pending", `{"output":{"task_status":"processing"}}`, 42.0, 0},
+		{"unmatched", batch, nil, 0},
+		{"fraction", batch, 0.5, 0},
+		{"unsafe", batch, float64(1 << 53), 0},
+		{"negative", batch, -1.0, 0},
+		{"raw-precision", `{"usage":{"total_tokens":9007199254740993}}`, float64(1 << 53), 9007199254740993},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var result *protocol.Result
+			if tc.tokens != nil {
+				result = &protocol.Result{Usage: map[string]any{"total_tokens": tc.tokens}}
+			}
+			log := model.ApiCallLog{Capability: "video", RequestKind: "poll", Status: model.ApiCallStatusSucceeded}
+			(&Service{}).enrichProviderCallLog(&log, []byte(tc.payload), result)
+			if log.OutputTokens != tc.want || log.UsageAvailable != (tc.want > 0) {
+				t.Fatalf("available=%v output=%d want=%d", log.UsageAvailable, log.OutputTokens, tc.want)
+			}
+		})
+	}
+}
 
 func TestArkVideoUsageRequiresValidFinalCompletionTokens(t *testing.T) {
 	for _, path := range []string{"/api/v3/contents/generations/tasks/video-1", "/api/plan/v3/contents/generations/tasks/video-1"} {

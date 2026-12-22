@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -140,13 +139,7 @@ func recoverProtocolMedia(ctx context.Context, config providerConfig, mode strin
 	// 重启后没有原始回执。只保存结算需要的数值，duration 可能包含参考视频时长。
 	if mode == "video" {
 		checkpoint.ProcessingOutputSeconds = videoProcessingOutputSeconds(usage)
-		raw := usage["output_video_duration"]
-		switch raw.(type) {
-		case float64, float32, json.Number, int, int64:
-			if seconds, ok := numericScalar(raw); ok && seconds > 0 && seconds < float64(math.MaxInt64)/1000 {
-				checkpoint.OutputVideoDuration = seconds
-			}
-		}
+		checkpoint.OutputVideoDuration = generatedVideoOutputSeconds(usage)
 	}
 	for _, reference := range references {
 		if len(reference.URL) > 16_384 {

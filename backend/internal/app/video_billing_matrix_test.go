@@ -222,6 +222,9 @@ func TestReferenceVideoChannelBillingMatrix(t *testing.T) {
 				probes(wantProbes)
 				assertVideoQuoteHasNoFinancialWrites(t, db)
 				billed := tc.enabled && tc.ref && mode != "fixed_request"
+				if tc.ref && mode != "fixed_request" && (quote.ReferenceVideo == nil || quote.ReferenceVideo.InputFree != (billed && tc.free)) {
+					t.Fatalf("unexpected free input flag: %+v, billed=%v free=%v", quote.ReferenceVideo, billed, tc.free)
+				}
 				reserve, charge, expense := int64(90), int64(90), int64(60)
 				usage := `{"output_video_tokens":20000}`
 				switch mode {

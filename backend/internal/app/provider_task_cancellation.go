@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -22,6 +23,16 @@ const (
 )
 
 type providerCancellationOutcome string
+
+type providerCancellationResult struct {
+	outcome  providerCancellationOutcome
+	status   string
+	outputMs int64
+}
+
+func completedCancellation(status string, usage map[string]any) providerCancellationResult {
+	return providerCancellationResult{outcome: providerCancellationSucceeded, status: status, outputMs: int64(math.Ceil(generatedVideoOutputSeconds(usage) * 1000))}
+}
 
 type geminiOperation map[string]any
 
@@ -107,7 +118,7 @@ func (s *Service) reconcileProviderCancellation(ctx context.Context, task *model
 	queryTask := *task
 	queryTask.InputJSON = mustJSON(input)
 	queryCtx := withProviderRequestKind(withProviderAnalytics(ctx, s, queryTask), "cancel-query")
-	outcome, providerStatus, err := s.queryProviderCancellation(queryCtx, input, task.ProviderRequestID)
+	result, err := s.queryProviderCancellation(queryCtx, input, task.ProviderRequestID)
 	if err != nil {
 		if task.ProviderCancelAttempts >= providerCancellationMaxAttempts-1 {
 			return s.markProviderCancellationUncertain(task, "连续查询上游取消状态失败，费用待核对："+safeProviderLogError(err))
@@ -116,7 +127,8 @@ func (s *Service) reconcileProviderCancellation(ctx context.Context, task *model
 		return s.repo.UpdateTaskProviderCancellation(task.ID, model.ProviderCancelStatusRequested, model.ProviderCancelStatusRequested, safeProviderLogError(err), &next, nil)
 	}
 
-	switch outcome {
+	providerStatus := result.status
+	switch result.outcome {
 	case providerCancellationConfirmed:
 		if err := billing.RefundBilling(task.BillingOrderID, "上游已确认取消"); err != nil {
 			return s.deferProviderCancellation(task, "上游已取消，但积分退回失败："+err.Error())
@@ -127,6 +139,11 @@ func (s *Service) reconcileProviderCancellation(ctx context.Context, task *model
 		}
 		_ = s.log(task.UserID, task.ID, "info", "上游已确认取消，积分已退回", providerStatus)
 	case providerCancellationSucceeded:
+		if task.BillingOrderID != "" && result.outputMs > 0 {
+			if err := s.repo.RecordCancelledVideoOutput(*task, result.outputMs); err != nil {
+				return s.deferProviderCancellation(task, "上游已完成，保存输出时长失败："+err.Error())
+			}
+		}
 		errorText := "取消请求发出前上游已完成，费用已结算"
 		var billingErr error
 		if err := billing.SettleBilling(task.BillingOrderID, task.ProviderRequestID); err != nil {
@@ -236,29 +253,33 @@ func (s *Service) cancelProviderTask(ctx context.Context, input canvasGeneration
 	return err
 }
 
-func (s *Service) queryProviderCancellation(ctx context.Context, input canvasGenerationInput, providerRequestID string) (providerCancellationOutcome, string, error) {
+func (s *Service) queryProviderCancellation(ctx context.Context, input canvasGenerationInput, providerRequestID string) (providerCancellationResult, error) {
 	if !input.Config.pinned && supportsProviderCancellation(input.Config.InterfaceType) {
 		return queryProviderCancellation(ctx, input.Config, providerRequestID)
 	}
 	ctx, adapter, ok := declarativeCancellationAdapter(ctx, input.Config)
 	if !ok {
-		return "", "", errors.New("当前上游协议不支持取消状态查询")
+		return providerCancellationResult{}, errors.New("当前上游协议不支持取消状态查询")
 	}
-	// 只读状态，不下载结果：取消确认前上游已完成的视频按“已完成”结算，不再入库。
+	// 只读状态和计费用量，不下载结果：取消确认前上游已完成的视频按“已完成”结算，不再入库。
 	state, err := pollProtocolTask(ctx, input.Config, adapter, protocolRequestFromInput(input), providerRequestID)
 	if err != nil {
-		return "", "", err
+		return providerCancellationResult{}, err
 	}
 	status := string(state.Status)
 	switch state.Status {
 	case protocol.StatusCancelled:
-		return providerCancellationConfirmed, status, nil
+		return providerCancellationResult{outcome: providerCancellationConfirmed, status: status}, nil
 	case protocol.StatusSucceeded:
-		return providerCancellationSucceeded, status, nil
+		var usage map[string]any
+		if state.Result != nil {
+			usage = state.Result.Usage
+		}
+		return completedCancellation(status, usage), nil
 	case protocol.StatusFailed:
-		return providerCancellationFailed, firstNonEmpty(state.Message, status), nil
+		return providerCancellationResult{outcome: providerCancellationFailed, status: firstNonEmpty(state.Message, status)}, nil
 	default:
-		return providerCancellationPending, firstNonEmpty(state.Stage, status), nil
+		return providerCancellationResult{outcome: providerCancellationPending, status: firstNonEmpty(state.Stage, status)}, nil
 	}
 }
 
@@ -292,50 +313,59 @@ func deleteProviderTask(ctx context.Context, config providerConfig, path string)
 	return nil
 }
 
-func queryProviderCancellation(ctx context.Context, config providerConfig, providerRequestID string) (providerCancellationOutcome, string, error) {
+func queryProviderCancellation(ctx context.Context, config providerConfig, providerRequestID string) (providerCancellationResult, error) {
 	switch {
 	case config.InterfaceType == string(model.ChannelInterfaceGeminiVeo):
 		// Gemini 用 operation.error 表示取消终态，此处必须保留该字段再判断，
 		// 不能让通用 JSON 解包提前把它转换成请求失败。
 		var operation geminiOperation
 		if err := getGeminiJSON(ctx, config, "/"+strings.TrimLeft(providerRequestID, "/"), &operation); err != nil {
-			return "", "", err
+			return providerCancellationResult{}, err
 		}
 		if done, _ := operation["done"].(bool); !done {
-			return providerCancellationPending, "running", nil
+			return providerCancellationResult{outcome: providerCancellationPending, status: "running"}, nil
 		}
 		if errorValue, ok := operation["error"].(map[string]any); ok {
 			code := strings.TrimSpace(fmt.Sprint(errorValue["code"]))
 			message := strings.ToLower(stringField(errorValue, "message"))
 			if code == "1" || code == "1.0" || strings.Contains(message, "cancel") {
-				return providerCancellationConfirmed, "cancelled", nil
+				return providerCancellationResult{outcome: providerCancellationConfirmed, status: "cancelled"}, nil
 			}
-			return providerCancellationFailed, firstNonEmpty(message, "failed"), nil
+			return providerCancellationResult{outcome: providerCancellationFailed, status: firstNonEmpty(message, "failed")}, nil
 		}
-		return providerCancellationSucceeded, "succeeded", nil
+		usage, _ := operation["usage"].(map[string]any)
+		return completedCancellation("succeeded", usage), nil
 	case model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(config.InterfaceType)):
 		var state map[string]any
 		if err := getJSON(ctx, config, "/contents/generations/tasks/"+url.PathEscape(providerRequestID), &state); err != nil {
-			return "", "", err
+			return providerCancellationResult{}, err
 		}
+		outerUsage, _ := state["usage"].(map[string]any)
 		if data, ok := state["data"].(map[string]any); ok {
 			state = data
+		}
+		if id := stringField(state, "id"); id != "" && id != providerRequestID {
+			return providerCancellationResult{}, errors.New("上游回查返回了不匹配的任务 ID")
 		}
 		status := strings.ToLower(strings.TrimSpace(stringField(state, "status")))
 		switch status {
 		case "cancelled", "canceled":
-			return providerCancellationConfirmed, status, nil
+			return providerCancellationResult{outcome: providerCancellationConfirmed, status: status}, nil
 		case "succeeded", "completed":
-			return providerCancellationSucceeded, status, nil
+			usage, _ := state["usage"].(map[string]any)
+			if usage == nil {
+				usage = outerUsage
+			}
+			return completedCancellation(status, usage), nil
 		case "failed", "expired":
-			return providerCancellationFailed, status, nil
+			return providerCancellationResult{outcome: providerCancellationFailed, status: status}, nil
 		case "queued", "running", "processing", "pending":
-			return providerCancellationPending, status, nil
+			return providerCancellationResult{outcome: providerCancellationPending, status: status}, nil
 		default:
-			return providerCancellationPending, firstNonEmpty(status, "unknown"), nil
+			return providerCancellationResult{outcome: providerCancellationPending, status: firstNonEmpty(status, "unknown")}, nil
 		}
 	default:
-		return "", "", errors.New("当前上游协议不支持取消状态查询")
+		return providerCancellationResult{}, errors.New("当前上游协议不支持取消状态查询")
 	}
 }
 

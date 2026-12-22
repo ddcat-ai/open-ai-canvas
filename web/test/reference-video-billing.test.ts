@@ -19,6 +19,14 @@ const tier = (prices: { reference?: number } = {}) => ({
 });
 
 describe("reference video billing labels", () => {
+    test("输入免费时保留时长和估算提示", () => {
+        for (const estimated of [true, false]) {
+            const label = referenceVideoQuoteBreakdown({ count: 1, billed: true, inputFree: true, generatedSeconds: 5, referenceSeconds: 8, billedSeconds: 8, estimated });
+            expect(label).toContain("参考视频输入免费");
+            expect(label).not.toContain("另计费");
+            expect(label.includes("预估")).toBe(estimated);
+        }
+    });
     test("describes the quote composition", () => {
         expect(referenceVideoQuoteBreakdown({ count: 1, billed: true, generatedSeconds: 5, referenceSeconds: 7.2, billedSeconds: 8, estimated: false })).toBe("生成 5 秒 + 参考视频 8 秒（参考视频另计费）");
         expect(referenceVideoQuoteBreakdown({ count: 1, billed: false, generatedSeconds: 5, referenceSeconds: 8, billedSeconds: 0, estimated: false })).toBe("生成 5 秒 + 参考视频 8 秒（参考视频不计费）");

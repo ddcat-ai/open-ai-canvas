@@ -7286,7 +7286,10 @@ components:
         count: { type: integer, minimum: 1 }
         billed:
           type: boolean
-          description: true 表示模型开启参考视频计费，本次按带参考视频价格计入参考视频；false 表示参考视频不计费
+          description: true 表示本次使用参考视频输入价，输入价可以为零。false 表示不计参考输入
+        inputFree:
+          type: boolean
+          description: 已开启参考输入计费且本次输入单价为零时返回 true
         generatedSeconds: { type: integer, format: int64, minimum: 0 }
         referenceSeconds:
           type: number

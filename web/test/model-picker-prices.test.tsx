@@ -87,6 +87,40 @@ test("video Token badges use compact units while retaining exact rates and full 
     }
 });
 
+test("视频规格显示独立输入单价，输出免费时也不会隐藏收费项", () => {
+    for (const mode of ["per_second", "token"] as const) {
+        const config = fixture();
+        const cost = config.channels[0].modelCosts![0];
+        cost.referenceVideoBilling = true;
+        cost.capabilityConfig = defaultModelCapabilityConfig();
+        cost.capabilityConfig.video!.references.maxVideos = 2;
+        for (const t of cost.logicalPriceTiers!) {
+            t.billingMode = mode;
+            t.unitPriceMicrocredits = 0;
+            t.referenceVideoUnitPriceMicrocredits = 2_000_000;
+            t.referenceVideoOutputTokenPriceMicrocredits = 10_000_000;
+        }
+        const label = () => renderToStaticMarkup(<ModelLabel config={config} model={config.model} capability="video" theme={canvasThemes.light} creationVariant showConfiguredModelName={false} showPrice showDescription />).replace(/<[^>]*>/g, "");
+        expect(label()).toContain(mode === "per_second" ? "参考输入 2 积分/秒" : "参考输入 10 /M Token");
+        expect(label()).toContain("输出 0");
+        for (const tier of cost.logicalPriceTiers!) {
+            tier.referenceVideoUnitPriceMicrocredits = 0;
+            tier.referenceVideoOutputTokenPriceMicrocredits = 0;
+        }
+        expect(label()).toContain("参考输入 免费");
+        for (const tier of cost.logicalPriceTiers!) {
+            delete tier.referenceVideoUnitPriceMicrocredits;
+            delete tier.referenceVideoOutputTokenPriceMicrocredits;
+        }
+        expect(label()).toContain("参考输入待报价");
+        cost.capabilityConfig.video!.references.maxVideos = 0;
+        expect(label()).not.toContain("参考输入");
+        cost.capabilityConfig.video!.references.maxVideos = 2;
+        cost.referenceVideoBilling = false;
+        expect(label()).not.toContain("参考输入");
+    }
+});
+
 test("model rows omit reference video billing labels for paid and free references", () => {
     for (const billed of [true, false]) {
         const config = fixture();

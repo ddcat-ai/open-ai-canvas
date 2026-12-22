@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 	"yingce/backend/internal/model"
@@ -35,6 +36,78 @@ func seedVideoSettlement(t *testing.T, db *gorm.DB, order model.BillingOrder) {
 	}
 	if err := db.Create(&order).Error; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVideoTokenLegacyCombinedPrice(t *testing.T) {
+	order := model.BillingOrder{ID: "old", UserID: "user", TaskID: "task", Capability: "video", BillingMode: "token",
+		ReferenceVideoCount: 1, ReferenceVideoBilled: true, VideoFormulaTokens: 400000, OutputTokenPriceMicrocredits: 10000000,
+		AmountMicrocredits: 4400000, Quantity: 440000, MultiplierBasisPoints: 10000}
+	order.CostBillingMode, order.CostVideoFormulaTokens = "token", 400000
+	order.CostPricing = model.CreditCostPricing{Configured: true, OutputTokenPriceMicrocredits: 6000000, ReferenceVideoOutputTokenPriceMicrocredits: 6000000}
+	task := model.Task{ID: "task", UserID: "user", Type: "canvas_video"}
+	for _, tc := range []struct {
+		name, usage string
+		total       int64
+	}{
+		{"detail", `{"input_video_tokens":200000,"output_video_tokens":100000,"total_tokens":300000}`, 300000},
+		{"partial", `{"input_video_tokens":200000,"total_tokens":300000}`, 300000},
+		{"only-input", `{"input_video_tokens":200000,"output_video_tokens":0}`, 200000},
+		{"zero", `{"input_video_tokens":0,"output_video_tokens":0}`, 0},
+		{"total", `{"total_tokens":300000}`, 300000},
+		{"formula", "", 400000},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkVideoSettlementPaths(t, order, task, tc.usage, 10*tc.total, 6*tc.total) })
+	}
+}
+
+func TestVideoManualUsageRequiresFinalReceipt(t *testing.T) {
+	for _, status := range []string{"queued", "PROCESSING", "running", "task_status_processing", "cancelled", "failed", "succeeded", "done", ""} {
+		t.Run(status, func(t *testing.T) {
+			s, order, root := videoUsagePollFixture(t)
+			root.ProviderStatus, root.UsageAvailable, root.OutputTokens = status, true, 12
+			if err := s.repo.Save(&root); err != nil {
+				t.Fatal(err)
+			}
+			// 旧日志没有分项类型。旧订单的上游合计由原来的输出价结算。
+			order.VideoInputFormulaTokens, order.CostVideoInputFormulaTokens, order.InputTokenPriceMicrocredits = 0, 0, 0
+			order.Status = model.BillingStatusUncertain
+			if err := s.repo.Save(&order); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.resolveBillingOrder(&model.User{ID: "admin"}, order.ID, "settle", "核对成功回执")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := int64(100)
+			if status == "succeeded" || status == "done" || status == "" {
+				want = 12
+			}
+			if got.ActualAmountMicrocredits != want*20 || got.CostVideoOutputTokens != want {
+				t.Fatalf("charge=%d cost tokens=%d want tokens=%d", got.ActualAmountMicrocredits, got.CostVideoOutputTokens, want)
+			}
+		})
+	}
+}
+
+func TestVideoFinalUsageSkipsNewerProcessingReceipt(t *testing.T) {
+	s, order, root := videoUsagePollFixture(t)
+	root.UsageAvailable, root.OutputTokens, root.ProviderStatus = true, 30, "succeeded"
+	root.VideoTokenKind, root.InputTokens = model.VideoTokensDetail, 10
+	if err := s.repo.Save(&root); err != nil {
+		t.Fatal(err)
+	}
+	root.ID, root.ProviderStatus, root.OutputTokens = "later", "processing", 999
+	root.CreatedAt = root.CreatedAt.Add(time.Second)
+	if err := s.repo.Save(&root); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SettleBilling(order.ID, "upstream"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.repo.BillingOrder(order.ID)
+	if err != nil || got.ActualAmountMicrocredits != 700 || got.CostVideoInputTokens != 10 || got.CostVideoOutputTokens != 30 {
+		t.Fatalf("settled from wrong receipt: %+v err=%v", got, err)
 	}
 }
 
@@ -191,13 +264,18 @@ func TestVideoProcessingRecoveredSeconds(t *testing.T) {
 	}
 }
 
-func videoUsagePollFixture(t *testing.T) (*Service, model.BillingOrder, model.ApiCallLog) {
-	t.Helper()
+func videoPollOrder() model.BillingOrder {
 	order := model.BillingOrder{ID: "order", UserID: "user", Status: model.BillingStatusRunning, Capability: "video", BillingMode: "token",
 		VideoFormulaTokens: 100, VideoInputFormulaTokens: 50, ReferenceVideoBilled: true, ReferenceVideoCount: 1, MultiplierBasisPoints: 10_000,
 		AmountMicrocredits: 1650, InputTokenPriceMicrocredits: 10_000_000, OutputTokenPriceMicrocredits: 20_000_000}
 	order.CostBillingMode, order.CostVideoFormulaTokens, order.CostVideoInputFormulaTokens = "token", 100, 50
 	order.CostPricing = model.CreditCostPricing{Configured: true, ReferenceVideoOutputTokenPriceMicrocredits: 4_000_000, OutputTokenPriceMicrocredits: 9_000_000}
+	return order
+}
+
+func videoUsagePollFixture(t *testing.T) (*Service, model.BillingOrder, model.ApiCallLog) {
+	t.Helper()
+	order := videoPollOrder()
 	s, db := videoSettlementFixture(t, order)
 	root := model.ApiCallLog{ID: "log", TaskID: "task", RequestKind: "create", BillingOrderID: order.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
 	if err := db.Create(&root).Error; err != nil {

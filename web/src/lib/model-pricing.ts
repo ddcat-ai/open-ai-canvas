@@ -73,7 +73,7 @@ export function priceTiersForCurrentSelection(tiers: ModelPriceTier[], capabilit
     return matched;
 }
 
-export function priceTierSummaryLabel(tiers: ModelPriceTier[], capability?: ModelCapability, compactTokenUnit = false) {
+export function priceTierSummaryLabel(tiers: ModelPriceTier[], capability?: ModelCapability, compactTokenUnit = false, referenceVideoBilling = false) {
     if (tiers.some((tier) => tier.billingMode === "image_usage")) return "按图片输入张数及实际输出像素计费";
     const unitPrices = (billingMode: ModelPriceTier["billingMode"]) =>
         tiers
@@ -89,11 +89,24 @@ export function priceTierSummaryLabel(tiers: ModelPriceTier[], capability?: Mode
         .map((value) => value / 1_000_000)
         .filter((value) => Number.isFinite(value) && value >= 0);
     const timeBased = tokenTiers.some((tier) => tier.tokenPriceRules?.length);
+    const videoPrice = (mode: "per_second" | "token", output: string, unit: string) => {
+        if (capability !== "video" || !referenceVideoBilling) return output;
+        const rates = tiers.filter((tier) => tier.billingMode === mode).map((tier) => (mode === "per_second" ? tier.referenceVideoUnitPriceMicrocredits : tier.referenceVideoOutputTokenPriceMicrocredits));
+        if (!rates.every((rate): rate is number => rate !== undefined && Number.isSafeInteger(rate) && rate >= 0)) return `输出 ${output} · 参考输入待报价`;
+        const input = rates.every((rate) => rate === 0)
+            ? "免费"
+            : formatPriceRange(
+                  rates.map((rate) => rate / 1_000_000),
+                  unit,
+              );
+        return `输出 ${output} · 参考输入 ${input}`;
+    };
+    const tokenUnit = compactTokenUnit ? "/M Token" : capability === "video" ? "积分/百万视频 Token" : "积分/百万 Token";
     return (
         [
             fixedRequestValues.length ? formatPriceRange(fixedRequestValues, "积分") : "",
-            perSecondValues.length ? formatPriceRange(perSecondValues, "积分/秒") : "",
-            tokenValues.length ? `${capability === "video" ? "" : "输出 "}${formatPriceRange(tokenValues, compactTokenUnit ? "/M Token" : capability === "video" ? "积分/百万视频 Token" : "积分/百万 Token")}${timeBased ? " · 分时" : ""}` : "",
+            perSecondValues.length ? videoPrice("per_second", formatPriceRange(perSecondValues, "积分/秒"), "积分/秒") : "",
+            tokenValues.length ? `${capability === "video" ? "" : "输出 "}${videoPrice("token", formatPriceRange(tokenValues, tokenUnit), tokenUnit)}${timeBased ? " · 分时" : ""}` : "",
         ]
             .filter(Boolean)
             .join(" · ") || "未配置"
@@ -216,7 +229,8 @@ export function referenceVideoQuoteBreakdown(reference: LogicalModelQuote["refer
     if (!reference || reference.count <= 0) return "";
     const seconds = reference.billedSeconds > 0 ? reference.billedSeconds : reference.referenceSeconds;
     const referenceText = seconds > 0 ? `参考视频 ${formatSeconds(seconds)} 秒` : `参考视频 ${reference.count} 个`;
-    const status = reference.billed ? (reference.estimated ? `参考视频另计费，总时长按 ${formatSeconds(seconds)} 秒预估` : "参考视频另计费") : "参考视频不计费";
+    const price = !reference.billed ? "参考视频不计费" : reference.inputFree ? "参考视频输入免费" : "参考视频另计费";
+    const status = reference.estimated ? `${price}，总时长按 ${formatSeconds(seconds)} 秒预估` : price;
     return `生成 ${formatSeconds(reference.generatedSeconds)} 秒 + ${referenceText}（${status}）`;
 }
 

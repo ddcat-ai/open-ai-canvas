@@ -5,6 +5,10 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 取消回查的输出时长（Schema 132）
+
+`billing_orders.cancel_video_output_ms` 保存任务已在本地取消、上游回查确认已完成时的输出毫秒数。仅参考视频按秒售价或按秒成本使用该值。回查结果在扣费前写入，补扣失败后人工核对可复用同一时长。字段仅供内部核算，默认 0，迁移不回填历史订单。
+
 ## 视频用量来源与供货成本（Schema 131）
 
 `api_call_logs.video_token_kind` 保存视频用量类型。明细为 `detail`，合计为 `total`，仅输出为 `output`。历史日志默认空字符串。

@@ -260,7 +260,7 @@ export function systemChannelModelChannels(channels: PublicChannelCatalog[]): Mo
                     cacheWriteTokenPriceMicrocredits: tier.cacheWriteTokenPriceMicrocredits || 0,
                     ...(tier.tokenPriceRules?.length ? { tokenPriceRules: tier.tokenPriceRules } : {}),
                     referenceVideoUnitPriceMicrocredits: tier.referenceVideoUnitPriceMicrocredits,
-                    referenceVideoOutputTokenPriceMicrocredits: tier.referenceVideoOutputTokenPriceMicrocredits || 0,
+                    referenceVideoOutputTokenPriceMicrocredits: tier.referenceVideoOutputTokenPriceMicrocredits,
                 }));
 
                 return {

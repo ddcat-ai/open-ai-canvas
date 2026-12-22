@@ -40,6 +40,10 @@ func (s *Service) estimateCallCost(log *model.ApiCallLog) {
 }
 
 func (s *Service) EnrichAPICallLog(log *model.ApiCallLog, responseBody []byte) {
+	s.enrichProviderCallLog(log, responseBody, nil)
+}
+
+func (s *Service) enrichProviderCallLog(log *model.ApiCallLog, responseBody []byte, result *protocol.Result) {
 	if log == nil {
 		return
 	}
@@ -48,7 +52,7 @@ func (s *Service) EnrichAPICallLog(log *model.ApiCallLog, responseBody []byte) {
 	}
 	payloads := providerResponsePayloads(responseBody)
 	for _, payload := range payloads {
-		s.enrichAPICallLogPayload(log, payload)
+		s.enrichAPICallLogPayload(log, payload, result)
 	}
 	s.enrichAPICallLogFailureSummary(log, responseBody)
 }
@@ -72,7 +76,7 @@ func (s *Service) enrichAPICallLogFailureSummary(log *model.ApiCallLog, response
 	log.Error = truncateRunes(userMessage+"；上游："+detail, 2_000)
 }
 
-func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[string]any) {
+func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[string]any, result *protocol.Result) {
 	nestedTaskID := ""
 	if data, ok := payload["data"].(map[string]any); ok {
 		if log.Capability == "video" && strings.Contains(log.Path, "/v1/video/generations") {
@@ -109,6 +113,15 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 	}
 	if log.Capability == "video" {
 		log.CachedTokens, log.CacheWriteTokens = 0, 0
+		// 批量轮询的顶层 usage 属于整批，只使用协议按任务 ID 选中的结果。
+		// 普通回执优先保留原始 JSON 整数精度，也支持协议将 billing 等字段映射为 usage。
+		if _, batch := payload["data"].([]any); batch && (log.RequestKind == "poll" || log.RequestKind == "cancel-query") {
+			delete(payload, "usage")
+			usage = nil
+		}
+		if result != nil && usage == nil {
+			payload["usage"] = result.Usage
+		}
 		log.InputTokens, log.OutputTokens, log.VideoTokenKind = videoTokenUsage(payload, arkVideo)
 		log.UsageAvailable = log.VideoTokenKind != ""
 	} else if usage != nil {
@@ -290,6 +303,10 @@ func videoTokenUsage(payload map[string]any, arkProtocol bool) (int64, int64, st
 }
 
 func videoTokenCount(value any) (int64, bool) {
+	// 声明式插件通过 json.Unmarshal 解析，自浮点数恢复用量只接受精确整数范围。
+	if n, ok := value.(float64); ok {
+		return int64(n), n >= 0 && n < 1<<53 && n == float64(int64(n))
+	}
 	number, ok := value.(json.Number)
 	if !ok {
 		return 0, false

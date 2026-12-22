@@ -112,6 +112,8 @@ type BillingOrder struct {
 	VideoInputSeconds               int64 `json:"videoInputSeconds" gorm:"not null;default:0"`
 	VideoInputUnitPriceMicrocredits int64 `json:"videoInputUnitPriceMicrocredits" gorm:"not null;default:0"`
 	VideoInputFormulaTokens         int64 `json:"videoInputFormulaTokens" gorm:"not null;default:0"`
+	// 本地已取消且上游成功时没有交付结果，核对和补扣复用这次确认的输出时长。
+	CancelVideoOutputMs int64 `json:"-" gorm:"not null;default:0"`
 	// ReferenceVideo* 记录参考视频数量、总毫秒数及是否启用输入计费。
 	ReferenceVideoCount  int           `json:"referenceVideoCount" gorm:"not null;default:0"`
 	ReferenceVideoMillis int64         `json:"referenceVideoMillis" gorm:"not null;default:0"`
