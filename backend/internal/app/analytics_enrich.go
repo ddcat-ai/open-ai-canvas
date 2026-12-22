@@ -78,6 +78,7 @@ func (s *Service) enrichAPICallLogFailureSummary(log *model.ApiCallLog, response
 
 func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[string]any, result *protocol.Result) {
 	// 合并外层字段会掩盖不同层的任务 ID 和状态冲突，视频必须先按原始结构解析。
+	useEnvelopeStatus := true
 	if log.Capability == "video" {
 		clearVideoTokenUsage(log)
 		format := videoFormatFor(log.ProtocolProviderID, log.Path)
@@ -85,6 +86,10 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 			format.gemini = true
 		}
 		receipt, err := readVideoReceipt(payload, log.ProviderRequestID, format, result)
+		if format.jimeng {
+			useEnvelopeStatus = false
+			log.ProviderStatus = firstNonEmpty(receipt.status, log.ProviderStatus)
+		}
 		if err != nil {
 			log.Status, log.Error = model.ApiCallStatusFailed, err.Error()
 		} else if receipt.billable(log.RequestKind, result) {
@@ -153,7 +158,9 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 		extracted, _ := firstJSONString(payload, keys...)
 		log.ProviderRequestID = firstNonEmpty(nestedTaskID, extracted)
 	}
-	log.ProviderStatus = strings.ToLower(firstNonEmpty(stringField(payload, "status"), log.ProviderStatus))
+	if useEnvelopeStatus {
+		log.ProviderStatus = strings.ToLower(firstNonEmpty(stringField(payload, "status"), log.ProviderStatus))
+	}
 	if providerStatus := protocol.NormalizeStatus(log.ProviderStatus); providerStatus == protocol.StatusFailed || providerStatus == protocol.StatusCancelled {
 		log.Status = model.ApiCallStatusFailed
 		errorCode, errorMessage := providerFailureDetails(payload)

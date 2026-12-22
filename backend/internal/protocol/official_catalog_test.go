@@ -1013,6 +1013,20 @@ func TestOfficialArkAgentPlanPluginsUsePlanPaths(t *testing.T) {
 	}
 }
 
+func TestManifestNestedVideoURIOnlyAppliesToSelectedVideo(t *testing.T) {
+	item := map[string]any{"video": map[string]any{"uri": "https://example.org/video.mp4"}}
+	for _, kind := range []string{"image", "audio", "file"} {
+		if got := mediaReferencesFromManifestValue([]any{item}, kind, false); len(got) != 0 {
+			t.Fatalf("unexpected %s reference: %+v", kind, got)
+		}
+	}
+	item["url"] = "https://example.org/selected.mp4"
+	got := mediaReferencesFromManifestValue([]any{item}, "video", true)
+	if len(got) != 1 || got[0].URL != item["url"] || !got[0].Ephemeral {
+		t.Fatalf("selected video changed: %+v", got)
+	}
+}
+
 func TestOfficialGeminiImageMapsQualityToImageSize(t *testing.T) {
 	adapter := officialPackageAdapter(t, "google-gemini-image.yingce-plugin", "gemini-image")
 	tests := []struct {

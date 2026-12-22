@@ -132,6 +132,25 @@ const (
 	VideoTokensOutput = "output"
 )
 
+// VideoTokenPriority 按可直接计价的程度排序。合计需要按公式分摊，只有输出时只估算输入。
+func VideoTokenPriority(kind string) int {
+	switch kind {
+	case VideoTokensDetail:
+		return 3
+	case VideoTokensOutput:
+		return 2
+	case VideoTokensTotal:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// VideoNonGenerationKinds 不提供生成用量。取消后的终态查询 cancel-query 仍可参与结算。
+func VideoNonGenerationKinds() []string {
+	return []string{"cancel", "upload", "download", "receipt"}
+}
+
 type ApiCallLog struct {
 	APICallProtocol
 	ID                     string        `json:"id" gorm:"primaryKey;size:36"`

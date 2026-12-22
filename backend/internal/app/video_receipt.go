@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 
 	"yingce/backend/internal/model"
@@ -20,12 +21,10 @@ type videoReceipt struct {
 
 // 旧接口仅凭 HTTP 成功无法确认任务完成。插件选出的结果还会由宿主核对解析后的任务状态。
 func (r videoReceipt) billable(kind string, result *protocol.Result) bool {
-	if !r.final {
+	if !r.final || slices.Contains(model.VideoNonGenerationKinds(), kind) {
 		return false
 	}
 	switch kind {
-	case "download", "upload", "cancel":
-		return false
 	case "cancel-query":
 		return protocol.NormalizeStatus(r.status) == protocol.StatusSucceeded
 	case "poll", "create":
@@ -36,6 +35,7 @@ func (r videoReceipt) billable(kind string, result *protocol.Result) bool {
 
 type videoReceiptFormat struct {
 	ark, mediaList, gemini bool
+	jimeng                 bool
 	outputTask, taskList   bool
 }
 
@@ -45,6 +45,7 @@ func videoFormatFor(providerID, path string) videoReceiptFormat {
 		ark:       model.IsVolcengineArkVideoProtocol(provider) || strings.Contains(path, "/contents/generations/tasks"),
 		mediaList: provider == model.ChannelInterfaceNewAPIChannel2 || strings.Contains(path, "/v1/video/generations/"),
 		gemini:    provider == model.ChannelInterfaceGeminiVeo,
+		jimeng:    provider == model.ChannelInterfaceVolcengineJiMengVideo,
 		taskList:  providerID == "kling-v4-official",
 	}
 	switch providerID {
@@ -71,18 +72,14 @@ func videoReceiptLayers(payload map[string]any, requestID string, format videoRe
 	output, _ := payload["output"].(map[string]any)
 	// 百炼的 output.task_id 标识任务，外层 id 和 data.id 可分别标识网关请求和素材。
 	layers := []videoReceiptLayer{{payload, !format.gemini && !wrapper && !format.outputTask}, {task, true}, {data, !format.outputTask}, {output, format.ark}}
-	layers = appendVideoMediaLayers(layers, task, 2)
-	layers = appendVideoMediaLayers(layers, output, 1)
+	layers = appendVideoMediaLayers(layers, payload, 3, true)
+	layers = appendVideoMediaLayers(layers, task, 2, false)
+	layers = appendVideoMediaLayers(layers, data, 2, false)
+	layers = appendVideoMediaLayers(layers, output, 2, false)
 	if format.gemini {
 		response, _ := payload["response"].(map[string]any)
 		layers = append(layers, videoReceiptLayer{fields: response})
-	}
-	layers = appendVideoMediaLayers(layers, data, 2)
-	for _, key := range []string{"result", "video", "content", "metadata"} {
-		if child, ok := payload[key].(map[string]any); ok {
-			layers = append(layers, videoReceiptLayer{fields: child})
-			layers = appendVideoMediaLayers(layers, child, 1)
-		}
+		layers = appendVideoMediaLayers(layers, response, 3, false)
 	}
 	// 空数组不改变单任务语义。只有声明按任务筛选列表的协议能忽略其他任务项。
 	selectedOnly := format.taskList && items != nil
@@ -102,7 +99,7 @@ func videoReceiptLayers(payload map[string]any, requestID string, format videoRe
 				continue
 			}
 			layers = append(layers, videoReceiptLayer{media, format.taskList || (!format.outputTask && (media["status"] != nil || media["usage"] != nil))})
-			layers = appendVideoMediaLayers(layers, media, 1)
+			layers = appendVideoMediaLayers(layers, media, 2, false)
 		}
 	}
 	if err := checkVideoTaskIDs(requestID, format, layers); err != nil {
@@ -111,24 +108,33 @@ func videoReceiptLayers(payload map[string]any, requestID string, format videoRe
 	return layers, selectedOnly, nil
 }
 
-// 旧接口会从 data 解包后再向下两层选取媒体，插件还会取 metadata.url。
-// 只检查这些能提供结果的字段，素材自身的 id 不作为任务标识。
-func appendVideoMediaLayers(layers []videoReceiptLayer, parent map[string]any, depth int) []videoReceiptLayer {
+// 只遍历交付媒体的容器，不进入参考素材、输入参数或其他任务。素材 id 不代表任务 id。
+func appendVideoMediaLayers(layers []videoReceiptLayer, parent map[string]any, depth int, root bool) []videoReceiptLayer {
 	if depth == 0 || parent == nil {
 		return layers
 	}
-	for _, key := range []string{"result", "video", "content", "metadata", "data", "output"} {
-		if nested, ok := parent[key].(map[string]any); ok {
-			layers = append(layers, videoReceiptLayer{fields: nested})
-			layers = appendVideoMediaLayers(layers, nested, depth-1)
-		}
+	add := func(child map[string]any) {
+		layers = append(layers, videoReceiptLayer{fields: child})
+		layers = appendVideoMediaLayers(layers, child, depth-1, false)
 	}
-	// Seedance 网关和批量任务可用 outputs 交付媒体。单项 id 标识素材，task_id 仍标识任务。
-	outputs, _ := parent["outputs"].([]any)
-	for _, item := range outputs {
-		if output, ok := item.(map[string]any); ok {
-			layers = append(layers, videoReceiptLayer{fields: output})
-			layers = appendVideoMediaLayers(layers, output, depth-1)
+	for _, key := range []string{"result", "results", "video", "videos", "video_urls", "content", "metadata",
+		"file", "files", "job", "outputs", "generateVideoResponse", "generatedSamples", "generatedVideos",
+		"generate_video_response", "generated_samples", "generated_videos", "data", "output"} {
+		// 顶层 data 要按任务筛选，output 对象有单独的任务 ID 语义。
+		if root && key == "data" {
+			continue
+		}
+		switch value := parent[key].(type) {
+		case map[string]any:
+			if !root || key != "output" {
+				add(value)
+			}
+		case []any:
+			for _, item := range value {
+				if child, ok := item.(map[string]any); ok {
+					add(child)
+				}
+			}
 		}
 	}
 	return layers
@@ -153,10 +159,20 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 		}
 		receipt.status = "succeeded"
 	}
-	for _, layer := range layers {
+	if format.jimeng {
+		if _, _, failed := providerBusinessFailure(payload); failed {
+			return videoReceipt{status: "failed"}, nil
+		}
+	}
+	for i, layer := range layers {
 		for _, key := range []string{"status", "state", "task_status"} {
 			value, exists := layer.fields[key]
 			if !exists {
+				continue
+			}
+			// 即梦顶层 status=10000 是接口成功码，data.status 才是任务状态。
+			if format.jimeng && i == 0 && key == "status" && normalizedProviderErrorCode(value) == "10000" &&
+				volcengineVisualSuccessEnvelope(normalizedProviderErrorCode(payload["code"]), payload) {
 				continue
 			}
 			// 部分网关把 HTTP 状态码和任务状态一起返回。
@@ -165,6 +181,9 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 			}
 			status, _ := value.(string)
 			status = strings.ToLower(strings.TrimSpace(status))
+			if format.jimeng && status == "not_found" {
+				status = "failed"
+			}
 			if status == "" || (receipt.status != "" && protocol.NormalizeStatus(receipt.status) != protocol.NormalizeStatus(status)) {
 				return videoReceipt{}, errors.New("上游视频回执的任务状态不一致")
 			}
@@ -194,7 +213,7 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 		raw, _ = task["usage"].(map[string]any)
 		metadata, _ := task["metadata"].(map[string]any)
 		nested, _ := metadata["usage"].(map[string]any)
-		raw = supplementVideoUsage(raw, nested)
+		raw = supplementVideoUsage(raw, nested, format.ark)
 	} else {
 		// 仅在同一任务的回执内补齐。不能用另一层的合计覆盖已明确给出的分项。
 		sources := []map[string]any{data, output}
@@ -204,13 +223,13 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 		}
 		for _, source := range sources {
 			nested, _ := source["usage"].(map[string]any)
-			raw = supplementVideoUsage(raw, nested)
+			raw = supplementVideoUsage(raw, nested, format.ark)
 		}
 	}
 	receipt.usage = raw
 	if result != nil && (result.UsageMapped || result.Usage != nil) {
 		// 交付流程补入输出秒数后，日志仍需使用原始回执中精确的 Token。
-		receipt.usage = supplementVideoUsage(mappedVideoUsage(result.Usage, raw), raw)
+		receipt.usage = supplementVideoUsage(mappedVideoUsage(result.Usage, raw), raw, format.ark)
 	}
 	return receipt, nil
 }
@@ -248,37 +267,49 @@ func checkVideoTaskIDs(expected string, format videoReceiptFormat, layers []vide
 
 // 同一任务的完整视频分项优先于合计或文本用量。整组选择，不跨层拼凑输入和输出，
 // 不覆盖已有的显式零值或格式错误的分项。输出时长独立选择。
-func supplementVideoUsage(primary, secondary map[string]any) map[string]any {
+func supplementVideoUsage(primary, secondary map[string]any, ark bool) map[string]any {
 	if len(primary) == 0 {
 		return secondary
 	}
 	if len(secondary) == 0 {
 		return primary
 	}
-	_, hasInput := primary["input_video_tokens"]
-	_, hasOutput := primary["output_video_tokens"]
-	_, nestedInput := secondary["input_video_tokens"]
-	_, nestedOutput := secondary["output_video_tokens"]
-	preferDetail := !hasInput && !hasOutput && nestedInput && nestedOutput
-	source := secondary
-	if !preferDetail {
-		for key := range primary {
-			if strings.Contains(strings.ToLower(key), "tokens") {
-				source = primary
-				break
-			}
-		}
+	source := primary
+	_, _, kind := videoTokenUsage(primary, ark)
+	input, output, nested := videoTokenUsage(secondary, ark)
+	if model.VideoTokenPriority(nested) > model.VideoTokenPriority(kind) && canSupplementVideoTokens(primary, nested, input, output, ark) {
+		source = secondary
 	}
-	// 两个来源只各取一组字段，避免与另一层的合计或文本 Token 混算。
-	duration, ok := primary["output_video_duration"]
-	if !ok {
-		duration, ok = secondary["output_video_duration"]
+	duration := generatedVideoOutputSeconds(primary)
+	if duration == 0 {
+		duration = generatedVideoOutputSeconds(secondary)
 	}
-	if ok {
+	if duration > 0 {
 		source = maps.Clone(source)
 		source["output_video_duration"] = duration
 	}
 	return source
+}
+
+func canSupplementVideoTokens(usage map[string]any, nested string, input, output int64, ark bool) bool {
+	// 缺一项时只允许整组明细替代，不能将另一层的总量或单项当成缺失的部分。
+	for _, key := range []string{"input_video_tokens", "output_video_tokens", "total_tokens", "completion_tokens", "output_tokens"} {
+		value, present := usage[key]
+		if !present || (ark && key == "output_tokens") {
+			continue
+		}
+		n, valid := videoTokenCount(value)
+		if !valid {
+			return false
+		}
+		if (key == "input_video_tokens" || key == "output_video_tokens") && nested != model.VideoTokensDetail {
+			return false
+		}
+		if n == 0 && ((key == "input_video_tokens" && input != 0) || (key == "output_video_tokens" && output != 0)) {
+			return false
+		}
+	}
+	return true
 }
 
 // 用量来源由插件选择。使用同一字段的原始 JSON 数字，避免插件解码为 float64 后丢失整数精度。
@@ -355,7 +386,7 @@ func recordVideoManifestUsage(ctx context.Context, taskID string, meta protocol.
 		if protocol.NormalizeStatus(root.ProviderStatus) != protocol.StatusSucceeded {
 			return false
 		}
-		if root.UsageAvailable && (root.VideoTokenKind == model.VideoTokensDetail || kind != model.VideoTokensDetail) {
+		if root.UsageAvailable && model.VideoTokenPriority(kind) <= model.VideoTokenPriority(root.VideoTokenKind) {
 			return false
 		}
 		root.UsageAvailable, root.VideoTokenKind = true, kind

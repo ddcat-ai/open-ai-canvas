@@ -452,6 +452,10 @@ func TestVideoSettlementIgnoresNonGenerationReceipts(t *testing.T) {
 	if err := db.Create(&provisional).Error; err != nil {
 		t.Fatal(err)
 	}
+	provisional.ID, provisional.RequestKind, provisional.ProviderStatus = "admission", "receipt", "succeeded"
+	if err := db.Create(&provisional).Error; err != nil {
+		t.Fatal(err)
+	}
 	// 取消请求单独留日志，最终查询会合并到创建记录，创建时间早于取消请求。
 	for _, kind := range []string{"upload", "cancel", "poll", "download"} {
 		log := model.ApiCallLog{UserID: o.UserID, TaskID: o.TaskID, BillingOrderID: o.ID, RequestKind: kind,
@@ -464,6 +468,10 @@ func TestVideoSettlementIgnoresNonGenerationReceipts(t *testing.T) {
 		if err := s.LogAPICall(log); err != nil {
 			t.Fatal(err)
 		}
+	}
+	usage, err := s.repo.BillingUsage(o.ID)
+	if err != nil || usage.InputTokens != 10 || usage.OutputTokens != 30 {
+		t.Fatalf("non-generation receipt counted: usage=%+v err=%v", usage, err)
 	}
 	if err := s.SettleBilling(o.ID, o.ProviderRequestID); err != nil {
 		t.Fatal(err)

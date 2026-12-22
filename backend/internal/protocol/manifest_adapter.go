@@ -575,6 +575,10 @@ func mediaReferencesFromManifestValue(value any, kind string, ephemeral bool) []
 			if reference.DataURL == "" {
 				reference.DataURL = firstString(typed, "data_url", "b64_json")
 			}
+			// Veo 的 generatedSamples 项会再包一层 video。只读取插件已选中的视频项。
+			if kind == "video" && reference.URL == "" && reference.DataURL == "" {
+				reference.URL = firstString(object(typed["video"]), "uri")
+			}
 			// OpenAI / Ark 等渠道常直接返回裸 b64_json；声明式结果下载要求 data URL。
 			reference.DataURL = normalizeManifestInlineDataURL(reference.DataURL, reference.Kind, firstString(typed, "output_format", "mime_type", "mimeType"))
 			if reference.URL != "" || reference.DataURL != "" {

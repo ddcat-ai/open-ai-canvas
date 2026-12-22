@@ -1,0 +1,238 @@
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
+)
+
+func TestVideoJimengEnvelope(t *testing.T) {
+	adapter := imageParameterTestAdapter(t, "volcengine-jimeng-video", "volcengine-jimeng-video")
+	body := []byte(`{"code":10000,"data":{"task_id":"jimeng-1"},"message":"Success","status":10000}`)
+	state, err := adapter.ParseCreate(t.Context(), body)
+	if err != nil || state.Status != protocol.StatusPending || state.TaskID != "jimeng-1" {
+		t.Fatalf("create=%+v err=%v", state, err)
+	}
+	if err := normalizeVideoResult(body, state.TaskID, adapter.Metadata(), &state); err != nil {
+		t.Error(err)
+	}
+	poll := protocol.PollContext{TaskID: state.TaskID, Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}
+	s := &Service{}
+	for _, tc := range []struct {
+		name, raw string
+		want      protocol.Status
+	}{
+		{"queued", `{"code":10000,"data":{"status":"in_queue"},"message":"Success","status":10000}`, protocol.StatusPending},
+		{"done", `{"code":10000,"data":{"status":"done","video_url":"https://cdn.example/jimeng.mp4"},"message":"Success","status":10000}`, protocol.StatusSucceeded},
+		{"rejected", `{"code":50413,"data":{"status":"done"},"message":"Post Text Risk Not Pass","status":50413}`, protocol.StatusFailed},
+		{"expired", `{"code":10000,"data":{"status":"not_found"},"message":"Success","status":10000}`, protocol.StatusFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v, err := parseProtocolPoll(t.Context(), poll, []byte(tc.raw), adapter, nil)
+			if err != nil || v.Status != tc.want {
+				t.Fatalf("poll=%+v err=%v", v, err)
+			}
+			log := model.ApiCallLog{Capability: "video", RequestKind: "poll", ProviderRequestID: state.TaskID, Status: model.ApiCallStatusSucceeded}
+			log.ProtocolProviderID = adapter.Metadata().ID
+			s.EnrichAPICallLog(&log, []byte(tc.raw))
+			if protocol.NormalizeStatus(log.ProviderStatus) != tc.want {
+				t.Errorf("provider status=%s want=%s", log.ProviderStatus, tc.want)
+			}
+			if tc.want != protocol.StatusFailed && log.Status != model.ApiCallStatusSucceeded {
+				t.Errorf("log=%+v", log)
+			}
+		})
+	}
+	for _, tc := range []struct{ provider, raw string }{
+		{"other", string(body)},
+		{"volcengine-jimeng-video", `{"code":10000,"status":10000,"message":"Success","data":{"status":10000}}`},
+		{"volcengine-jimeng-video", `{"code":10000,"status":500,"message":"Success","data":{"status":"done"}}`},
+	} {
+		payload, _ := decodeProviderResponsePayload([]byte(tc.raw))
+		if r, e := readVideoReceipt(payload, "jimeng-1", videoFormatFor(tc.provider, ""), nil); e == nil && r.final {
+			t.Errorf("accepted invalid %s receipt %s", tc.provider, tc.raw)
+		}
+	}
+}
+
+func TestVideoDeliveredMediaIdentity(t *testing.T) {
+	for _, tc := range []struct{ pkg, id, raw string }{
+		{"dashscope-wan-video", "dashscope-wan-video", `{"output":{"task_id":"T1","task_status":"SUCCEEDED","results":[{"task_id":"T2","url":"https://unit.invalid/x.mp4"}]}}`},
+		{"minimax-hailuo-video-v2", "minimax-video", `{"task":{"id":"T1","status":"succeeded"},"file":{"task_id":"T2","url":"https://unit.invalid/x.mp4"}}`},
+		{"google-gemini-veo", "gemini-veo", `{"name":"T1","done":true,"response":{"generatedVideos":[{"task_id":"T2","uri":"https://unit.invalid/x.mp4"}]}}`},
+		{"google-gemini-veo", "gemini-veo", `{"name":"T1","done":true,"response":{"generateVideoResponse":{"generatedSamples":[{"video":{"task_id":"T2","uri":"https://unit.invalid/x.mp4"}}]}}}`},
+		{"novita-video", "novita-video", `{"task":{"task_id":"T1","status":"TASK_STATUS_SUCCEED"},"videos":[{"task_id":"T2","video_url":"https://unit.invalid/x.mp4"}]}`},
+		{"yir-video", "yir-video", `{"id":"T1","status":"completed","result":{"files":[{"task_id":"T2","url":"https://unit.invalid/x.mp4"}]}}`},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			adapter := imageParameterTestAdapter(t, tc.pkg, tc.id)
+			poll := protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}
+			for _, ids := range []string{`"task_id":"T2"`, `"taskId":"T2"`, `"task_id":"T1"`, `"id":"asset"`} {
+				raw := strings.Replace(tc.raw, `"task_id":"T2"`, ids, 1)
+				v, err := parseProtocolPoll(t.Context(), poll, []byte(raw), adapter, nil)
+				if strings.Contains(ids, "T2") {
+					if err == nil {
+						t.Errorf("unexpected delivery of %s", raw)
+					}
+				} else if err != nil || v.Status != protocol.StatusSucceeded || v.Result == nil || len(v.Result.Videos) == 0 || v.Result.Videos[0].URL != "https://unit.invalid/x.mp4" {
+					t.Errorf("valid %s rejected: %+v %v", raw, v, err)
+				}
+			}
+		})
+	}
+}
+
+func TestVideoLayeredUsageAndDelivery(t *testing.T) {
+	const pkg = "newapi-video-generations-v1"
+	const url = "newapi-channel-2"
+	checkVideoReceiptCases(t, videoPollOrder(), "", []videoReceiptCase{
+		{"outer-output", pkg, url, `{"task_id":"T1","status":"succeeded","usage":{"output_video_tokens":30},"data":{"task_id":"T1","video_url":"VIDEO","usage":{"input_video_tokens":10,"output_video_tokens":30}}}`, "", 700, 310},
+		{"outer-input", pkg, url, `{"task_id":"T1","status":"succeeded","usage":{"input_video_tokens":10},"data":{"task_id":"T1","video_url":"VIDEO","usage":{"input_video_tokens":10,"output_video_tokens":30}}}`, "", 700, 310},
+		{"text-over-video-total", pkg, url, `{"task_id":"T1","status":"succeeded","usage":{"prompt_tokens":3},"data":{"task_id":"T1","video_url":"VIDEO","usage":{"total_tokens":40}}}`, "", 600, 260},
+		{"wrong-wan-media", "dashscope-wan-video", "dashscope-wan-video", `{"output":{"task_id":"T1","task_status":"SUCCEEDED","results":[{"task_id":"T2","url":"VIDEO"}]}}`, "", 0, 0},
+		{"wan-ok", "dashscope-wan-video", "dashscope-wan-video", `{"output":{"task_id":"T1","task_status":"SUCCEEDED","results":[{"task_id":"T1","url":"VIDEO"}]}}`, "", 1500, 650},
+		{"happywan-gateway-id", "dashscope-happywan-video", "dashscope-happywan-video", `{"id":"envelope","output":{"task_id":"T1","task_status":"SUCCEEDED","video_url":"VIDEO"},"usage":{"input_video_tokens":10,"output_video_tokens":30}}`, "", 700, 310},
+	})
+}
+
+func TestVideoLateSuccessUsagePriority(t *testing.T) {
+	const detail = `{"input_video_tokens":10,"output_video_tokens":30}`
+	const total = `{"total_tokens":40}`
+	const output = `{"output_video_tokens":30}`
+	for _, tc := range []struct {
+		name, first, second string
+		charge, cost        int64
+	}{
+		{"late-total", detail, total, 700, 310},
+		{"late-output", detail, output, 700, 310},
+		{"late-detail", total, detail, 700, 310},
+		{"late-total-after-output", output, total, 1100, 470},
+		{"late-output-after-total", total, output, 1100, 470},
+		{"explicit-zero", `{"input_video_tokens":0,"output_video_tokens":0}`, total, 0, 0},
+	} {
+		for _, mode := range []string{"merged", "separate"} {
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				order := videoPollOrder()
+				order.ProviderRequestID, order.TaskID = "T1", "task"
+				s, db := videoSettlementFixture(t, order)
+				base := model.ApiCallLog{ID: "root", UserID: order.UserID, BillingOrderID: order.ID, TaskID: order.TaskID, RequestKind: "create", Capability: "video", ProviderRequestID: "T1", Status: model.ApiCallStatusSucceeded, CreatedAt: time.Now()}
+				if mode == "merged" {
+					if err := db.Create(&base).Error; err != nil {
+						t.Fatal(err)
+					}
+				}
+				for i, usage := range []string{tc.first, tc.second} {
+					poll := base
+					poll.ID = []string{"first", "second"}[i]
+					poll.RequestKind = "poll"
+					poll.CreatedAt = base.CreatedAt.Add(time.Duration(i+1) * time.Second)
+					s.EnrichAPICallLog(&poll, []byte(`{"id":"T1","status":"succeeded","usage":`+usage+`}`))
+					if mode == "merged" {
+						if m, e := s.mergeAsyncMediaAPICallLog(poll); e != nil || !m {
+							t.Fatalf("merge %v %v", m, e)
+						}
+					} else if err := db.Create(&poll).Error; err != nil {
+						t.Fatal(err)
+					}
+				}
+				if e := s.SettleBilling(order.ID, "T1"); e != nil {
+					t.Fatal(e)
+				}
+				assertVideoReceiptCharge(t, s, order.ID, tc.charge, tc.cost)
+			})
+		}
+	}
+}
+
+func TestVideoUsageSupplementBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name, primary, secondary, kind string
+		input, output                  int64
+	}{
+		{"zero-input", `{"input_video_tokens":0}`, `{"input_video_tokens":0,"output_video_tokens":30}`, model.VideoTokensDetail, 0, 30},
+		{"conflicting-zero", `{"input_video_tokens":0}`, `{"input_video_tokens":10,"output_video_tokens":30}`, "", 0, 0},
+		{"invalid-input", `{"input_video_tokens":-1}`, `{"input_video_tokens":10,"output_video_tokens":30}`, "", 0, 0},
+		{"no-mixing", `{"input_video_tokens":10}`, `{"output_video_tokens":30}`, "", 0, 0},
+		{"primary-detail", `{"input_video_tokens":10,"output_video_tokens":30}`, `{"input_video_tokens":0,"output_video_tokens":0}`, model.VideoTokensDetail, 10, 30},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outer, _ := decodeProviderResponsePayload([]byte(tc.primary))
+			inner, _ := decodeProviderResponsePayload([]byte(tc.secondary))
+			outer["output_video_duration"] = 3.6
+			got := supplementVideoUsage(outer, inner, false)
+			input, output, kind := videoTokenUsage(got, false)
+			if input != tc.input || output != tc.output || kind != tc.kind || generatedVideoOutputSeconds(got) != 3.6 {
+				t.Fatalf("usage=%v, input=%d output=%d kind=%s", got, input, output, kind)
+			}
+		})
+	}
+}
+
+func TestVideoUsagePriorityDoesNotCrossRequests(t *testing.T) {
+	order := videoPollOrder()
+	s, db := videoSettlementFixture(t, order)
+	latest := model.ApiCallLog{ID: "latest", UserID: order.UserID, TaskID: "task", ChannelID: "channel", BillingOrderID: order.ID, ProviderRequestID: "T1",
+		Capability: "video", RequestKind: "poll", Status: model.ApiCallStatusSucceeded, ProviderStatus: "done", CreatedAt: time.Now(),
+		UsageAvailable: true, VideoTokenKind: model.VideoTokensTotal, OutputTokens: 40}
+	if err := db.Create(&latest).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"user", "task", "channel", "request", "missing-id"} {
+		other := latest
+		other.ID = key
+		other.CreatedAt = latest.CreatedAt.Add(-time.Minute)
+		other.VideoTokenKind, other.InputTokens, other.OutputTokens = model.VideoTokensDetail, 10, 30
+		switch key {
+		case "user":
+			other.UserID = "other"
+		case "task":
+			other.TaskID = "other"
+		case "channel":
+			other.ChannelID = "other"
+		case "request":
+			other.ProviderRequestID = "T2"
+		case "missing-id":
+			other.ProviderRequestID = ""
+		}
+		if err := db.Create(&other).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	usage, err := s.repo.BillingUsage(order.ID)
+	if err != nil || usage.InputTokens != 0 || usage.OutputTokens != 40 {
+		t.Fatalf("usage=%+v err=%v", usage, err)
+	}
+}
+
+func TestVideoAdmissionReceiptIsNotUsage(t *testing.T) {
+	s, db := newMediaRecoveryTestService(t)
+	o := videoPollOrder()
+	o.TaskID, o.ProviderRequestID = "task", "T1"
+	seedVideoSettlement(t, db, o)
+	a := imageParameterTestAdapter(t, "video-order-v1", "video-order-v1")
+	b := []byte(`{"id":"T1","receipt_state":"admitted","usage":{"total_tokens":40}}`)
+	v, err := a.(protocol.ReceiptAdapter).ParseReceipt(t.Context(), b)
+	if err != nil || v.TaskID != "T1" {
+		t.Fatalf("receipt=%+v err=%v", v, err)
+	}
+	log := model.ApiCallLog{ID: "receipt", UserID: o.UserID, TaskID: o.TaskID, Capability: "video", BillingOrderID: o.ID, RequestKind: "receipt", Path: "/v1/video-receipts", Method: "GET", Status: model.ApiCallStatusSucceeded}
+	s.EnrichAPICallLog(&log, b)
+	if log.UsageAvailable {
+		t.Error("admission receipt marked billable")
+	}
+	if err := s.LogAPICall(log); err != nil {
+		t.Fatal(err)
+	}
+	poll := model.ApiCallLog{ID: "poll", UserID: o.UserID, TaskID: o.TaskID, Capability: "video", BillingOrderID: o.ID, RequestKind: "poll", ProviderRequestID: "T1", Method: "GET", Status: model.ApiCallStatusSucceeded}
+	s.EnrichAPICallLog(&poll, []byte(`{"id":"T1","status":"succeeded"}`))
+	if err := s.LogAPICall(poll); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SettleBilling(o.ID, "T1"); err != nil {
+		t.Fatal(err)
+	}
+	assertVideoReceiptCharge(t, s, o.ID, 1500, 650)
+}

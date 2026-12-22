@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -245,13 +246,14 @@ func billingUsage(db *gorm.DB, orderID string) (*BillingUsage, error) {
 func latestBillingUsage(db *gorm.DB, orderID string, video bool) (*BillingUsage, error) {
 	// 人工核对、退款恢复可能不再轮询。跳过旧日志中 HTTP 成功但任务尚未成功的临时用量。
 	rows, err := db.Model(&model.ApiCallLog{}).
-		Select("capability", "request_kind", "provider_status", "video_token_kind", "input_tokens", "output_tokens", "cached_tokens", "cache_write_tokens").
+		Select("capability", "user_id", "task_id", "channel_id", "provider_request_id", "request_kind", "provider_status", "video_token_kind", "input_tokens", "output_tokens", "cached_tokens", "cache_write_tokens").
 		Where("billing_order_id = ? AND status = ? AND usage_available = ?", orderID, model.ApiCallStatusSucceeded, true).
 		Order("created_at desc, id").Rows()
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	var best *model.ApiCallLog
 	for rows.Next() {
 		var log model.ApiCallLog
 		if err := db.ScanRows(rows, &log); err != nil {
@@ -260,13 +262,30 @@ func latestBillingUsage(db *gorm.DB, orderID string, video bool) (*BillingUsage,
 		// 拆价前的轮询日志可能只保存成功标记与输出合计。带分项类型的异步回执必须确认终态。
 		typedAsync := log.VideoTokenKind != "" && (log.RequestKind == "create" || log.RequestKind == "poll")
 		requireStatus := log.RequestKind == "cancel-query" || typedAsync || strings.TrimSpace(log.ProviderStatus) != ""
-		if (video || log.Capability == "video") && requireStatus && protocol.NormalizeStatus(log.ProviderStatus) != protocol.StatusSucceeded {
+		if !video && log.Capability != "video" {
+			if best == nil {
+				best = &log
+			}
+			break
+		}
+		if slices.Contains(model.VideoNonGenerationKinds(), log.RequestKind) ||
+			(requireStatus && protocol.NormalizeStatus(log.ProviderStatus) != protocol.StatusSucceeded) {
 			continue
 		}
-		return &BillingUsage{videoTokenKind: log.VideoTokenKind, InputTokens: log.InputTokens, OutputTokens: log.OutputTokens, CachedTokens: log.CachedTokens, CacheWriteTokens: log.CacheWriteTokens}, nil
+		// 补录、恢复时多条成功回执可能没有合并。同一上游任务优先选精确分项，同精度保留最新值。
+		if best == nil || (log.UserID == best.UserID && log.ProviderRequestID == best.ProviderRequestID && log.ChannelID == best.ChannelID &&
+			log.TaskID == best.TaskID && model.VideoTokenPriority(log.VideoTokenKind) > model.VideoTokenPriority(best.VideoTokenKind)) {
+			best = &log
+		}
+		if best.VideoTokenKind == model.VideoTokensDetail || best.ProviderRequestID == "" {
+			break
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if best != nil {
+		return &BillingUsage{videoTokenKind: best.VideoTokenKind, InputTokens: best.InputTokens, OutputTokens: best.OutputTokens, CachedTokens: best.CachedTokens, CacheWriteTokens: best.CacheWriteTokens}, nil
 	}
 	return nil, ErrBillingUsageUnavailable
 }
@@ -383,7 +402,7 @@ func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder, providerRequest
 		}
 		// 取消确认、素材上传和下载都可能共用订单 ID。取消后的终态查询仍是有效回执。
 		query := videoReceiptScope(db, order.ChannelID, providerRequestID).
-			Where("COALESCE(request_kind, '') NOT IN ?", []string{"cancel", "upload", "download"})
+			Where("COALESCE(request_kind, '') NOT IN ?", model.VideoNonGenerationKinds())
 		if order.TaskID != "" {
 			query = query.Where("task_id = ? OR COALESCE(task_id, '') = ''", order.TaskID)
 		}
