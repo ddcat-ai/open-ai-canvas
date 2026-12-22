@@ -334,15 +334,12 @@ func billedVideoTask(db *gorm.DB, order model.BillingOrder) *gorm.DB {
 	return db.Where("id = ? AND user_id = ? AND billing_order_id = ?", order.TaskID, owner, order.ID)
 }
 
-// 拆价前的统一定价只保存合计公式，必须在原任务中确认有参考视频，不能把普通生成或视频处理当成参考输入。
-func legacyCombinedVideoPrice(db *gorm.DB, order model.BillingOrder) (bool, error) {
-	if order.BillingMode != "token" || order.VideoInputFormulaTokens != 0 {
-		return false, nil
-	}
-	if order.ReferenceVideoBilled {
+// 旧渠道订单记录了参考数量，旧统一价订单则要从原任务区分参考输入、普通生成和视频处理。
+func legacyVideoHasReferences(db *gorm.DB, order model.BillingOrder) (bool, error) {
+	if order.ReferenceVideoBilled || order.ReferenceVideoCount > 0 {
 		return true, nil
 	}
-	if order.PriceTierID != "" || order.ReferenceVideoCount != 0 || order.TaskID == "" || order.VideoFormulaTokens <= 0 {
+	if order.PriceTierID != "" || order.TaskID == "" {
 		return false, nil
 	}
 	var task model.Task
@@ -381,42 +378,59 @@ func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder, providerRequest
 		if providerRequestID == "" {
 			providerRequestID = order.ProviderRequestID
 		}
-		query := videoReceiptScope(db, order.ChannelID, providerRequestID)
+		// 取消确认、素材上传和下载都可能共用订单 ID。取消后的终态查询仍是有效回执。
+		query := videoReceiptScope(db, order.ChannelID, providerRequestID).
+			Where("COALESCE(request_kind, '') NOT IN ?", []string{"cancel", "upload", "download"})
 		if order.TaskID != "" {
 			query = query.Where("task_id = ? OR COALESCE(task_id, '') = ''", order.TaskID)
 		}
 		if order.ProviderRequestID != "" && order.ProviderRequestID != providerRequestID {
 			// 人工更正了上游任务 ID，不允许复用原任务或缺少标识的历史用量。
 			query = query.Where("provider_request_id = ?", providerRequestID)
+		} else if providerRequestID != "" {
+			// 补填 ID 时，即使对应的回执没有用量，也不能回退到无 ID 的旧回执。
+			exact := query.Session(&gorm.Session{}).Model(&model.ApiCallLog{}).Select("1").
+				Where("billing_order_id = ? AND provider_request_id = ?", order.ID, providerRequestID)
+			query = query.Where("provider_request_id = ? OR NOT EXISTS (?)", providerRequestID, exact)
 		}
 		raw, err = latestBillingUsage(query, order.ID, true)
 		if err != nil && !errors.Is(err, ErrBillingUsageUnavailable) {
 			return tokenSettlement{}, err
 		}
 	}
-	if raw != nil && raw.videoTokenKind == model.VideoTokensDetail && raw.InputTokens != 0 {
-		combined, err := legacyCombinedVideoPrice(db, order)
+	// 售价与成本快照可能采用不同计费方式，合并旧单用量时不能改变另一侧的分项回执。
+	saleRaw, costRaw := raw, raw
+	combinedSale := sale && !outputFormulaOnly && order.VideoInputFormulaTokens == 0 && order.VideoFormulaTokens > 0
+	combinedCost := cost && order.CostVideoInputFormulaTokens == 0 && order.CostVideoFormulaTokens > 0
+	if (combinedSale || combinedCost) && raw != nil && raw.videoTokenKind == model.VideoTokensDetail && raw.InputTokens != 0 {
+		hasReferences, err := legacyVideoHasReferences(db, order)
 		if err != nil {
 			return tokenSettlement{}, err
 		}
-		if combined {
+		if hasReferences {
 			if raw.InputTokens < 0 || raw.OutputTokens < 0 || raw.InputTokens > math.MaxInt64-raw.OutputTokens {
 				return tokenSettlement{}, kernel.ErrTokenBillingOverflow
 			}
-			raw = &BillingUsage{OutputTokens: raw.InputTokens + raw.OutputTokens, videoTokenKind: model.VideoTokensDetail}
+			combined := &BillingUsage{OutputTokens: raw.InputTokens + raw.OutputTokens, videoTokenKind: model.VideoTokensDetail}
+			if combinedSale {
+				saleRaw = combined
+			}
+			if combinedCost {
+				costRaw = combined
+			}
 		}
 	}
 	var result tokenSettlement
 	if sale && outputFormulaOnly {
 		result.usage, result.source = &BillingUsage{OutputTokens: order.VideoFormulaTokens}, billingUsageSourceVideoFormula
 	} else if sale {
-		result.usage, result.source, err = videoSettlementUsage(raw, order.VideoInputFormulaTokens, order.VideoFormulaTokens)
+		result.usage, result.source, err = videoSettlementUsage(saleRaw, order.VideoInputFormulaTokens, order.VideoFormulaTokens)
 		if err != nil {
 			return tokenSettlement{}, err
 		}
 	}
 	if cost && (raw != nil || order.CostVideoFormulaTokens > 0) {
-		result.cost, result.costSource, err = videoSettlementUsage(raw, order.CostVideoInputFormulaTokens, order.CostVideoFormulaTokens)
+		result.cost, result.costSource, err = videoSettlementUsage(costRaw, order.CostVideoInputFormulaTokens, order.CostVideoFormulaTokens)
 		if err != nil {
 			return tokenSettlement{}, err
 		}

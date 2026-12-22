@@ -303,6 +303,43 @@ func TestPerSecondReferenceQuoteUsesDeclaredDurationsAndBreakdown(t *testing.T) 
 	}
 }
 
+func TestPerSecondReferenceQuoteFreeOutput(t *testing.T) {
+	svc, db, channel, item, _ := newVideoTokenQuoteFixture(t)
+	probes := setupUnifiedVideoReference(t, db, "5.100")
+	if err := db.Model(&model.ChannelModelPriceTier{}).Where("channel_model_id = ?", item.ID).Updates(map[string]any{
+		"billing_mode": "per_second", "unit_price_microcredits": 0, "output_token_price_microcredits": 0,
+		"reference_video_unit_price_microcredits": 2_000_000,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&item).Update("reference_video_billing", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	intent := ModelRequestIntent{Capability: "video", Inputs: map[string]int{"video": 1}, ReferenceVideoDurationsMs: []int64{5000},
+		Options: map[string]any{"vquality": "720p", "size": "16:9", "videoSeconds": 5, "videoGenerateAudio": true}}
+	q, err := svc.QuoteChannelModel("quote-user", ChannelModelQuoteRequest{ChannelID: channel.ID, ModelKey: item.ModelKey, Intent: intent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	probes(0)
+	input := quoteInput(intent, item.ModelKey)
+	input["config"].(map[string]any)["channelId"] = channel.ID
+	input["referenceVideos"] = []any{map[string]any{"storageKey": "resource:ref", "mimeType": "video/mp4", "durationMs": 5000}}
+	resolved, err := svc.resolveSystemChannelModelSelection(testGroupAccess(svc), input, "canvas_video", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := model.Task{ID: "video-task", UserID: "quote-user", Type: "canvas_video"}
+	order, err := svc.taskBillingOrder(task.UserID, &task, resolved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probes(1)
+	if !q.Estimated || q.AmountMicrocredits != 10_000_000 || q.ReferenceVideo == nil || q.ReferenceVideo.Estimated || order.AmountMicrocredits != 12_000_000 {
+		t.Fatalf("quote=%+v reserve=%d", q, order.AmountMicrocredits)
+	}
+}
+
 func TestReferenceVideoQuotePartiallyKnownDurations(t *testing.T) {
 	seconds, sc, sm := newPerSecondReferenceFixture(t, true)
 	tokens, db, tc, tm, _ := newVideoTokenQuoteFixture(t)

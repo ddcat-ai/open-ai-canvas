@@ -122,14 +122,7 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 				payload["usage"] = result.Usage
 			}
 		} else if result != nil && (result.UsageMapped || result.Usage != nil) {
-			task, _ := payload["task"].(map[string]any)
-			metadata, _ := task["metadata"].(map[string]any)
-			if nested, _ := task["usage"].(map[string]any); len(nested) > 0 {
-				usage = nested
-			} else if nested, ok := metadata["usage"].(map[string]any); ok {
-				usage = nested
-			}
-			payload["usage"] = mappedVideoUsage(result.Usage, usage)
+			payload["usage"] = singleVideoTaskUsage(payload, result.Usage, log.ProviderRequestID, arkVideo)
 		}
 		if code, ok := payload["status"].(json.Number); ok && result != nil && !arkVideo {
 			// 网关的 HTTP 状态码不代表任务状态，仍须检查内层状态和插件终态。
@@ -234,6 +227,44 @@ func applyTextTokenUsage(log *model.ApiCallLog, usage map[string]any) {
 func clearVideoTokenUsage(log *model.ApiCallLog) {
 	log.UsageAvailable, log.VideoTokenKind = false, ""
 	log.InputTokens, log.OutputTokens, log.CachedTokens, log.CacheWriteTokens = 0, 0, 0, 0
+}
+
+// 只补读能确认属于本次任务的用量。网关使用 task 时，外层 usage 可能是汇总值。
+func singleVideoTaskUsage(payload, mapped map[string]any, requestID string, ark bool) map[string]any {
+	if task, ok := payload["task"].(map[string]any); ok {
+		raw, _ := task["usage"].(map[string]any)
+		if len(raw) == 0 {
+			metadata, _ := task["metadata"].(map[string]any)
+			raw, _ = metadata["usage"].(map[string]any)
+		}
+		return mappedVideoUsage(mapped, raw)
+	}
+	raw, _ := payload["usage"].(map[string]any)
+	if requestID == "" {
+		return mappedVideoUsage(mapped, raw)
+	}
+	// 已映射的 Token 字段（包括零值或非法值）优先，不能用另一组用量覆盖。
+	for key := range mapped {
+		if strings.Contains(strings.ToLower(key), "tokens") {
+			return mappedVideoUsage(mapped, raw)
+		}
+	}
+	// 方舟插件也能解析 data 中的单任务结果，但默认只映射顶层 usage。
+	if data, ok := payload["data"].(map[string]any); ok && ark {
+		id, _ := firstJSONString(data, "id", "task_id", "taskId")
+		if _, final := videoUsageFinal(data, true); final && id == requestID {
+			nested, _ := data["usage"].(map[string]any)
+			return nested
+		}
+	}
+	// 只映射时长、尺寸的插件仍可返回显式的视频 Token 明细。
+	if payload["data"] == nil && raw["input_video_tokens"] != nil && raw["output_video_tokens"] != nil {
+		id, _ := firstJSONString(payload, "id", "task_id", "taskId")
+		if id == requestID {
+			return raw
+		}
+	}
+	return mappedVideoUsage(mapped, raw)
 }
 
 // 用量来源由插件选择。使用同一字段的原始 JSON 数字，避免插件解码为 float64 后丢失整数精度。

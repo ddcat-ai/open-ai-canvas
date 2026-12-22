@@ -52,6 +52,81 @@ func TestVideoProtocolSelectedTaskUsage(t *testing.T) {
 	}
 }
 
+func TestVideoProtocolSingleTaskTokenUsage(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	t.Setenv("REDIS_URL", "")
+	coordinator, err := platform.NewCoordinator("sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const arkPath = "/api/v3/contents/generations/tasks/T1"
+	const ark = "volcengine-ark-seedance"
+	const nested = `{"data":{"id":"T1","status":"succeeded","video_url":"https://example.org/a.mp4","usage":{"completion_tokens":40}}}`
+	for _, tc := range []struct {
+		name, plugin, path, body string
+		charge, cost             int64
+	}{
+		{"top", ark, arkPath, `{"id":"T1","status":"succeeded","content":{"video_url":"https://example.org/a.mp4"},"usage":{"completion_tokens":40}}`, 600, 260},
+		{"nested", ark, arkPath, nested, 600, 260},
+		{"nested-25", ark + "-25", arkPath, nested, 600, 260},
+		{"empty-envelope", ark, arkPath, strings.Replace(nested, `"data":`, `"usage":{},"data":`, 1), 600, 260},
+		{"metadata-envelope", ark, arkPath, strings.Replace(nested, `"data":`, `"usage":{"duration":4},"data":`, 1), 600, 260},
+		{"mapped-zero", ark, arkPath, strings.Replace(nested, `"data":`, `"usage":{"input_video_tokens":0,"output_video_tokens":0},"data":`, 1), 0, 0},
+		{"mapped-invalid", ark, arkPath, strings.Replace(nested, `"data":`, `"usage":{"completion_tokens":-1},"data":`, 1), 1500, 650},
+		{"other-task", ark, arkPath, strings.Replace(nested, "T1", "other", 1), 0, 0},
+		{"other-nested-task", ark, arkPath, `{"id":"T1","status":"succeeded","data":{"id":"other","video_url":"https://example.org/a.mp4","usage":{"completion_tokens":40}}}`, 1500, 650},
+		{"pending-nested-task", ark, arkPath, `{"id":"T1","status":"succeeded","data":{"id":"T1","status":"processing","video_url":"https://example.org/a.mp4","usage":{"completion_tokens":40}}}`, 1500, 650},
+		{"malformed", ark, arkPath, strings.Replace(nested, ":40", ":40.5", 1), 1500, 650},
+		{"zero-detail", ark, arkPath, strings.Replace(nested, `"completion_tokens":40`, `"input_video_tokens":0,"output_video_tokens":0`, 1), 0, 0},
+		{"duration-only-mapping", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","duration":4,"usage":{"input_video_tokens":10,"output_video_tokens":30}}`, 700, 310},
+		{"dimensions-only-mapping", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","width":1280,"usage":{"input_video_tokens":10,"output_video_tokens":30}}`, 700, 310},
+		{"happywan", "dashscope-happywan-video", "/api/v1/tasks/T1", `{"output":{"task_id":"T1","task_status":"SUCCEEDED","video_url":"https://example.org/a.mp4"},"usage":{"input_video_tokens":10,"output_video_tokens":30,"output_video_duration":4}}`, 700, 310},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			adapter := loadOfficialProtocolAdapterForTest(t, tc.plugin+".yingce-plugin")
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.URL.Path != tc.path {
+					t.Errorf("unexpected path %s", req.URL.Path)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			s, db := newMediaRecoveryTestService(t)
+			s.coordinator = coordinator
+			order := videoPollOrder()
+			order.TaskID = "task"
+			seedVideoSettlement(t, db, order)
+			task := model.Task{ID: order.TaskID, UserID: order.UserID, Type: "canvas_video", BillingOrderID: order.ID, Status: model.TaskStatusRunning}
+			if err := db.Create(&task).Error; err != nil {
+				t.Fatal(err)
+			}
+			root := model.ApiCallLog{ID: "log", TaskID: task.ID, UserID: task.UserID, BillingOrderID: order.ID, ProviderRequestID: "T1", RequestKind: "create", Capability: "video", Status: model.ApiCallStatusSucceeded}
+			if err := db.Create(&root).Error; err != nil {
+				t.Fatal(err)
+			}
+			input := canvasGenerationInput{Mode: "video", Config: providerConfig{BaseURL: server.URL, APIKey: "test", Model: tc.plugin, InterfaceType: tc.plugin}}
+			result, err := pollProtocolTask(withProviderAnalytics(t.Context(), s, task), input.Config, adapter, protocolRequestFromInput(input), "T1")
+			if err := db.First(&root, "id = ?", root.ID).Error; err != nil || root.PollCount != 1 {
+				t.Fatalf("polls=%d err=%v", root.PollCount, err)
+			}
+			if tc.name == "other-task" {
+				if err == nil || root.UsageAvailable {
+					t.Fatalf("mismatched task accepted: usage=%v err=%v", root.UsageAvailable, err)
+				}
+				return
+			}
+			if err != nil || result.Result == nil || result.Status != protocol.StatusSucceeded {
+				t.Fatalf("status=%s err=%v", result.Status, err)
+			}
+			if err := s.SettleBilling(order.ID, "T1"); err != nil {
+				t.Fatal(err)
+			}
+			assertVideoReceiptCharge(t, s, order.ID, tc.charge, tc.cost)
+		})
+	}
+}
+
 func TestKlingDetachedPollingKeepsCreationReceipt(t *testing.T) {
 	for _, withUsage := range []bool{false, true} {
 		t.Run(map[bool]string{false: "no-usage", true: "selected-usage"}[withUsage], func(t *testing.T) { testKlingDetachedReceipt(t, withUsage) })

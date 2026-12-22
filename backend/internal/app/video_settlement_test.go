@@ -80,6 +80,56 @@ func TestVideoTokenLegacyCombinedPrice(t *testing.T) {
 	}
 }
 
+func TestVideoLegacyCombinedTokenCost(t *testing.T) {
+	for _, sale := range []string{"fixed_request", "per_second", "unbilled-reference"} {
+		t.Run(sale, func(t *testing.T) {
+			order := model.BillingOrder{ID: "old", UserID: "user", TaskID: "task", Capability: "video", BillingMode: sale,
+				UnitPriceMicrocredits: 5_000_000, AmountMicrocredits: 5_000_000, Quantity: 1, MultiplierBasisPoints: 10_000}
+			order.CostBillingMode, order.CostVideoFormulaTokens = "token", 400_000
+			order.CostPricing = model.CreditCostPricing{Configured: true, OutputTokenPriceMicrocredits: 6_000_000}
+			task := model.Task{ID: "task", UserID: "user", Type: "canvas_video", LogicalModelID: "logical",
+				InputJSON: `{"mode":"video","referenceVideos":[{"storageKey":"resource:ref"}]}`}
+			charge := int64(5_000_000)
+			if sale == "unbilled-reference" {
+				task.LogicalModelID = ""
+				order.BillingMode, order.PriceTierID, order.ReferenceVideoCount = "token", "channel-tier", 1
+				order.UnitPriceMicrocredits, order.OutputTokenPriceMicrocredits = 0, 10_000_000
+				order.VideoFormulaTokens, order.Quantity, order.AmountMicrocredits = 100_000, 110_000, 1_100_000
+				charge = 1_000_000
+			}
+			for _, tc := range []struct {
+				name, usage string
+				cost        int64
+			}{
+				{"detail", `{"input_video_tokens":200000,"output_video_tokens":100000}`, 1_800_000},
+				{"total", `{"total_tokens":300000}`, 1_800_000},
+				{"input-only", `{"input_video_tokens":200000,"output_video_tokens":0}`, 1_200_000},
+				{"zero", `{"input_video_tokens":0,"output_video_tokens":0}`, 0},
+				{"missing", "", 2_400_000},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					checkVideoSettlementPaths(t, order, task, tc.usage, charge, tc.cost)
+				})
+			}
+		})
+	}
+}
+
+func TestVideoLegacyAndSplitTokenSnapshotsAreIndependent(t *testing.T) {
+	task := model.Task{ID: "task", UserID: "user", Type: "canvas_video"}
+	const usage = `{"input_video_tokens":10,"output_video_tokens":30}`
+	t.Run("old-sale-new-cost", func(t *testing.T) {
+		order := videoPollOrder()
+		order.TaskID, order.VideoInputFormulaTokens, order.InputTokenPriceMicrocredits = task.ID, 0, 0
+		checkVideoSettlementPaths(t, order, task, usage, 800, 310)
+	})
+	t.Run("new-sale-old-cost", func(t *testing.T) {
+		order := videoPollOrder()
+		order.TaskID, order.CostVideoInputFormulaTokens = task.ID, 0
+		checkVideoSettlementPaths(t, order, task, usage, 700, 360)
+	})
+}
+
 func TestVideoManualUsageRequiresFinalReceipt(t *testing.T) {
 	for _, status := range []string{"queued", "PROCESSING", "running", "task_status_processing", "cancelled", "failed", "succeeded", "done", ""} {
 		t.Run(status, func(t *testing.T) {
@@ -378,6 +428,35 @@ func TestVideoReceiptBelongsToAttempt(t *testing.T) {
 	}
 }
 
+func TestVideoSettlementIgnoresNonGenerationReceipts(t *testing.T) {
+	s, db := newMediaRecoveryTestService(t)
+	o := videoPollOrder()
+	o.TaskID, o.ProviderRequestID = "task", "T1"
+	seedVideoSettlement(t, db, o)
+	root := model.ApiCallLog{ID: "root", TaskID: o.TaskID, BillingOrderID: o.ID, UserID: o.UserID, RequestKind: "create",
+		ProviderRequestID: o.ProviderRequestID, Capability: "video", Status: model.ApiCallStatusSucceeded, CreatedAt: time.Now().Add(-time.Minute)}
+	if err := db.Create(&root).Error; err != nil {
+		t.Fatal(err)
+	}
+	// 取消请求单独留日志，最终查询会合并到创建记录，创建时间早于取消请求。
+	for _, kind := range []string{"upload", "cancel", "poll", "download"} {
+		log := model.ApiCallLog{UserID: o.UserID, TaskID: o.TaskID, BillingOrderID: o.ID, RequestKind: kind,
+			ProviderRequestID: o.ProviderRequestID, Capability: "video", Status: model.ApiCallStatusSucceeded}
+		body := `{"status":"success","usage":{"total_tokens":200}}`
+		if kind == "poll" {
+			body = `{"status":"succeeded","usage":{"input_video_tokens":10,"output_video_tokens":30}}`
+		}
+		s.EnrichAPICallLog(&log, []byte(body))
+		if err := s.LogAPICall(log); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SettleBilling(o.ID, o.ProviderRequestID); err != nil {
+		t.Fatal(err)
+	}
+	assertVideoReceiptCharge(t, s, o.ID, 700, 310)
+}
+
 func TestVideoCorrectedRequestSettlement(t *testing.T) {
 	for _, tc := range []struct {
 		name, request, channel string
@@ -386,6 +465,8 @@ func TestVideoCorrectedRequestSettlement(t *testing.T) {
 	}{
 		{"same", "old", "channel", false, 700, 310},
 		{"unidentified", "new", "channel", false, 1500, 650},
+		{"missing-both", "new", "channel", false, 1500, 650},
+		{"missing-both-detail", "new", "channel", true, 1100, 485},
 		{"corrected", "new", "channel", false, 1500, 650},
 		{"corrected-detail", "new", "channel", true, 1100, 485},
 		{"different-channel", "old", "other", false, 1500, 650},
@@ -393,6 +474,9 @@ func TestVideoCorrectedRequestSettlement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			o := videoPollOrder()
 			o.Status, o.ProviderRequestID, o.TaskID, o.ChannelID = model.BillingStatusRefunded, "old", "task", "channel"
+			if strings.HasPrefix(tc.name, "missing-both") {
+				o.ProviderRequestID = ""
+			}
 			s, db := newMediaRecoveryTestService(t)
 			seedVideoSettlement(t, db, o)
 			root := model.ApiCallLog{ID: "log", UserID: o.UserID, ChannelID: tc.channel, TaskID: o.TaskID, BillingOrderID: o.ID, RequestKind: "create", ProviderRequestID: o.ProviderRequestID, Capability: "video", Status: model.ApiCallStatusSucceeded, ProviderStatus: "succeeded", CreatedAt: time.Now(), Billable: true, UsageAvailable: true, InputTokens: 10, OutputTokens: 30, VideoTokenKind: model.VideoTokensDetail}
