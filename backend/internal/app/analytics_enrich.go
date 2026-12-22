@@ -77,6 +77,24 @@ func (s *Service) enrichAPICallLogFailureSummary(log *model.ApiCallLog, response
 }
 
 func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[string]any, result *protocol.Result) {
+	// 合并外层字段会掩盖不同层的任务 ID 和状态冲突，视频必须先按原始结构解析。
+	if log.Capability == "video" {
+		clearVideoTokenUsage(log)
+		format := videoFormatFor(log.ProtocolProviderID, log.Path)
+		if log.RequestKind == "cancel-query" && log.APIFormat == "gemini" {
+			format.gemini = true
+		}
+		receipt, err := readVideoReceipt(payload, log.ProviderRequestID, format, result)
+		if err != nil {
+			log.Status, log.Error = model.ApiCallStatusFailed, err.Error()
+		} else if receipt.final && (log.RequestKind != "cancel-query" || protocol.NormalizeStatus(receipt.status) == protocol.StatusSucceeded) {
+			log.InputTokens, log.OutputTokens, log.VideoTokenKind = videoTokenUsage(receipt.usage, format.ark)
+			log.UsageAvailable = log.VideoTokenKind != ""
+			if receipt.status != "" && log.UsageAvailable {
+				log.ProviderStatus = receipt.status
+			}
+		}
+	}
 	nestedTaskID := ""
 	if data, ok := payload["data"].(map[string]any); ok {
 		if log.Capability == "video" && strings.Contains(log.Path, "/v1/video/generations") {
@@ -105,25 +123,12 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 			log.Error = errorMessage
 		}
 	}
-	arkVideo := log.Capability == "video" && (strings.Contains(log.Path, "/contents/generations/tasks") || model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(log.ProtocolProviderID)))
 	usage, _ := payload["usage"].(map[string]any)
 	// Anthropic 流式把输入与缓存用量放在 message_start.message.usage，message_delta 只补输出。
 	if message, ok := payload["message"].(map[string]any); ok && usage == nil {
 		usage, _ = message["usage"].(map[string]any)
 	}
-	if log.Capability == "video" {
-		clearVideoTokenUsage(log)
-		receipt, err := readVideoReceipt(payload, log.ProviderRequestID, arkVideo, result)
-		if err != nil {
-			log.Status, log.Error = model.ApiCallStatusFailed, err.Error()
-		} else if receipt.final {
-			log.InputTokens, log.OutputTokens, log.VideoTokenKind = videoTokenUsage(receipt.usage, arkVideo)
-			log.UsageAvailable = log.VideoTokenKind != ""
-			if receipt.status != "" && log.UsageAvailable {
-				log.ProviderStatus = receipt.status
-			}
-		}
-	} else if usage != nil {
+	if log.Capability != "video" && usage != nil {
 		applyTextTokenUsage(log, usage)
 	}
 	if usageMetadata, ok := payload["usageMetadata"].(map[string]any); ok && log.Capability != "video" {

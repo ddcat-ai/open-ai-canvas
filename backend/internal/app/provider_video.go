@@ -29,6 +29,14 @@ func validateResolvedVideoCapability(input *canvasGenerationInput) error {
 	return validateVideoTask(profile.Video, *input)
 }
 
+func (receipt videoReceipt) downloadedVideo(data []byte, mimeType string) videoPollOutcome {
+	output := map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}
+	if seconds := generatedVideoOutputSeconds(receipt.usage); seconds > 0 {
+		output["usage"] = map[string]any{"output_video_duration": seconds}
+	}
+	return videoPollOutcome{Done: true, Result: output}
+}
+
 func runVideoTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
 	return runVideoTaskWithPolicy(ctx, input, nil)
 }
@@ -125,16 +133,25 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, ov
 	if id == "" {
 		return nil, errors.New("视频接口没有返回任务 ID")
 	}
+	if created != nil {
+		if _, err := readVideoReceipt(created, id, videoReceiptFormat{}, nil); err != nil {
+			return nil, err
+		}
+	}
 	return runVideoPollLoop(ctx, id, pollPolicy, func(ctx context.Context) (videoPollOutcome, error) {
 		var state map[string]interface{}
 		if err := getJSON(ctx, input.Config, "/videos/"+id, &state); err != nil {
 			return videoPollOutcome{}, err
 		}
+		receipt, err := readVideoReceipt(state, id, videoReceiptFormat{}, nil)
+		if err != nil {
+			return videoPollOutcome{}, err
+		}
 		if data, ok := state["data"].(map[string]interface{}); ok {
 			state = data
 		}
-		status := strings.ToLower(stringField(state, "status"))
-		if status == "completed" || status == "succeeded" || status == "success" || status == "done" {
+		status := protocol.NormalizeStatus(receipt.status)
+		if status == protocol.StatusSucceeded {
 			if videoURL := newAPIVideoResultURL(state); videoURL != "" {
 				data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
 					return getProviderExternalBinary(withProviderRequestKind(ctx, "download"), input.Config, videoURL)
@@ -143,7 +160,7 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, ov
 					return videoPollOutcome{}, fmt.Errorf("视频结果下载失败（任务 %s）：%w", id, err)
 				}
 				mimeType = normalizedMediaMimeType(mimeType, data)
-				return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+				return receipt.downloadedVideo(data, mimeType), nil
 			}
 			data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
 				return getBinary(withProviderRequestKind(ctx, "download"), input.Config, "/videos/"+id+"/content")
@@ -151,9 +168,9 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, ov
 			if err != nil {
 				return videoPollOutcome{}, err
 			}
-			return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+			return receipt.downloadedVideo(data, mimeType), nil
 		}
-		if status == "failed" || status == "cancelled" {
+		if status == protocol.StatusFailed || status == protocol.StatusCancelled {
 			return videoPollOutcome{}, errors.New("视频生成失败")
 		}
 		return videoPollOutcome{}, nil
@@ -229,6 +246,9 @@ func runSeedanceVideosTask(ctx context.Context, input canvasGenerationInput, pol
 		if err := postJSON(ctx, input.Config, "/videos", body, &created); err != nil {
 			return nil, err
 		}
+		if _, err := readVideoReceipt(created, "", videoReceiptFormat{}, nil); err != nil {
+			return nil, err
+		}
 		if data, ok := created["data"].(map[string]interface{}); ok {
 			created = data
 		}
@@ -246,11 +266,15 @@ func runSeedanceVideosTask(ctx context.Context, input canvasGenerationInput, pol
 		if err := getJSON(ctx, input.Config, "/videos/"+id, &state); err != nil {
 			return videoPollOutcome{}, err
 		}
+		receipt, err := readVideoReceipt(state, id, videoReceiptFormat{}, nil)
+		if err != nil {
+			return videoPollOutcome{}, err
+		}
 		if data, ok := state["data"].(map[string]interface{}); ok {
 			state = data
 		}
-		status := strings.ToLower(stringField(state, "status"))
-		if status == "completed" || status == "succeeded" {
+		status := protocol.NormalizeStatus(receipt.status)
+		if status == protocol.StatusSucceeded {
 			videoURL := stringField(state, "video_url")
 			if videoURL != "" {
 				data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
@@ -259,7 +283,7 @@ func runSeedanceVideosTask(ctx context.Context, input canvasGenerationInput, pol
 				if err != nil {
 					return videoPollOutcome{}, fmt.Errorf("视频结果下载失败：%w", err)
 				}
-				return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+				return receipt.downloadedVideo(data, mimeType), nil
 			}
 			data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
 				return getBinary(withProviderRequestKind(ctx, "download"), input.Config, "/videos/"+id+"/content")
@@ -267,9 +291,9 @@ func runSeedanceVideosTask(ctx context.Context, input canvasGenerationInput, pol
 			if err != nil {
 				return videoPollOutcome{}, fmt.Errorf("Seedance 任务成功但未返回视频 URL，备用内容下载失败：%w", err)
 			}
-			return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+			return receipt.downloadedVideo(data, mimeType), nil
 		}
-		if status == "failed" || status == "cancelled" || status == "expired" {
+		if status == protocol.StatusFailed || status == protocol.StatusCancelled {
 			return videoPollOutcome{}, errors.New(defaultString(seedanceErrorMessage(state), "Seedance 视频生成失败"))
 		}
 		return videoPollOutcome{}, nil
@@ -319,10 +343,10 @@ func runSeedanceAgentPlanVideoTask(ctx context.Context, input canvasGenerationIn
 		if err := postJSON(ctx, input.Config, "/contents/generations/tasks", payload, &created); err != nil {
 			return nil, err
 		}
+		if _, err := readVideoReceipt(created, "", videoReceiptFormat{ark: true}, nil); err != nil {
+			return nil, err
+		}
 		if data, ok := created["data"].(map[string]interface{}); ok {
-			if err := checkArkTaskIDs("", created, data); err != nil {
-				return nil, err
-			}
 			created = data
 		}
 		extracted, err := firstJSONString(created, "id")
@@ -339,7 +363,7 @@ func runSeedanceAgentPlanVideoTask(ctx context.Context, input canvasGenerationIn
 		if err := getJSON(ctx, input.Config, "/contents/generations/tasks/"+id, &state); err != nil {
 			return videoPollOutcome{}, err
 		}
-		receipt, err := readVideoReceipt(state, id, true, nil)
+		receipt, err := readVideoReceipt(state, id, videoReceiptFormat{ark: true}, nil)
 		if err != nil {
 			return videoPollOutcome{}, err
 		}
@@ -359,11 +383,7 @@ func runSeedanceAgentPlanVideoTask(ctx context.Context, input canvasGenerationIn
 			if err != nil {
 				return videoPollOutcome{}, fmt.Errorf("视频结果下载失败：%w", err)
 			}
-			output := map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}
-			if seconds := generatedVideoOutputSeconds(receipt.usage); seconds > 0 {
-				output["usage"] = map[string]any{"output_video_duration": seconds}
-			}
-			return videoPollOutcome{Done: true, Result: output}, nil
+			return receipt.downloadedVideo(data, mimeType), nil
 		}
 		if status == protocol.StatusFailed || status == protocol.StatusCancelled {
 			return videoPollOutcome{}, fmt.Errorf("%s视频生成失败", providerName)

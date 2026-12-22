@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +16,123 @@ import (
 	"yingce/backend/internal/platform"
 	"yingce/backend/internal/protocol"
 )
+
+func videoSecondsReceiptOrder() model.BillingOrder {
+	order := model.BillingOrder{ID: "order", UserID: "user", TaskID: "task", Capability: "video", BillingMode: "per_second", Status: model.BillingStatusRunning, Quantity: 15, ReferenceVideoCount: 1, ReferenceVideoBilled: true, VideoInputSeconds: 10, ReferenceVideoMillis: 10000, VideoInputUnitPriceMicrocredits: 54, UnitPriceMicrocredits: 90, MultiplierBasisPoints: 10000, AmountMicrocredits: 990}
+	order.CostBillingMode, order.CostQuantity, order.CostVideoInputSeconds = "per_second", 5, 10
+	order.CostPricing = model.CreditCostPricing{Configured: true, ReferenceVideoUnitPriceMicrocredits: 30, UnitPriceMicrocredits: 60}
+	return order
+}
+
+// 用实际插件回查、下载并结算。校验任务身份必须发生在访问媒体地址之前。
+func TestVideoReceiptDeliveryAndSettlement(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	t.Setenv("REDIS_URL", "")
+	coordinator, err := platform.NewCoordinator("sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const newAPI = "newapi-video-generations-v1"
+	const openAI = "openai-videos"
+	const detail = `"usage":{"input_video_tokens":10,"output_video_tokens":30,"output_video_duration":3.6}`
+	const poll = `{"id":"T1","status":"completed",` + detail + `}`
+	const legacy = `{"id":"T1","status":"completed","video_url":"VIDEO",` + detail + `}`
+	for _, tc := range []struct {
+		name, pkg, provider, body, manifest string
+		charge, cost                        int64
+	}{
+		{"object", newAPI, "newapi-channel-2", `{"task_id":"T1","status":"succeeded","data":{"video_url":"VIDEO"},` + detail + `}`, "", 900, 540},
+		{"array", newAPI, "newapi-channel-2", `{"task_id":"T1","status":"succeeded","data":[{"url":"VIDEO"}],` + detail + `}`, "", 900, 540},
+		{"nested", newAPI, "newapi-channel-2", `{"data":{"task_id":"T1","status":"succeeded","video_url":"VIDEO",` + detail + `}}`, "", 900, 540},
+		{"haryai", "haryai", "haryai-video", `{"id":"T1","status":"succeeded","data":{"id":"T1","video_url":"VIDEO","usage":{"completion_tokens":40,"output_video_duration":3.6}}}`, "", 900, 540},
+		{"wrong-data", "haryai", "haryai-video", `{"id":"T1","status":"succeeded","data":{"id":"other","video_url":"VIDEO","usage":{"completion_tokens":40}}}`, "", 0, 0},
+		{"wrong-output", openAI, "newapi", `{"id":"T1","status":"completed","output":{"task_id":"other","url":"VIDEO","usage":{"total_tokens":30}}}`, "", 0, 0},
+		{"output-asset-id", openAI, "newapi", `{"id":"T1","status":"completed","output":{"task_id":"T1","id":"asset","url":"VIDEO","usage":{"output_video_duration":3.6}}}`, "", 900, 540},
+		{"wrapper", newAPI, "newapi-channel-2", `{"id":"gateway","data":{"task_id":"T1","status":"succeeded","video_url":"VIDEO",` + detail + `}}`, "", 900, 540},
+		{"wrong-array", newAPI, "newapi-channel-2", `{"task_id":"T1","status":"succeeded","data":[{"task_id":"other","url":"VIDEO"}],` + detail + `}`, "", 0, 0},
+		{"wrong-nested", newAPI, "newapi-channel-2", `{"task_id":"T1","status":"succeeded","data":{"data":{"taskId":"other","url":"VIDEO"}},` + detail + `}`, "", 0, 0},
+		{"pending-data", newAPI, "newapi-channel-2", `{"task_id":"T1","status":"succeeded","data":{"status":"processing","url":"VIDEO"},` + detail + `}`, "", 0, 0},
+		{"manifest", openAI, "newapi", poll, `{"id":"T1","status":"completed","url":"VIDEO"}`, 900, 540},
+		{"manifest-duration", openAI, "newapi", poll, `{"id":"T1","status":"completed","url":"VIDEO","usage":{"output_video_duration":6.2}}`, 1170, 720},
+		{"manifest-wrong", openAI, "newapi", poll, `{"id":"other","status":"completed","url":"VIDEO"}`, 0, 0},
+		{"manifest-pending", openAI, "newapi", poll, `{"id":"T1","status":"processing","url":"VIDEO"}`, 0, 0},
+		{"legacy", "", "seedance", legacy, "", 900, 540},
+		{"legacy-wrong", "", "seedance", strings.Replace(legacy, "T1", "WRONG", 1), "", 0, 0},
+		{"legacy-generic", "", "generic", legacy, "", 900, 540},
+		{"legacy-generic-wrong", "", "generic", strings.Replace(legacy, "T1", "WRONG", 1), "", 0, 0},
+		{"legacy-nested-wrong", "", "generic", `{"data":{"id":"T1","status":"completed","result":{"video":{"task_id":"other","url":"VIDEO"}},` + detail + `}}`, "", 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var downloads atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := tc.body
+				switch {
+				case r.URL.Path == "/clip.mp4":
+					downloads.Add(1)
+					w.Header().Set("Content-Type", "video/mp4")
+					_, _ = w.Write([]byte("\x00\x00\x00\x14ftypisom\x00\x00\x00\x00isom"))
+					return
+				case r.URL.Path == "/v1/videos/T1/content" && tc.manifest != "":
+					body = tc.manifest
+				case !strings.HasSuffix(r.URL.Path, "/T1"):
+					t.Errorf("unexpected path %s", r.URL.Path)
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(strings.ReplaceAll(body, "VIDEO", "http://"+r.Host+"/clip.mp4")))
+			}))
+			defer server.Close()
+			s, db := newMediaRecoveryTestService(t)
+			s.coordinator = coordinator
+			order := videoSecondsReceiptOrder()
+			order.ProviderRequestID = "T1"
+			seedVideoSettlement(t, db, order)
+			task := model.Task{ID: order.TaskID, UserID: order.UserID, Type: "canvas_video", Status: model.TaskStatusRunning, ProviderRequestID: "T1", BillingOrderID: order.ID}
+			if err := db.Create(&task).Error; err != nil {
+				t.Fatal(err)
+			}
+			root := model.ApiCallLog{ID: "log", TaskID: task.ID, UserID: task.UserID, BillingOrderID: order.ID, ProviderRequestID: "T1", RequestKind: "create", Capability: "video", Status: model.ApiCallStatusSucceeded}
+			if err := db.Create(&root).Error; err != nil {
+				t.Fatal(err)
+			}
+			ctx := withProviderAnalytics(t.Context(), s, task)
+			input := canvasGenerationInput{Mode: "video", Config: providerConfig{BaseURL: server.URL, APIKey: "test", Model: tc.provider, InterfaceType: tc.provider}}
+			var out map[string]any
+			var err error
+			if tc.pkg == "" {
+				input.Config.InterfaceType = "legacy-video"
+				policy := fastVideoPollPolicy()
+				out, err = runVideoTaskWithPolicy(ctx, input, &policy)
+			} else {
+				adapter := imageParameterTestAdapter(t, tc.pkg, tc.provider)
+				out, _, err = queryProtocolAdapterVideoTask(ctx, input, adapter, "T1")
+			}
+			if tc.charge == 0 {
+				if err == nil || downloads.Load() != 0 || out["video"] != nil {
+					t.Fatalf("invalid receipt delivered: downloads=%d err=%v", downloads.Load(), err)
+				}
+				if tc.manifest == "" {
+					var count int64
+					if err := db.Model(&model.ApiCallLog{}).Where("billing_order_id = ? AND usage_available = ?", order.ID, true).Count(&count).Error; err != nil || count != 0 {
+						t.Fatalf("invalid usage: %d err=%v", count, err)
+					}
+				}
+				return
+			}
+			if err != nil || downloads.Load() != 1 || out["video"] == nil {
+				t.Fatalf("downloads=%d err=%v output=%v", downloads.Load(), err, out)
+			}
+			if err := db.Model(&task).Updates(map[string]any{"status": model.TaskStatusSucceeded, "result_json": mustJSON(out)}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := s.SettleBilling(order.ID, "T1"); err != nil {
+				t.Fatal(err)
+			}
+			assertVideoReceiptCharge(t, s, order.ID, tc.charge, tc.cost)
+		})
+	}
+}
 
 func TestVideoProtocolOutputDurationSettlement(t *testing.T) {
 	allowLoopbackProviderTest(t)
@@ -45,9 +163,7 @@ func TestVideoProtocolOutputDurationSettlement(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				order := model.BillingOrder{ID: "order", UserID: "user", TaskID: "task", Capability: "video", BillingMode: "per_second", Status: model.BillingStatusRunning, Quantity: 15, ReferenceVideoCount: 1, ReferenceVideoBilled: true, VideoInputSeconds: 10, ReferenceVideoMillis: 10000, VideoInputUnitPriceMicrocredits: 54, UnitPriceMicrocredits: 90, MultiplierBasisPoints: 10000, AmountMicrocredits: 990}
-				order.CostBillingMode, order.CostQuantity, order.CostVideoInputSeconds = "per_second", 5, 10
-				order.CostPricing = model.CreditCostPricing{Configured: true, ReferenceVideoUnitPriceMicrocredits: 30, UnitPriceMicrocredits: 60}
+				order := videoSecondsReceiptOrder()
 				s, db := videoSettlementFixture(t, order)
 				task := model.Task{ID: order.TaskID, UserID: order.UserID, Type: "canvas_video", Status: model.TaskStatusSucceeded, BillingOrderID: order.ID, ProviderRequestID: "T1", ResultJSON: mustJSON(output)}
 				if err := db.Create(&task).Error; err != nil {
@@ -107,6 +223,7 @@ func TestVideoProtocolSingleTaskTokenUsage(t *testing.T) {
 	}
 	const arkPath = "/api/v3/contents/generations/tasks/T1"
 	const ark = "volcengine-ark-seedance"
+	const newAPI, newPath = "newapi-video-generations-v1", "/v1/video/generations/T1"
 	const nested = `{"data":{"id":"T1","status":"succeeded","video_url":"https://example.org/a.mp4","usage":{"completion_tokens":40}}}`
 	for _, tc := range []struct {
 		name, plugin, path, body string
@@ -129,6 +246,13 @@ func TestVideoProtocolSingleTaskTokenUsage(t *testing.T) {
 		{"malformed", ark, arkPath, strings.Replace(nested, ":40", ":40.5", 1), 1500, 650},
 		{"zero-detail", ark, arkPath, strings.Replace(nested, `"completion_tokens":40`, `"input_video_tokens":0,"output_video_tokens":0`, 1), 0, 0},
 		{"duration-only-mapping", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","duration":4,"usage":{"input_video_tokens":10,"output_video_tokens":30}}`, 700, 310},
+		{"object-control", newAPI, newPath, `{"task_id":"T1","status":"succeeded","data":{"video_url":"https://example.org/a.mp4"},"usage":{"input_video_tokens":10,"output_video_tokens":30}}`, 700, 310},
+		{"object-duration", newAPI, newPath, `{"task_id":"T1","status":"succeeded","data":{"video_url":"https://example.org/a.mp4"},"usage":{"input_video_tokens":10,"output_video_tokens":30,"output_video_duration":3.6}}`, 700, 310},
+		{"array-duration", newAPI, newPath, `{"task_id":"T1","status":"succeeded","data":[{"url":"https://example.org/a.mp4"}],"usage":{"input_video_tokens":10,"output_video_tokens":30,"output_video_duration":3.6}}`, 700, 310},
+		{"array-total", newAPI, newPath, `{"task_id":"T1","status":"succeeded","data":[{"url":"https://example.org/a.mp4"}],"usage":{"total_tokens":40}}`, 600, 260},
+		{"array-unidentified", newAPI, newPath, `{"status":"succeeded","data":[{"url":"https://example.org/a.mp4"}],"usage":{"total_tokens":40}}`, 1500, 650},
+		{"nested-duration", newAPI, newPath, `{"data":{"task_id":"T1","status":"succeeded","url":"https://example.org/a.mp4","usage":{"input_video_tokens":10,"output_video_tokens":30,"output_video_duration":3.6}}}`, 700, 310},
+		{"array-zero", newAPI, newPath, `{"task_id":"T1","status":"succeeded","data":[{"url":"https://example.org/a.mp4"}],"usage":{"input_video_tokens":0,"output_video_tokens":0,"output_video_duration":3.6}}`, 0, 0},
 		{"only-output", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","duration":4,"usage":{"output_video_tokens":30}}`, 1100, 470},
 		{"no-reference-output", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","url":"https://example.org/mini.mp4","duration":4,"usage":{"output_video_tokens":30}}`, 600, 270},
 		{"no-reference-total", "seedance-mini1", "/v1/videos/T1", `{"id":"T1","status":"completed","url":"https://example.org/mini.mp4","duration":4,"usage":{"total_tokens":40}}`, 800, 360},

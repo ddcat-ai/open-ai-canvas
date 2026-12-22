@@ -322,7 +322,11 @@ func queryProviderCancellation(ctx context.Context, config providerConfig, provi
 		if err := getGeminiJSON(ctx, config, "/"+strings.TrimLeft(providerRequestID, "/"), &operation); err != nil {
 			return providerCancellationResult{}, err
 		}
-		if done, _ := operation["done"].(bool); !done {
+		receipt, err := readVideoReceipt(operation, providerRequestID, videoReceiptFormat{gemini: true}, nil)
+		if err != nil {
+			return providerCancellationResult{}, err
+		}
+		if receipt.status == "running" {
 			return providerCancellationResult{outcome: providerCancellationPending, status: "running"}, nil
 		}
 		if errorValue, ok := operation["error"].(map[string]any); ok {
@@ -333,14 +337,16 @@ func queryProviderCancellation(ctx context.Context, config providerConfig, provi
 			}
 			return providerCancellationResult{outcome: providerCancellationFailed, status: firstNonEmpty(message, "failed")}, nil
 		}
-		usage, _ := operation["usage"].(map[string]any)
-		return completedCancellation("succeeded", usage), nil
+		if !receipt.final {
+			return providerCancellationResult{}, errors.New("上游视频回执尚未确认任务成功")
+		}
+		return completedCancellation("succeeded", receipt.usage), nil
 	case model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(config.InterfaceType)):
 		var state map[string]any
 		if err := getJSON(ctx, config, "/contents/generations/tasks/"+url.PathEscape(providerRequestID), &state); err != nil {
 			return providerCancellationResult{}, err
 		}
-		receipt, err := readVideoReceipt(state, providerRequestID, true, nil)
+		receipt, err := readVideoReceipt(state, providerRequestID, videoReceiptFormat{ark: true}, nil)
 		if err != nil {
 			return providerCancellationResult{}, err
 		}

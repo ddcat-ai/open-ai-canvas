@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"yingce/backend/internal/model"
@@ -28,26 +29,38 @@ func TestVideoCancelQueryReceiptIsolation(t *testing.T) {
 		{"outer-wrong", `{"id":"other","data":{"id":"T1","status":"succeeded","usage":{"completion_tokens":40}}}`, true, 1500, 650},
 		{"alias-wrong", `{"id":"T1","taskId":"other","status":"succeeded","usage":{"completion_tokens":40}}`, true, 1500, 650},
 		{"pending", `{"id":"T1","status":"running","usage":{"completion_tokens":40}}`, true, 1500, 650},
+		{"missing-status", `{"id":"T1","usage":{"completion_tokens":40}}`, true, 1500, 650},
+		{"gemini-pending", `{"name":"operations/T1","done":false,"usage":{"total_tokens":40}}`, true, 1500, 650},
+		{"gemini-missing-done", `{"name":"operations/T1","usage":{"total_tokens":40}}`, true, 1500, 650},
+		{"gemini-invalid-name", `{"name":1,"done":true,"usage":{"total_tokens":40}}`, true, 1500, 650},
+		{"gemini-response", `{"name":"operations/T1","done":true,"response":{"usage":{"total_tokens":40}}}`, false, 600, 260},
+		{"gemini-wrong", `{"name":"operations/WRONG","done":true,"usage":{"total_tokens":40}}`, true, 1500, 650},
+		{"gemini-wrong-cancel", `{"name":"operations/WRONG","done":true,"error":{"code":1}}`, true, 1500, 650},
+		{"gemini-completed", `{"name":"operations/T1","done":true,"usage":{"total_tokens":40}}`, false, 600, 260},
 		{"completed", `{"id":"T1","status":"completed","usage":{"completion_tokens":40}}`, false, 600, 260},
 		{"nested", `{"id":"T1","data":{"status":"succeeded","usage":{"completion_tokens":40}}}`, false, 600, 260},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
+			id, provider, retryBody := "T1", "volcengine-ark-video", `{"id":"T1","status":"succeeded"}`
+			if strings.HasPrefix(tc.name, "gemini-") {
+				id, provider, retryBody = "operations/T1", "gemini-veo", `{"name":"operations/T1","done":true}`
+			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				if calls == 1 {
 					_, _ = w.Write([]byte(tc.first))
 					return
 				}
-				_, _ = w.Write([]byte(`{"id":"T1","status":"succeeded"}`))
+				_, _ = w.Write([]byte(retryBody))
 			}))
 			defer server.Close()
 			s, db := newMediaRecoveryTestService(t)
 			s.coordinator = coordinator
 			order := videoPollOrder()
-			order.TaskID, order.ProviderRequestID = "task", "T1"
+			order.TaskID, order.ProviderRequestID = "task", id
 			seedVideoSettlement(t, db, order)
-			input := canvasGenerationInput{Mode: "video", Config: providerConfig{BaseURL: server.URL + "/api/v3", APIKey: "test", InterfaceType: "volcengine-ark-video", Model: "m"}}
+			input := canvasGenerationInput{Mode: "video", Config: providerConfig{BaseURL: server.URL + "/api/v3", APIKey: "test", InterfaceType: provider, Model: "m"}}
 			task := model.Task{ID: order.TaskID, UserID: order.UserID, Type: "canvas_video", Status: model.TaskStatusCancelled, ProviderRequestID: order.ProviderRequestID, BillingOrderID: order.ID, ProviderCancelStatus: model.ProviderCancelStatusRequested, InputJSON: mustJSON(input)}
 			if err := db.Create(&task).Error; err != nil {
 				t.Fatal(err)

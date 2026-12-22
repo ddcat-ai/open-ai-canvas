@@ -191,8 +191,17 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 		if state.Status == protocol.StatusFailed || state.Status == protocol.StatusCancelled {
 			return nil, protocolTaskFailure(ctx, state.Status, state.Message, taskID)
 		}
+		if input.Mode == "video" && state.Status != protocol.StatusSucceeded {
+			return nil, errProtocolResultNotReady
+		}
 		if !protocolResultHasOutput(input.Mode, state.Result) {
 			return nil, errProtocolResultNotReady
+		}
+		// 独立结果清单通常只有媒体地址，保留轮询中已确认的输出时长。
+		if input.Mode == "video" && result != nil && generatedVideoOutputSeconds(state.Result.Usage) == 0 {
+			if seconds := generatedVideoOutputSeconds(result.Usage); seconds > 0 {
+				setVideoOutputSeconds(state.Result, seconds)
+			}
 		}
 		manifestURL, parseErr := protocolRequestURL(input.Config.BaseURL, spec)
 		if parseErr != nil {

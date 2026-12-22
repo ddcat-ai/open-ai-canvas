@@ -438,6 +438,13 @@ func TestVideoSettlementIgnoresNonGenerationReceipts(t *testing.T) {
 	if err := db.Create(&root).Error; err != nil {
 		t.Fatal(err)
 	}
+	// 历史取消回查可能在未确认终态时就记录用量，不能覆盖生成任务的最终用量。
+	provisional := root
+	provisional.ID, provisional.RequestKind, provisional.CreatedAt = "provisional", "cancel-query", time.Now()
+	provisional.UsageAvailable, provisional.VideoTokenKind, provisional.OutputTokens = true, model.VideoTokensDetail, 99
+	if err := db.Create(&provisional).Error; err != nil {
+		t.Fatal(err)
+	}
 	// 取消请求单独留日志，最终查询会合并到创建记录，创建时间早于取消请求。
 	for _, kind := range []string{"upload", "cancel", "poll", "download"} {
 		log := model.ApiCallLog{UserID: o.UserID, TaskID: o.TaskID, BillingOrderID: o.ID, RequestKind: kind,

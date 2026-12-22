@@ -245,7 +245,7 @@ func billingUsage(db *gorm.DB, orderID string) (*BillingUsage, error) {
 func latestBillingUsage(db *gorm.DB, orderID string, video bool) (*BillingUsage, error) {
 	// 人工核对、退款恢复可能不再轮询。跳过旧日志中 HTTP 成功但任务尚未成功的临时用量。
 	rows, err := db.Model(&model.ApiCallLog{}).
-		Select("capability", "provider_status", "video_token_kind", "input_tokens", "output_tokens", "cached_tokens", "cache_write_tokens").
+		Select("capability", "request_kind", "provider_status", "video_token_kind", "input_tokens", "output_tokens", "cached_tokens", "cache_write_tokens").
 		Where("billing_order_id = ? AND status = ? AND usage_available = ?", orderID, model.ApiCallStatusSucceeded, true).
 		Order("created_at desc, id").Rows()
 	if err != nil {
@@ -257,7 +257,7 @@ func latestBillingUsage(db *gorm.DB, orderID string, video bool) (*BillingUsage,
 		if err := db.ScanRows(rows, &log); err != nil {
 			return nil, err
 		}
-		if (video || log.Capability == "video") && strings.TrimSpace(log.ProviderStatus) != "" && protocol.NormalizeStatus(log.ProviderStatus) != protocol.StatusSucceeded {
+		if (video || log.Capability == "video") && (log.RequestKind == "cancel-query" || strings.TrimSpace(log.ProviderStatus) != "") && protocol.NormalizeStatus(log.ProviderStatus) != protocol.StatusSucceeded {
 			continue
 		}
 		return &BillingUsage{videoTokenKind: log.VideoTokenKind, InputTokens: log.InputTokens, OutputTokens: log.OutputTokens, CachedTokens: log.CachedTokens, CacheWriteTokens: log.CacheWriteTokens}, nil
