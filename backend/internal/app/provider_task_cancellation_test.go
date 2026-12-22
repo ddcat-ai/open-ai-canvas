@@ -32,6 +32,8 @@ func TestVideoCancelQueryReceiptIsolation(t *testing.T) {
 		{"nested-wrong", `{"data":{"id":"other","status":"succeeded","usage":{"completion_tokens":40}}}`, true, 1500, 650},
 		{"outer-wrong", `{"id":"other","data":{"id":"T1","status":"succeeded","usage":{"completion_tokens":40}}}`, true, 1500, 650},
 		{"alias-wrong", `{"id":"T1","taskId":"other","status":"succeeded","usage":{"completion_tokens":40}}`, true, 1500, 650},
+		{"foreign-usage", `{"id":"T1","status":"succeeded","usage":{"task_id":"T2","completion_tokens":40,"output_video_duration":7}}`, true, 1500, 650},
+		{"gemini-foreign-usage", `{"name":"operations/T1","done":true,"response":{"usage":{"taskId":"operations/T2","total_tokens":40}}}`, true, 1500, 650},
 		{"pending", `{"id":"T1","status":"running","usage":{"completion_tokens":40}}`, true, 1500, 650},
 		{"missing-status", `{"id":"T1","usage":{"completion_tokens":40}}`, true, 1500, 650},
 		{"gemini-pending", `{"name":"operations/T1","done":false,"usage":{"total_tokens":40}}`, true, 1500, 650},

@@ -98,6 +98,112 @@ func TestVideoLayeredUsageAndDelivery(t *testing.T) {
 	})
 }
 
+func TestVideoReceiptMediaBilling(t *testing.T) {
+	const pkg, id = "newapi-video-generations-v1", "newapi-channel-2"
+	const detail = `"usage":{"task_id":"T1","input_video_tokens":10,"output_video_tokens":30,"output_video_duration":3.6}`
+	const start = `{"task_id":"T1","status":"succeeded",`
+	const media = `{"id":"asset","status":"succeeded","url":"VIDEO",` + detail + `}`
+	fixed := model.BillingOrder{
+		ID: "order", UserID: "user", TaskID: "task", Capability: "video", Status: model.BillingStatusRunning,
+		BillingMode: "fixed_request", Quantity: 1, UnitPriceMicrocredits: 450, AmountMicrocredits: 450, MultiplierBasisPoints: 10000,
+	}
+	fixed.CostBillingMode, fixed.CostQuantity = "fixed_request", 1
+	fixed.CostPricing = model.CreditCostPricing{Configured: true, UnitPriceMicrocredits: 60}
+	for _, mode := range []struct {
+		order        model.BillingOrder
+		charge, cost int64
+	}{
+		{videoPollOrder(), 700, 310},
+		{videoSecondsReceiptOrder(), 900, 540},
+		{fixed, 450, 60},
+	} {
+		t.Run(mode.order.BillingMode, func(t *testing.T) {
+			checkVideoReceiptCases(t, mode.order, "", []videoReceiptCase{
+				{"top", pkg, id, start + `"data":[{"url":"VIDEO"}],` + detail + `}`, "", mode.charge, mode.cost},
+				{"asset", pkg, id, start + `"data":` + media + `}`, "", mode.charge, mode.cost},
+				{"asset-list", pkg, id, start + `"data":[` + media + `]}`, "", mode.charge, mode.cost},
+				{"single-item", pkg, id, start + `"data":[{"task_id":"T1","url":"VIDEO",` + detail + `}]}`, "", mode.charge, mode.cost},
+				{"nested", pkg, id, start + `"usage":{"total_tokens":200},"data":{"task_id":"T1","data":{"url":"VIDEO",` + detail + `}}}`, "", mode.charge, mode.cost},
+				{"nested-metadata", pkg, id, start + `"data":{"data":{"metadata":{"url":"VIDEO"},` + detail + `}}}`, "", mode.charge, mode.cost},
+				{"task-id-fallback", pkg, id, `{"status":"succeeded","data":{"id":"T2","url":"VIDEO",` + detail + `}}`, "", 0, 0},
+				{"wrong-asset", pkg, id, start + `"data":[{"id":"asset","taskId":"T2","url":"VIDEO",` + detail + `}]}`, "", 0, 0},
+				{"wrong-usage", pkg, id, start + `"data":{"task_id":"T1","url":"VIDEO",` + strings.Replace(detail, "T1", "T2", 1) + `}}`, "", 0, 0},
+				{"wrong-nested-usage", pkg, id, start + `"data":{"data":{"url":"VIDEO",` + strings.Replace(detail, "T1", "T2", 1) + `}}}`, "", 0, 0},
+				{"wrong-list-usage", pkg, id, start + `"data":[` + strings.Replace(media, "T1", "T2", 1) + `]}`, "", 0, 0},
+				{"happywan-wrong-usage", "dashscope-happywan-video", "dashscope-happywan-video", `{"output":{"task_id":"T1","task_status":"SUCCEEDED","video_url":"VIDEO"},"usage":{"taskId":"T2","input_video_tokens":90,"output_video_tokens":72,"output_video_duration":7}}`, "", 0, 0},
+			})
+		})
+	}
+}
+
+func TestVideoReceiptUsageScope(t *testing.T) {
+	const detail = `"usage":{"input_video_tokens":10,"output_video_tokens":30,"output_video_duration":3.6}`
+	for _, tc := range []struct {
+		name, raw string
+		format    videoReceiptFormat
+		mapped    map[string]any
+		reject    bool
+	}{
+		{"mapped-conflict", `{"status":"succeeded"}`, videoReceiptFormat{}, map[string]any{"task_id": "T2", "total_tokens": 40.0}, true},
+		{"inferred-id", `{"id":"T1","usage":{"task_id":"T2","total_tokens":40}}`, videoReceiptFormat{}, nil, true},
+		{"alias-conflict", `{"usage":{"task_id":"T1","taskId":"T2","total_tokens":40}}`, videoReceiptFormat{}, nil, true},
+		{"bad-id", `{"usage":{"task_id":42,"total_tokens":40}}`, videoReceiptFormat{}, nil, true},
+		{"gateway", `{"task":{"id":"T1","metadata":{"usage":{"taskId":"T2","total_tokens":40}}}}`, videoReceiptFormat{}, nil, true},
+		{"batch-conflict", `{"data":[{"id":"T1","status":"succeeded"}]}`, videoReceiptFormat{taskList: true}, map[string]any{"taskId": "T2", "total_tokens": 40.0}, true},
+		{"batch-unselected", `{"data":[{"id":"T2","usage":{"task_id":"T2","total_tokens":40}},{"id":"T1","status":"succeeded"}]}`, videoReceiptFormat{taskList: true}, nil, false},
+		{"multiple-outputs", `{"task_id":"T1","data":[{"url":"one",` + detail + `},{"url":"two"}]}`, videoReceiptFormat{mediaList: true}, nil, false},
+		{"unidentified-task", `{"data":[{"id":"T2","status":"succeeded","url":"one",` + detail + `}]}`, videoReceiptFormat{mediaList: true}, nil, true},
+		{"unselected-media", `{"task_id":"T1","data":{"data":{"url":"two",` + detail + `}}}`, videoReceiptFormat{mediaList: true}, nil, false},
+		{"unrelated", `{"task_id":"T1","referenceVideos":[{` + detail + `}]}`, videoReceiptFormat{mediaList: true}, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload, ok := decodeProviderResponsePayload([]byte(tc.raw))
+			if !ok {
+				t.Fatal("invalid test payload")
+			}
+			id := "T1"
+			if tc.name == "inferred-id" {
+				id = ""
+			}
+			result := &protocol.Result{Usage: tc.mapped, Videos: []protocol.MediaReference{{URL: "one"}}}
+			r, err := readVideoReceipt(payload, id, tc.format, result)
+			if (tc.reject && err != errVideoReceiptID) || (!tc.reject && err != nil) || len(r.usage) != 0 {
+				t.Fatalf("receipt=%+v err=%v", r, err)
+			}
+		})
+	}
+}
+
+func TestVideoMediaReadiness(t *testing.T) {
+	for _, status := range []string{"processing", "failed", "ready"} {
+		payload, _ := decodeProviderResponsePayload([]byte(`{"task":{"id":"T1","status":"` + status + `"},"file":{"status":"ready","url":"one"},"usage":{"total_tokens":40}}`))
+		r, err := readVideoReceipt(payload, "T1", videoReceiptFormat{}, nil)
+		if err != nil || r.status != status || r.final || r.usage != nil {
+			t.Errorf("media overrode task status %s: %+v %v", status, r, err)
+		}
+	}
+	for _, tc := range []struct{ pkg, id, raw string }{
+		{"dashscope-wan-video", "dashscope-wan-video", `{"output":{"task_id":"T1","task_status":"SUCCEEDED","results":[{"task_id":"T1","url":"https://unit.invalid/x.mp4","status":"ready"}]}}`},
+		{"minimax-hailuo-video-v2", "minimax-video", `{"task":{"id":"T1","status":"succeeded"},"file":{"id":"file-1","status":"ready","url":"https://unit.invalid/x.mp4"}}`},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			adapter := imageParameterTestAdapter(t, tc.pkg, tc.id)
+			poll := protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}
+			for _, field := range []string{`"status":"ready"`, `"state":"READY"`, `"task_status":"ready"`, `"status":"processing"`, `"status":"failed"`, `"status":"ready","taskId":"T2"`} {
+				body := strings.Replace(tc.raw, `"status":"ready"`, field, 1)
+				state, err := parseProtocolPoll(t.Context(), poll, []byte(body), adapter, nil)
+				if field == `"status":"ready"` || field == `"state":"READY"` {
+					if err != nil || state.Status != protocol.StatusSucceeded || !protocolResultHasOutput("video", state.Result) {
+						t.Errorf("rejected media %s: %+v %v", field, state, err)
+					}
+				} else if err == nil {
+					t.Errorf("accepted invalid media %s", body)
+				}
+			}
+		})
+	}
+}
+
 func TestVideoLateSuccessUsagePriority(t *testing.T) {
 	const detail = `{"input_video_tokens":10,"output_video_tokens":30}`
 	const total = `{"total_tokens":40}`
