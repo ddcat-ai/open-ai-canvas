@@ -353,3 +353,40 @@ func TestDramaReferencesInProgressSkipsEmptyBrief(t *testing.T) {
 		t.Fatalf("described asset should wait for its reference image: %v", names)
 	}
 }
+
+func TestCastInvalidationResetsQueuedLaterSegmentPrompts(t *testing.T) {
+	svc, _, project, episode, hero := setupLateAssetDrama(t, DramaMediaAuto)
+	if _, err := svc.repo.ApplyDramaScript(episode.ID, nil, map[string]any{"stage": model.DramaEpisodePrompts}, []model.DramaShot{
+		{ID: newID(), ProjectID: project.ID, EpisodeID: episode.ID, Position: 0, SegmentIndex: 0, CastIDsJSON: `["` + hero.ID + `"]`},
+		{ID: newID(), ProjectID: project.ID, EpisodeID: episode.ID, Position: 1, SegmentIndex: 1},
+		{ID: newID(), ProjectID: project.ID, EpisodeID: episode.ID, Position: 2, SegmentIndex: 2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	segments, err := svc.repo.DramaSegments(episode.ID)
+	if err != nil || len(segments) != 3 {
+		t.Fatalf("segments=%d err=%v", len(segments), err)
+	}
+	jobs := make([]model.DramaJob, 0, len(segments))
+	for _, seg := range segments {
+		if err := svc.repo.UpdateDramaSegmentFields(seg.ID, map[string]any{"prompt_status": model.DramaMediaQueued}); err != nil {
+			t.Fatal(err)
+		}
+		jobs = append(jobs, model.DramaJob{ID: newID(), ProjectID: project.ID, EpisodeID: episode.ID, ShotID: seg.ID, Kind: model.DramaJobSegmentPrompt, Status: model.DramaJobQueued})
+	}
+	if err := svc.repo.CreateDramaJobs(jobs); err != nil {
+		t.Fatal(err)
+	}
+	// Updating a cast referenced by segment 0 cancels all queued segment_prompt jobs in the running episode.
+	// Later segments must reset prompt_status back to "" so PendingDramaSegments re-enqueues them.
+	if err := svc.repo.UpdateDramaCastFields(hero.ID, map[string]any{"appearance": "深蓝色西装，短发"}); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := svc.repo.PendingDramaSegments(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 3 {
+		t.Fatalf("expected all 3 segments to return to pending after queued prompt jobs were canceled, got %d", len(pending))
+	}
+}

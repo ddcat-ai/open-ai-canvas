@@ -1471,12 +1471,19 @@ func markLaterSegmentsStale(tx *gorm.DB, episodeID string, index int) (bool, err
 	if settings.VideoContinuity == "parallel" {
 		return false, nil
 	}
-	// Queued descendants remain requested, but receive a new revision and wait for the new tail.
-	// The new revision also voids running prompt jobs, so those segments go back to pending instead of staying "running".
-	return production.Status != model.DramaStatusPaused, tx.Model(&model.DramaSegment{}).Where("episode_id = ? AND segment_index > ?", episodeID, index).
+	// Queued descendants remain requested for video, but receive a new revision and wait for the new tail.
+	// When the production is running, invalidateDramaSegment also cancels all queued segment_prompt jobs
+	// in the episode, so both running and queued prompt_status must return to pending ("") instead of
+	// staying orphaned in "queued" forever (which blocks PendingDramaSegments and episode rewrite).
+	replanSiblings := production.Status != model.DramaStatusPaused
+	promptReset := []string{model.DramaMediaRunning}
+	if replanSiblings {
+		promptReset = append(promptReset, model.DramaMediaQueued)
+	}
+	return replanSiblings, tx.Model(&model.DramaSegment{}).Where("episode_id = ? AND segment_index > ?", episodeID, index).
 		Updates(map[string]any{
 			"video_status":  gorm.Expr("CASE WHEN video_status IN ? THEN ? ELSE video_status END", []string{"ready", "running"}, "stale"),
-			"prompt_status": gorm.Expr("CASE WHEN prompt_status = ? THEN '' ELSE prompt_status END", model.DramaMediaRunning),
+			"prompt_status": gorm.Expr("CASE WHEN prompt_status IN ? THEN '' ELSE prompt_status END", promptReset),
 			"revision":      gorm.Expr("revision + 1"),
 			"updated_at":    time.Now(),
 		}).Error
