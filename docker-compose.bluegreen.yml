@@ -1,0 +1,106 @@
+# Blue-Green zero-downtime deployment overlay for docker-compose.deploy.yml.
+# Shares postgres, redis, yingce-agent, backend-data, and web-data across slots.
+# Managed by scripts/deploy-bluegreen.sh + /etc/caddy/yingpix-upstream.caddy.
+
+x-canvas-backend: &canvas-backend
+  environment: &canvas-backend-env
+    CANVAS_BACKEND_ADDR: ":8080"
+    CANVAS_BACKEND_DATA_DIR: /data
+    CANVAS_AUTO_MIGRATE: "false"
+    CANVAS_SHUTDOWN_TIMEOUT: ${CANVAS_SHUTDOWN_TIMEOUT:-10m}
+    CANVAS_DATABASE_DRIVER: postgres
+    DATABASE_URL: ${DATABASE_URL:?请先运行一键部署脚本生成数据库连接}
+    REDIS_URL: redis://redis:6379/0
+    CANVAS_WORKER_CONCURRENCY: ${CANVAS_WORKER_CONCURRENCY:-3}
+    CANVAS_CHANNEL_CONCURRENCY: ${CANVAS_CHANNEL_CONCURRENCY:-3}
+    CANVAS_REGISTRATION_ENABLED: ${CANVAS_REGISTRATION_ENABLED:-false}
+    CANVAS_OIDC_ISSUER: ${CANVAS_OIDC_ISSUER:-}
+    CANVAS_OIDC_CLIENT_ID: ${CANVAS_OIDC_CLIENT_ID:-}
+    CANVAS_OIDC_CLIENT_SECRET: ${CANVAS_OIDC_CLIENT_SECRET:-}
+    CANVAS_OIDC_REDIRECT_URL: ${CANVAS_OIDC_REDIRECT_URL:-}
+    CANVAS_OIDC_ALLOWED_GROUP: ${CANVAS_OIDC_ALLOWED_GROUP:-}
+    CANVAS_ZENO_OAUTH_BASE_URL: ${CANVAS_ZENO_OAUTH_BASE_URL:-}
+    CANVAS_ZENO_OAUTH_CLIENT_ID: ${CANVAS_ZENO_OAUTH_CLIENT_ID:-}
+    CANVAS_ZENO_OAUTH_CLIENT_SECRET: ${CANVAS_ZENO_OAUTH_CLIENT_SECRET:-}
+    CANVAS_ZENO_OAUTH_REDIRECT_URL: ${CANVAS_ZENO_OAUTH_REDIRECT_URL:-}
+    CANVAS_ZENO_RECHARGE_URL: ${CANVAS_ZENO_RECHARGE_URL:-}
+    CANVAS_ALLOW_PRIVATE_UPSTREAMS: ${CANVAS_ALLOW_PRIVATE_UPSTREAMS:-false}
+    CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS: ${CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS:-}
+    CANVAS_MCP_ALLOWED_PRIVATE_HOSTS: ${CANVAS_MCP_ALLOWED_PRIVATE_HOSTS:-}
+    CANVAS_CORS_ORIGINS: ${CANVAS_CORS_ORIGINS:-}
+    CANVAS_PUBLIC_BASE_URL: ${CANVAS_PUBLIC_BASE_URL:-}
+    CANVAS_UPDATER_SOCKET: /run/open-ai-canvas-updater/updater.sock
+    CANVAS_UPDATER_TOKEN: ${CANVAS_UPDATER_TOKEN:-}
+    YINGCE_AGENT_URL: http://yingce-agent:8081
+    YINGCE_AGENT_TOKEN: ${YINGCE_AGENT_TOKEN:-${CANVAS_UPDATER_TOKEN:?请先配置 YINGCE_AGENT_TOKEN}}
+    CANVAS_LOG_LEVEL: ${CANVAS_LOG_LEVEL:-info}
+    CANVAS_LOG_FORMAT: ${CANVAS_LOG_FORMAT:-text}
+    GIN_MODE: release
+  volumes:
+    - ${CANVAS_DATA_PATH:-backend-data}:/data
+    - ${CANVAS_UPDATER_SOCKET_DIR:-/run/open-ai-canvas-updater}:/run/open-ai-canvas-updater
+    - ${CANVAS_WEB_DATA_PATH:-web-data}:/srv/web:ro
+  mem_limit: ${CANVAS_BACKEND_MEMORY_LIMIT:-1536m}
+  cpus: ${CANVAS_BACKEND_CPUS:-2}
+  pids_limit: ${CANVAS_BACKEND_PIDS_LIMIT:-256}
+  logging:
+    driver: json-file
+    options:
+      max-size: ${CANVAS_LOG_MAX_SIZE:-10m}
+      max-file: "3"
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    yingce-agent:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/health/ready"]
+    interval: 5s
+    timeout: 3s
+    start_period: 5s
+    retries: 10
+  restart: unless-stopped
+  stop_grace_period: ${CANVAS_SHUTDOWN_TIMEOUT:-10m}
+
+services:
+  backend-blue:
+    <<: *canvas-backend
+    image: ${CANVAS_BACKEND_BLUE_IMAGE:-open-ai-canvas-backend:server}
+    environment:
+      <<: *canvas-backend-env
+      YINGCE_AGENT_BRIDGE_HOST: backend-blue
+
+  web-blue:
+    image: ${CANVAS_WEB_BLUE_IMAGE:-open-ai-canvas-web:server}
+    environment:
+      CANVAS_BACKEND_UPSTREAM: backend-blue:8080
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ${CANVAS_WEB_DATA_PATH:-web-data}:/usr/share/nginx/html
+    depends_on:
+      backend-blue:
+        condition: service_healthy
+    restart: unless-stopped
+
+  backend-green:
+    <<: *canvas-backend
+    image: ${CANVAS_BACKEND_GREEN_IMAGE:-open-ai-canvas-backend:server}
+    environment:
+      <<: *canvas-backend-env
+      YINGCE_AGENT_BRIDGE_HOST: backend-green
+
+  web-green:
+    image: ${CANVAS_WEB_GREEN_IMAGE:-open-ai-canvas-web:server}
+    environment:
+      CANVAS_BACKEND_UPSTREAM: backend-green:8080
+    ports:
+      - "127.0.0.1:3002:3000"
+    volumes:
+      - ${CANVAS_WEB_DATA_PATH:-web-data}:/usr/share/nginx/html
+    depends_on:
+      backend-green:
+        condition: service_healthy
+    restart: unless-stopped
