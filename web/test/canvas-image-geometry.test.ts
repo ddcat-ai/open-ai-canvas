@@ -63,7 +63,7 @@ describe("bounded image geometry", () => {
         }
     });
 
-    test("actual task result projection uses decoded ratio and preserves protected display geometry", async () => {
+    test("actual task result projection keeps placeholder geometry and records decoded size", async () => {
         const adapter = apiClient.defaults.adapter;
         const requests: string[] = [];
         clearResourceAccessCache();
@@ -85,8 +85,8 @@ describe("bounded image geometry", () => {
             };
             const original = { ...imageNode(), width: 720, height: 405, metadata: { generationType: "edit" as const, size: "auto" } };
             const result = await buildGenerationTaskNodeResult(original, task);
-            expect(result.width).toBeCloseTo(292.5);
-            expect(result.height).toBe(520);
+            expect(result.width).toBe(720);
+            expect(result.height).toBe(405);
             expect(result.metadata?.naturalWidth).toBe(900);
             expect(result.metadata?.naturalHeight).toBe(1600);
             expect(ensureMediaNodeMinimumSize(result)).toBe(result);
@@ -99,7 +99,8 @@ describe("bounded image geometry", () => {
             }
             const unknownSizeTask = { ...task, resultJson: JSON.stringify({ images: [{ dataUrl: "/portrait.png", storageKey: "resource:image-geometry-test" }] }) };
             const unknownSize = await buildGenerationTaskNodeResult({ ...original, metadata: { size: "9:16" } }, unknownSizeTask);
-            expect(unknownSize.width / unknownSize.height).toBeCloseTo(9 / 16);
+            expect(unknownSize.width).toBe(720);
+            expect(unknownSize.height).toBe(405);
             expect(unknownSize.metadata?.naturalWidth).toBe(0);
             expect(unknownSize.metadata?.naturalHeight).toBe(0);
             expect(requests).toEqual(["/resources/access"]);

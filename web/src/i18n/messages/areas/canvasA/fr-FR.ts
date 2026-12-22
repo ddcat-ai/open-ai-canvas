@@ -30,6 +30,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         label: "Paramètres audio",
     },
     connections: {
+        cut: "Déconnecter",
         clippedHint: "{{label}} (hors de la zone de défilement du tableau)",
         scrollToView: "{{label}} · Faites défiler pour voir",
     },

@@ -15,6 +15,7 @@ export function CanvasNineGridPicker({
     selectedToolId,
     toolbar = false,
     iconOnly = false,
+    shiftIntoViewport = false,
     onSelect,
 }: {
     open?: boolean;
@@ -23,6 +24,8 @@ export function CanvasNineGridPicker({
     selectedToolId?: number;
     toolbar?: boolean;
     iconOnly?: boolean;
+    /** 放大编辑器内锚点靠右，菜单宽会伸出视口：允许贴边平移进视口（普通面板仍固定展开）。 */
+    shiftIntoViewport?: boolean;
     onSelect: (toolId: number, label: string, icon: string) => void;
 }) {
     const { t } = useTranslation();
@@ -77,7 +80,9 @@ export function CanvasNineGridPicker({
             trigger={["click"]}
             placement={toolbar ? "top" : "bottomLeft"}
             autoFocus
-            align={{ offset: [0, 0], overflow: { adjustX: true, adjustY: true, shiftX: true, shiftY: true } }}
+            // 节点二级菜单：工具条模式固定向上、面板模式固定向下展开，可超出屏幕，不翻转/移位遮盖节点。
+            autoAdjustOverflow={false}
+            align={{ offset: [0, 0], overflow: { adjustX: false, adjustY: false, shiftX: shiftIntoViewport, shiftY: shiftIntoViewport } }}
             styles={{ root: { padding: 8 } }}
             menu={{ items, selectable: false, "aria-label": label }}
             popupRender={(menu) => (

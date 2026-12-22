@@ -45,7 +45,7 @@ test("image style and presets remain visible without the prompt template picker"
     expect(source).toContain("canvas-node-tool-controls-inline");
     expect(source).toContain("<CanvasChooseImageStylePicker");
     expect(source).toContain("<CanvasNineGridPicker");
-    expect(source).toContain('dense appearance="quiet"');
+    expect(source).toMatch(/dense\s+appearance="quiet"/);
     expect(source).toContain('const showPromptTemplates = !simpleMode && mode !== "image"');
     expect(source).toMatch(/\{showPromptTemplates\s*\?\s*\(?\s*<CanvasPresetPicker/);
     expect(source).toContain("if (showPromptTemplates &&");
@@ -66,7 +66,7 @@ test("cleared tool references do not fall back to the original generation prompt
     expect(toolReferences).not.toContain("||");
 });
 
-test("workspace starts collapsed and keeps separated navigation and bottom toggle", () => {
+test("workspace starts collapsed and keeps separated navigation and toggle below history", () => {
     const page = readFileSync(new URL("../src/pages/canvas/project.tsx", import.meta.url), "utf8");
     expect(page).toContain("const [workspaceOpen, setWorkspaceOpen] = useState(false)");
     const panel = component("canvas-workspace-panel.tsx");
@@ -74,7 +74,7 @@ test("workspace starts collapsed and keeps separated navigation and bottom toggl
     expect(panel.indexOf("canvas-workspace-rail-toggle")).toBeGreaterThan(panel.indexOf("entries.map"));
     const css = component("canvas-workspace-panel.css");
     expect(css).toContain("gap: var(--space-1)");
-    expect(css).toContain("margin-top: auto");
+    expect(css).toContain("padding-top: calc(var(--space-2) * 2 + 2 * var(--stroke-1))");
     expect(css).toContain("prefers-reduced-motion: reduce");
 });
 
@@ -84,7 +84,7 @@ test("rail inherits canvas dock colors from the workspace shell", () => {
     expect(panel).toContain("...canvasDockStyle(theme)");
     expect(panel).toContain("background: undefined");
     expect(panel).not.toContain('boxShadow: "none"');
-    const railCss = component("canvas-workspace-panel.css").split(".canvas-workspace-rail {")[1];
+    const railCss = component("canvas-workspace-panel.css").split(".canvas-workspace-rail {").slice(1).join(".canvas-workspace-rail {");
     expect(railCss).not.toContain("var(--muted-foreground)");
     expect(railCss).not.toContain("var(--workspace-navigation)");
     for (const token of ["--dock-command-hover", "--dock-command-active", "--dock-command-active-text"]) expect(railCss).toContain(`var(${token})`);

@@ -29,6 +29,7 @@ export const zhCN = {
         label: "音频设置",
     },
     connections: {
+        cut: "断开连线",
         clippedHint: "{{label}}（位于表格滚动区域外）",
         scrollToView: "{{label}} · 滚动查看",
     },

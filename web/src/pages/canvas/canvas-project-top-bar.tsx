@@ -127,6 +127,12 @@ export function CanvasProjectHeading({
                 </Dropdown>
             </CanvasTopBarTooltip>
 
+            <CanvasTopBarTooltip label="返回主页">
+                <Link to={workspacePath("/")} className="canvas-topbar-action grid size-9 shrink-0 place-items-center rounded-full" style={{ color: theme.node.text }} aria-label="返回主页">
+                    <Home className="size-5" />
+                </Link>
+            </CanvasTopBarTooltip>
+
             <div ref={titleRef} className="canvas-topbar-title-block flex min-w-0 flex-auto flex-col items-start overflow-hidden">
                 {isTitleEditing ? (
                     <input

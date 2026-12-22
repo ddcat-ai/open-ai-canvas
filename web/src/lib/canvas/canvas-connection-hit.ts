@@ -22,6 +22,7 @@ export function resolveCanvasConnectionTarget({
     scriptScrollTopById,
     batchScrollById,
     canConnect,
+    allowPortSnap = false,
 }: {
     nodes: CanvasNodeData[];
     current: ConnectionHandle;
@@ -31,6 +32,8 @@ export function resolveCanvasConnectionTarget({
     scriptScrollTopById: Record<string, number>;
     batchScrollById?: Record<string, BatchScroll>;
     canConnect: (node: CanvasNodeData) => boolean;
+    /** 批量连接保留端口吸附高亮；单条拖线指针必须真在节点上。 */
+    allowPortSnap?: boolean;
 }): CanvasConnectionDropTarget {
     const candidates = nodes.filter((node) => !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes) && !isFrameNode(node));
     const handleFor = (node: CanvasNodeData) =>
@@ -44,13 +47,17 @@ export function resolveCanvasConnectionTarget({
     const body = candidates.find((node) => node.id === bodyNodeId);
     if (body) return targetFor(body);
 
+    if (!allowPortSnap) {
+        // 指针必须真正落在节点主体上才引用；靠近锚点的吸附范围不算命中，
+        // 否则拖到节点旁边松手也会被误连。radius 仅保留给分镜/批量行端口定位。
+        return { nodeId: null, isNearNode: false };
+    }
     let isNearNode = false;
     let rejectedNodeId: string | undefined;
     for (const node of candidates.reverse()) {
         const scrollTop = scriptScrollTopById[node.id] || 0;
         const handleId = handleFor(node);
         const anchor = getConnectionTargetAnchor(node, current, handleId, scrollTop, batchScrollById?.[node.id]);
-        // 没有可见主体时只测试端口圆，不把被遮挡的几何矩形重新当作主体。
         if (Math.hypot(point.x - anchor.x, point.y - anchor.y) > radius) continue;
         isNearNode = true;
         const target = targetFor(node, handleId);

@@ -24,7 +24,7 @@ test("an invalid visible body blocks the rear node and the create menu", () => {
 test("port snapping keeps its screen-space radius and blank canvas opens creation", () => {
     for (const scale of [0.25, 1, 4]) {
         const radius = 56 / scale;
-        const base = { ...options, nodes: [front], bodyNodeId: null, radius };
+        const base = { ...options, nodes: [front], bodyNodeId: null, radius, allowPortSnap: true };
         expect(resolveCanvasConnectionTarget({ ...base, point: { x: 100 - radius, y: 350 } }).nodeId).toBe(front.id);
         expect(resolveCanvasConnectionTarget({ ...base, point: { x: 100 - radius - 1, y: 350 } })).toEqual({ nodeId: null, isNearNode: false });
     }

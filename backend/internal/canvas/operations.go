@@ -43,6 +43,9 @@ type CanvasOperation struct {
 	Before      map[string]json.RawMessage `json:"before,omitempty"`
 	BeforeValue json.RawMessage            `json:"beforeValue,omitempty"`
 	Expected    json.RawMessage            `json:"expected,omitempty"`
+	// reorder_connections：参考顺序即 connections 数组顺序，纯排序也要持久化。
+	ConnectionIDs         []string `json:"connectionIds,omitempty"`
+	ExpectedConnectionIDs []string `json:"expectedConnectionIds,omitempty"`
 }
 
 func CanvasOperationsDigest(req CanvasOperationsRequest) string {
@@ -93,6 +96,11 @@ func DiffCanvasDocuments(before, after map[string]any) []CanvasOperation {
 		if _, exists := afterEdges[id]; !exists {
 			operations = append(operations, CanvasOperation{Type: "remove_connection", ID: id, Expected: jsonRawValue(edge)})
 		}
+	}
+	beforeOrder := canvasObjectIDs(orderedCanvasObjects(before["connections"]))
+	afterOrder := canvasObjectIDs(orderedCanvasObjects(after["connections"]))
+	if !equalStringSlices(filterStringSlice(beforeOrder, afterEdges), filterStringSlice(afterOrder, beforeEdges)) {
+		operations = append(operations, CanvasOperation{Type: "reorder_connections", ConnectionIDs: afterOrder, ExpectedConnectionIDs: beforeOrder})
 	}
 	for _, field := range canvasOperationFields {
 		if !jsonEqual(before[field], after[field]) {
@@ -501,6 +509,48 @@ func applyCanvasOperations(payload map[string]json.RawMessage, operations []Canv
 				return canvasOperationConflict("连线 %q 已被其他写入修改，拒绝删除", op.ID)
 			}
 			connections = append(connections[:index], connections[index+1:]...)
+		case "reorder_connections":
+			if len(op.ConnectionIDs) == 0 || len(op.ExpectedConnectionIDs) == 0 {
+				return fmt.Errorf("连线排序操作缺少顺序基线")
+			}
+			currentOrder := canvasObjectIDs(connections)
+			currentSet := make(map[string]struct{}, len(currentOrder))
+			for _, id := range currentOrder {
+				currentSet[id] = struct{}{}
+			}
+			expectedSet := make(map[string]struct{}, len(op.ExpectedConnectionIDs))
+			for _, id := range op.ExpectedConnectionIDs {
+				expectedSet[id] = struct{}{}
+			}
+			targetSet := make(map[string]struct{}, len(op.ConnectionIDs))
+			for _, id := range op.ConnectionIDs {
+				targetSet[id] = struct{}{}
+			}
+			// 当前顺序既不是基线也不是目标（重放）时，说明另一端改过顺序，拒绝覆盖。
+			if !equalStringSlices(filterIDs(currentOrder, expectedSet), filterIDs(op.ExpectedConnectionIDs, currentSet)) &&
+				!equalStringSlices(filterIDs(currentOrder, targetSet), filterIDs(op.ConnectionIDs, currentSet)) {
+				return canvasOperationConflict("连线顺序已被其他写入修改，拒绝覆盖")
+			}
+			byID := make(map[string]map[string]any, len(connections))
+			for _, edge := range connections {
+				byID[canvasString(edge["id"])] = edge
+			}
+			reordered := make([]map[string]any, 0, len(connections))
+			seen := make(map[string]struct{}, len(connections))
+			for _, id := range op.ConnectionIDs {
+				if edge, exists := byID[id]; exists {
+					if _, dup := seen[id]; !dup {
+						seen[id] = struct{}{}
+						reordered = append(reordered, edge)
+					}
+				}
+			}
+			for _, edge := range connections {
+				if _, exists := seen[canvasString(edge["id"])]; !exists {
+					reordered = append(reordered, edge)
+				}
+			}
+			connections = reordered
 		case "set_field":
 			if !allowedCanvasOperationField(op.Field) {
 				return fmt.Errorf("不支持的画布字段操作: 字段 %q", op.Field)
@@ -576,4 +626,46 @@ func allowedCanvasOperationField(field string) bool {
 		}
 	}
 	return false
+}
+
+func canvasObjectIDs(objects []map[string]any) []string {
+	ids := make([]string, 0, len(objects))
+	for _, object := range objects {
+		if id := canvasString(object["id"]); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func filterStringSlice(ids []string, keep map[string]map[string]any) []string {
+	result := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if _, exists := keep[id]; exists {
+			result = append(result, id)
+		}
+	}
+	return result
+}
+
+func filterIDs(ids []string, keep map[string]struct{}) []string {
+	result := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if _, exists := keep[id]; exists {
+			result = append(result, id)
+		}
+	}
+	return result
+}
+
+func equalStringSlices(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

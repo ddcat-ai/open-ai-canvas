@@ -37,8 +37,8 @@ export function CanvasSettingsPopover({ label, summary, children, placement = "t
             placement={placement}
             getPopupContainer={getPopupContainer}
             autoAdjustOverflow={autoAdjustOverflow}
-            // 无箭头时不保留 placement 的负间距，避免原生 shift 后仍有边缘越界。
-            align={autoAdjustOverflow ? { offset: [0, 0], overflow: { shiftX: true, shiftY: true } } : undefined}
+            // 无箭头时不保留 placement 的负间距；固定模式下不翻转/移位，允许超出屏幕。
+            align={autoAdjustOverflow ? { offset: [0, 0], overflow: { shiftX: true, shiftY: true } } : { offset: [0, 0], overflow: { adjustX: false, adjustY: false, shiftX: false, shiftY: false } }}
             arrow={false}
             destroyOnHidden
             // shift 只会把浮层推到视口边缘；外层上下留 12px 透明内边距作为与视口、触发按钮的间距，内边距不接收指针。
@@ -51,7 +51,7 @@ export function CanvasSettingsPopover({ label, summary, children, placement = "t
                     data-canvas-wheel-scroll
                     className="canvas-image-settings-popover overflow-y-auto overscroll-contain"
                     // 100px 已覆盖外层上下间距与容器内边距（共 48px），整体始终落在视口内。
-                    style={{ width: `min(${width}px, calc(100vw - 48px))`, maxHeight: "min(560px, calc(100dvh - 100px))" }}
+                    style={{ width: `min(${width}px, calc(100vw - 48px))`, maxHeight: "min(360px, calc(100dvh - 100px))" }}
                     onPointerDown={(event) => event.stopPropagation()}
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={(event) => event.stopPropagation()}

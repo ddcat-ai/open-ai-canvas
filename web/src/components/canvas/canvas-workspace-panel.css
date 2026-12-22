@@ -236,8 +236,12 @@
     margin: var(--space-1) auto;
     background: color-mix(in srgb, currentColor 12%, transparent);
 }
-.canvas-workspace-corner.is-expanded .canvas-workspace-rail-divider {
-    margin-top: auto;
+/* 展开/收起按钮紧跟「历史」下方：展开态 shell 与顶部栏相连、少了收起态的 row-gap，
+   给 rail 补上同样的顶部间距，两种状态下菜单项与按钮坐标一致，切换时不跳位。 */
+@media (min-width: 768px) {
+    .canvas-workspace-corner.is-expanded .canvas-workspace-rail {
+        padding-top: calc(var(--space-2) * 2 + 2 * var(--stroke-1));
+    }
 }
 .canvas-workspace-rail .canvas-workspace-rail-button > span {
     display: block;
