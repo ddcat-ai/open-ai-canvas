@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -162,6 +163,7 @@ func TestRequireStoredFileCapacityForTaskSkipsFileQuotasForText(t *testing.T) {
 func imageAdmissionTaskService(t *testing.T) (*Service, *gorm.DB) {
 	t.Helper()
 	s, db, _, _ := creationTestService(t)
+	s.activeCancels = make(map[string]context.CancelFunc)
 	features := defaultFeatureAvailability()
 	features.ImageWorkbenchEnabled = true
 	saveAdmissionFeatures(t, s, features)

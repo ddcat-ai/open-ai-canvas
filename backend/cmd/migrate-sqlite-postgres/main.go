@@ -448,6 +448,7 @@ func migrations() []tableMigration {
 		migrateTable[model.StorageLocation]("storage_locations"),
 		migrateTable[model.UserDailyUploadUsage]("user_daily_upload_usages"),
 		migrateTable[model.UploadReservation]("upload_reservations"),
+		migrateTable[model.UploadStorageLock]("upload_storage_locks"),
 		migrateTable[model.Skill]("skills"),
 		migrateTable[model.SkillLibraryCategory]("skill_library_categories"),
 		migrateTable[model.SkillVersion]("skill_versions"),
