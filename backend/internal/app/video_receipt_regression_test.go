@@ -119,6 +119,9 @@ func TestVideoReceiptMediaBilling(t *testing.T) {
 	} {
 		t.Run(mode.order.BillingMode, func(t *testing.T) {
 			checkVideoReceiptCases(t, mode.order, "", []videoReceiptCase{
+				{"openai-ready", "openai-videos", "newapi", start + `"output":{"url":"VIDEO","status":"ready",` + detail + `}}`, "", mode.charge, mode.cost},
+				{"newapi-ready", pkg, id, start + `"output":{"url":"VIDEO","state":"READY",` + detail + `}}`, "", mode.charge, mode.cost},
+				{"openai-failed", "openai-videos", "newapi", start + `"output":{"url":"VIDEO","status":"failed",` + detail + `}}`, "", 0, 0},
 				{"top", pkg, id, start + `"data":[{"url":"VIDEO"}],` + detail + `}`, "", mode.charge, mode.cost},
 				{"asset", pkg, id, start + `"data":` + media + `}`, "", mode.charge, mode.cost},
 				{"asset-list", pkg, id, start + `"data":[` + media + `]}`, "", mode.charge, mode.cost},
@@ -164,6 +167,9 @@ func TestVideoReceiptSelectedMediaSettlement(t *testing.T) {
 					{"preview", pkg, id, start + preview + `,"data":{"data":` + selected + `}}`, "", tc.charge, tc.cost},
 					{"array", pkg, id, start + `"data":[` + selected + `],` + other + `}`, "", tc.charge, tc.cost},
 					{"only-alternate-usage", pkg, id, start + `"data":{"data":{"video_url":"VIDEO"}},` + other + `}`, "", tc.fallbackCharge, tc.fallbackCost},
+					{"openai-preview-output", "openai-videos", "newapi", start + `"url":"VIDEO",` + other + `}`, "", tc.fallbackCharge, tc.fallbackCost},
+					{"openai-preview-data", "openai-videos", "newapi", start + `"url":"VIDEO",` + strings.Replace(other, `"output"`, `"data"`, 1) + `}`, "", tc.fallbackCharge, tc.fallbackCost},
+					{"openai-selected-output", "openai-videos", "newapi", start + `"output":` + strings.Replace(selected, `"video_url"`, `"url"`, 1) + `}`, "", tc.charge, tc.cost},
 				})
 			})
 		}
@@ -188,6 +194,37 @@ func TestVideoReceiptWithoutMediaSelection(t *testing.T) {
 			receipt, err := readVideoReceipt(payload, "T1", videoReceiptFormat{mediaList: true}, nil)
 			if _, output, _ := videoTokenUsage(receipt.usage, false); err != nil || output != tc.want {
 				t.Fatalf("usage=%v want=%d err=%v", receipt.usage, tc.want, err)
+			}
+		})
+	}
+}
+
+func TestVideoReceiptMappedMedia(t *testing.T) {
+	const main = "https://cdn.example.org/clip.mp4"
+	const preview = "https://cdn.example.org/preview.mp4"
+	const usage = `{"input_video_tokens":10,"output_video_tokens":30,"output_video_duration":4}`
+	const alternate = `{"input_video_tokens":30,"output_video_tokens":50,"output_video_duration":6}`
+	for _, tc := range []struct {
+		pkg, id, body string
+		want          bool
+	}{
+		{"volcengine-ark-seedance", "volcengine-ark-video", `{"id":"T1","status":"succeeded","content":{"video_url":"` + main + `"},"url":"` + preview + `","usage":` + alternate + `}`, false},
+		{"dashscope-happywan-video", "dashscope-happywan-video", `{"output":{"task_id":"T1","task_status":"SUCCEEDED","video_url":"` + main + `","usage":` + usage + `},"url":"` + preview + `","usage":` + alternate + `}`, true},
+		{"wenew-h3-video", "wenew-h3-video", `{"id":"T1","status":"succeeded","result":{"download_url":"` + main + `"},"billing":` + usage + `,"output":{"url":"` + preview + `","usage":` + alternate + `}}`, true},
+		{"seedance-v2-gateway", "seedance-v2-gateway", `{"task":{"id":"T1","status":"succeeded","outputs":["` + main + `"],"metadata":{"url":"` + preview + `","usage":` + alternate + `}}}`, false},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			a := imageParameterTestAdapter(t, tc.pkg, tc.id)
+			state, err := parseProtocolPoll(t.Context(), protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}, []byte(tc.body), a, nil)
+			if err != nil || state.Status != protocol.StatusSucceeded || selectedVideoURL(state.Result) != main {
+				t.Fatalf("status=%s err=%v", state.Status, err)
+			}
+			log := model.ApiCallLog{Capability: "video", RequestKind: "poll", ProviderRequestID: "T1", Status: model.ApiCallStatusSucceeded}
+			log.ProtocolProviderID = tc.id
+			(&Service{}).enrichProviderCallLog(&log, []byte(tc.body), state.Result)
+			seconds := generatedVideoOutputSeconds(state.Result.Usage)
+			if log.UsageAvailable != tc.want || (tc.want && (seconds != 4 || log.InputTokens != 10 || log.OutputTokens != 30)) || (!tc.want && seconds != 0) {
+				t.Fatalf("tokens=%d/%d seconds=%v", log.InputTokens, log.OutputTokens, seconds)
 			}
 		})
 	}
@@ -247,6 +284,8 @@ func TestVideoMediaReadiness(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ pkg, id, raw string }{
+		{"openai-videos", "newapi", `{"task_id":"T1","status":"completed","output":{"url":"https://unit.invalid/x.mp4","status":"ready"}}`},
+		{"newapi-video-generations-v1", "newapi-channel-2", `{"task_id":"T1","status":"completed","output":{"url":"https://unit.invalid/x.mp4","status":"ready"}}`},
 		{"dashscope-wan-video", "dashscope-wan-video", `{"output":{"task_id":"T1","task_status":"SUCCEEDED","results":[{"task_id":"T1","url":"https://unit.invalid/x.mp4","status":"ready"}]}}`},
 		{"minimax-hailuo-video-v2", "minimax-video", `{"task":{"id":"T1","status":"succeeded"},"file":{"id":"file-1","status":"ready","url":"https://unit.invalid/x.mp4"}}`},
 	} {

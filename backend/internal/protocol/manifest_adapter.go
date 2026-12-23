@@ -465,6 +465,9 @@ func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResu
 		result.UsageMapped = true
 		if value, err := evaluateManifestValue(response.Usage, env); err == nil {
 			result.Usage = manifestObject(value)
+			if result.Usage != nil && (c.Request.Capability == CapabilityVideo || len(result.Videos) != 0) {
+				result.UsageSource = manifestUsageSource(response.Usage, env)
+			}
 		}
 	}
 	paths := append([]string{}, a.manifest.Response.ResultURLPaths...)
@@ -491,6 +494,25 @@ func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResu
 		result = nil
 	}
 	return CreateResult{TaskID: id, Status: status, Result: result, Message: message, Stage: stage, QueueAhead: queueAhead}
+}
+
+// 只标记直接引用和按顺序选取的引用。计算表达式的结果没有单一来源。
+func manifestUsageSource(template any, env map[string]any) string {
+	expr := manifestObject(template)
+	if path, ok := expr["$ref"].(string); ok {
+		return path
+	}
+	refs, _ := expr["$coalesce"].([]any)
+	for _, item := range refs {
+		path, ok := manifestObject(item)["$ref"].(string)
+		if !ok {
+			return ""
+		}
+		if !manifestEmpty(manifestPathValue(env, path)) {
+			return path
+		}
+	}
+	return ""
 }
 
 func validateManifestRequest(rules []ManifestValidation, env map[string]any) error {

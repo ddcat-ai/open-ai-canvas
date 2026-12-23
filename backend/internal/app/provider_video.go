@@ -147,12 +147,9 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, ov
 		if err != nil {
 			return videoPollOutcome{}, err
 		}
-		if data, ok := state["data"].(map[string]interface{}); ok {
-			state = data
-		}
 		status := protocol.NormalizeStatus(receipt.status)
 		if status == protocol.StatusSucceeded {
-			if videoURL := newAPIVideoResultURL(state); videoURL != "" {
+			if videoURL := receipt.url; videoURL != "" {
 				data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
 					return getProviderExternalBinary(withProviderRequestKind(ctx, "download"), input.Config, videoURL)
 				})
@@ -177,7 +174,18 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, ov
 	})
 }
 
-func newAPIVideoResultURL(state map[string]interface{}) string {
+// 旧接口没有插件返回的素材列表，下载和计费共用这里选出的地址。
+func legacyVideoURL(state map[string]any, format videoReceiptFormat) string {
+	if data, ok := state["data"].(map[string]any); ok {
+		state = data
+	}
+	if format.ark {
+		content, _ := state["content"].(map[string]any)
+		return stringField(content, "video_url")
+	}
+	if format.legacySeedance {
+		return stringField(state, "video_url")
+	}
 	return nestedNewAPIVideoResultURL(state, false, 0)
 }
 
@@ -266,16 +274,13 @@ func runSeedanceVideosTask(ctx context.Context, input canvasGenerationInput, pol
 		if err := getJSON(ctx, input.Config, "/videos/"+id, &state); err != nil {
 			return videoPollOutcome{}, err
 		}
-		receipt, err := readVideoReceipt(state, id, videoReceiptFormat{}, nil)
+		receipt, err := readVideoReceipt(state, id, videoReceiptFormat{legacySeedance: true}, nil)
 		if err != nil {
 			return videoPollOutcome{}, err
 		}
-		if data, ok := state["data"].(map[string]interface{}); ok {
-			state = data
-		}
 		status := protocol.NormalizeStatus(receipt.status)
 		if status == protocol.StatusSucceeded {
-			videoURL := stringField(state, "video_url")
+			videoURL := receipt.url
 			if videoURL != "" {
 				data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
 					return getExternalBinary(withProviderRequestKind(ctx, "download"), videoURL)
@@ -367,13 +372,9 @@ func runSeedanceAgentPlanVideoTask(ctx context.Context, input canvasGenerationIn
 		if err != nil {
 			return videoPollOutcome{}, err
 		}
-		if data, ok := state["data"].(map[string]interface{}); ok {
-			state = data
-		}
 		status := protocol.NormalizeStatus(receipt.status)
 		if status == protocol.StatusSucceeded {
-			content, _ := state["content"].(map[string]interface{})
-			videoURL := stringField(content, "video_url")
+			videoURL := receipt.url
 			if videoURL == "" {
 				return videoPollOutcome{}, fmt.Errorf("%s任务成功但没有返回视频 URL", providerName)
 			}

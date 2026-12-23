@@ -82,6 +82,9 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 	if log.Capability == "video" {
 		clearVideoTokenUsage(log)
 		format := videoFormatFor(log.ProtocolProviderID, log.Path)
+		if !format.plugin && result == nil {
+			format.legacySeedance = isSeedanceVideoConfig(providerConfig{Model: log.Model})
+		}
 		if log.RequestKind == "cancel-query" && log.APIFormat == "gemini" {
 			format.gemini = true
 		}

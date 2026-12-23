@@ -210,6 +210,21 @@ func TestVideoResultParserRequiresSameCompletedTask(t *testing.T) {
 	}
 }
 
+func TestVideoResultParserKeepsSelectedDuration(t *testing.T) {
+	original := loadOfficialProtocolAdapterForTest(t, "seedance-videos-compatible.yingce-plugin")
+	poll := protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}
+	const video = "https://media.example/clip.mp4"
+	body := []byte(`{"id":"T1","status":"completed","data":{"url":"` + video + `","usage":{"output_video_duration":4}}}`)
+	called := false
+	state, err := parseProtocolPoll(t.Context(), poll, body, original, func(context.Context, protocol.PollContext, []byte) (protocol.PollResult, error) {
+		called = true
+		return protocol.PollResult{TaskID: poll.TaskID, Status: protocol.StatusSucceeded, Result: &protocol.Result{Videos: []protocol.MediaReference{{URL: video}}}}, nil
+	})
+	if err != nil || !called || selectedVideoURL(state.Result) != video || generatedVideoOutputSeconds(state.Result.Usage) != 4 {
+		t.Fatalf("called=%v result=%+v err=%v", called, state.Result, err)
+	}
+}
+
 func TestVideoRecoveryReadsUpdatedResultFromOriginalPoll(t *testing.T) {
 	allowLoopbackProviderTest(t)
 	t.Setenv("REDIS_URL", "")

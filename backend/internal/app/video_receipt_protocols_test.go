@@ -1,0 +1,164 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
+)
+
+// 每个包都经真实适配器解析。新增协议若改变了任务、用量或地址的位置，必须提供成功对照。
+func TestVideoReceiptAllPackagedProtocols(t *testing.T) {
+	paths, err := filepath.Glob(filepath.Join("..", "..", "..", "plugin-packages", "*.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg, err := protocol.InspectPluginPackage(data)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if !slices.ContainsFunc(pkg.Manifest.Contributes.Providers, func(p protocol.ManifestProvider) bool {
+			return slices.Contains(p.Capabilities, protocol.CapabilityVideo)
+		}) {
+			continue
+		}
+		adapters, err := protocol.LoadInstalledProviders(pkg.ManifestRaw, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		for _, adapter := range adapters {
+			if slices.Contains(adapter.Metadata().Categories, protocol.CapabilityVideo) {
+				count++
+				t.Run(adapter.Metadata().ID, func(t *testing.T) { checkPackagedVideoReceipt(t, adapter) })
+			}
+		}
+	}
+	if count == 0 {
+		t.Fatal("no video protocols loaded")
+	}
+	t.Logf("checked %d video providers", count)
+}
+
+// USAGE 放在整单用量所属的任务层，避免把网关的总量当作批内单个任务的用量。
+func packagedVideoReceipt(id string) string {
+	switch id {
+	case "autodl-comfyui":
+		return `{"code":0,"data":{"task_id":"T1","status":"succeeded","results":["MAIN"]}USAGE}`
+	case "atlascloud-video":
+		return `{"data":{"id":"T1","status":"succeeded","outputs":["MAIN"]}USAGE}`
+	case "coolhs-wan3-relay":
+		return `{"id":"T1","wait":{"phase":"done"},"videoUrl":"MAIN"USAGE}`
+	case "dashscope-wan-video", "dashscope-wan3-video", "dashscope-minimax-video", "dashscope-happywan-video", "haryai-happywan":
+		return `{"output":{"task_id":"T1","task_status":"succeeded","video_url":"MAIN"}USAGE}`
+	case "gemini-veo":
+		return `{"name":"T1","done":true,"response":{"generatedVideos":[{"uri":"MAIN"}]}USAGE}`
+	case "kling-v4-official":
+		return `{"code":0,"data":[{"id":"T2","status":"failed","usage":{"total_tokens":999}},{"id":"T1","status":"succeeded","outputs":[{"type":"video","url":"MAIN"}]USAGE}]}`
+	case "metaso-h3", "minimax-video":
+		return `{"task_id":"T1","task":{"id":"T1","status":"succeeded","content":{"url":"MAIN"}USAGE}}`
+	case "seedance-v2-gateway":
+		return `{"task":{"id":"T1","status":"succeeded","outputs":["MAIN"]USAGE}}`
+	case "volcengine-jimeng-video":
+		return `{"code":10000,"message":"Success","data":{"task_id":"T1","status":"done","video_url":"MAIN"}USAGE}`
+	case "volcengine-mediakit-video-depth", "volcengine-mediakit-enhance-video":
+		return `{"task_id":"T1","status":"succeeded","result":{"video_url":"MAIN"}USAGE}`
+	case "wenew-h3-video":
+		return `{"id":"T1","status":"succeeded","result":{"download_url":"MAIN"}USAGE}`
+	case "yir-video":
+		return `{"id":"T1","status":"succeeded","result":{"files":[{"url":"MAIN"}]}USAGE}`
+	case "fal-queue-video", "pika-via-fal", "xai-video":
+		return `{"id":"T1","status":"succeeded","video":{"url":"MAIN"}USAGE}`
+	case "replicate-prediction-video":
+		return `{"id":"T1","status":"succeeded","output":["MAIN"]USAGE}`
+	case "runninghub-workflow":
+		return `{"id":"T1","status":"succeeded","data":{"url":"MAIN"}USAGE}`
+	case "video-order-v1":
+		// 此协议仅通过独立的 /content 下载，轮询不返回素材。
+		return `{"id":"T1","status":"succeeded"USAGE}`
+	case "manchuang-seedance", "maxforai-videos":
+		return `{"id":"T1","status":"succeeded","metadata":{"url":"MAIN"}USAGE}`
+	default:
+		return `{"id":"T1","status":"succeeded","url":"MAIN"USAGE}`
+	}
+}
+
+func checkPackagedVideoReceipt(t *testing.T, adapter protocol.Adapter) {
+	meta := adapter.Metadata()
+	const main = "https://cdn.example.org/final.mp4"
+	const usage = `,"usage":{"task_id":"T1","input_video_tokens":10,"output_video_tokens":30,"output_video_duration":4}`
+	template := strings.ReplaceAll(packagedVideoReceipt(meta.ID), "MAIN", main)
+	withUsage := strings.Replace(template, "USAGE", usage, 1)
+	withoutUsage := strings.Replace(template, "USAGE", "", 1)
+	previewKey := "output"
+	if strings.Contains(template, `"output":`) {
+		previewKey = "data"
+	}
+	preview := `,"` + previewKey + `":{"url":"https://cdn.example.org/preview.mp4","usage":{"input_video_tokens":30,"output_video_tokens":50,"output_video_duration":6}}`
+	file := `,"file":{"url":"` + main + `",`
+	add := func(body, fields string) string { return strings.TrimSuffix(body, "}") + fields + "}" }
+	pending := strings.NewReplacer(`"succeeded"`, `"processing"`, `"done":true`, `"done":false`, `:"done"`, `:"processing"`).Replace(withUsage)
+	poll := protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}
+	for _, tc := range []struct {
+		name, body        string
+		reject, wantUsage bool
+	}{
+		{"success", withUsage, false, true},
+		{"media-ready", add(withUsage, file+`"status":"ready"}`), false, true},
+		{"asset-id", add(withUsage, file+`"id":"asset-2","state":"READY"}`), false, true},
+		{"malformed", withUsage[:len(withUsage)-1], true, false},
+		{"invalid-id", add(withUsage, file+`"task_id":42}`), true, false},
+		{"other-task", add(withUsage, `,"taskId":"T2"`), true, false},
+		{"other-file", add(withUsage, file+`"task_id":"T2"}`), true, false},
+		{"other-usage", strings.Replace(withUsage, usage, strings.Replace(usage, "T1", "T2", 1), 1), true, false},
+		{"file-failed", add(withUsage, file+`"status":"failed"}`), true, false},
+		{"file-pending", add(withUsage, file+`"state":"processing"}`), true, false},
+		{"file-unknown", add(withUsage, file+`"state":"UNKNOWN"}`), true, false},
+		{"explicit-task-not-ready", add(withUsage, file+`"task_status":"ready"}`), true, false},
+		{"cancelled", add(withUsage, `,"task_status":"cancelled"`), true, false},
+		{"task-failed", add(withUsage, `,"task_status":"failed"`), true, false},
+		{"task-pending", add(pending, file+`"status":"ready"}`), true, false},
+		{"preview-only", add(withoutUsage, preview), false, false},
+		{"preview-and-task", add(withUsage, preview), false, true},
+		{"no-usage", withoutUsage, false, false},
+		{"invalid-usage", strings.Replace(withUsage, usage, `,"usage":{"input_video_tokens":-1,"output_video_tokens":3.5,"output_video_duration":"6"}`, 1), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(tc.body)
+			state, err := parseProtocolPoll(t.Context(), poll, body, adapter, nil)
+			if tc.reject {
+				if err == nil && state.Status == protocol.StatusSucceeded {
+					t.Fatalf("accepted invalid receipt: %+v", state)
+				}
+				return
+			}
+			if err != nil || state.Status != protocol.StatusSucceeded || state.TaskID != poll.TaskID {
+				t.Fatalf("status=%s task=%s err=%v", state.Status, state.TaskID, err)
+			}
+			if meta.ID != "video-order-v1" && selectedVideoURL(state.Result) != main {
+				t.Fatalf("wrong delivery: %+v", state.Result)
+			}
+			log := model.ApiCallLog{Capability: "video", RequestKind: "poll", ProviderRequestID: poll.TaskID, Path: meta.Poll, Status: model.ApiCallStatusSucceeded}
+			log.ProtocolProviderID = meta.ID
+			(&Service{}).enrichProviderCallLog(&log, body, state.Result)
+			var seconds float64
+			if state.Result != nil {
+				seconds = generatedVideoOutputSeconds(state.Result.Usage)
+			}
+			if log.Status != model.ApiCallStatusSucceeded || log.UsageAvailable != tc.wantUsage ||
+				(tc.wantUsage && (log.InputTokens != 10 || log.OutputTokens != 30 || seconds != 4)) ||
+				(!tc.wantUsage && (log.InputTokens != 0 || log.OutputTokens != 0 || seconds != 0)) {
+				t.Fatalf("status=%s tokens=%d/%d duration=%v err=%s", log.Status, log.InputTokens, log.OutputTokens, seconds, log.Error)
+			}
+		})
+	}
+}

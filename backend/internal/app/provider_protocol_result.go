@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +43,10 @@ func parseProtocolPoll(ctx context.Context, poll protocol.PollContext, body []by
 			state.Result = &protocol.Result{}
 		}
 		state.Result.Videos = reparsed.Result.Videos
+		// 旧插件未识别地址时无法核对素材明细。只补入新版解析器已核对的输出秒数。
+		if seconds := generatedVideoOutputSeconds(reparsed.Result.Usage); seconds > 0 && generatedVideoOutputSeconds(state.Result.Usage) == 0 {
+			setVideoOutputSeconds(state.Result, seconds)
+		}
 	}
 	return state, nil
 }
@@ -211,7 +216,10 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 		if parseErr != nil {
 			return nil, parseErr
 		}
-		for _, media := range [][]protocol.MediaReference{state.Result.Images, state.Result.Videos, state.Result.Audios} {
+		// 用量按清单中的原始地址匹配，下载时才将相对地址转成绝对地址。
+		resolved := *state.Result
+		resolved.Videos = slices.Clone(state.Result.Videos)
+		for _, media := range [][]protocol.MediaReference{resolved.Images, resolved.Videos, resolved.Audios} {
 			for index := range media {
 				if media[index].URL == "" {
 					continue
@@ -231,7 +239,7 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 		if err := recordProtocolImageUsage(ctx, input, request, state.Result); err != nil {
 			return nil, err
 		}
-		return finishProtocolResult(ctx, input.Config, input.Mode, taskID, state.Result, pollPolicy)
+		return finishProtocolResult(ctx, input.Config, input.Mode, taskID, &resolved, pollPolicy)
 	}
 	if mimeType == "" {
 		mimeType = "application/octet-stream"

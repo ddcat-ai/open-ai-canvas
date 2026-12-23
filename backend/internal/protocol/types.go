@@ -182,6 +182,8 @@ type Result struct {
 	Usage     map[string]any   `json:"usage,omitempty"`
 	// 区分协议没有声明用量和协议已指定来源但当前任务没有用量。
 	UsageMapped bool `json:"-"`
+	// 直接引用上游对象时保留来源，供宿主区分任务账单与单个素材的用量。
+	UsageSource string `json:"-"`
 }
 
 type Parameter struct {

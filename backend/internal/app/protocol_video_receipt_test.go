@@ -82,6 +82,8 @@ func TestVideoReceiptDeliveryAndSettlement(t *testing.T) {
 		{"legacy-generic", "", "generic", legacy, "", 900, 540},
 		{"legacy-generic-wrong", "", "generic", strings.Replace(legacy, "T1", "WRONG", 1), "", 0, 0},
 		{"legacy-nested-wrong", "", "generic", `{"data":{"id":"T1","status":"completed","result":{"video":{"task_id":"other","url":"VIDEO"}},` + detail + `}}`, "", 0, 0},
+		{"legacy-nested-preview", "", "generic", `{"id":"T1","status":"completed","result":{"video":{"url":"VIDEO"}},"output":{"url":"VIDEO?preview",` + detail + `}}`, "", 990, 600},
+		{"legacy-selected-data", "", "seedance", `{"id":"T1","status":"completed","data":{"video_url":"VIDEO",` + detail + `},"output":{"url":"VIDEO?preview","usage":{"output_video_duration":7}}}`, "", 900, 540},
 	})
 	const nested = `"data":{"task_id":"T1","video_url":"VIDEO",` + detail + `}`
 	checkVideoReceiptCases(t, videoPollOrder(), "", []videoReceiptCase{
@@ -91,6 +93,9 @@ func TestVideoReceiptDeliveryAndSettlement(t *testing.T) {
 		{"tokens-nested-text", newAPI, "newapi-channel-2", `{"task_id":"T1","status":"succeeded",` + nested + `,"usage":{"input_tokens":2}}`, "", 700, 310},
 		{"tokens-gateway-duration", gateway, gateway, `{"task":{"id":"T1","status":"succeeded","usage":{"output_video_duration":3.6},"metadata":{"content":{"video_url":"VIDEO"},` + detail + `}}}`, "", 700, 310},
 		{"tokens-manifest", openAI, "newapi", done, content, 700, 310},
+		{"tokens-relative-manifest", openAI, "newapi", done, `{"id":"T1","status":"completed","url":"/clip.mp4",` + detail + `,"output":{"url":"/preview.mp4","usage":{"total_tokens":800}}}`, 700, 310},
+		{"tokens-legacy-nested-preview", "", "generic", `{"id":"T1","status":"completed","result":{"video":{"url":"VIDEO"}},"output":{"url":"VIDEO?preview",` + detail + `}}`, "", 1500, 650},
+		{"tokens-legacy-selected-data", "", "seedance", `{"id":"T1","status":"completed","data":{"video_url":"VIDEO",` + detail + `},"output":{"url":"VIDEO?preview","usage":{"total_tokens":900}}}`, "", 700, 310},
 		{"tokens-manifest-over-total", openAI, "newapi", `{"id":"T1","status":"completed","usage":{"total_tokens":40}}`, content, 700, 310},
 		{"tokens-manifest-conflict", openAI, "newapi", done, strings.Replace(content, "T1", "other", 1), 0, 0},
 		{"tokens-manifest-pending", openAI, "newapi", done, strings.Replace(content, "completed", "processing", 1), 0, 0},
@@ -154,7 +159,7 @@ func checkVideoReceiptCases(t *testing.T, template model.BillingOrder, initial s
 			if err := db.Create(&task).Error; err != nil {
 				t.Fatal(err)
 			}
-			root := model.ApiCallLog{ID: "log", TaskID: task.ID, UserID: task.UserID, BillingOrderID: order.ID, ProviderRequestID: "T1", RequestKind: "create", Capability: "video", Status: model.ApiCallStatusSucceeded}
+			root := model.ApiCallLog{ID: "log", TaskID: task.ID, UserID: task.UserID, BillingOrderID: order.ID, ProviderRequestID: "T1", RequestKind: "create", Billable: true, Capability: "video", Status: model.ApiCallStatusSucceeded}
 			if err := db.Create(&root).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -210,6 +215,15 @@ func checkVideoReceiptCases(t *testing.T, template model.BillingOrder, initial s
 				t.Fatal(err)
 			}
 			assertVideoReceiptCharge(t, s, order.ID, tc.charge, tc.cost)
+			records, err := s.analyticsFinancialRecords([]model.ApiCallLog{root})
+			if err != nil || len(records) != 1 {
+				t.Fatalf("financial records=%d err=%v", len(records), err)
+			}
+			var finance AnalyticsFinance
+			finance.add(records[root.ID])
+			if finance.ProfitMicrocredits == nil || *finance.ProfitMicrocredits != tc.charge-tc.cost {
+				t.Fatalf("finance=%+v want profit=%d", finance, tc.charge-tc.cost)
+			}
 		})
 	}
 }
@@ -248,7 +262,20 @@ func TestVideoManifestUsageScope(t *testing.T) {
 		if err := db.Create(&log).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := recordVideoManifestUsage(ctx, "T1", protocol.Metadata{ID: "newapi"}, []byte(body), nil); err != nil {
+		meta := protocol.Metadata{ID: "newapi"}
+		if name == "poll" {
+			// 回查记录匹配也不能把未选中的清单素材记入账单。
+			for _, unselected := range []*protocol.Result{nil, {Videos: []protocol.MediaReference{{URL: "PREVIEW"}}}} {
+				if err := recordVideoManifestUsage(ctx, "T1", meta, []byte(body), unselected); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.First(&log, "id = ?", name).Error; err != nil || log.UsageAvailable {
+					t.Fatalf("unselected manifest billed: usage=%v err=%v", log.UsageAvailable, err)
+				}
+			}
+		}
+		selected := &protocol.Result{Videos: []protocol.MediaReference{{URL: "VIDEO"}}}
+		if err := recordVideoManifestUsage(ctx, "T1", meta, []byte(body), selected); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.First(&log, "id = ?", name).Error; err != nil || log.UsageAvailable != (name == "poll") {
