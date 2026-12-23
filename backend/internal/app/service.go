@@ -48,7 +48,6 @@ type Service struct {
 	activeStorageTests       map[string]bool
 	characterTaskMu          sync.Mutex
 	activeCancels            map[string]context.CancelFunc
-	pendingStorage           map[string]int64
 	taskStorageUsageCache    map[string]taskStorageUsageEntry
 	storageStatusMu          sync.Mutex
 	storageStatusCache       map[string]storageStatusEntry

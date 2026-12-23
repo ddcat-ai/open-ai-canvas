@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 129
+const CurrentSchemaVersion int64 = 131
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -509,6 +509,22 @@ var schemaMigrations = []migration{
 			}
 		}
 		return tx.AutoMigrate(&model.BridgeArtifact{}, &model.BridgeSessionGrant{})
+	}},
+	{version: 131, name: "upload_reservation_cross_limit", checksum: "sha256:upload-reservation-cross-limit-v131-20261223", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&model.UploadReservation{}) {
+			if err := tx.AutoMigrate(&model.UploadReservation{}); err != nil {
+				return err
+			}
+		} else {
+			for _, field := range []string{"Kind", "AllowCrossLimit"} {
+				if !tx.Migrator().HasColumn(&model.UploadReservation{}, field) {
+					if err := tx.Migrator().AddColumn(&model.UploadReservation{}, field); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return tx.AutoMigrate(&model.UploadStorageLock{})
 	}},
 }
 

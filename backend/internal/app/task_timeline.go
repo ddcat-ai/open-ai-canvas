@@ -236,6 +236,10 @@ func (s *Service) CreateTimelineRenderTask(userID string, req TimelineRenderCrea
 	if req.prepareOnly {
 		return &task, nil
 	}
+	// 时间线渲染会产出视频文件，必须在入队前按生成产物规则检查容量。
+	if err := s.requireStoredFileCapacityForTask(userID, task.Type, policy); err != nil {
+		return nil, err
+	}
 	if err := s.createTaskWithinStorageQuota(&task, nil, policy); err != nil {
 		if errors.Is(err, repository.ErrActiveTaskLimit) {
 			return nil, BadAuthRequest(fmt.Sprintf("同时排队或运行的任务最多 %d 个，请等待已有任务完成", policy.Task.ActiveTaskLimit))

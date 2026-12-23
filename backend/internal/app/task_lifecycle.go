@@ -91,6 +91,11 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 	if err := s.ensureTaskProjectActive(userID, task.ProjectID); err != nil {
 		return nil, err
 	}
+	// 创建任务时的容量检查不产生预留；排队期间上传可能占满账号容量。
+	// 重试预扣前必须按当前已用和预留容量重新校验，避免扣费后才在产物回存失败。
+	if err := s.requireStoredFileCapacityForTask(userID, task.Type, policy); err != nil {
+		return nil, err
+	}
 	task, err = s.repo.RetryTaskWithBilling(userID, task, billingOrder, policy.Task.ActiveTaskLimit, authorizeRetryBillingRelease)
 	if errors.Is(err, repository.ErrTaskBillingReview) {
 		return nil, BadAuthRequest("上一次调用费用仍在核对中，处理完成前不能重复提交")

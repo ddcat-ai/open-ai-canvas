@@ -116,11 +116,13 @@ func (s *Service) CommitCanvasTransferImport(userID, id string, teamID ...string
 				}
 			}
 		}
-		used, err := tx.UserStoredFileBytes(userID)
+		// 克隆已在本事务写入资源行，仍需计入其他请求的有效上传预留；
+		// 内部迁移是未预留的直接写入，按严格容量口径拒绝达到上限的提交。
+		stored, pending, err := tx.UploadStorageSnapshotLocked(userID)
 		if err != nil {
 			return err
 		}
-		if used > limit {
+		if stored >= limit || pending >= limit-stored {
 			return transferError(403, "transfer_quota_exceeded", "账号文件容量不足")
 		}
 		rewritten, err := canvastransfer.Rewrite(snapshot, ids)

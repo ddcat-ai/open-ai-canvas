@@ -4,13 +4,15 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"yingce/backend/internal/model"
 )
 
 // 产出媒体文件的任务类型：这些任务成功后必须把结果回存为资源文件。
 // 文本任务只增长任务历史数据，不占用账号文件容量。
 func taskTypeProducesStoredFile(taskType string) bool {
 	switch taskType {
-	case "canvas_image", "canvas_video", "canvas_audio":
+	case "canvas_image", "canvas_video", "canvas_audio", model.TaskTypeTimelineRender:
 		return true
 	}
 	return strings.HasPrefix(taskType, "video_")
@@ -40,11 +42,11 @@ func (s *Service) requireStoredFileCapacityWhileLocked(userID string, taskType s
 	if storedLimit <= 0 {
 		return nil
 	}
-	storedBytes, err := s.repo.UserStoredFileBytes(userID)
+	storedBytes, pendingBytes, err := s.repo.UploadStorageSnapshot(userID)
 	if err != nil {
 		return err
 	}
-	if err := validateStoredFileCapacity(storedBytes, s.pendingStorage[userID], storedLimit); err != nil {
+	if err := validateStoredFileCapacity(storedBytes, pendingBytes, storedLimit); err != nil {
 		return err
 	}
 

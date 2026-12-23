@@ -250,6 +250,21 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		}
 		return terminal.markPreparationFailure(task, "渠道不可用", errors.Join(err, readErr), uncertain, "自定义渠道已关闭，上游请求未发出")
 	}
+	// 排队等待期间上传可能占满账号文件容量。首次分发尚未提交上游时，
+	// 在路由 attempt 和 MarkBillingRunning 之前按当前容量再确认一次；
+	// 已提交或处于回查/恢复路径的任务保持原有语义。
+	if task.ProviderRequestID == "" && task.PollStage != "accepted" && task.PollStage != "poll" && taskTypeProducesStoredFile(task.Type) {
+		submitted, readErr := s.taskRouteRunHasSubmittedAttempt(task)
+		if readErr != nil {
+			return readErr
+		}
+		if !submitted {
+			if capacityErr := s.requireStoredFileCapacityForTask(task.UserID, task.Type, policy); capacityErr != nil {
+				uncertain := s.taskBilling().BillingFailureRequiresReview(task.BillingOrderID, task.ID, capacityErr)
+				return terminal.markPreparationFailure(task, "文件容量不足", capacityErr, uncertain, "账号文件容量不足，上游请求未发出")
+			}
+		}
+	}
 
 	s.markAgentMemoryCompactRunning(*task)
 	// 回查已提交的上游任务：领取时保留了上一轮的上游阶段与进度，这里不重置为“作品创作中”。
@@ -406,6 +421,21 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 
 func taskUsesUpstreamReportedProgress(taskType string) bool {
 	return taskType == "canvas_image" || taskType == "canvas_video" || strings.HasPrefix(taskType, "video_")
+}
+
+// taskRouteRunHasSubmittedAttempt 判断当前 route run 是否已有上游提交记录。
+// 被回收的任务即使尚未写回 ProviderRequestID，也不能因容量变化中断回查。
+func (s *Service) taskRouteRunHasSubmittedAttempt(task *model.Task) (bool, error) {
+	attempts, err := s.repo.RouteAttempts(task.ID, task.RouteRun)
+	if err != nil {
+		return false, err
+	}
+	for _, attempt := range attempts {
+		if attempt.DispatchState == "accepted" || attempt.DispatchState == "submission_unknown" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func taskFailureMessage(err error) string {
