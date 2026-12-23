@@ -58,6 +58,13 @@ func TestVideoDeliveryUsageSettlement(t *testing.T) {
 					{"happy-total", happy, happy, h + summary + `}`, "", m.total, m.totalCost},
 					{"happy-total-result", happy, happy, h + summary + "," + strings.Replace(outer, `"content"`, `"result"`, 1), "", m.total, m.totalCost},
 					{"happy-total-content", happy, happy, h + summary + "," + outer, "", m.total, m.totalCost},
+					{"happy-task-meta-preview", happy, happy, h + summary + "," + task + alternate + `,"metadata":` + preview + "}}", "", m.total, m.totalCost},
+					{"happy-task-content-preview", happy, happy, h + summary + "," + task + alternate + `,"metadata":{"content":` + preview + "}}}", "", m.total, m.totalCost},
+					{"happy-root-meta-preview", happy, happy, h + summary + `,"metadata":` + preview + "}", "", m.total, m.totalCost},
+					{"happy-root-content-preview", happy, happy, h + summary + `,"metadata":{"content":` + preview + "}}", "", m.total, m.totalCost},
+					{"happy-file-meta-preview", happy, happy, h + summary + `,"file":{"url":"VIDEO?preview=1","metadata":{"status":"failed",` + alternate + "}}}", "", m.total, m.totalCost},
+					{"happy-file-meta-main", happy, happy, h + summary + `,"file":{"url":"VIDEO","metadata":{"status":"ready",` + detail + "}}}", "", m.charge, m.cost},
+					{"happy-file-meta-conflict", happy, happy, h + summary + `,"file":{"url":"VIDEO","metadata":{"status":"failed",` + detail + "}}}", "", 0, 0},
 					{"happy-primary", happy, happy, h + detail + "," + outer, "", m.charge, m.cost},
 					{"happy-matching", happy, happy, h + task + `"metadata":{"content":{"video_url":"VIDEO"},` + detail + `}}}`, "", m.charge, m.cost},
 					{"happy-inner", happy, happy, h + task + `"metadata":{"content":{"video_url":"VIDEO",` + detail + `}}}}`, "", m.charge, m.cost},
@@ -67,6 +74,8 @@ func TestVideoDeliveryUsageSettlement(t *testing.T) {
 					{"seed-inner", seed, seed, g + `"metadata":{"content":{"video_url":"VIDEO",` + detail + `}}}}`, "", m.charge, m.cost},
 					{"seed-parent", seed, seed, g + `"metadata":{"content":{"video_url":"VIDEO"},` + detail + `}}}`, "", m.charge, m.cost},
 					{"seed-preview", seed, seed, g + `"outputs":["VIDEO"],"metadata":{"content":` + preview + `,` + alternate + `}}}`, "", m.fallback, m.fallbackCost},
+					{"seed-task-meta-preview", seed, seed, g + `"outputs":["VIDEO"],` + detail + `,"metadata":` + preview + "}}", "", m.charge, m.cost},
+					{"seed-task-content-preview", seed, seed, g + `"outputs":["VIDEO"],` + detail + `,"metadata":{"content":` + preview + "}}}", "", m.charge, m.cost},
 					{"seed-output", seed, seed, g + `"outputs":[` + item + `]}}`, "", m.charge, m.cost},
 				})
 				inline := strings.Replace(item, "VIDEO", testInlineVideo, 1)
@@ -269,6 +278,8 @@ func TestVideoPendingPreviewPoll(t *testing.T) {
 		for _, part := range []struct{ name, extra string }{
 			{"alone", ""},
 			{"failed", `,"file":{"url":"VIDEO?preview=1","status":"failed"}`},
+			{"nested-failed", `,"file":{"url":"VIDEO?preview=1","metadata":{"status":"failed"}}`},
+			{"nested-completed", `,"files":[{"url":"VIDEO?preview=1","metadata":{"status":"completed"}}]`},
 			{"completed", `,"file":{"url":"VIDEO?preview=1","status":"completed"}`},
 			{"ready", `,"file":{"url":"VIDEO?preview=1","status":"ready"}`},
 			{"processing", `,"file":{"url":"VIDEO?preview=1","status":"processing"}`},

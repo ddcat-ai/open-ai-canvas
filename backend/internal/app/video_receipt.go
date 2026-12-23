@@ -194,9 +194,13 @@ func resolveVideoReceiptScope(payload map[string]any, requestID string, format v
 	useTask := !batch && len(task) != 0
 	identified := id != "" && id == requestID
 	outputMatch := scope.delivery.match(output)
+	rootMatch := scope.delivery.match(payload)
+	if format.gemini && rootMatch == otherVideo && scope.delivery.directMatch(payload) == noVideoAddress && scope.delivery.hasOutput(payload["response"], 3) {
+		rootMatch = noVideoAddress
+	}
 	scope.addLayer(videoReceiptLayer{
 		fields: payload, mapping: mapping,
-		idIsTask: !format.gemini && !wrapper && !format.outputTask, match: scope.delivery.match(payload), taskUsage: true,
+		idIsTask: !format.gemini && !wrapper && !format.outputTask, match: rootMatch, taskUsage: true,
 	}, 3, true)
 	scope.addLayer(videoReceiptLayer{
 		fields: data, mapping: mapping.child("data"),
@@ -308,9 +312,7 @@ func (scope *videoReceiptScope) addLayer(layer videoReceiptLayer, depth int, roo
 		return
 	}
 	scope.layers = append(scope.layers, layer)
-	keys := []string{"result", "results", "video", "videos", "video_urls", "content", "metadata",
-		"file", "files", "job", "outputs", "generateVideoResponse", "generatedSamples", "generatedVideos",
-		"generate_video_response", "generated_samples", "generated_videos", "data", "output"}
+	keys := videoReceiptChildren
 	if depth == 0 {
 		keys = nil
 	}
@@ -322,6 +324,7 @@ func (scope *videoReceiptScope) addLayer(layer videoReceiptLayer, depth int, roo
 		media := key == "file" || key == "files" || (key != "job" && match != noVideoAddress)
 		if key == "metadata" && match == noVideoAddress {
 			match = layer.match
+			media = layer.media || match != noVideoAddress
 		}
 		scope.addLayer(videoReceiptLayer{fields: child, mapping: mapping, media: media, match: match,
 			unbound: layer.unbound, taskUsage: layer.taskUsage && key == "metadata",

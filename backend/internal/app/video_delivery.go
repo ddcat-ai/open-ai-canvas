@@ -70,6 +70,10 @@ const (
 	deliveredVideo
 )
 
+func (d videoDelivery) contains(address videoAddress) bool {
+	return address.value != "" && (d.single == address || d.multiple[address])
+}
+
 // 插件可从同一对象的多个地址中选择。只核对实际交付项，不用宿主的字段顺序重选。
 func (d videoDelivery) directMatch(fields map[string]any) videoMatch {
 	match := noVideoAddress
@@ -85,7 +89,7 @@ func (d videoDelivery) directMatch(fields map[string]any) videoMatch {
 		if address.value == "" {
 			continue
 		}
-		if d.single == address || d.multiple[address] {
+		if d.contains(address) {
 			return deliveredVideo
 		}
 		match = otherVideo
@@ -96,13 +100,22 @@ func (d videoDelivery) directMatch(fields map[string]any) videoMatch {
 // 地址和用量有时分别在单个包装对象和它的父层。父层已有地址时不被子层覆盖，
 // 也不把列表中某个文件的地址提升为任务地址。
 func (d videoDelivery) match(fields map[string]any) videoMatch {
+	match := d.matchWrapped(fields, 2)
+	// 任务本身有独立输出时，旁边的预览只约束自己的用量。当前层有地址则以该地址为准。
+	if match == otherVideo && d.known && d.directMatch(fields) == noVideoAddress && d.hasOutput(fields, 3) {
+		return noVideoAddress
+	}
+	return match
+}
+
+func (d videoDelivery) matchWrapped(fields map[string]any, depth int) videoMatch {
 	match := d.directMatch(fields)
-	if match != noVideoAddress || len(fields) == 0 {
+	if match != noVideoAddress || len(fields) == 0 || depth == 0 {
 		return match
 	}
 	for _, key := range []string{"result", "content", "video", "metadata"} {
 		if nested, ok := fields[key].(map[string]any); ok {
-			switch d.directMatch(nested) {
+			switch d.matchWrapped(nested, depth-1) {
 			case deliveredVideo:
 				return deliveredVideo
 			case otherVideo:
@@ -111,4 +124,35 @@ func (d videoDelivery) match(fields map[string]any) videoMatch {
 		}
 	}
 	return match
+}
+
+// 只沿协议使用的输出容器寻找已交付项。找到成片可以区分整单和旁边的预览，
+// 不能反过来把列表中一项的用量当作整单用量。
+var videoReceiptChildren = []string{"result", "results", "video", "videos", "video_urls", "content", "metadata",
+	"file", "files", "job", "outputs", "generateVideoResponse", "generatedSamples", "generatedVideos",
+	"generate_video_response", "generated_samples", "generated_videos", "data", "output"}
+
+func (d videoDelivery) hasOutput(value any, depth int) bool {
+	switch item := value.(type) {
+	case string:
+		return d.contains(videoAddressOf(item, false))
+	case []any:
+		for _, child := range item {
+			if _, nested := child.([]any); !nested && d.hasOutput(child, depth) {
+				return true
+			}
+		}
+	case map[string]any:
+		if direct := d.directMatch(item); direct != noVideoAddress {
+			return direct == deliveredVideo
+		}
+		if depth > 0 {
+			for _, key := range videoReceiptChildren {
+				if child, ok := item[key]; ok && d.hasOutput(child, depth-1) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

@@ -97,6 +97,8 @@ NewAPI 渠道二已明确任务 ID 时，输出素材可以有独立的 `id`。�
 
 HappyWan 优先读取顶层 `usage` 和成片对应的 `output.usage`。网关只在同一任务的 `task.usage` 或 `task.metadata.usage` 返回实际用量时，也能据此结算。附加的 `task.id` 不会遮蔽 OpenAI Videos 的顶层或文件用量。两处都有完整明细时，附加数据不能替换协议主账单，但仍要核对所属任务。
 
+文件的 `metadata` 没有独立地址时，其状态和用量归属于该文件。预览失败不会改变生成中任务的状态，成片自身失败或显式的 `task_status` 冲突仍会阻止交付。任务通过 `output`、`outputs` 或 `response` 独立交付成片时，旁边的预览不会遮住整单用量。
+
 如果只有内层 `task` 标识了本次任务，外层网关合计不能直接用于结算。外层用量要有匹配的任务 ID 或对应实际交付的唯一成片。缺少可归属的用量时，按下单快照结算。
 
 网关外层为 HTTP 200 时，仍会核对内层任务的 `data.status`。例如 MUSE2API 返回 `data.status=completed`，且 `data.result.url` 对应的成片有效时，可以采用 `data.usage`，其他地址的预览失败不影响交付。

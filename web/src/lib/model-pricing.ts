@@ -209,7 +209,6 @@ function requestPricingConfig(config: AiConfig, value: string, capability: Model
     return resolvedMediaConfig({ ...config, ...requestedOptions, ...(requirements?.imageSize ? { size: requirements.imageSize } : {}), ...(requirements?.videoSeconds ? { videoSeconds: requirements.videoSeconds } : {}) }, capability, value);
 }
 
-// 0 仅在报价请求中占位，保留其他参考视频的已知时长。本地没有实测依据时不自行计算输入费。
 const videoRateScale = BigInt(10_000);
 const videoRateRounding = videoRateScale - BigInt(1);
 
@@ -238,6 +237,7 @@ function videoSecondCost(tiers: ModelPriceTier[], seconds: number, input: ModelR
     return amount <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(amount) / 1_000_000 : null;
 }
 
+// 0 仅在报价请求中占位，保留其他参考视频的已知时长。本地没有实测依据时不自行计算输入费。
 function referenceVideoQuoteDurations(input: ModelRequirements["input"]) {
     const durations = input?.videoDurationsMs;
     if (!input?.videoCount || durations?.length !== input.videoCount) return undefined;
