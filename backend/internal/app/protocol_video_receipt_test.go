@@ -120,10 +120,10 @@ func TestVideoReceiptDeliveryAndSettlement(t *testing.T) {
 // 用实际插件回查、下载并结算。校验任务身份必须发生在访问媒体地址之前。
 func checkVideoReceiptCases(t *testing.T, template model.BillingOrder, initial string, cases []videoReceiptCase) {
 	t.Helper()
-	checkVideoReceiptAdapters(t, template, initial, cases, imageParameterTestAdapter)
+	checkVideoReceiptAdapters(t, template, initial, cases, imageParameterTestAdapter, 1)
 }
 
-func checkVideoReceiptAdapters(t *testing.T, template model.BillingOrder, initial string, cases []videoReceiptCase, load func(*testing.T, string, string) protocol.Adapter) {
+func checkVideoReceiptAdapters(t *testing.T, template model.BillingOrder, initial string, cases []videoReceiptCase, load func(*testing.T, string, string) protocol.Adapter, wantDownloads int32) {
 	t.Helper()
 	allowLoopbackProviderTest(t)
 	t.Setenv("REDIS_URL", "")
@@ -208,7 +208,7 @@ func checkVideoReceiptAdapters(t *testing.T, template model.BillingOrder, initia
 				}
 				return
 			}
-			if err != nil || downloads.Load() != 1 || out["video"] == nil || (initial != "" && queries.Load() != 2) {
+			if err != nil || downloads.Load() != wantDownloads || out["video"] == nil || (initial != "" && queries.Load() != 2) {
 				t.Fatalf("downloads=%d err=%v output=%v", downloads.Load(), err, out)
 			}
 			if err := db.Model(&task).Updates(map[string]any{"status": model.TaskStatusSucceeded, "result_json": mustJSON(out)}).Error; err != nil {
@@ -328,7 +328,7 @@ func TestVideoReceiptEquivalentUsageExpressions(t *testing.T) {
 				checkVideoReceiptAdapters(t, mode.order, "", []videoReceiptCase{
 					{"match", "openai-videos", "newapi", body(""), "", mode.charge, mode.cost},
 					{"preview", "openai-videos", "newapi", body("?preview=1"), "", mode.fallback, mode.fallbackCost},
-				}, load)
+				}, load, 1)
 			})
 		}
 	}
@@ -459,6 +459,8 @@ func TestVideoProtocolSelectedTaskUsage(t *testing.T) {
 		{"http-status", `"status":200,`, detail, 700, 310},
 		{"conflicting-detail", `"usage":{"input_video_tokens":22,"output_video_tokens":55},`, detail, 700, 310},
 		{"missing-task-usage", `"usage":{"total_tokens":200},`, "", 1500, 650},
+		{"unbound-detail", `"usage":{"input_video_tokens":22,"output_video_tokens":55},`, "", 1500, 650},
+		{"matching-usage-id", `"usage":{"taskId":"T1","input_video_tokens":10,"output_video_tokens":30},`, "", 700, 310},
 		{"metadata", `"usage":{"total_tokens":200},`, `,"metadata":{"usage":{"input_video_tokens":10,"output_video_tokens":30}}`, 700, 310},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

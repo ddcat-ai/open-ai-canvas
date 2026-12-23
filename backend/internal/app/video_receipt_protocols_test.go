@@ -122,6 +122,8 @@ func checkPackagedVideoReceipt(t *testing.T, adapter protocol.Adapter) {
 		{"invalid-id", add(withUsage, file+`"task_id":42}`), true, false},
 		{"other-task", add(withUsage, `,"taskId":"T2"`), true, false},
 		{"other-file", add(withUsage, file+`"task_id":"T2"}`), true, false},
+		{"file-usage", add(withUsage, file+`"usage":{"taskId":"T1","output_video_tokens":30}}`), false, true},
+		{"file-wrong-usage", add(withUsage, file+`"usage":{"taskId":"T2","output_video_tokens":30}}`), !noSelection, true},
 		{"other-usage", strings.Replace(withUsage, usage, strings.Replace(usage, "T1", "T2", 1), 1), true, false},
 		{"file-failed", add(withUsage, file+`"status":"failed"}`), true, false},
 		{"failed-preview", add(withUsage, `,"file":`+previewFile), noSelection, true},

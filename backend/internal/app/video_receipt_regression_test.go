@@ -372,6 +372,90 @@ func TestVideoReceiptDeliveryScope(t *testing.T) {
 	}
 }
 
+// 对照同一回执加减网关包装、标签和附加成片。正常结算与退款恢复都要校验实际账单及利润。
+func TestVideoReceiptEnvelopeSettlement(t *testing.T) {
+	const detail = `"usage":{"task_id":"T1","input_video_tokens":10,"output_video_tokens":30,"output_video_duration":3.6}`
+	const wrong = `"usage":{"task_id":"T2","output_video_tokens":30}`
+	const other = `"usage":{"taskId":"T1","input_video_tokens":30,"output_video_tokens":50,"output_video_duration":6}`
+	const happy = "dashscope-happywan-video"
+	const output = `{"output":{"task_id":"T1","task_status":"SUCCEEDED","video_url":"VIDEO"},`
+	const primary = `{"output":{"task_id":"T1","task_status":"SUCCEEDED","video_url":"VIDEO",` + detail + `},`
+	const task = `"task":{"id":"T1",`
+	const oa, api = "openai-videos", "newapi"
+	const main = `{"id":"T1","status":"completed","url":"VIDEO",`
+	const anon = `{"status":"completed","url":"VIDEO",` + detail
+	const file = `"file":{"task_id":"T1","url":"VIDEO",` + detail + `}}`
+	const muse = "muse2api-video"
+	const preview = `,"file":{"url":"VIDEO?preview=1","status":"failed"}`
+	const nested = `"data":{"id":"T1","status":"completed","result":{"url":"VIDEO"},` + detail + `}`
+	const http = `{"id":"T1","status":200,`
+	const httpMain = http + `"url":"VIDEO",` + detail + `,"data":{"id":"T1","status":"completed"}`
+	const pkg, channel = "newapi-video-generations-v1", "newapi-channel-2"
+	const list = `{"task_id":"T1","status":"succeeded","data":[`
+	const first = `{"url":"VIDEO",` + other + `}`
+	const bad = `{"url":"VIDEO",` + wrong + `}`
+	const second = `{"url":"VIDEO?second=1"}`
+	for _, mode := range []struct {
+		order                                model.BillingOrder
+		charge, cost, fallback, fallbackCost int64
+	}{
+		{videoPollOrder(), 700, 310, 1500, 650},
+		{videoSecondsReceiptOrder(), 900, 540, 990, 600},
+		{videoFixedReceiptOrder(), 450, 60, 450, 60},
+	} {
+		for _, status := range []model.BillingStatus{model.BillingStatusRunning, model.BillingStatusRefunded} {
+			order := mode.order
+			order.Status = status
+			t.Run(order.BillingMode+"/"+string(status), func(t *testing.T) {
+				checkVideoReceiptCases(t, order, "", []videoReceiptCase{
+					{"happy-top", happy, happy, output + detail + `}`, "", mode.charge, mode.cost},
+					{"happy-task", happy, happy, output + task + detail + `}}`, "", mode.charge, mode.cost},
+					{"happy-meta", happy, happy, output + task + `"metadata":{` + detail + `}}}`, "", mode.charge, mode.cost},
+					{"happy-task-wrong", happy, happy, output + task + wrong + `}}`, "", 0, 0},
+					{"happy-meta-wrong", happy, happy, output + detail + `,` + task + `"metadata":{` + wrong + `}}}`, "", 0, 0},
+					{"happy-primary", happy, happy, primary + task + other + `}}`, "", mode.charge, mode.cost},
+					{"happy-preview-meta", happy, happy, output + task + `"url":"VIDEO?preview=1","metadata":{` + other + `}}}`, "", mode.fallback, mode.fallbackCost},
+					{"openai-empty", oa, api, main + detail + `,"task":{}}`, "", mode.charge, mode.cost},
+					{"openai-task", oa, api, main + detail + `,"task":{"id":"T1"}}`, "", mode.charge, mode.cost},
+					{"openai-primary", oa, api, main + detail + `,` + task + other + `}}`, "", mode.charge, mode.cost},
+					{"openai-file", oa, api, main + file, "", mode.charge, mode.cost},
+					{"openai-task-file", oa, api, main + `"task":{"id":"T1"},` + file, "", mode.charge, mode.cost},
+					{"openai-task-file-wrong", oa, api, main + `"task":{"id":"T1"},"file":{"url":"VIDEO",` + wrong + `}}`, "", 0, 0},
+					{"no-id", oa, api, anon + `}`, "", mode.charge, mode.cost},
+					{"only-task-id", oa, api, anon + `,"task":{"id":"T1"}}`, "", mode.charge, mode.cost},
+					{"gateway-unbound", "seedance-v2-gateway", "seedance-v2-gateway", `{"usage":{"total_tokens":200,"output_video_duration":9},` + task + `"status":"succeeded","outputs":["VIDEO"]}}`, "", mode.fallback, mode.fallbackCost},
+					{"gateway-bound", "seedance-v2-gateway", "seedance-v2-gateway", `{` + detail + `,` + task + `"status":"succeeded","outputs":["VIDEO"]}}`, "", mode.charge, mode.cost},
+					{"gateway-foreign", "seedance-v2-gateway", "seedance-v2-gateway", `{` + wrong + `,` + task + `"status":"succeeded","outputs":["VIDEO"]}}`, "", 0, 0},
+					{"no-id-label", oa, api, anon + `,"data":[{"label":"mp4"}]}`, "", mode.charge, mode.cost},
+					{"no-id-text", oa, api, anon + `,"data":["x"]}`, "", mode.charge, mode.cost},
+					{"no-id-task-label", oa, api, `{"status":"completed","url":"VIDEO","task":{` + detail + `},"data":["x"]}`, "", mode.charge, mode.cost},
+					{"unbound-group", pkg, channel, `{"status":"completed","task":{` + other + `},"data":[{"task_id":"T1","url":"VIDEO",` + detail + `}]}`, "", mode.charge, mode.cost},
+					{"muse", muse, muse, `{"id":"T1",` + nested + preview + `}`, "", mode.charge, mode.cost},
+					{"muse-http", muse, muse, http + nested + preview + `}`, "", mode.charge, mode.cost},
+					{"muse-http-alone", muse, muse, http + nested + `}`, "", mode.charge, mode.cost},
+					{"muse-http-wrong", muse, muse, http + strings.Replace(nested, "T1", "T2", 1) + preview + `}`, "", 0, 0},
+					{"openai-http", oa, api, httpMain + preview + `}`, "", mode.charge, mode.cost},
+					{"openai-http-alone", oa, api, httpMain + `}`, "", mode.charge, mode.cost},
+					{"newapi-http", pkg, channel, httpMain + preview + `}`, "", mode.charge, mode.cost},
+					{"newapi-http-alone", pkg, channel, httpMain + `}`, "", mode.charge, mode.cost},
+					{"newapi-task", pkg, channel, main + task + detail + `}}`, "", mode.charge, mode.cost},
+					{"newapi-task-wrong", pkg, channel, main + detail + `,` + task + wrong + `}}`, "", 0, 0},
+					{"single-wrong", pkg, channel, list + bad + `]}`, "", 0, 0},
+					{"multi-wrong-first", pkg, channel, list + bad + "," + second + `]}`, "", 0, 0},
+					{"multi-wrong-second", pkg, channel, list + second + "," + bad + `],` + detail + `}`, "", 0, 0},
+					{"multi-wrong-duplicate", pkg, channel, list + first + "," + bad + `]}`, "", 0, 0},
+					{"multi-failed", pkg, channel, list + first + `,{"url":"VIDEO?second=1","status":"failed"}]}`, "", 0, 0},
+				})
+				checkVideoReceiptAdapters(t, order, "", []videoReceiptCase{
+					{"multi-partial", pkg, channel, list + first + "," + second + `]}`, "", mode.fallback, mode.fallbackCost},
+					{"multi-task", pkg, channel, list + first + "," + second + `],` + detail + `}`, "", mode.charge, mode.cost},
+					{"multi-preview", pkg, channel, list + second + "," + first + `],` + detail + preview + `}`, "", mode.charge, mode.cost},
+				}, imageParameterTestAdapter, 2)
+			})
+		}
+	}
+}
+
 func TestVideoReceiptWithoutMediaSelection(t *testing.T) {
 	const media = `"data":{"data":{"video_url":"film","usage":{"total_tokens":40}}}`
 	for _, tc := range []struct {

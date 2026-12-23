@@ -236,24 +236,41 @@ func TestVideoRecoveryFailedGatewayKeepsRefund(t *testing.T) {
 	const failedPreview = `,"file":{"url":"VIDEO?preview=1","status":"failed"}`
 	const main = `"result":{"url":"VIDEO"}}`
 	const nested = `{"id":"T1","data":{"id":"T1","status":"completed",` + main
+	const happy = "dashscope-happywan-video"
+	const output = `{"output":{"task_id":"T1","task_status":"SUCCEEDED","video_url":"VIDEO"},`
+	const task = `"task":{"id":"T1",`
+	const wrong = `"usage":{"task_id":"T2","output_video_tokens":30}`
+	const valid = `"usage":{"task_id":"T1","output_video_tokens":30}`
+	const pkg, channel = "newapi-video-generations-v1", "newapi-channel-2"
+	const list = `{"task_id":"T1","status":"succeeded","data":[{"url":"VIDEO",`
+	const second = `},{"url":"VIDEO?second=1"}]}`
+	const http = `{"id":"T1","status":200,"data":{"id":"T1","status":"completed",` + main
 	for _, tc := range []struct {
 		name, pkg, provider, body string
-		recover                   bool
+		downloads                 int32
 	}{
-		{"gateway", "openai-videos", "newapi", gateway, false},
-		{"wrong-task", "openai-videos", "newapi", prefix + `]}`, false},
-		{"wrong-task-tag", "openai-videos", "newapi", prefix + `,{"label":"alternate"}]}`, false},
-		{"nested", "muse2api-video", "muse2api-video", nested + `}`, true},
-		{"nested-preview", "muse2api-video", "muse2api-video", nested + failedPreview + `}`, true},
-		{"outer-preview", "muse2api-video", "muse2api-video", `{"id":"T1","status":"completed","data":{"id":"T1",` + main + failedPreview + `}`, true},
+		{"gateway", "openai-videos", "newapi", gateway, 0},
+		{"wrong-task", "openai-videos", "newapi", prefix + `]}`, 0},
+		{"wrong-task-tag", "openai-videos", "newapi", prefix + `,{"label":"alternate"}]}`, 0},
+		{"nested", "muse2api-video", "muse2api-video", nested + `}`, 1},
+		{"nested-preview", "muse2api-video", "muse2api-video", nested + failedPreview + `}`, 1},
+		{"outer-preview", "muse2api-video", "muse2api-video", `{"id":"T1","status":"completed","data":{"id":"T1",` + main + failedPreview + `}`, 1},
+		{"http-preview", "muse2api-video", "muse2api-video", http + failedPreview + `}`, 1},
+		{"http-alone", "muse2api-video", "muse2api-video", http + `}`, 1},
+		{"happy-task-wrong", happy, happy, output + task + wrong + `}}`, 0},
+		{"happy-top-wrong", happy, happy, output + wrong + `}`, 0},
+		{"happy-task", happy, happy, output + task + valid + `}}`, 1},
+		{"single-wrong", pkg, channel, list + wrong + `}]}`, 0},
+		{"multiple-wrong", pkg, channel, list + wrong + second, 0},
+		{"multiple", pkg, channel, list + valid + second, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkVideoRefundRecovery(t, tc.pkg, tc.provider, tc.body, tc.recover, tc.name == "gateway")
+			checkVideoRefundRecovery(t, tc.pkg, tc.provider, tc.body, tc.downloads, tc.name == "gateway")
 		})
 	}
 }
 
-func checkVideoRefundRecovery(t *testing.T, pkg, provider, body string, wantRecovery, pendingFirst bool) {
+func checkVideoRefundRecovery(t *testing.T, pkg, provider, body string, wantDownloads int32, pendingFirst bool) {
 	allowLoopbackProviderTest(t)
 	t.Setenv("REDIS_URL", "")
 	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", t.TempDir())
@@ -268,9 +285,16 @@ func checkVideoRefundRecovery(t *testing.T, pkg, provider, body string, wantReco
 		t.Fatal(err)
 	}
 	var polls, downloads atomic.Int32
+	path := "/v1/videos/T1"
+	switch provider {
+	case "dashscope-happywan-video":
+		path = "/api/v1/tasks/T1"
+	case "newapi-channel-2":
+		path = "/v1/video/generations/T1"
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
 		switch {
-		case req.Method == http.MethodGet && req.URL.Path == "/v1/videos/T1":
+		case req.Method == http.MethodGet && req.URL.Path == path:
 			writer.Header().Set("Content-Type", "application/json")
 			response := body
 			if polls.Add(1) == 1 && pendingFirst {
@@ -278,7 +302,7 @@ func checkVideoRefundRecovery(t *testing.T, pkg, provider, body string, wantReco
 			}
 			_, _ = writer.Write([]byte(strings.ReplaceAll(response, "VIDEO", "http://"+req.Host+"/clip.mp4")))
 		case req.Method == http.MethodGet && req.URL.Path == "/clip.mp4":
-			if req.URL.RawQuery != "" {
+			if req.URL.RawQuery != "" && req.URL.RawQuery != "second=1" {
 				t.Error("downloaded failed preview")
 			}
 			downloads.Add(1)
@@ -355,8 +379,8 @@ func checkVideoRefundRecovery(t *testing.T, pkg, provider, body string, wantReco
 	if polls.Load() != wantPolls || account.ReservedMicrocredits != 0 {
 		t.Fatalf("polls=%d reserved=%d", polls.Load(), account.ReservedMicrocredits)
 	}
-	if wantRecovery {
-		if queryErr != nil || result == nil || !result.Recovered || !result.BillingSettled || downloads.Load() != 1 || stored.Status != model.TaskStatusSucceeded || order.Status != model.BillingStatusSettled || account.AvailableMicrocredits != 9_000_000 {
+	if wantDownloads > 0 {
+		if queryErr != nil || result == nil || !result.Recovered || !result.BillingSettled || downloads.Load() != wantDownloads || stored.Status != model.TaskStatusSucceeded || order.Status != model.BillingStatusSettled || account.AvailableMicrocredits != 9_000_000 {
 			t.Fatalf("recovery=%+v task=%s order=%s available=%d downloads=%d err=%v", result, stored.Status, order.Status, account.AvailableMicrocredits, downloads.Load(), queryErr)
 		}
 		return
