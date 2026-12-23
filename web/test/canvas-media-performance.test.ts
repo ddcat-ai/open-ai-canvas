@@ -123,6 +123,13 @@ describe("large canvas media rendering", () => {
         expect(resourceApiSource).toContain("if (inFlightRefresh) return inFlightRefresh;");
     });
 
+    test("keeps batch preview cards on thumbnails and avoids persisting pending thumbnail fallbacks", () => {
+        const batchPreviewSource = canvasNodeContentSource.match(/export function BatchPreviewImage[\s\S]*?\n}\n/)?.[0] || "";
+        expect(batchPreviewSource).toContain('useNodeResourceUrl(node, nearViewport, "thumbnail")');
+        expect(canvasNodeContentSource).toContain("isPendingThumbnailFallback(access)");
+        expect(resourceApiSource).toContain("!isTemporaryVariantFallback(value)");
+    });
+
     test("reuses a cached full video Blob for poster capture before requesting playback access", () => {
         expect(canvasVideoPreviewSource).toContain("loadCachedResourceObjectUrl(storageKey)");
         expect(canvasVideoPreviewSource).toContain("lease?.release()");

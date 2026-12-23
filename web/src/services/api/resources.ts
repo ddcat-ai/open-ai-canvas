@@ -158,13 +158,17 @@ const pendingResourceAccess = new Map<string, PendingResourceAccess>();
 let resourceAccessBatchTimer: ReturnType<typeof setTimeout> | undefined;
 
 function persistedDisplayAccessKey(resourceId: string, variant: ResourceAccessVariant) {
-    const version = variant === "thumbnail" ? 2 : 1;
+    const version = variant === "thumbnail" ? 3 : 1;
     return `resource-access-v${version}:${resourceId}:${variant}`;
 }
 
+function isTemporaryVariantFallback(value: ResourceAccess) {
+    return value.requestedVariant !== value.actualVariant && (value.fallbackReason === "thumbnail_processing" || value.fallbackReason === "thumbnail_queue_full" || value.fallbackReason === "playback_not_ready");
+}
+
 function shouldPersistDisplayAccess(value: ResourceAccess) {
-    // 只跨页面缓存 OSS/CDN 直连地址；平台本地/代理地址仍只在内存中保留，避免把平台签名凭据落到持久存储。
-    return value.delivery === "cdn" || value.delivery === "origin";
+    // 只跨页面缓存 OSS/CDN 直连地址；缩略图或播放副本仍在生成中的临时原件回落不落盘，避免刷新后继续拉大图。
+    return (value.delivery === "cdn" || value.delivery === "origin") && !isTemporaryVariantFallback(value);
 }
 
 function resourceAccessCacheExpiry(value: ResourceAccess, now = Date.now()) {
@@ -181,7 +185,10 @@ async function readPersistedDisplayAccess(scope: string, resourceId: string, var
         const raw = await localForageStorageForScope(scope).getItem(persistedDisplayAccessKey(resourceId, variant));
         if (!raw) return undefined;
         const parsed = JSON.parse(raw) as Partial<CachedResourceAccess>;
-        if (!parsed.value?.url || !shouldPersistDisplayAccess(parsed.value) || typeof parsed.expiresAt !== "number") return undefined;
+        if (!parsed.value?.url || !shouldPersistDisplayAccess(parsed.value) || typeof parsed.expiresAt !== "number") {
+            await localForageStorageForScope(scope).removeItem(persistedDisplayAccessKey(resourceId, variant));
+            return undefined;
+        }
         const actualExpiresAt = parsed.value.expiresAt ? new Date(parsed.value.expiresAt).getTime() : Number.NaN;
         if (parsed.expiresAt <= Date.now() || (Number.isFinite(actualExpiresAt) && actualExpiresAt <= Date.now() + 1_000)) {
             await localForageStorageForScope(scope).removeItem(persistedDisplayAccessKey(resourceId, variant));

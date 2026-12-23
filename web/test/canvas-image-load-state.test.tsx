@@ -57,11 +57,24 @@ const { canvasThemes } = await import("../src/lib/canvas-theme");
 
 const accessRequests: unknown[] = [];
 let nextAccessUrl = "https://cdn.example.com/fresh.png";
+let nextThumbnailUrl = "https://cdn.example.com/fresh-thumb.jpg";
 const previousAdapter = apiClient.defaults.adapter;
 apiClient.defaults.adapter = async (config) => {
-    const payload = JSON.parse(String(config.data || "[]")) as Array<{ resourceId: string }>;
+    const payload = JSON.parse(String(config.data || "[]")) as Array<{ resourceId: string; variant?: string }>;
     accessRequests.push(...payload);
-    const items = payload.map((item) => ({ access: { resourceId: item.resourceId, url: nextAccessUrl, delivery: "cdn", actualVariant: "original", requestedVariant: "original", issuedAt: new Date().toISOString() } }));
+    const items = payload.map((item) => {
+        const isThumb = item.variant === "thumbnail";
+        return {
+            access: {
+                resourceId: item.resourceId,
+                url: isThumb ? nextThumbnailUrl : nextAccessUrl,
+                delivery: "cdn",
+                actualVariant: isThumb ? "thumbnail" : "original",
+                requestedVariant: isThumb ? "thumbnail" : "original",
+                issuedAt: new Date().toISOString(),
+            },
+        };
+    });
     return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, data: { items } } };
 };
 
@@ -78,13 +91,14 @@ beforeEach(() => {
     failingUrls.clear();
     accessRequests.length = 0;
     nextAccessUrl = "https://cdn.example.com/fresh.png";
+    nextThumbnailUrl = "https://cdn.example.com/fresh-thumb.jpg";
 });
 
 const settle = async () => {
     for (let index = 0; index < 8; index += 1) await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 };
 
-async function mount(props: { src: string; storageKey?: string; accessFailed?: boolean; identity: string }) {
+async function mount(props: { src: string; storageKey?: string; variant?: "original" | "thumbnail"; accessFailed?: boolean; identity: string }) {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -171,5 +185,15 @@ test("非资源图片失败时不请求访问地址，直接显示失败态", as
     const view = await mount({ identity: "e", src: "https://provider.example.com/a.png" });
     expect(view.host.querySelector('.canvas-image-state[data-state="error"]')).not.toBeNull();
     expect(accessRequests).toHaveLength(0);
+    await view.unmount();
+});
+
+test("缩略图加载失败时优先重签缩略图，仅在缩略图不可用时再降级原图", async () => {
+    failingUrls.add("https://cdn.example.com/stale-orig.png");
+    nextThumbnailUrl = "https://cdn.example.com/ready-thumb.jpg";
+    const view = await mount({ identity: "thumb-1", src: "https://cdn.example.com/stale-orig.png", storageKey: "resource:rt1", variant: "thumbnail" });
+    expect(view.host.querySelector("img")?.getAttribute("src")).toBe(nextThumbnailUrl);
+    expect(accessRequests).toHaveLength(1);
+    expect((accessRequests[0] as { variant?: string }).variant).toBe("thumbnail");
     await view.unmount();
 });

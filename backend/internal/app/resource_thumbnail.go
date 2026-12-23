@@ -23,12 +23,12 @@ import (
 )
 
 const (
-	resourceThumbnailConcurrency  = 2
+	resourceThumbnailConcurrency  = 4
 	resourceThumbnailQueueSize    = 100
 	resourceThumbnailTimeout      = 20 * time.Second
 	resourceThumbnailRefreshDelay = 2 * time.Second
-	resourceThumbnailSourceBytes  = 32 << 20
-	resourceThumbnailSourcePixels = 20 << 20
+	resourceThumbnailSourceBytes  = 64 << 20
+	resourceThumbnailSourcePixels = 40 << 20
 	resourceThumbnailEdge         = 512
 	resourceThumbnailSmallBytes   = 64 << 10
 	resourceThumbnailMimeType     = "image/jpeg"
@@ -76,24 +76,39 @@ func (s *Service) startResourceThumbnailWorker() {
 	}
 }
 
-func (s *Service) describePendingResourceThumbnail(resource *model.Resource, access *ResourceAccess) {
-	if access.RequestedVariant != assets.VariantThumbnail || resource.ThumbnailStatus != "" || !resourceThumbnailEligible(resource) {
-		return
+func (s *Service) enqueueResourceThumbnail(resource *model.Resource) (queued bool, queueFull bool) {
+	if resource == nil || resource.Status != model.ResourceStatusReady || resource.ThumbnailStatus != "" || !resourceThumbnailEligible(resource) {
+		return false, false
 	}
 	worker := &s.resourceThumbnails
 	worker.mu.Lock()
 	defer worker.mu.Unlock()
 	if worker.queue == nil {
+		return false, false
+	}
+	if _, pending := worker.pending[resource.ID]; pending {
+		return true, false
+	}
+	select {
+	case worker.queue <- resource.ID:
+		worker.pending[resource.ID] = struct{}{}
+		return true, false
+	default:
+		return false, true
+	}
+}
+
+func (s *Service) describePendingResourceThumbnail(resource *model.Resource, access *ResourceAccess) {
+	if access.RequestedVariant != assets.VariantThumbnail || resource.ThumbnailStatus != "" || !resourceThumbnailEligible(resource) {
+		return
+	}
+	queued, queueFull := s.enqueueResourceThumbnail(resource)
+	if !queued && !queueFull {
 		return
 	}
 	access.FallbackReason = "thumbnail_processing"
-	if _, pending := worker.pending[resource.ID]; !pending {
-		select {
-		case worker.queue <- resource.ID:
-			worker.pending[resource.ID] = struct{}{}
-		default:
-			access.FallbackReason = "thumbnail_queue_full"
-		}
+	if queueFull {
+		access.FallbackReason = "thumbnail_queue_full"
 	}
 	if refresh := access.IssuedAt.Add(resourceThumbnailRefreshDelay); refresh.Before(access.RefreshAt) {
 		access.RefreshAt = refresh

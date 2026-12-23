@@ -584,6 +584,7 @@ export function ImageContent({
                     identity={`${getActiveUserScope()}:${node.id}:${node.metadata?.storageKey || node.metadata?.content || "empty"}`}
                     src={url}
                     storageKey={node.metadata?.storageKey}
+                    variant={resourceVariant}
                     fallbackSrc={node.metadata?.content || ""}
                     originalSize={{ width: originalWidth, height: originalHeight }}
                     alt={node.title}
@@ -609,12 +610,26 @@ export function ImageContent({
 }
 
 const IMAGE_SLOW_HINT_MS = 8000;
+const THUMBNAIL_POLL_MAX_ATTEMPTS = 4;
+const THUMBNAIL_POLL_MIN_DELAY_MS = 1000;
+const THUMBNAIL_POLL_MAX_DELAY_MS = 3000;
+
+function isPendingThumbnailFallback(access: { actualVariant?: string; fallbackReason?: string }) {
+    return access.actualVariant !== "thumbnail" && (access.fallbackReason === "thumbnail_processing" || access.fallbackReason === "thumbnail_queue_full");
+}
+
+function thumbnailPollDelayMs(refreshAt?: string) {
+    const target = refreshAt ? new Date(refreshAt).getTime() : Number.NaN;
+    if (!Number.isFinite(target)) return 2000;
+    return Math.min(THUMBNAIL_POLL_MAX_DELAY_MS, Math.max(THUMBNAIL_POLL_MIN_DELAY_MS, target - Date.now()));
+}
 
 /** A stable visible img is updated only after a queued candidate has loaded and decoded. */
 export function RetainedCanvasImage({
     identity,
     src,
     storageKey,
+    variant = "original",
     fallbackSrc,
     originalSize,
     alt,
@@ -627,6 +642,7 @@ export function RetainedCanvasImage({
     identity: string;
     src: string;
     storageKey?: string;
+    variant?: "original" | "thumbnail";
     fallbackSrc: string;
     originalSize: { width?: number; height?: number };
     alt?: string;
@@ -696,8 +712,21 @@ export function RetainedCanvasImage({
                     if (isCurrent()) show(candidate, target.src, target.originalSize);
                     return;
                 }
-                // 失败最常见的原因是缓存的签名地址过期或被 CDN 拒绝：强制重新签发原图地址再试一次，
-                // 即使新地址与旧地址相同也重试（失败的解码不会被缓存）。
+                // 失败最常见的原因是缓存的签名地址过期、缩略图刚就绪或大图超时：
+                // 缩略图场景先强制重签一次缩略图，避免直接拉几十 MB 原图堵死带宽；缩略图不可用时再降级原图。
+                if (variant === "thumbnail") {
+                    try {
+                        const thumbAccess = await getResourceAccess(resourceKey, "display", "thumbnail", "", { forceRefresh: true });
+                        const thumbURL = resolveResourceAccessURL(thumbAccess.url);
+                        if (thumbURL && thumbAccess.actualVariant === "thumbnail" && (retryCount > 0 || thumbURL !== target.src)) {
+                            const thumb = await attempt(thumbURL);
+                            if (isCurrent()) show(thumb, thumbURL, { width: thumbAccess.originalWidth, height: thumbAccess.originalHeight });
+                            return;
+                        }
+                    } catch (error) {
+                        if (isAbort(error)) return;
+                    }
+                }
                 const access = await getResourceAccess(resourceKey, "display", "original", "", { forceRefresh: true });
                 const originalURL = resolveResourceAccessURL(access.url);
                 if (!originalURL) throw new Error("资源访问地址为空");
@@ -720,7 +749,7 @@ export function RetainedCanvasImage({
             window.clearTimeout(slowTimer);
             controller.abort();
         };
-    }, [identity, originalHeight, originalWidth, retryCount, src, storageKey]);
+    }, [identity, originalHeight, originalWidth, retryCount, src, storageKey, variant]);
 
     const failed = !currentDisplayedSrc && !preparing && (failedIdentity === identity || (accessFailed && !loading));
     const surfaceStyle = { "--canvas-gen-ink": theme.node.text, "--canvas-gen-surface": theme.node.fill, "--canvas-image-muted": theme.node.muted } as CSSProperties;
@@ -820,17 +849,31 @@ export function useNodeResourceUrl(node: CanvasNodeData, eager: boolean, variant
             return;
         }
         let cancelled = false;
+        let retryTimer: ReturnType<typeof setTimeout> | undefined;
         setResolved({ identity, url: "", loading: true });
-        void getResourceAccess(storageKey, "display", variant)
-            .then((access) => {
-                if (!cancelled) setResolved({ identity, url: resolveResourceAccessURL(access.url), loading: false, originalWidth: access.originalWidth, originalHeight: access.originalHeight });
-            })
-            .catch(() => {
-                // 没有可用的回退地址时标记失败，节点显示「加载失败 + 重新加载」，而不是一块无提示的空白。
-                if (!cancelled) setResolved({ identity, url: fallback, loading: false, failed: !fallback });
-            });
+        const load = (attemptIndex: number, forceRefresh: boolean) => {
+            void getResourceAccess(storageKey, "display", variant, "", forceRefresh ? { forceRefresh: true } : undefined)
+                .then((access) => {
+                    if (cancelled) return;
+                    // 新生成的 4K 大图在后端切缩略图通常只需 1–2 秒；先短等缩略图就绪，
+                    // 避免立刻开始下载 20MB+ 原图把画布并发下载位和带宽占满。
+                    if (variant === "thumbnail" && isPendingThumbnailFallback(access) && attemptIndex < THUMBNAIL_POLL_MAX_ATTEMPTS) {
+                        retryTimer = setTimeout(() => {
+                            if (!cancelled) load(attemptIndex + 1, true);
+                        }, thumbnailPollDelayMs(access.refreshAt));
+                        return;
+                    }
+                    setResolved({ identity, url: resolveResourceAccessURL(access.url), loading: false, originalWidth: access.originalWidth, originalHeight: access.originalHeight });
+                })
+                .catch(() => {
+                    // 没有可用的回退地址时标记失败，节点显示「加载失败 + 重新加载」，而不是一块无提示的空白。
+                    if (!cancelled) setResolved({ identity, url: fallback, loading: false, failed: !fallback });
+                });
+        };
+        load(0, false);
         return () => {
             cancelled = true;
+            if (retryTimer !== undefined) clearTimeout(retryTimer);
         };
     }, [eager, fallback, identity, isLazyVisual, isRemoteResource, storageKey, variant, sessionBlobUrl]);
 
@@ -865,7 +908,7 @@ export function useNearViewport(ref: RefObject<Element | null>, enabled = true) 
 export function BatchPreviewImage({ node }: { node: CanvasNodeData }) {
     const ref = useRef<HTMLDivElement>(null);
     const nearViewport = useNearViewport(ref);
-    const { url } = useNodeResourceUrl(node, nearViewport);
+    const { url } = useNodeResourceUrl(node, nearViewport, "thumbnail");
     return (
         <div ref={ref} className="h-full w-full overflow-hidden rounded-[inherit]">
             {url ? <img src={url} alt={`子图预览：${node.title}`} className="h-full w-full object-contain" draggable={false} /> : null}

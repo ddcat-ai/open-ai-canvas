@@ -373,6 +373,8 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 		s.recordActivity(task.UserID, "resource", 1)
 		s.maybeStartPlaybackTranscode(resource)
 	}
+	// AI 生成的大图落库后立即异步预切缩略图，避免画布首次打开回落拉取几十 MB 原图。
+	s.enqueueResourceThumbnail(resource)
 	return resource, fallbackCause, nil
 }
 
