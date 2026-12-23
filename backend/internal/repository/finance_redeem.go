@@ -19,16 +19,51 @@ func (r *Repository) AdjustCredits(userID string, actorUserID string, amount int
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&account).Error; err != nil {
 			return err
 		}
-		accountQuery := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID)
-		if amount < 0 {
-			accountQuery = accountQuery.Where("available_microcredits + ? >= 0", amount)
+		// 先锁定账户再决定负向调整从哪些来源扣减，避免并发调整读到过期的分桶。
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&account, "user_id = ?", userID).Error; err != nil {
+			return err
 		}
-		updated := accountQuery.
-			Updates(map[string]any{
-				"available_microcredits": gorm.Expr("available_microcredits + ?", amount),
-				"version":                gorm.Expr("version + 1"),
-				"updated_at":             time.Now(),
-			})
+		updates := map[string]any{
+			"available_microcredits": gorm.Expr("available_microcredits + ?", amount),
+			"version":                gorm.Expr("version + 1"),
+			"updated_at":             time.Now(),
+		}
+		var taken generalSplit
+		switch {
+		case amount > 0:
+			// 管理员加分无法证明资金来源，按 legacy 入账。
+			updates["legacy_available_microcredits"] = gorm.Expr("legacy_available_microcredits + ?", amount)
+		case amount < 0:
+			deduction := -amount
+			var rem int64
+			taken, rem = allocateGeneral(generalAvailableSplit(account), generalReservedSplit(account), deduction)
+			if rem > 0 {
+				return ErrInsufficientCredits
+			}
+			if taken.Gift != 0 {
+				updates["gift_available_microcredits"] = gorm.Expr("gift_available_microcredits - ?", taken.Gift)
+			}
+			if taken.Topup != 0 {
+				updates["topup_available_microcredits"] = gorm.Expr("topup_available_microcredits - ?", taken.Topup)
+			}
+			// legacy 承接残差，保证分桶变化之和等于通用总额变化。
+			updates["legacy_available_microcredits"] = gorm.Expr("legacy_available_microcredits + ?", -taken.Legacy)
+		}
+		// 正向调账是还款，可以把负余额补回但不必立刻还清；负向调账才要求扣减后不为负。
+		query := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID)
+		if amount < 0 {
+			query = query.Where("available_microcredits + ? >= 0", amount)
+		}
+		if taken.Gift != 0 {
+			query = query.Where("gift_available_microcredits >= ?", taken.Gift)
+		}
+		if taken.Topup != 0 {
+			query = query.Where("topup_available_microcredits >= ?", taken.Topup)
+		}
+		if taken.Legacy != 0 {
+			query = query.Where("legacy_available_microcredits >= ?", taken.Legacy)
+		}
+		updated := query.Updates(updates)
 		if updated.Error != nil {
 			return updated.Error
 		}
@@ -201,11 +236,16 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			generalDelta = 0
 			note = "兑换码充值（仅限视频）"
 		}
-		if err := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID).Updates(map[string]any{
+		updates := map[string]any{
 			balanceColumn: gorm.Expr(balanceColumn+" + ?", code.AmountMicrocredits),
 			"version":     gorm.Expr("version + 1"),
 			"updated_at":  now,
-		}).Error; err != nil {
+		}
+		if generalDelta > 0 {
+			// 兑换码无法证明实付来源，通用部分按 legacy 入账；图片/视频专享额度保持原分桶。
+			updates["legacy_available_microcredits"] = gorm.Expr("legacy_available_microcredits + ?", generalDelta)
+		}
+		if err := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID).Updates(updates).Error; err != nil {
 			return err
 		}
 		if err := tx.First(&account, "user_id = ?", userID).Error; err != nil {

@@ -190,8 +190,9 @@ func (r *Repository) GrantReferralCommission(commission *model.ReferralCommissio
 		update := tx.Model(&model.CreditAccount{}).
 			Where("user_id = ? AND available_microcredits <= ?", commission.InviterUserID, maxPaymentCreditBalance-commission.CommissionMicrocredits).
 			Updates(map[string]any{
-				"available_microcredits": gorm.Expr("available_microcredits + ?", commission.CommissionMicrocredits),
-				"version":                gorm.Expr("version + 1"), "updated_at": now,
+				"available_microcredits":      gorm.Expr("available_microcredits + ?", commission.CommissionMicrocredits),
+				"gift_available_microcredits": gorm.Expr("gift_available_microcredits + ?", commission.CommissionMicrocredits),
+				"version":                     gorm.Expr("version + 1"), "updated_at": now,
 			})
 		if update.Error != nil {
 			return update.Error

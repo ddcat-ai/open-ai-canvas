@@ -42,8 +42,10 @@ func (r *Repository) GrantCreditsOnce(userID string, entryType model.CreditLedge
 			return tx.First(&account, "user_id = ?", userID).Error
 		}
 		granted = true
+		sourceColumn := generalAvailableColumn(creditSourceForLedgerType(entryType))
 		if err := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID).Updates(map[string]any{
 			"available_microcredits": gorm.Expr("available_microcredits + ?", amount),
+			sourceColumn:             gorm.Expr(sourceColumn+" + ?", amount),
 			"version":                gorm.Expr("version + 1"),
 			"updated_at":             time.Now(),
 		}).Error; err != nil {
