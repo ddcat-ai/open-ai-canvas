@@ -91,7 +91,9 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
         try {
             if (!account) {
                 const contactEmail = method === "email" || method === "sms_email" ? verification.email : email.trim();
-                const result = await captcha.run((proof) => completeWechatRegistration({ ...(required ? verification : {}), email: contactEmail, acceptedTerms: accepted, ...(normalizedReferralCode ? { referralCode: normalizedReferralCode } : {}), ...proof }));
+                const result = await captcha.run((proof) =>
+                    completeWechatRegistration({ ...(required ? verification : {}), email: contactEmail, acceptedTerms: accepted, ...(normalizedReferralCode ? { referralCode: normalizedReferralCode } : {}), ...proof }),
+                );
                 // The registration ticket and captcha proof are consumed; only restore this confirmed account.
                 account = { userId: result.user?.id || "", next: safeAuthNext(result.next) };
                 setCreatedAccount(account);
