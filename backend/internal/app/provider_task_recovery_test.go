@@ -265,12 +265,49 @@ func TestVideoRecoveryFailedGatewayKeepsRefund(t *testing.T) {
 		{"multiple", pkg, channel, list + valid + second, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkVideoRefundRecovery(t, tc.pkg, tc.provider, tc.body, tc.downloads, tc.name == "gateway")
+			checkVideoRefundRecovery(t, tc.pkg, tc.provider, tc.body, tc.downloads, tc.downloads > 0, tc.name == "gateway")
 		})
 	}
 }
 
-func checkVideoRefundRecovery(t *testing.T, pkg, provider, body string, wantDownloads int32, pendingFirst bool) {
+// 内嵌成片无需 HTTP 下载。是否恢复、是否补扣都不能靠下载次数推断。
+func TestVideoRecoveryInlineIdentity(t *testing.T) {
+	const happy = "dashscope-happywan-video"
+	const pkg, channel = "newapi-video-generations-v1", "newapi-channel-2"
+	const start = `{"task_id":"T1","status":"succeeded",`
+	const bill = `"usage":{"task_id":"T1","input_video_tokens":10,"output_video_tokens":30}`
+	const item = `{"url":"MAIN",` + bill + `}`
+	for _, tc := range []struct {
+		name, pkg, provider, body string
+		otherDownloads            int32
+	}{
+		{"happy", happy, happy, `{"output":{"task_id":"T1","task_status":"SUCCEEDED","video_url":"MAIN",` + bill + `}}`, 0},
+		{"top", pkg, channel, start + `"url":"MAIN",` + bill + `}`, 0},
+		{"single", pkg, channel, start + `"data":[` + item + `]}`, 0},
+		{"first", pkg, channel, start + `"data":[` + item + `,{"url":"VIDEO?second=1"}]}`, 1},
+		{"last", pkg, channel, start + `"data":[{"url":"VIDEO?second=1"},` + item + `]}`, 1},
+		{"duplicate", pkg, channel, start + `"data":[{"url":"MAIN"},` + item + `]}`, 0},
+	} {
+		for _, medium := range []struct {
+			name, address string
+			downloads     int32
+		}{
+			{"url", "VIDEO", 1}, {"inline", testInlineVideo, 0},
+		} {
+			body := strings.ReplaceAll(tc.body, "MAIN", medium.address)
+			t.Run(tc.name+"/"+medium.name+"/valid", func(t *testing.T) {
+				n := tc.otherDownloads + int32(strings.Count(tc.body, "MAIN"))*medium.downloads
+				checkVideoRefundRecovery(t, tc.pkg, tc.provider, body, n, true, false)
+			})
+			t.Run(tc.name+"/"+medium.name+"/wrong", func(t *testing.T) {
+				wrong := strings.Replace(body, bill, strings.Replace(bill, "T1", "T2", 1), 1)
+				checkVideoRefundRecovery(t, tc.pkg, tc.provider, wrong, 0, false, false)
+			})
+		}
+	}
+}
+
+func checkVideoRefundRecovery(t *testing.T, pkg, provider, body string, wantDownloads int32, wantRecovery, pendingFirst bool) {
 	allowLoopbackProviderTest(t)
 	t.Setenv("REDIS_URL", "")
 	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", t.TempDir())
@@ -379,7 +416,7 @@ func checkVideoRefundRecovery(t *testing.T, pkg, provider, body string, wantDown
 	if polls.Load() != wantPolls || account.ReservedMicrocredits != 0 {
 		t.Fatalf("polls=%d reserved=%d", polls.Load(), account.ReservedMicrocredits)
 	}
-	if wantDownloads > 0 {
+	if wantRecovery {
 		if queryErr != nil || result == nil || !result.Recovered || !result.BillingSettled || downloads.Load() != wantDownloads || stored.Status != model.TaskStatusSucceeded || order.Status != model.BillingStatusSettled || account.AvailableMicrocredits != 9_000_000 {
 			t.Fatalf("recovery=%+v task=%s order=%s available=%d downloads=%d err=%v", result, stored.Status, order.Status, account.AvailableMicrocredits, downloads.Load(), queryErr)
 		}

@@ -1013,6 +1013,45 @@ func TestOfficialArkAgentPlanPluginsUsePlanPaths(t *testing.T) {
 	}
 }
 
+func TestManifestVideoDataURLFormats(t *testing.T) {
+	const inline = "data:video/mp4;base64,AAAAFGZ0eXBpc29tAAAAAGlzb20="
+	const remote = "https://example.org/alternate.mp4"
+	for _, test := range []struct {
+		name string
+		item any
+	}{
+		{"string", inline}, {"url", map[string]any{"url": inline}}, {"file-url", map[string]any{"file_url": inline}},
+		{"uri", map[string]any{"video": map[string]any{"uri": inline}}},
+		{"dataUrl", map[string]any{"dataUrl": inline}}, {"data_url", map[string]any{"data_url": inline}},
+		{"base64", map[string]any{"b64_json": strings.Split(inline, ",")[1], "mime_type": "video/mp4"}},
+		{"explicit-data-url", map[string]any{"url": "data:video/mp4;base64,QUJD", "dataUrl": inline}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			videos := mediaReferencesFromManifestValue(test.item, "video", true)
+			if len(videos) != 1 || videos[0].DataURL != inline || videos[0].URL != "" || !videos[0].Ephemeral {
+				t.Fatal("inline video should never require an HTTP request")
+			}
+		})
+	}
+	for _, kind := range []string{"image", "audio", "file"} {
+		refs := mediaReferencesFromManifestValue(map[string]any{"url": inline}, kind, false)
+		if len(refs) != 1 || refs[0].URL != inline || refs[0].DataURL != "" {
+			t.Fatalf("changed %s object mapping", kind)
+		}
+	}
+	adapter := manifestAdapter{manifest: Manifest{Response: ManifestResponse{ResultKind: "video", ResultURLPaths: []string{"video_url"}}}}
+	for _, address := range []string{inline, remote} {
+		state := adapter.parse(map[string]any{"video_url": address}, PollContext{Request: GenerationRequest{Capability: CapabilityVideo}})
+		if state.Result == nil || len(state.Result.Videos) != 1 {
+			t.Fatal("missing video from declared result path")
+		}
+		ref := state.Result.Videos[0]
+		if (address == inline && (ref.DataURL != inline || ref.URL != "")) || (address == remote && (ref.URL != remote || ref.DataURL != "")) {
+			t.Fatal("wrong path mapping")
+		}
+	}
+}
+
 func TestManifestNestedVideoURIOnlyAppliesToSelectedVideo(t *testing.T) {
 	item := map[string]any{"video": map[string]any{"uri": "https://example.org/video.mp4"}}
 	for _, kind := range []string{"image", "audio", "file"} {

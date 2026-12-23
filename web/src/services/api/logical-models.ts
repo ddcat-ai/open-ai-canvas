@@ -54,6 +54,9 @@ export type PublicLogicalModel = {
     available: boolean;
 };
 
+/** 当前分组的输入、输出每秒售价，单位为万分之一微积分。 */
+type VideoSecondRates = { input: string; output: string };
+
 export type PublicLogicalModelPriceTier = {
     imagePricing?: import("./wallet").ImagePricing | null;
     selector: Record<string, string>;
@@ -67,6 +70,7 @@ export type PublicLogicalModelPriceTier = {
     cacheWriteTokenPriceMicrocredits?: number;
     /** 仅系统渠道直连的文本 Token 档：启用中的分时与上下文规则，单价已换算为当前分组实扣积分。 */
     tokenPriceRules?: TokenPriceRule[];
+    videoSecondRates?: VideoSecondRates;
     referenceVideoUnitPriceMicrocredits?: number;
     referenceVideoOutputTokenPriceMicrocredits?: number;
 };
@@ -240,6 +244,7 @@ export type PublicChannelModelPriceTier = {
     cachedTokenPriceMicrocredits: number;
     cacheWriteTokenPriceMicrocredits?: number;
     tokenPriceRules?: TokenPriceRule[];
+    videoSecondRates?: VideoSecondRates;
     /** 模型开启参考视频计费时发布的带参考视频价格（已按分组换算）。 */
     referenceVideoUnitPriceMicrocredits?: number;
     referenceVideoOutputTokenPriceMicrocredits?: number;

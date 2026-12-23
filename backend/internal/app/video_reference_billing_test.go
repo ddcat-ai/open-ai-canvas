@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -419,6 +420,76 @@ func TestReferenceQuoteReportsUnbilledReferences(t *testing.T) {
 	want := QuoteReferenceVideo{Count: 1, GeneratedSeconds: 5, ReferenceSeconds: 8}
 	if quote.ReferenceVideo == nil || *quote.ReferenceVideo != want || quote.Quantity != 5 || quote.AmountMicrocredits != 5_000_000 {
 		t.Fatalf("quote = %#v reference = %#v", quote, quote.ReferenceVideo)
+	}
+}
+
+// 输入 10 秒、输出 5 秒。与前端目录回归共用同一组金额，精确到微积分。
+func TestCatalogVideoSecondRatesMatchQuote(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		input, output, bps    int64
+		enabled               bool
+		inputRate, outputRate string
+		want                  int64
+	}{
+		{"half", 54_000_001, 90_000_001, 5000, true, "270000005000", "450000005000", 495_000_008},
+		{"tiny", 1, 1, 5000, true, "5000", "5000", 8},
+		{"fraction", 123456, 555555, 12345, true, "1524064320", "6858326475", 4_953_228},
+		{"double", 54_000_000, 90_000_000, 20000, true, "1080000000000", "1800000000000", 1_980_000_000},
+		{"free-input", 0, 90_000_001, 5000, true, "0", "450000005000", 225_000_003},
+		{"disabled", 54_000_001, 90_000_001, 5000, false, "0", "450000005000", 225_000_003},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, db, ch, item, _ := newVideoTokenQuoteFixture(t)
+			policy := defaultCreditPolicy()
+			policy.DefaultMultiplierBPS = tc.bps
+			if err := svc.repo.SaveSystemSetting(&model.SystemSetting{Key: creditPolicySettingKey, ValueJSON: mustJSON(policy)}); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Model(&item).Update("reference_video_billing", tc.enabled).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Model(&model.ChannelModelPriceTier{}).Where("channel_model_id = ?", item.ID).Updates(map[string]any{
+				"billing_mode": "per_second", "unit_price_microcredits": tc.output, "reference_video_unit_price_microcredits": tc.input, "output_token_price_microcredits": 0,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			access, err := svc.userGroupAccess("quote-user")
+			if err != nil {
+				t.Fatal(err)
+			}
+			channels, err := svc.publicSystemChannelCatalog(access, nil)
+			if err != nil || len(channels) != 1 || len(channels[0].Models) != 1 || len(channels[0].Models[0].PriceTiers) == 0 {
+				t.Fatalf("expected published video tiers, err=%v", err)
+			}
+			for _, tier := range channels[0].Models[0].PriceTiers {
+				payload := mustJSON(tier)
+				var public struct {
+					Rates map[string]string `json:"videoSecondRates"`
+				}
+				if err := json.Unmarshal([]byte(payload), &public); err != nil {
+					t.Fatal(err)
+				}
+				if len(public.Rates) != 2 || public.Rates["input"] != tc.inputRate || public.Rates["output"] != tc.outputRate {
+					t.Errorf("expected rates %s/%s, got %v", tc.inputRate, tc.outputRate, public.Rates)
+				}
+				if strings.Contains(strings.ToLower(payload), "multiplier") || strings.Contains(strings.ToLower(payload), "cost") {
+					t.Fatal("private pricing in public catalog")
+				}
+			}
+			intent := ModelRequestIntent{Capability: "video", Inputs: map[string]int{"video": 1}, ReferenceVideoDurationsMs: []int64{10000}, Options: map[string]any{"vquality": "720p", "size": "16:9", "videoSeconds": 5, "videoGenerateAudio": true}}
+			q, err := svc.QuoteChannelModel("quote-user", ChannelModelQuoteRequest{ChannelID: ch.ID, ModelKey: item.ModelKey, Intent: intent})
+			if err != nil {
+				t.Fatal(err)
+			}
+			order, err := perSecondReferenceOrder(t, svc, ch, item, func() (int64, error) { return 10000, nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if q.AmountMicrocredits != tc.want || order.AmountMicrocredits != tc.want {
+				t.Fatalf("quote=%d reserve=%d want=%d", q.AmountMicrocredits, order.AmountMicrocredits, tc.want)
+			}
+		})
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"time"
 
 	"yingce/backend/internal/imagebilling"
@@ -91,6 +92,12 @@ type PublicChannelModel struct {
 	ReferenceVideoBilling bool `json:"referenceVideoBilling"`
 }
 
+// 视频秒价精度为万分之一微积分，只包含分组换算后的售价。字符串避免大整数在浏览器中丢失精度。
+type videoSecondRates struct {
+	Input  string `json:"input"`
+	Output string `json:"output"`
+}
+
 // PublicChannelModelPriceTier 公开的渠道模型价格档（脱敏）
 type PublicChannelModelPriceTier struct {
 	ImagePricing                     *model.ImagePricing `json:"imagePricing,omitempty"`
@@ -113,8 +120,9 @@ type PublicChannelModelPriceTier struct {
 	// TokenPriceRules 是启用中的分时与上下文规则（东八区），单价与基础价同样已换算为当前分组实扣微积分。
 	TokenPriceRules []model.TokenPriceRule `json:"tokenPriceRules,omitempty"`
 	// 带参考视频的价格只在模型开启参考视频计费时发布，否则为 0。
-	ReferenceVideoUnitPriceMicrocredits        int64 `json:"referenceVideoUnitPriceMicrocredits"`
-	ReferenceVideoOutputTokenPriceMicrocredits int64 `json:"referenceVideoOutputTokenPriceMicrocredits"`
+	ReferenceVideoUnitPriceMicrocredits        int64             `json:"referenceVideoUnitPriceMicrocredits"`
+	ReferenceVideoOutputTokenPriceMicrocredits int64             `json:"referenceVideoOutputTokenPriceMicrocredits"`
+	VideoSecondRates                           *videoSecondRates `json:"videoSecondRates,omitempty"`
 }
 
 // ModelCatalog 的创作端目录始终来自系统渠道模型，不反查逻辑模型或路由。
@@ -341,6 +349,14 @@ func (s *Service) applyGroupCatalogPricing(policy CreditPolicy, access *userGrou
 		}, cm.ModelKey)
 		if err != nil {
 			return err
+		}
+		// 每秒展示价已向上取整，不能用于整单估价。与 VideoSecondsAmount 一样，先合计再除以 10000。
+		if cm.Capability == "video" && tier.BillingMode == "per_second" {
+			multiplier := big.NewInt(pricing.MultiplierBPS)
+			tier.VideoSecondRates = &videoSecondRates{
+				Input:  new(big.Int).Mul(big.NewInt(referencePrices.Unit), multiplier).String(),
+				Output: new(big.Int).Mul(big.NewInt(prices.Unit), multiplier).String(),
+			}
 		}
 		tier.ReferenceVideoUnitPriceMicrocredits = effectiveCatalogPrice(referencePrices.Unit, pricing.MultiplierBPS)
 		tier.ReferenceVideoOutputTokenPriceMicrocredits = effectiveCatalogPrice(referencePrices.Output, pricing.MultiplierBPS)

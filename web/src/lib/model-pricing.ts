@@ -35,16 +35,9 @@ export function requestCreditCost(options: { channelMode: string; modelCosts?: M
         if (!first || first.billingMode === "token" || first.billingMode === "image_usage") return null;
         // 同一精确规格可能来自多个逻辑路由；只有价格一致时才可在客户端安全展示。
         if (tiers.some((tier) => tier.billingMode !== first.billingMode || tier.unitPriceMicrocredits !== first.unitPriceMicrocredits)) return null;
-        if (first.billingMode === "per_second" && needsInputPrice) {
-            const rate = first.referenceVideoUnitPriceMicrocredits;
-            const seconds = Number(options.seconds);
-            if (!cost.referenceVideoBilling || rate === undefined || !Number.isSafeInteger(rate) || rate < 0 || !Number.isSafeInteger(seconds) || seconds <= 0 || tiers.some((tier) => tier.referenceVideoUnitPriceMicrocredits !== rate)) return null;
-            const durations = referenceVideoQuoteDurations(input);
-            if (rate > 0 && (!durations || durations.includes(0))) return null;
-            // 与服务端一致，先累计所有参考视频毫秒数，再向上取整一次。
-            const inputSeconds = Math.ceil((durations?.reduce((total, ms) => total + ms, 0) ?? 0) / 1000);
-            const amount = seconds * first.unitPriceMicrocredits + inputSeconds * rate;
-            return Number.isSafeInteger(amount) && amount >= 0 ? amount / 1_000_000 : null;
+        if (first.billingMode === "per_second" && options.capability === "video" && (needsInputPrice || tiers.some((tier) => tier.videoSecondRates !== undefined))) {
+            if (needsInputPrice && !cost.referenceVideoBilling) return null;
+            return videoSecondCost(tiers, Number(options.seconds ?? options.config.videoSeconds), needsInputPrice ? input : undefined);
         }
         return creditAmount(first.billingMode, first.unitPriceMicrocredits, options.count, options.seconds);
     }
@@ -217,6 +210,34 @@ function requestPricingConfig(config: AiConfig, value: string, capability: Model
 }
 
 // 0 仅在报价请求中占位，保留其他参考视频的已知时长。本地没有实测依据时不自行计算输入费。
+const videoRateScale = BigInt(10_000);
+const videoRateRounding = videoRateScale - BigInt(1);
+
+function videoRate(tier: ModelPriceTier, side: "input" | "output") {
+    const displayed = side === "input" ? tier.referenceVideoUnitPriceMicrocredits : tier.unitPriceMicrocredits;
+    if (displayed === undefined || !Number.isSafeInteger(displayed) || displayed < 0) return null;
+    if (tier.videoSecondRates === undefined) return BigInt(displayed) * videoRateScale;
+    const raw = tier.videoSecondRates?.[side];
+    if (typeof raw !== "string" || !/^\d{1,24}$/.test(raw)) return null;
+    const rate = BigInt(raw);
+    return (rate + videoRateRounding) / videoRateScale === BigInt(displayed) ? rate : null;
+}
+
+function videoSecondCost(tiers: ModelPriceTier[], seconds: number, input: ModelRequirements["input"]) {
+    if (!Number.isSafeInteger(seconds) || seconds <= 0) return null;
+    const outputRate = videoRate(tiers[0], "output");
+    const inputRate = input ? videoRate(tiers[0], "input") : BigInt(0);
+    if (outputRate === null || inputRate === null) return null;
+    // 展示单价相同的多个规格，取整前的实际售价仍可能不同。
+    if (tiers.some((tier) => videoRate(tier, "output") !== outputRate || (input && videoRate(tier, "input") !== inputRate))) return null;
+    const durations = referenceVideoQuoteDurations(input);
+    if (inputRate > BigInt(0) && (!durations || durations.includes(0))) return null;
+    const inputSeconds = Math.ceil((durations?.reduce((sum, ms) => sum + ms, 0) ?? 0) / 1000);
+    // 与服务端一致，先合计参考时长，再按两种精确秒价算出总额，最后只取整一次。
+    const amount = (BigInt(seconds) * outputRate + BigInt(inputSeconds) * inputRate + videoRateRounding) / videoRateScale;
+    return amount <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(amount) / 1_000_000 : null;
+}
+
 function referenceVideoQuoteDurations(input: ModelRequirements["input"]) {
     const durations = input?.videoDurationsMs;
     if (!input?.videoCount || durations?.length !== input.videoCount) return undefined;

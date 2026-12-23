@@ -483,6 +483,7 @@ func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResu
 			case "audio":
 				result.Audios = append(result.Audios, item)
 			default:
+				normalizeVideoReference(&item)
 				result.Videos = append(result.Videos, item)
 			}
 		}
@@ -620,6 +621,9 @@ func mediaReferencesFromManifestValue(value any, kind string, ephemeral bool) []
 			if kind == "video" && reference.URL == "" && reference.DataURL == "" {
 				reference.URL = firstString(object(typed["video"]), "uri")
 			}
+			if kind == "video" {
+				normalizeVideoReference(&reference)
+			}
 			// OpenAI / Ark 等渠道常直接返回裸 b64_json；声明式结果下载要求 data URL。
 			reference.DataURL = normalizeManifestInlineDataURL(reference.DataURL, reference.Kind, firstString(typed, "output_format", "mime_type", "mimeType"))
 			if reference.URL != "" || reference.DataURL != "" {
@@ -628,6 +632,16 @@ func mediaReferencesFromManifestValue(value any, kind string, ephemeral bool) []
 		}
 	}
 	return result
+}
+
+// 直接字符串、对象和旧版路径对同一 data URL 应使用相同的下载方式。
+func normalizeVideoReference(ref *MediaReference) {
+	if value := strings.TrimSpace(ref.URL); strings.HasPrefix(value, "data:") {
+		if strings.TrimSpace(ref.DataURL) == "" {
+			ref.DataURL = value
+		}
+		ref.URL = ""
+	}
 }
 
 func normalizeManifestInlineDataURL(value, kind, formatHint string) string {

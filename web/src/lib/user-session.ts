@@ -259,6 +259,7 @@ export function systemChannelModelChannels(channels: PublicChannelCatalog[]): Mo
                     cachedTokenPriceMicrocredits: tier.cachedTokenPriceMicrocredits || 0,
                     cacheWriteTokenPriceMicrocredits: tier.cacheWriteTokenPriceMicrocredits || 0,
                     ...(tier.tokenPriceRules?.length ? { tokenPriceRules: tier.tokenPriceRules } : {}),
+                    videoSecondRates: tier.videoSecondRates,
                     referenceVideoUnitPriceMicrocredits: tier.referenceVideoUnitPriceMicrocredits,
                     referenceVideoOutputTokenPriceMicrocredits: tier.referenceVideoOutputTokenPriceMicrocredits,
                 }));

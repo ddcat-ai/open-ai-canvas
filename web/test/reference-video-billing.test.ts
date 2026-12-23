@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { systemChannelModelChannels } from "../src/lib/user-session";
 
 import { modelQuoteDescription, referenceVideoQuoteBreakdown, requestCreditCost, systemModelQuoteRequest, videoReferenceInput } from "../src/lib/model-pricing";
 import { splitCreationAttachments, creationAttachmentFromVideo } from "../src/pages/create/creation-assets";
@@ -95,6 +96,49 @@ describe("reference video quote durations", () => {
         });
         return normalizeConfigSnapshot({ config: { ...defaultConfig, channels: [channel], model: "system-channel::video-model", videoModel: "system-channel::video-model", vquality: "720P", videoSeconds: "5" } }).config;
     };
+
+    test("目录按秒报价和服务端整单取整一致，含禁用参考、免费输入和小数倍率", () => {
+        for (const [input, output, enabled, expected, generated] of [
+            ["270000005000", "450000005000", true, 495_000_008, 225_000_003],
+            ["5000", "5000", true, 8, 3],
+            ["1524064320", "6858326475", true, 4_953_228, 3_429_164],
+            ["1080000000000", "1800000000000", true, 1_980_000_000, 900_000_000],
+            ["0", "450000005000", true, 225_000_003, 225_000_003],
+            ["0", "450000005000", false, 225_000_003, 225_000_003],
+        ] as const) {
+            const sku = { ...tier({ reference: Math.ceil(Number(input) / 10_000) }), id: "sku", unitPriceMicrocredits: Math.ceil(Number(output) / 10_000), videoSecondRates: { input, output } };
+            const model = { id: "m", modelKey: "video-model", displayName: "Video", icon: "", capability: "video", priceTiers: [sku], pricingMode: "provider", priceLabel: "", available: true, referenceVideoBilling: enabled };
+            const channels = systemChannelModelChannels([{ id: "system-channel", name: "channel", displayName: "channel", models: [model] }]);
+            const current = normalizeConfigSnapshot({ config: { ...config(), channels } }).config;
+            const options = { channelMode: "remote", model: model.modelKey, modelCosts: current.channels[0].modelCosts, config: current, seconds: 5, capability: "video" as const };
+            const requirements = { input: { textCount: 1, characterCount: 0, imageCount: 0, audioCount: 0, videoCount: 2, videoDurationsMs: [3400, 6600] } };
+            expect(requestCreditCost({ ...options, requirements })).toBe(expected / 1_000_000);
+            expect(requestCreditCost(options)).toBe(generated / 1_000_000);
+        }
+    });
+
+    test("按秒精确价缺损或多个同价档取整前不同，等待服务端报价", () => {
+        const sku = { ...tier({ reference: 1 }), unitPriceMicrocredits: 1, videoSecondRates: { input: "5000", output: "5000" } };
+        const cost = { model: "video-model", pricePolicy: "channel" as const, ...sku, referenceVideoBilling: true };
+        const input = { textCount: 1, characterCount: 0, imageCount: 0, audioCount: 0, videoCount: 1, videoDurationsMs: [10000] };
+        const quote = (...rates: (typeof sku.videoSecondRates)[]) =>
+            requestCreditCost({
+                channelMode: "remote",
+                model: cost.model,
+                modelCosts: [{ ...cost, logicalPriceTiers: rates.map((videoSecondRates) => ({ ...sku, videoSecondRates })) }],
+                config: config(),
+                capability: "video",
+                seconds: 5,
+                requirements: { input },
+            });
+        expect(quote(sku.videoSecondRates, sku.videoSecondRates)).toBe(0.000008);
+        for (const invalid of ["", "0", "-1", "0.5", "1e4", "10001", "9".repeat(90)]) {
+            expect(quote({ input: invalid, output: "5000" })).toBeNull();
+            expect(quote({ input: "5000", output: invalid })).toBeNull();
+        }
+        expect(quote(sku.videoSecondRates, { input: "5001", output: "5000" })).toBeNull();
+        expect(quote(sku.videoSecondRates, { input: "5000", output: "4999" })).toBeNull();
+    });
 
     test("a local fallback never quotes only the generated seconds for a split price", () => {
         const sku = { ...tier({ reference: 54_000_000 }), unitPriceMicrocredits: 90_000_000 };

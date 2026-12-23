@@ -111,10 +111,25 @@ func checkPackagedVideoReceipt(t *testing.T, adapter protocol.Adapter) {
 	add := func(body, fields string) string { return strings.TrimSuffix(body, "}") + fields + "}" }
 	pending := strings.NewReplacer(`"succeeded"`, `"processing"`, `"done":true`, `"done":false`, `:"done"`, `:"processing"`).Replace(withUsage)
 	poll := protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}
-	for _, tc := range []struct {
+	for _, phase := range []string{"submitted", "processing"} {
+		active := strings.ReplaceAll(pending, `"processing"`, `"`+phase+`"`)
+		for _, status := range []string{"failed", "completed", "processing"} {
+			t.Run(phase+"-preview-"+status, func(t *testing.T) {
+				preview := strings.Replace(previewFile, `"failed"`, `"`+status+`"`, 1)
+				body := []byte(add(active, `,"file":`+preview))
+				state, receipt, err := parseProtocolPoll(t.Context(), poll, body, adapter, nil)
+				if err != nil || (state.Status != protocol.StatusProcessing && state.Status != protocol.StatusPending) ||
+					state.Result != nil || receipt != nil {
+					t.Fatalf("intermediate response: status=%s result=%t billable=%t err=%v", state.Status, state.Result != nil, receipt != nil, err)
+				}
+			})
+		}
+	}
+	type receiptCase struct {
 		name, body        string
 		reject, wantUsage bool
-	}{
+	}
+	cases := []receiptCase{
 		{"success", withUsage, false, true},
 		{"media-ready", add(withUsage, file+`"status":"ready"}`), false, true},
 		{"asset-id", add(withUsage, file+`"id":"asset-2","state":"READY"}`), false, true},
@@ -139,7 +154,27 @@ func checkPackagedVideoReceipt(t *testing.T, adapter protocol.Adapter) {
 		{"preview-and-task", add(withUsage, preview), false, true},
 		{"no-usage", withoutUsage, false, false},
 		{"invalid-usage", strings.Replace(withUsage, usage, `,"usage":{"input_video_tokens":-1,"output_video_tokens":3.5,"output_video_duration":"6"}`, 1), false, false},
-	} {
+	}
+	if !noSelection {
+		// 真实插件决定视频所在层。字符串列表沿用任务账单，对象则直接把用量放在成片旁。
+		direct := withUsage
+		if strings.Contains(withoutUsage, `:"`+main+`"`) {
+			direct = strings.Replace(withoutUsage, `"`+main+`"`, `"`+main+`"`+usage, 1)
+		}
+		for _, medium := range []struct{ name, address string }{{"url", main}, {"inline", testInlineVideo}} {
+			selected := strings.Replace(direct, main, medium.address, 1)
+			wrong := strings.Replace(selected, usage, strings.Replace(usage, "T1", "T2", 1), 1)
+			// 可灵 4 的批量查询声明了 $publicHttpsUrl，内嵌视频必须保持拒绝。
+			httpsOnly := meta.ID == "kling-v4-official" && medium.name == "inline"
+			cases = append(cases,
+				receiptCase{medium.name + "-selected", selected, httpsOnly, !httpsOnly},
+				receiptCase{medium.name + "-wrong-usage", wrong, true, false},
+				receiptCase{medium.name + "-preview", add(selected, `,"files":[`+previewFile+`]`), httpsOnly, !httpsOnly},
+				receiptCase{medium.name + "-failed", add(selected, `,"file":{"url":"`+medium.address+`","status":"failed"}`), true, false},
+			)
+		}
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			body := []byte(tc.body)
 			state, receipt, err := parseProtocolPoll(t.Context(), poll, body, adapter, nil)
@@ -152,8 +187,12 @@ func checkPackagedVideoReceipt(t *testing.T, adapter protocol.Adapter) {
 			if err != nil || state.Status != protocol.StatusSucceeded || state.TaskID != poll.TaskID || receipt == nil {
 				t.Fatalf("status=%s task=%s err=%v", state.Status, state.TaskID, err)
 			}
-			if meta.ID != "video-order-v1" && selectedVideoURL(state.Result) != main {
-				t.Fatalf("wrong delivery: %+v", state.Result)
+			if strings.HasPrefix(tc.name, "inline-") {
+				if state.Result == nil || len(state.Result.Videos) != 1 || state.Result.Videos[0].DataURL != testInlineVideo || receipt.url != "" {
+					t.Fatal("expected one inline video without a download URL")
+				}
+			} else if !noSelection && selectedVideoURL(state.Result) != main {
+				t.Fatal("wrong video selected")
 			}
 			log := model.ApiCallLog{Capability: "video", RequestKind: "poll", ProviderRequestID: poll.TaskID, Path: meta.Poll, Status: model.ApiCallStatusSucceeded}
 			log.ProtocolProviderID = meta.ID
