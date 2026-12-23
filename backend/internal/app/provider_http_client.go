@@ -488,12 +488,19 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 	}
 	hasReceipt := metadata.ProtocolReceipt != nil && (requestKind == "create" || requestKind == "poll")
 	var receipt protocol.CreateResult
+	var video *videoReceipt
 	if hasReceipt && requestErr == nil && statusCode >= 200 && statusCode < 300 {
 		if decoded, err := metadata.ProtocolReceipt.decode(responseBody); err == nil {
 			receipt = decoded
+			video = metadata.ProtocolReceipt.video
 		}
 	}
-	metadata.Service.enrichProviderCallLog(&callLog, responseBody, receipt.Result)
+	// 成功的视频响应已经按实际交付地址核验过，日志直接复用该次解析，避免重新展平素材字段。
+	if video != nil && callLog.Capability == "video" && callLog.Status == model.ApiCallStatusSucceeded {
+		video.applyToCallLog(&callLog, receipt.Result)
+	} else {
+		metadata.Service.enrichProviderCallLog(&callLog, responseBody, receipt.Result)
+	}
 	if hasReceipt {
 		if requestKind == "create" {
 			callLog.ProviderRequestID = receipt.TaskID

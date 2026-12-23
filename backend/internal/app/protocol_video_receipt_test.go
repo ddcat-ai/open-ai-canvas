@@ -120,6 +120,11 @@ func TestVideoReceiptDeliveryAndSettlement(t *testing.T) {
 // 用实际插件回查、下载并结算。校验任务身份必须发生在访问媒体地址之前。
 func checkVideoReceiptCases(t *testing.T, template model.BillingOrder, initial string, cases []videoReceiptCase) {
 	t.Helper()
+	checkVideoReceiptAdapters(t, template, initial, cases, imageParameterTestAdapter)
+}
+
+func checkVideoReceiptAdapters(t *testing.T, template model.BillingOrder, initial string, cases []videoReceiptCase, load func(*testing.T, string, string) protocol.Adapter) {
+	t.Helper()
 	allowLoopbackProviderTest(t)
 	t.Setenv("REDIS_URL", "")
 	coordinator, err := platform.NewCoordinator("sqlite")
@@ -134,6 +139,9 @@ func checkVideoReceiptCases(t *testing.T, template model.BillingOrder, initial s
 				switch {
 				case r.URL.Path == "/clip.mp4":
 					downloads.Add(1)
+					if r.URL.Query().Has("preview") || r.URL.Query().Has("alternate") {
+						t.Error("downloaded alternate media instead of the selected video")
+					}
 					w.Header().Set("Content-Type", "video/mp4")
 					_, _ = w.Write([]byte("\x00\x00\x00\x14ftypisom\x00\x00\x00\x00isom"))
 					return
@@ -172,7 +180,7 @@ func checkVideoReceiptCases(t *testing.T, template model.BillingOrder, initial s
 				policy := fastVideoPollPolicy()
 				out, err = runVideoTaskWithPolicy(ctx, input, &policy)
 			} else {
-				adapter := imageParameterTestAdapter(t, tc.pkg, tc.provider)
+				adapter := load(t, tc.pkg, tc.provider)
 				out, _, err = queryProtocolAdapterVideoTask(ctx, input, adapter, "T1")
 			}
 			if tc.manifest != "" {
@@ -228,6 +236,91 @@ func checkVideoReceiptCases(t *testing.T, template model.BillingOrder, initial s
 	}
 }
 
+func TestVideoReceiptEquivalentMediaStatus(t *testing.T) {
+	poll := protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}
+	for _, tc := range []struct{ pkg, id string }{
+		{"newapi-video-generations-v1", "newapi-channel-2"}, {"kling-video", "kling-video"}, {"baidu-video", "baidu-video"}, {"haryai", "haryai-video"},
+	} {
+		a := imageParameterTestAdapter(t, tc.pkg, tc.id)
+		for _, key := range []string{"id", "task_id", "taskId"} {
+			for _, field := range []string{"", `,"status":"ready"`, `,"state":"READY"`, `,"status":"processing"`, `,"status":"failed"`, `,"task_status":"ready"`, `,"taskId":"T2"`} {
+				t.Run(tc.id+"/"+key+"/"+field, func(t *testing.T) {
+					const url = "https://cdn.example.org/video.mp4"
+					body := []byte(`{"` + key + `":"T1","status":"completed","data":{"video_url":"` + url + `"` + field + `}}`)
+					state, _, err := parseProtocolPoll(t.Context(), poll, body, a, nil)
+					valid := field == "" || field == `,"status":"ready"` || field == `,"state":"READY"`
+					if !valid {
+						if err == nil && state.Status == protocol.StatusSucceeded {
+							t.Fatal("accepted conflicting task or media")
+						}
+						return
+					}
+					if err != nil || state.Status != protocol.StatusSucceeded || selectedVideoURL(state.Result) != url {
+						t.Fatalf("status=%s err=%v", state.Status, err)
+					}
+				})
+			}
+		}
+	}
+}
+
+// 同一个上游用量对象换用等价表达式后，交付、扣费、成本和利润都应一致。
+func TestVideoReceiptEquivalentUsageExpressions(t *testing.T) {
+	data, err := os.ReadFile("../../../plugin-packages/openai-videos.yingce-plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := protocol.ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(pkg.ManifestRaw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	resp := cfg["contributes"].(map[string]any)["providers"].([]any)[0].(map[string]any)["response"].(map[string]any)
+	ref := map[string]any{"$ref": "response.output.usage"}
+	missing := map[string]any{"$ref": "response.absent"}
+	const literal = "${response.output.usage}"
+	for _, expr := range []struct {
+		name  string
+		value any
+	}{
+		{"ref", ref}, {"coalesce", map[string]any{"$coalesce": []any{missing, ref}}},
+		{"default", map[string]any{"$default": []any{missing, ref}}}, {"interpolation", literal},
+		{"omit", map[string]any{"$omitEmpty": ref}},
+		{"nested", map[string]any{"$omitEmpty": map[string]any{"$default": []any{missing, literal}}}},
+		{"conditional", map[string]any{"$if": map[string]any{"condition": true, "then": ref, "else": missing}}},
+		{"switch", map[string]any{"$switch": map[string]any{"cases": []any{map[string]any{"when": true, "then": literal}}, "default": missing}}},
+	} {
+		resp["usage"] = expr.value
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		adapters, err := protocol.LoadInstalledProviders(raw, nil)
+		if err != nil || len(adapters) != 1 {
+			t.Fatalf("load adapters: %v", err)
+		}
+		load := func(*testing.T, string, string) protocol.Adapter { return adapters[0] }
+		const main = `{"id":"T1","status":"completed","url":"VIDEO","output":{"url":"VIDEO`
+		const end = `","usage":{"input_video_tokens":30,"output_video_tokens":50,"output_video_duration":6}}}`
+		for _, mode := range []struct {
+			order                                model.BillingOrder
+			charge, cost, fallback, fallbackCost int64
+		}{
+			{videoPollOrder(), 1300, 570, 1500, 650}, {videoSecondsReceiptOrder(), 1080, 660, 990, 600},
+		} {
+			t.Run(expr.name+"/"+mode.order.BillingMode, func(t *testing.T) {
+				checkVideoReceiptAdapters(t, mode.order, "", []videoReceiptCase{
+					{"match", "openai-videos", "newapi", main + end, "", mode.charge, mode.cost},
+					{"preview", "openai-videos", "newapi", main + "?preview=1" + end, "", mode.fallback, mode.fallbackCost},
+				}, load)
+			})
+		}
+	}
+}
+
 func TestVideoManifestUsageScope(t *testing.T) {
 	order := videoPollOrder()
 	order.TaskID, order.ProviderRequestID, order.ChannelID = "task", "T1", "route"
@@ -263,10 +356,18 @@ func TestVideoManifestUsageScope(t *testing.T) {
 			t.Fatal(err)
 		}
 		meta := protocol.Metadata{ID: "newapi"}
+		record := func(result *protocol.Result) error {
+			state := protocol.CreateResult{Status: protocol.StatusSucceeded, Result: result}
+			receipt, err := normalizeVideoResult([]byte(body), "T1", meta, &state)
+			if err != nil {
+				return err
+			}
+			return recordVideoManifestUsage(ctx, "T1", receipt)
+		}
 		if name == "poll" {
 			// 回查记录匹配也不能把未选中的清单素材记入账单。
 			for _, unselected := range []*protocol.Result{nil, {Videos: []protocol.MediaReference{{URL: "PREVIEW"}}}} {
-				if err := recordVideoManifestUsage(ctx, "T1", meta, []byte(body), unselected); err != nil {
+				if err := record(unselected); err != nil {
 					t.Fatal(err)
 				}
 				if err := db.First(&log, "id = ?", name).Error; err != nil || log.UsageAvailable {
@@ -275,7 +376,7 @@ func TestVideoManifestUsageScope(t *testing.T) {
 			}
 		}
 		selected := &protocol.Result{Videos: []protocol.MediaReference{{URL: "VIDEO"}}}
-		if err := recordVideoManifestUsage(ctx, "T1", meta, []byte(body), selected); err != nil {
+		if err := record(selected); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.First(&log, "id = ?", name).Error; err != nil || log.UsageAvailable != (name == "poll") {
@@ -309,7 +410,7 @@ func TestVideoProtocolOutputDurationSettlement(t *testing.T) {
 		} {
 			t.Run(plugin+"/"+tc.name, func(t *testing.T) {
 				body := []byte(`{` + tc.envelope + `"id":"T1","data":{"status":"succeeded","video_url":"` + server.URL + `/clip.mp4","usage":` + tc.usage + `}}`)
-				state, err := parseProtocolPoll(t.Context(), protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: "video"}}, body, adapter, nil)
+				state, _, err := parseProtocolPoll(t.Context(), protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: "video"}}, body, adapter, nil)
 				if err != nil || state.Status != protocol.StatusSucceeded || state.Result == nil {
 					t.Fatalf("state=%+v err=%v", state, err)
 				}

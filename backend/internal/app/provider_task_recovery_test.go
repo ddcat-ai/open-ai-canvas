@@ -199,7 +199,7 @@ func TestVideoResultParserRequiresSameCompletedTask(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			called := false
-			state, err := parseProtocolPoll(t.Context(), poll, []byte(test.response), adapter, func(context.Context, protocol.PollContext, []byte) (protocol.PollResult, error) {
+			state, _, err := parseProtocolPoll(t.Context(), poll, []byte(test.response), adapter, func(context.Context, protocol.PollContext, []byte) (protocol.PollResult, error) {
 				called = true
 				return protocol.PollResult{TaskID: test.reparsedID, Status: test.reparsedStatus, Result: &protocol.Result{Videos: []protocol.MediaReference{{URL: "https://media.example/reparsed.mp4"}}}}, nil
 			})
@@ -214,14 +214,17 @@ func TestVideoResultParserKeepsSelectedDuration(t *testing.T) {
 	original := loadOfficialProtocolAdapterForTest(t, "seedance-videos-compatible.yingce-plugin")
 	poll := protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}
 	const video = "https://media.example/clip.mp4"
-	body := []byte(`{"id":"T1","status":"completed","data":{"url":"` + video + `","usage":{"output_video_duration":4}}}`)
+	body := []byte(`{"id":"T1","status":"completed","data":{"url":"` + video + `","usage":{"input_video_tokens":10,"output_video_tokens":30,"output_video_duration":4}}}`)
 	called := false
-	state, err := parseProtocolPoll(t.Context(), poll, body, original, func(context.Context, protocol.PollContext, []byte) (protocol.PollResult, error) {
+	state, receipt, err := parseProtocolPoll(t.Context(), poll, body, original, func(context.Context, protocol.PollContext, []byte) (protocol.PollResult, error) {
 		called = true
 		return protocol.PollResult{TaskID: poll.TaskID, Status: protocol.StatusSucceeded, Result: &protocol.Result{Videos: []protocol.MediaReference{{URL: video}}}}, nil
 	})
-	if err != nil || !called || selectedVideoURL(state.Result) != video || generatedVideoOutputSeconds(state.Result.Usage) != 4 {
+	if err != nil || !called || selectedVideoURL(state.Result) != video || generatedVideoOutputSeconds(state.Result.Usage) != 4 || receipt == nil || receipt.url != video {
 		t.Fatalf("called=%v result=%+v err=%v", called, state.Result, err)
+	}
+	if input, output, _ := videoTokenUsage(receipt.usage, receipt.ark); input != 10 || output != 30 {
+		t.Fatalf("recovered usage=%d/%d", input, output)
 	}
 }
 

@@ -7,6 +7,33 @@ import (
 	"testing"
 )
 
+func TestManifestSelectionSource(t *testing.T) {
+	env := map[string]any{"response": map[string]any{
+		"usage": map[string]any{"output_video_tokens": 42},
+		"empty": map[string]any{},
+	}}
+	const source = "response.usage"
+	for _, tc := range []struct {
+		name string
+		expr any
+		want string
+	}{
+		{"default", map[string]any{"$default": []any{"${response.empty}", "${response.usage}"}}, source},
+		{"conditional", map[string]any{"$if": map[string]any{"condition": false, "else": map[string]any{"$ref": ".response.usage."}}}, source},
+		{"switch", map[string]any{"$switch": map[string]any{"default": "${response.usage}"}}, source},
+		{"constructed", map[string]any{"$coalesce": []any{"${response.empty}", map[string]any{"tokens": "${response.usage.output_video_tokens}"}}}, ""},
+		{"literal", map[string]any{"$literal": map[string]any{"$ref": source}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got string
+			value, err := evaluateManifestSelection(tc.expr, env, &got)
+			if err != nil || len(manifestObject(value)) == 0 || got != tc.want {
+				t.Fatalf("source=%q value=%v err=%v", got, value, err)
+			}
+		})
+	}
+}
+
 func TestEvaluateManifestSplitToFloatDivide(t *testing.T) {
 	env := map[string]any{"request": map[string]any{"aspectRatio": "1280x720"}}
 	parts, err := evaluateManifestValue(map[string]any{"$split": []any{map[string]any{"$ref": "request.aspectRatio"}, "x"}}, env)

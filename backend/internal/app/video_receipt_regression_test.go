@@ -16,7 +16,7 @@ func TestVideoJimengEnvelope(t *testing.T) {
 	if err != nil || state.Status != protocol.StatusPending || state.TaskID != "jimeng-1" {
 		t.Fatalf("create=%+v err=%v", state, err)
 	}
-	if err := normalizeVideoResult(body, state.TaskID, adapter.Metadata(), &state); err != nil {
+	if _, err := normalizeVideoResult(body, state.TaskID, adapter.Metadata(), &state); err != nil {
 		t.Error(err)
 	}
 	poll := protocol.PollContext{TaskID: state.TaskID, Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}
@@ -31,7 +31,7 @@ func TestVideoJimengEnvelope(t *testing.T) {
 		{"expired", `{"code":10000,"data":{"status":"not_found"},"message":"Success","status":10000}`, protocol.StatusFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			v, err := parseProtocolPoll(t.Context(), poll, []byte(tc.raw), adapter, nil)
+			v, _, err := parseProtocolPoll(t.Context(), poll, []byte(tc.raw), adapter, nil)
 			if err != nil || v.Status != tc.want {
 				t.Fatalf("poll=%+v err=%v", v, err)
 			}
@@ -72,7 +72,7 @@ func TestVideoDeliveredMediaIdentity(t *testing.T) {
 			poll := protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}
 			for _, ids := range []string{`"task_id":"T2"`, `"taskId":"T2"`, `"task_id":"T1"`, `"id":"asset"`} {
 				raw := strings.Replace(tc.raw, `"task_id":"T2"`, ids, 1)
-				v, err := parseProtocolPoll(t.Context(), poll, []byte(raw), adapter, nil)
+				v, _, err := parseProtocolPoll(t.Context(), poll, []byte(raw), adapter, nil)
 				if strings.Contains(ids, "T2") {
 					if err == nil {
 						t.Errorf("unexpected delivery of %s", raw)
@@ -121,6 +121,10 @@ func TestVideoReceiptMediaBilling(t *testing.T) {
 			checkVideoReceiptCases(t, mode.order, "", []videoReceiptCase{
 				{"openai-ready", "openai-videos", "newapi", start + `"output":{"url":"VIDEO","status":"ready",` + detail + `}}`, "", mode.charge, mode.cost},
 				{"newapi-ready", pkg, id, start + `"output":{"url":"VIDEO","state":"READY",` + detail + `}}`, "", mode.charge, mode.cost},
+				{"data-id-ready", pkg, id, `{"id":"T1","status":"completed","data":{"video_url":"VIDEO","status":"ready",` + detail + `}}`, "", mode.charge, mode.cost},
+				{"data-task-ready", pkg, id, `{"task_id":"T1","status":"completed","data":{"video_url":"VIDEO","status":"ready",` + detail + `}}`, "", mode.charge, mode.cost},
+				{"data-id-failed", pkg, id, `{"id":"T1","status":"completed","data":{"video_url":"VIDEO","status":"failed"}}`, "", 0, 0},
+				{"data-task-failed", pkg, id, start + `"data":{"video_url":"VIDEO","status":"failed"}}`, "", 0, 0},
 				{"openai-failed", "openai-videos", "newapi", start + `"output":{"url":"VIDEO","status":"failed",` + detail + `}}`, "", 0, 0},
 				{"top", pkg, id, start + `"data":[{"url":"VIDEO"}],` + detail + `}`, "", mode.charge, mode.cost},
 				{"asset", pkg, id, start + `"data":` + media + `}`, "", mode.charge, mode.cost},
@@ -148,9 +152,15 @@ func TestVideoReceiptMediaBilling(t *testing.T) {
 func TestVideoReceiptSelectedMediaSettlement(t *testing.T) {
 	const pkg, id = "newapi-video-generations-v1", "newapi-channel-2"
 	const start = `{"task_id":"T1","status":"succeeded",`
-	const selected = `{"video_url":"VIDEO","usage":{"task_id":"T1","input_video_tokens":10,"output_video_tokens":30,"output_video_duration":3.6}}`
+	const detail = `"usage":{"task_id":"T1","input_video_tokens":10,"output_video_tokens":30,"output_video_duration":3.6}`
+	const selected = `{"video_url":"VIDEO",` + detail + `}`
+	const ready = `"data":{"status":"ready","video_url":"VIDEO",` + detail + `}}`
 	const other = `"output":{"url":"VIDEO/alternate.mp4","usage":{"task_id":"T1","input_video_tokens":30,"output_video_tokens":50,"output_video_duration":6}}`
 	const preview = `"output":{"url":"VIDEO?preview=1","usage":{"task_id":"T1","input_video_tokens":5,"output_video_tokens":20,"output_video_duration":2}}`
+	const root = `{"id":"T1","status":"completed","url":"VIDEO",` + detail + `,"data":`
+	const muse = "muse2api-video"
+	const museMain = `{"id":"T1","status":"succeeded","result":{"url":"VIDEO"},"data":{`
+	const altUsage = `,"usage":{"input_video_tokens":30,"output_video_tokens":50,"output_video_duration":6}}}`
 	for _, tc := range []struct {
 		order                                      model.BillingOrder
 		charge, cost, fallbackCharge, fallbackCost int64
@@ -170,6 +180,23 @@ func TestVideoReceiptSelectedMediaSettlement(t *testing.T) {
 					{"openai-preview-output", "openai-videos", "newapi", start + `"url":"VIDEO",` + other + `}`, "", tc.fallbackCharge, tc.fallbackCost},
 					{"openai-preview-data", "openai-videos", "newapi", start + `"url":"VIDEO",` + strings.Replace(other, `"output"`, `"data"`, 1) + `}`, "", tc.fallbackCharge, tc.fallbackCost},
 					{"openai-selected-output", "openai-videos", "newapi", start + `"output":` + strings.Replace(selected, `"video_url"`, `"url"`, 1) + `}`, "", tc.charge, tc.cost},
+					{"one-label", "openai-videos", "newapi", root + `[{"label":"a"}]}`, "", tc.charge, tc.cost},
+					{"two-labels", "openai-videos", "newapi", root + `[{"label":"a"},{"label":"b"}]}`, "", tc.charge, tc.cost},
+					{"text-labels", "openai-videos", "newapi", root + `["a","b"]}`, "", tc.charge, tc.cost},
+					{"one-preview", "openai-videos", "newapi", root + `[{"url":"VIDEO?preview=1"}]}`, "", tc.charge, tc.cost},
+					{"two-previews", "openai-videos", "newapi", root + `[{"url":"VIDEO?preview=1"},{"url":"VIDEO?preview=2"}]}`, "", tc.charge, tc.cost},
+					{"status-ready", pkg, id, `{"task_id":"T1","status":"completed",` + ready, "", tc.charge, tc.cost},
+					{"state-ready", pkg, id, `{"task_id":"T1","state":"completed",` + ready, "", tc.charge, tc.cost},
+					{"task-status-ready", pkg, id, `{"task_id":"T1","task_status":"completed",` + ready, "", tc.charge, tc.cost},
+					{"muse-direct-preview", muse, muse, museMain + `"url":"VIDEO?preview=1"` + altUsage, "", tc.fallbackCharge, tc.fallbackCost},
+					{"muse-nested-preview", muse, muse, museMain + `"result":{"url":"VIDEO?preview=1"}` + altUsage, "", tc.fallbackCharge, tc.fallbackCost},
+					{"muse-nested-match", muse, muse, museMain + `"result":{"url":"VIDEO"},` + detail + `}}`, "", tc.charge, tc.cost},
+					{"muse-nested-only", muse, muse, start + `"data":{"result":{"url":"VIDEO"},` + detail + `}}`, "", tc.charge, tc.cost},
+					{"muse-result-usage", muse, muse, start + `"data":{"result":{"url":"VIDEO",` + detail + `}}}`, "", tc.charge, tc.cost},
+					{"muse-result-wrong-task", muse, muse, start + `"data":{"result":{"url":"VIDEO",` + strings.Replace(detail, "T1", "T2", 1) + `}}}`, "", 0, 0},
+					{"muse-failed-preview", muse, muse, museMain + `"result":{"url":"VIDEO?preview=1","status":"failed"}` + altUsage, "", tc.fallbackCharge, tc.fallbackCost},
+					{"muse-failed-result", muse, muse, museMain + `"result":{"url":"VIDEO","status":"failed"}` + altUsage, "", 0, 0},
+					{"muse-task-and-preview", muse, muse, start + detail + `,"result":{"url":"VIDEO"},"data":{"result":{"url":"VIDEO?preview=1"}` + altUsage, "", tc.charge, tc.cost},
 				})
 			})
 		}
@@ -199,6 +226,25 @@ func TestVideoReceiptWithoutMediaSelection(t *testing.T) {
 	}
 }
 
+func TestVideoReceiptMultipleDeliveriesRequireTaskUsage(t *testing.T) {
+	result := &protocol.Result{Videos: []protocol.MediaReference{{URL: "one"}, {URL: "two"}}}
+	for _, tc := range []struct {
+		name, body string
+		want       int64
+	}{
+		{"partial", `{"task_id":"T1","url":"one","usage":{"total_tokens":40},"data":[{"url":"one"},{"url":"two"}]}`, 0},
+		{"aggregate", `{"task_id":"T1","usage":{"total_tokens":80},"data":[{"url":"one","usage":{"total_tokens":40}},{"url":"two"}]}`, 80},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload, _ := decodeProviderResponsePayload([]byte(tc.body))
+			r, err := readVideoReceipt(payload, "T1", videoReceiptFormat{mediaList: true, plugin: true}, result)
+			if _, tokens, _ := videoTokenUsage(r.usage, false); err != nil || tokens != tc.want {
+				t.Fatalf("usage=%v err=%v", r.usage, err)
+			}
+		})
+	}
+}
+
 func TestVideoReceiptMappedMedia(t *testing.T) {
 	const main = "https://cdn.example.org/clip.mp4"
 	const preview = "https://cdn.example.org/preview.mp4"
@@ -215,7 +261,7 @@ func TestVideoReceiptMappedMedia(t *testing.T) {
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			a := imageParameterTestAdapter(t, tc.pkg, tc.id)
-			state, err := parseProtocolPoll(t.Context(), protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}, []byte(tc.body), a, nil)
+			state, _, err := parseProtocolPoll(t.Context(), protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}, []byte(tc.body), a, nil)
 			if err != nil || state.Status != protocol.StatusSucceeded || selectedVideoURL(state.Result) != main {
 				t.Fatalf("status=%s err=%v", state.Status, err)
 			}
@@ -294,7 +340,7 @@ func TestVideoMediaReadiness(t *testing.T) {
 			poll := protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}
 			for _, field := range []string{`"status":"ready"`, `"state":"READY"`, `"task_status":"ready"`, `"status":"processing"`, `"status":"failed"`, `"status":"ready","taskId":"T2"`} {
 				body := strings.Replace(tc.raw, `"status":"ready"`, field, 1)
-				state, err := parseProtocolPoll(t.Context(), poll, []byte(body), adapter, nil)
+				state, _, err := parseProtocolPoll(t.Context(), poll, []byte(body), adapter, nil)
 				if field == `"status":"ready"` || field == `"state":"READY"` {
 					if err != nil || state.Status != protocol.StatusSucceeded || !protocolResultHasOutput("video", state.Result) {
 						t.Errorf("rejected media %s: %+v %v", field, state, err)

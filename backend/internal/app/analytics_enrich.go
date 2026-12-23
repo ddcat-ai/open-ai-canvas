@@ -76,9 +76,16 @@ func (s *Service) enrichAPICallLogFailureSummary(log *model.ApiCallLog, response
 	log.Error = truncateRunes(userMessage+"；上游："+detail, 2_000)
 }
 
+func (receipt videoReceipt) applyToCallLog(log *model.ApiCallLog, result *protocol.Result) {
+	log.ProviderStatus = firstNonEmpty(receipt.status, log.ProviderStatus)
+	if receipt.billable(log.RequestKind, result) {
+		log.InputTokens, log.OutputTokens, log.VideoTokenKind = videoTokenUsage(receipt.usage, receipt.ark)
+		log.UsageAvailable = log.VideoTokenKind != ""
+	}
+}
+
 func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[string]any, result *protocol.Result) {
 	// 合并外层字段会掩盖不同层的任务 ID 和状态冲突，视频必须先按原始结构解析。
-	useEnvelopeStatus := true
 	if log.Capability == "video" {
 		clearVideoTokenUsage(log)
 		format := videoFormatFor(log.ProtocolProviderID, log.Path)
@@ -89,18 +96,10 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 			format.gemini = true
 		}
 		receipt, err := readVideoReceipt(payload, log.ProviderRequestID, format, result)
-		if format.jimeng {
-			useEnvelopeStatus = false
-			log.ProviderStatus = firstNonEmpty(receipt.status, log.ProviderStatus)
-		}
 		if err != nil {
 			log.Status, log.Error = model.ApiCallStatusFailed, err.Error()
-		} else if receipt.billable(log.RequestKind, result) {
-			log.InputTokens, log.OutputTokens, log.VideoTokenKind = videoTokenUsage(receipt.usage, format.ark)
-			log.UsageAvailable = log.VideoTokenKind != ""
-			if receipt.status != "" {
-				log.ProviderStatus = receipt.status
-			}
+		} else {
+			receipt.applyToCallLog(log, result)
 		}
 	}
 	nestedTaskID := ""
@@ -161,7 +160,8 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 		extracted, _ := firstJSONString(payload, keys...)
 		log.ProviderRequestID = firstNonEmpty(nestedTaskID, extracted)
 	}
-	if useEnvelopeStatus {
+	// 展平后的 status 可能来自素材（ready）或网关（200），不能覆盖视频任务状态。
+	if log.Capability != "video" {
 		log.ProviderStatus = strings.ToLower(firstNonEmpty(stringField(payload, "status"), log.ProviderStatus))
 	}
 	if providerStatus := protocol.NormalizeStatus(log.ProviderStatus); providerStatus == protocol.StatusFailed || providerStatus == protocol.StatusCancelled {

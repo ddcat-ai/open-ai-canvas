@@ -17,6 +17,7 @@ type videoReceipt struct {
 	status        string
 	url           string
 	final         bool
+	ark           bool
 	usage         map[string]any
 	discardMapped bool
 }
@@ -86,6 +87,19 @@ func hasVideoMediaURL(fields map[string]any, selected string) bool {
 	return matches(metadata["url"]) || matches(metadata["direct_url"]) || matches(metadata["video_url"])
 }
 
+// 有些协议将地址放在 data.result，把同一素材的状态和用量放在 data。
+// 只认单个对象的地址，不把整个 results 列表或参考素材当成一条成片。
+func videoMediaFields(fields map[string]any) map[string]any {
+	if hasVideoMediaURL(fields, "") {
+		return fields
+	}
+	nested, _ := fields["result"].(map[string]any)
+	if hasVideoMediaURL(nested, "") {
+		return nested
+	}
+	return nil
+}
+
 // 没有插件选择结果时不能从多个候选素材中猜一个，多个输出也不能拿单个文件的明细结算。
 func selectedVideoURL(result *protocol.Result) string {
 	if result == nil || len(result.Videos) != 1 {
@@ -103,15 +117,17 @@ func videoReceiptLayers(payload map[string]any, requestID string, format videoRe
 	dataID, _ := firstJSONString(data, "task_id", "taskId")
 	outerID, _ := firstJSONString(payload, "task_id", "taskId")
 	wrapper := format.mediaList && (dataID != "" || outerID != "")
-	dataMedia := wrapper && hasVideoMediaURL(data, "")
-	dataIDIsTask := !format.outputTask && !dataMedia && (!format.mediaList || dataID == "")
+	// 素材状态与 ID 的含义分开判断。用 id 回退识别任务时仍须校验 id。
+	dataMedia := videoMediaFields(data) != nil
+	dataIDIsTask := !format.outputTask && (!format.mediaList || (dataID == "" && !(wrapper && hasVideoMediaURL(data, ""))))
+	outerStatus := payload["status"] != nil || payload["state"] != nil || payload["task_status"] != nil
 	output, _ := payload["output"].(map[string]any)
 	// 百炼的 output.task_id 标识任务，外层 id 和 data.id 可分别标识网关请求和素材。
 	layers := []videoReceiptLayer{
 		{fields: payload, idIsTask: !format.gemini && !wrapper && !format.outputTask},
 		{fields: task, idIsTask: true},
-		{fields: data, idIsTask: dataIDIsTask, media: dataMedia},
-		{fields: output, idIsTask: format.ark, media: !format.outputTask && hasVideoMediaURL(output, "")},
+		{fields: data, idIsTask: dataIDIsTask, media: dataMedia && (wrapper || outerStatus)},
+		{fields: output, idIsTask: format.ark, media: !format.outputTask && videoMediaFields(output) != nil},
 	}
 	layers = appendVideoMediaLayers(layers, payload, 3, true)
 	layers = appendVideoMediaLayers(layers, task, 2, false)
@@ -133,14 +149,17 @@ func videoReceiptLayers(payload map[string]any, requestID string, format videoRe
 		for _, item := range items {
 			media, ok := item.(map[string]any)
 			if !ok {
-				selectedOnly = true
+				// 普通单任务响应可以附带字符串标签，只有媒体列表才需要识别列表项。
+				if format.mediaList || format.taskList {
+					selectedOnly = true
+				}
 				continue
 			}
 			if format.taskList && (requestID == "" || media["id"] != requestID) {
 				continue
 			}
 			itemID, _ := firstJSONString(media, "task_id", "taskId")
-			asset := format.mediaList && (id != "" || itemID != "") && hasVideoMediaURL(media, "")
+			asset := format.mediaList && (id != "" || itemID != "") && videoMediaFields(media) != nil
 			idIsTask := format.taskList || (!asset && !format.outputTask && (media["status"] != nil || media["usage"] != nil))
 			layers = append(layers, videoReceiptLayer{fields: media, idIsTask: idIsTask, media: asset})
 			layers = appendVideoMediaLayers(layers, media, 2, false)
@@ -155,7 +174,7 @@ func appendVideoMediaLayers(layers []videoReceiptLayer, parent map[string]any, d
 		return layers
 	}
 	add := func(key string, child map[string]any) {
-		media := key != "job" && key != "metadata" && hasVideoMediaURL(child, "")
+		media := key != "job" && key != "metadata" && videoMediaFields(child) != nil
 		layers = append(layers, videoReceiptLayer{fields: child, media: media})
 		layers = appendVideoMediaLayers(layers, child, depth-1, false)
 	}
@@ -206,7 +225,7 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 	if err := checkVideoTaskIDs(requestID, layers, append(sources, mapped)); err != nil {
 		return videoReceipt{}, err
 	}
-	receipt := videoReceipt{final: true, url: selected, discardMapped: discardMapped}
+	receipt := videoReceipt{final: true, url: selected, ark: format.ark, discardMapped: discardMapped}
 	if discardMapped {
 		mapped = nil
 	}
@@ -243,7 +262,7 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 			status = strings.ToLower(strings.TrimSpace(status))
 			// 文件就绪和其他素材的状态不改变所选任务的状态。显式任务状态始终校验。
 			if layer.media && key != "task_status" {
-				if status == "ready" || (selected != "" && !hasVideoMediaURL(layer.fields, selected)) {
+				if status == "ready" || (selected != "" && !hasVideoMediaURL(videoMediaFields(layer.fields), selected)) {
 					continue
 				}
 			}
@@ -288,17 +307,30 @@ func videoUsageSources(payload map[string]any, requestID string, format videoRec
 	type container struct {
 		path   string
 		fields map[string]any
+		media  map[string]any
 	}
 	var containers []container
+	add := func(path string, fields map[string]any) {
+		if fields == nil {
+			return
+		}
+		containers = append(containers, container{path, fields, videoMediaFields(fields)})
+		if nested, ok := fields["result"].(map[string]any); ok && nested["usage"] != nil && hasVideoMediaURL(nested, "") {
+			containers = append(containers, container{path + ".result", nested, nested})
+		}
+	}
 	if !selectedOnly {
 		if task, _ := payload["task"].(map[string]any); task != nil && !format.mediaList {
 			metadata, _ := task["metadata"].(map[string]any)
-			containers = append(containers, container{"response.task", task}, container{"response.task.metadata", metadata})
+			add("response.task", task)
+			add("response.task.metadata", metadata)
 		} else {
-			containers = append(containers, container{"response", payload}, container{"response.data", data}, container{"response.output", output})
+			add("response", payload)
+			add("response.data", data)
+			add("response.output", output)
 			if format.gemini {
 				response, _ := payload["response"].(map[string]any)
-				containers = append(containers, container{"response.response", response})
+				add("response.response", response)
 			}
 		}
 	}
@@ -310,15 +342,15 @@ func videoUsageSources(payload map[string]any, requestID string, format videoRec
 			path = "response.data.0"
 		}
 		id, _ := firstJSONString(media, "task_id", "taskId")
-		if hasVideoMediaURL(media, "") && (!selectedOnly || (requestID != "" && id == requestID)) {
-			containers = append(containers, container{path, media})
+		if videoMediaFields(media) != nil && (!selectedOnly || (requestID != "" && id == requestID)) {
+			add(path, media)
 		}
 	}
 
 	var sources []map[string]any
 	var candidates []container
 	for _, source := range containers {
-		if hasVideoMediaURL(source.fields, "") {
+		if source.media != nil {
 			candidates = append(candidates, source)
 		} else if usage, ok := source.fields["usage"].(map[string]any); ok {
 			sources = append(sources, usage)
@@ -331,8 +363,9 @@ func videoUsageSources(payload map[string]any, requestID string, format videoRec
 			continue
 		}
 		// 插件未选中地址时可能还要请求独立下载接口，唯一的预览也不能作成片。
-		uniqueLegacy := format.mediaList && !format.plugin && result == nil && selected == "" && len(candidates) == 1
-		if len(items) <= 1 && (uniqueLegacy || (selected != "" && hasVideoMediaURL(source.fields, selected))) {
+		// 插件已经选中唯一成片时，其他附加记录的数量不能抹掉该成片的实际用量。
+		uniqueLegacy := format.mediaList && !format.plugin && result == nil && selected == "" && len(candidates) == 1 && len(items) <= 1
+		if uniqueLegacy || (selected != "" && hasVideoMediaURL(source.media, selected)) {
 			sources = append(sources, usage)
 		} else if result != nil && result.UsageSource == source.path+".usage" {
 			// 仅排除来自该素材的映射副本，独立的 billing 等任务账单仍然有效。
@@ -445,22 +478,23 @@ func mappedVideoUsage(mapped, raw map[string]any) map[string]any {
 	return usage
 }
 
-func normalizeVideoResult(body []byte, id string, meta protocol.Metadata, state *protocol.CreateResult) error {
+func normalizeVideoResult(body []byte, id string, meta protocol.Metadata, state *protocol.CreateResult) (*videoReceipt, error) {
 	format := videoFormatFor(meta.ID, meta.Poll)
 	payload, ok := decodeProviderResponsePayload(body)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	receipt, err := readVideoReceipt(payload, id, format, state.Result)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if state.Status != protocol.StatusSucceeded {
-		return nil
+		return nil, nil
 	}
 	if !receipt.final {
-		return errors.New("上游视频回执尚未确认任务成功")
+		return nil, errors.New("上游视频回执尚未确认任务成功")
 	}
+	receipt.status = firstNonEmpty(receipt.status, string(state.Status))
 	if receipt.discardMapped {
 		state.Result.Usage = nil
 	}
@@ -471,7 +505,7 @@ func normalizeVideoResult(body []byte, id string, meta protocol.Metadata, state 
 		}
 		setVideoOutputSeconds(state.Result, seconds)
 	}
-	return nil
+	return &receipt, nil
 }
 
 func setVideoOutputSeconds(result *protocol.Result, seconds float64) {
@@ -483,27 +517,21 @@ func setVideoOutputSeconds(result *protocol.Result, seconds float64) {
 
 // 只在结果接口已确认任务成功且媒体清单有效后补齐生成用量。下载日志仍用于排障，
 // 不参与结算，也不增加轮询次数。恢复时可能只剩更正任务 ID 后单独保存的轮询记录。
-func recordVideoManifestUsage(ctx context.Context, taskID string, meta protocol.Metadata, body []byte, result *protocol.Result) error {
+func recordVideoManifestUsage(ctx context.Context, taskID string, receipt *videoReceipt) error {
 	analytics, _ := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
 	if analytics.Service == nil || analytics.UserID == "" || analytics.BillingOrderID == "" || analytics.TaskID == "" || taskID == "" {
 		return nil
 	}
-	payload, ok := decodeProviderResponsePayload(body)
-	if !ok {
+	if receipt == nil || !receipt.final {
 		return nil
 	}
-	format := videoFormatFor(meta.ID, meta.Poll)
-	receipt, err := readVideoReceipt(payload, taskID, format, result)
-	if err != nil || !receipt.final {
-		return err
-	}
-	input, output, kind := videoTokenUsage(receipt.usage, format.ark)
+	input, output, kind := videoTokenUsage(receipt.usage, receipt.ark)
 	if kind == "" {
 		return nil
 	}
 	probe := model.ApiCallLog{TaskID: analytics.TaskID, UserID: analytics.UserID, ChannelID: analytics.ChannelID,
 		BillingOrderID: analytics.BillingOrderID, ProviderRequestID: taskID, Capability: "video", RequestKind: "download"}
-	_, err = analytics.Service.repo.UpdateAsyncMediaAPICallRoot(probe, func(root *model.ApiCallLog) bool {
+	_, err := analytics.Service.repo.UpdateAsyncMediaAPICallRoot(probe, func(root *model.ApiCallLog) bool {
 		if protocol.NormalizeStatus(root.ProviderStatus) != protocol.StatusSucceeded {
 			return false
 		}

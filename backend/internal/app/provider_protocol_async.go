@@ -91,7 +91,8 @@ func uploadProtocolMedia(ctx context.Context, input canvasGenerationInput, adapt
 
 type protocolHTTPReceipt struct {
 	videoTaskID string
-	parse       func([]byte) (protocol.CreateResult, error)
+	video       *videoReceipt
+	parse       func([]byte) (protocol.CreateResult, *videoReceipt, error)
 	result      protocol.CreateResult
 	err         error
 	parsed      bool
@@ -99,7 +100,7 @@ type protocolHTTPReceipt struct {
 
 func (receipt *protocolHTTPReceipt) decode(body []byte) (protocol.CreateResult, error) {
 	if !receipt.parsed {
-		receipt.result, receipt.err = receipt.parse(body)
+		receipt.result, receipt.video, receipt.err = receipt.parse(body)
 		receipt.parsed = true
 	}
 	return receipt.result, receipt.err
@@ -117,8 +118,9 @@ func withProtocolHTTPReceipt(ctx context.Context, receipt *protocolHTTPReceipt) 
 }
 
 func submitProtocolMediaTask(ctx context.Context, input canvasGenerationInput, adapter protocol.Adapter, request protocol.GenerationRequest, spec protocol.RequestSpec) (protocol.CreateResult, error) {
-	receipt := protocolHTTPReceipt{parse: func(body []byte) (protocol.CreateResult, error) {
+	receipt := protocolHTTPReceipt{parse: func(body []byte) (protocol.CreateResult, *videoReceipt, error) {
 		var state protocol.CreateResult
+		var video *videoReceipt
 		var err error
 		if parser, ok := adapter.(protocol.RequestAwareCreateParser); ok {
 			state, err = parser.ParseCreateWithRequest(ctx, request, body)
@@ -126,11 +128,12 @@ func submitProtocolMediaTask(ctx context.Context, input canvasGenerationInput, a
 			state, err = adapter.ParseCreate(ctx, body)
 		}
 		if err == nil && input.Mode == "video" {
-			if err := normalizeVideoResult(body, state.TaskID, adapter.Metadata(), &state); err != nil {
-				return protocol.CreateResult{}, err
+			video, err = normalizeVideoResult(body, state.TaskID, adapter.Metadata(), &state)
+			if err != nil {
+				return protocol.CreateResult{}, nil, err
 			}
 		}
-		return state, err
+		return state, video, err
 	}}
 	if adapter.Metadata().Poll != "" {
 		ctx = withProtocolHTTPReceipt(ctx, &receipt)

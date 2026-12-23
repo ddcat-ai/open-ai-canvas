@@ -134,14 +134,14 @@ func checkPackagedVideoReceipt(t *testing.T, adapter protocol.Adapter) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := []byte(tc.body)
-			state, err := parseProtocolPoll(t.Context(), poll, body, adapter, nil)
+			state, receipt, err := parseProtocolPoll(t.Context(), poll, body, adapter, nil)
 			if tc.reject {
 				if err == nil && state.Status == protocol.StatusSucceeded {
 					t.Fatalf("accepted invalid receipt: %+v", state)
 				}
 				return
 			}
-			if err != nil || state.Status != protocol.StatusSucceeded || state.TaskID != poll.TaskID {
+			if err != nil || state.Status != protocol.StatusSucceeded || state.TaskID != poll.TaskID || receipt == nil {
 				t.Fatalf("status=%s task=%s err=%v", state.Status, state.TaskID, err)
 			}
 			if meta.ID != "video-order-v1" && selectedVideoURL(state.Result) != main {
@@ -149,7 +149,16 @@ func checkPackagedVideoReceipt(t *testing.T, adapter protocol.Adapter) {
 			}
 			log := model.ApiCallLog{Capability: "video", RequestKind: "poll", ProviderRequestID: poll.TaskID, Path: meta.Poll, Status: model.ApiCallStatusSucceeded}
 			log.ProtocolProviderID = meta.ID
+			// 新任务直接复用交付回执，独立回查可能只有响应正文和插件结果。
+			delivery := log
+			receipt.applyToCallLog(&delivery, state.Result)
 			(&Service{}).enrichProviderCallLog(&log, body, state.Result)
+			if protocol.NormalizeStatus(delivery.ProviderStatus) != protocol.StatusSucceeded ||
+				(log.ProviderStatus != "" && protocol.NormalizeStatus(log.ProviderStatus) != protocol.StatusSucceeded) ||
+				receipt.url != selectedVideoURL(state.Result) || delivery.UsageAvailable != log.UsageAvailable ||
+				delivery.VideoTokenKind != log.VideoTokenKind || delivery.InputTokens != log.InputTokens || delivery.OutputTokens != log.OutputTokens {
+				t.Fatalf("delivery and log disagree: status=%s usage=%d/%d vs %d/%d", delivery.ProviderStatus, delivery.InputTokens, delivery.OutputTokens, log.InputTokens, log.OutputTokens)
+			}
 			var seconds float64
 			if state.Result != nil {
 				seconds = generatedVideoOutputSeconds(state.Result.Usage)

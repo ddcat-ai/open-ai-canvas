@@ -17,38 +17,46 @@ import (
 
 type protocolPollParser func(context.Context, protocol.PollContext, []byte) (protocol.PollResult, error)
 
-func parseProtocolPoll(ctx context.Context, poll protocol.PollContext, body []byte, original protocol.Adapter, videoResultParser protocolPollParser) (protocol.PollResult, error) {
-	parse := func(parser protocolPollParser) (protocol.PollResult, error) {
+func parseProtocolPoll(ctx context.Context, poll protocol.PollContext, body []byte, original protocol.Adapter, videoResultParser protocolPollParser) (protocol.PollResult, *videoReceipt, error) {
+	parse := func(parser protocolPollParser) (protocol.PollResult, *videoReceipt, error) {
 		state, err := parser(ctx, poll, body)
 		if err == nil && state.TaskID != "" && state.TaskID != poll.TaskID {
-			return protocol.PollResult{}, errors.New("上游回查返回了不匹配的任务 ID，请核对原任务")
+			return protocol.PollResult{}, nil, errVideoReceiptID
 		}
+		var video *videoReceipt
 		if err == nil && (poll.Request.Capability == protocol.CapabilityVideo || (poll.Request.Capability == "" && state.Result != nil && len(state.Result.Videos) > 0)) {
-			if err := normalizeVideoResult(body, poll.TaskID, original.Metadata(), (*protocol.CreateResult)(&state)); err != nil {
-				return protocol.PollResult{}, err
+			video, err = normalizeVideoResult(body, poll.TaskID, original.Metadata(), (*protocol.CreateResult)(&state))
+			if err != nil {
+				return protocol.PollResult{}, nil, err
 			}
 		}
-		return state, err
+		return state, video, err
 	}
-	state, err := parse(original.ParsePoll)
+	state, video, err := parse(original.ParsePoll)
 	if err != nil || videoResultParser == nil || state.Status != protocol.StatusSucceeded || protocolResultReady("video", state.Result, original) {
-		return state, err
+		return state, video, err
 	}
-	reparsed, err := parse(videoResultParser)
+	reparsed, selected, err := parse(videoResultParser)
 	if err != nil {
-		return protocol.PollResult{}, err
+		return protocol.PollResult{}, nil, err
 	}
 	if reparsed.TaskID == poll.TaskID && reparsed.Status == protocol.StatusSucceeded && protocolResultHasOutput("video", reparsed.Result) {
 		if state.Result == nil {
 			state.Result = &protocol.Result{}
 		}
 		state.Result.Videos = reparsed.Result.Videos
+		if selected != nil {
+			if video != nil {
+				selected.usage = supplementVideoUsage(video.usage, selected.usage, selected.ark)
+			}
+			video = selected
+		}
 		// 旧插件未识别地址时无法核对素材明细。只补入新版解析器已核对的输出秒数。
 		if seconds := generatedVideoOutputSeconds(reparsed.Result.Usage); seconds > 0 && generatedVideoOutputSeconds(state.Result.Usage) == 0 {
 			setVideoOutputSeconds(state.Result, seconds)
 		}
 	}
-	return state, nil
+	return state, video, nil
 }
 
 func appendProtocolQuery(rawURL string, values map[string][]string) (string, error) {
@@ -184,9 +192,10 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 	if mimeType == "application/json" || strings.HasSuffix(mimeType, "+json") {
 		poll := protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: taskID}
 		var state protocol.PollResult
+		var video *videoReceipt
 		var parseErr error
 		if input.Mode == "video" {
-			state, parseErr = parseProtocolPoll(ctx, poll, data, adapter, nil)
+			state, video, parseErr = parseProtocolPoll(ctx, poll, data, adapter, nil)
 		} else {
 			state, parseErr = adapter.ParsePoll(ctx, poll, data)
 		}
@@ -232,7 +241,7 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 			}
 		}
 		if input.Mode == "video" {
-			if err := recordVideoManifestUsage(ctx, taskID, adapter.Metadata(), data, state.Result); err != nil {
+			if err := recordVideoManifestUsage(ctx, taskID, video); err != nil {
 				return nil, fmt.Errorf("记录视频结果清单用量失败：%w", err)
 			}
 		}
