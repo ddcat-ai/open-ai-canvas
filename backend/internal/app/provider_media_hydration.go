@@ -6,15 +6,29 @@
 package app
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/storage"
 )
+
+type compressedReferenceURLCacheEntry struct {
+	ObjectKey string
+	MIMEType  string
+	Bytes     int64
+	Width     int
+	Height    int
+}
+
+var compressedReferenceURLCache sync.Map
 
 func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationInput, policy providerMediaHydrationPolicy) error {
 	groups := [][]providerMedia{input.ReferenceImages, input.ReferenceVideos, input.ReferenceAudios}
@@ -63,6 +77,18 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 						mediaPolicy.compressMaxEdge = imageModelReferenceMaxEdge
 						mediaPolicy.compressQuality = imageModelReferenceQualityProbe
 					}
+				}
+			}
+			// 视频参考图超过模型单图上限（例如 20+ MiB 高分图交给 20 MiB 上限的 HappyWan/Seedance）时，
+			// 自动压一份 4K 级 <= 上限的副本上传对象存储并交付其公网 URL，保留原图不动。
+			if groupIndex == 0 && input.Mode == "video" && input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Video != nil {
+				limits := input.Config.CapabilityConfig.Video.References
+				if limits.MaxImageBytes > 0 {
+					mediaPolicy.maxBytes = limits.MaxImageBytes
+					mediaPolicy.compressOversizedImage = true
+					mediaPolicy.compressOversizedToURL = mediaPolicy.requireURL || mediaPolicy.preferURL
+					mediaPolicy.compressMaxEdge = imageModelReferenceMaxEdge
+					mediaPolicy.compressQuality = imageModelReferenceQualityProbe
 				}
 			}
 		}
@@ -122,14 +148,48 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 		policy.maxBytes > 0 &&
 		strings.HasPrefix(strings.ToLower(resource.MimeType), "image/") &&
 		resource.Size > policy.maxBytes
+	compressToObjectURL := compressOversized && policy.compressOversizedToURL && resourceUsesObjectStorage(resource)
+	if compressOversized && policy.compressOversizedToURL && !resourceUsesObjectStorage(resource) {
+		// 非对象存储资源无法生成压缩副本的公网 URL，退回原超限校验。
+		compressOversized = false
+	}
+	compressionInputCap := textModelImageCompressionMaxInput
+	if !policy.imageOnly && policy.compressMaxEdge > textModelImageMaxEdge {
+		compressionInputCap = mediaReferenceCompressionMaxInput
+	}
 	if policy.imageOnly || compressOversized {
 		// 模型声明的单张图片上限不再是准入理由：超限图会在下面被压回上限以内；
 		// 只有"上限本身就把硬顶当目标"的模型才在读取前拒绝（见 textModelImageRejectable）。
-		if textModelImageRejectable(policy.maxBytes) && resource.Size > textModelImageCompressionMaxInput {
-			return errors.New(textModelImageOversizedMessage())
+		if textModelImageRejectable(policy.maxBytes) && resource.Size > compressionInputCap {
+			if policy.imageOnly {
+				return errors.New(textModelImageOversizedMessage())
+			}
+			return errors.New("参考图片文件超过当前模型大小限制")
 		}
 	} else if policy.maxBytes > 0 && resource.Size > policy.maxBytes {
 		return errors.New("参考图片文件超过当前模型大小限制")
+	}
+	if compressToObjectURL {
+		cacheKey := fmt.Sprintf("%s|%s|%d", resource.Provider, resource.ObjectKey, policy.maxBytes)
+		if cached, ok := compressedReferenceURLCache.Load(cacheKey); ok {
+			entry := cached.(compressedReferenceURLCacheEntry)
+			copyRes := *resource
+			copyRes.ObjectKey = entry.ObjectKey
+			copyRes.MimeType = entry.MIMEType
+			copyRes.Size = entry.Bytes
+			copyRes.Width = entry.Width
+			copyRes.Height = entry.Height
+			if signedURL, signErr := s.providerResourceURL(&copyRes, time.Time{}); signErr == nil {
+				media.URL = signedURL
+				media.DataURL = ""
+				media.MimeType = entry.MIMEType
+				media.Bytes = entry.Bytes
+				media.Width = entry.Width
+				media.Height = entry.Height
+				media.DurationMs = resource.DurationMs
+				return nil
+			}
+		}
 	}
 	// 看图必然内联真实像素，不走签名 URL：URL 交付会让上游自己取回原始字节，
 	// 压缩与缓存全部失效，模型声明的单图上限也随之形同虚设。
@@ -174,7 +234,7 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 	if policy.imageOnly || compressOversized {
 		// 看图的模型上限在压缩之后才核：读取口径只受解码内存硬顶约束，
 		// 否则超过模型上限的原图会在读完之前就被截断，压缩根本没机会执行。
-		resourceLimit = min(resourceLimit, textModelImageCompressionMaxInput)
+		resourceLimit = min(resourceLimit, compressionInputCap)
 	}
 	data, err := io.ReadAll(io.LimitReader(body, resourceLimit+1))
 	if err != nil {
@@ -200,6 +260,44 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 			return errors.New("参考图片文件超过当前模型大小限制")
 		}
 	}
+	if compressToObjectURL {
+		setting, setErr := s.ossSettingForResource(resource.UserID, resource)
+		if setErr != nil {
+			return fmt.Errorf("解析参考图压缩副本存储位置失败：%w", setErr)
+		}
+		compressedKey := compressedReferenceObjectKey(resource.ObjectKey, policy.maxBytes, mimeType)
+		uploadCtx, cancelUpload := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancelUpload()
+		if _, upErr := storage.PutOSSObjectContext(uploadCtx, s.storageSettingWithRuntimePolicy(setting), compressedKey, mimeType, int64(len(data)), bytes.NewReader(data)); upErr != nil {
+			return fmt.Errorf("上传压缩参考图副本失败：%w", upErr)
+		}
+		copyRes := *resource
+		copyRes.ObjectKey = compressedKey
+		copyRes.MimeType = mimeType
+		copyRes.Size = int64(len(data))
+		copyRes.Width = width
+		copyRes.Height = height
+		signedURL, signErr := s.providerResourceURL(&copyRes, time.Time{})
+		if signErr != nil {
+			return fmt.Errorf("生成压缩参考图地址失败：%w", signErr)
+		}
+		cacheKey := fmt.Sprintf("%s|%s|%d", resource.Provider, resource.ObjectKey, policy.maxBytes)
+		compressedReferenceURLCache.Store(cacheKey, compressedReferenceURLCacheEntry{
+			ObjectKey: compressedKey,
+			MIMEType:  mimeType,
+			Bytes:     int64(len(data)),
+			Width:     width,
+			Height:    height,
+		})
+		media.URL = signedURL
+		media.DataURL = ""
+		media.MimeType = mimeType
+		media.Bytes = int64(len(data))
+		media.Width = width
+		media.Height = height
+		media.DurationMs = resource.DurationMs
+		return nil
+	}
 	media.DataURL = dataURL(mimeType, data)
 	if policy.imageOnly || compressOversized || policy.forceBase64 {
 		media.URL = ""
@@ -210,6 +308,15 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 	media.Height = height
 	media.DurationMs = resource.DurationMs
 	return nil
+}
+
+func compressedReferenceObjectKey(objectKey string, maxBytes int64, mimeType string) string {
+	ext := ".jpg"
+	if strings.EqualFold(mimeType, "image/png") {
+		ext = ".png"
+	}
+	limitMB := max(int64(1), maxBytes/(1<<20))
+	return fmt.Sprintf("%s.ref-%dmb-v1%s", strings.TrimLeft(objectKey, "/"), limitMB, ext)
 }
 
 func resourceUsesObjectStorage(resource *model.Resource) bool {

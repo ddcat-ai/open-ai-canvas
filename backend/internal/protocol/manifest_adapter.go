@@ -441,6 +441,9 @@ func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResu
 	if manifestError(payload, response.ErrorPaths...) {
 		status = StatusFailed
 	}
+	if status == StatusFailed && message == "" {
+		message = firstPathValue(payload, "error_msg", "error_message", "fail_reason", "error.message", "error", "data.error_msg", "data.error_message", "data.fail_reason", "data.error.message", "data.error")
+	}
 	stage := manifestResponseString(response.Stage, env)
 	queueAhead := -1
 	if response.QueueAhead != nil {

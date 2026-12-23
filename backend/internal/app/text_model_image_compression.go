@@ -28,10 +28,13 @@ import (
 )
 
 const (
-	// textModelImageCompressionMaxInput 是压缩时允许读进内存的原图硬顶。
+	// textModelImageCompressionMaxInput 是看图压缩时允许读进内存的原图硬顶。
 	// 解码要在内存里放整张图，而 ResourceUploadMB 在自用态可配到几百 MB；
 	// 取 32 MB 与出站内镜的单张读取上限同口径（模型单图上限的常见最大值就是 30 MB）。
 	textModelImageCompressionMaxInput int64 = 32 << 20
+	// mediaReferenceCompressionMaxInput 是生图/视频参考图超限自动压缩时允许读入的原图上限（64 MB），
+	// 覆盖常见的 20~50 MB 超高分辨率设计稿或摄影原图。
+	mediaReferenceCompressionMaxInput int64 = 64 << 20
 	// textModelImageMaxEdge 是文本识图发送前的最长边上限。主流视觉模型本来就会把更长的边缩到
 	// 一千多像素再编码，保留更多像素只会多付视觉 token 与带宽，换不到可用细节。
 	textModelImageMaxEdge = 1568

@@ -653,7 +653,7 @@ func parseAsyncMediaPoll(c PollContext, payload map[string]any, capability Capab
 	if status == StatusSucceeded && len(references) == 0 {
 		result = nil
 	}
-	return PollResult{TaskID: defaultValue(firstString(payload, "id", "task_id", "taskId"), c.TaskID), Status: status, Result: result, Message: firstString(payload, "message", "error", "fail_reason")}, nil
+	return PollResult{TaskID: defaultValue(firstString(payload, "id", "task_id", "taskId"), c.TaskID), Status: status, Result: result, Message: firstString(payload, "message", "error_msg", "error_message", "error", "fail_reason")}, nil
 }
 
 func parseAudioResponse(payload map[string]any) (CreateResult, error) {

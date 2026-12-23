@@ -482,7 +482,7 @@ func validateRegularVideoTask(profile *VideoCapabilityConfig, input canvasGenera
 		return newModelCapabilityArgumentError("referenceNodeIds", "item_count", BadAuthRequest(fmt.Sprintf("当前视频模型至少需要 %d 张参考图", profile.References.MinImages)))
 	}
 	for _, media := range input.ReferenceImages {
-		if profile.References.MaxImageBytes > 0 && media.Bytes > profile.References.MaxImageBytes {
+		if profile.References.MaxImageBytes > 0 && media.Bytes > profile.References.MaxImageBytes && !videoReferenceImageCompressibleAtAdmission(media) {
 			return newModelCapabilityArgumentError("referenceNodeIds", "unsupported_value", BadAuthRequest("参考图片文件超过当前模型大小限制"))
 		}
 	}
@@ -541,6 +541,13 @@ func addReferenceDuration(totalMs *int64, durationMs int64, limitSeconds *int) b
 	return true
 }
 
+func videoReferenceImageCompressibleAtAdmission(media providerMedia) bool {
+	if media.Bytes <= 0 || media.Bytes > mediaReferenceCompressionMaxInput {
+		return false
+	}
+	return strings.HasPrefix(strings.TrimSpace(media.StorageKey), "resource:")
+}
+
 func imageReferenceCompressibleAtAdmission(input canvasGenerationInput, media providerMedia) bool {
 	if input.Mask != nil {
 		return false
@@ -548,7 +555,7 @@ func imageReferenceCompressibleAtAdmission(input canvasGenerationInput, media pr
 	if strings.EqualFold(strings.TrimSpace(input.Config.mediaTransport.Image), "url") {
 		return false
 	}
-	if media.Bytes <= 0 || media.Bytes > textModelImageCompressionMaxInput {
+	if media.Bytes <= 0 || media.Bytes > mediaReferenceCompressionMaxInput {
 		return false
 	}
 	storageKey := strings.TrimSpace(media.StorageKey)

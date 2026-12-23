@@ -431,6 +431,10 @@ func TestDeclarativeManifestSupportsMediaPathsTransformsAndErrors(t *testing.T) 
 	if err != nil || failed.Status != StatusFailed || failed.Message != "invalid resolution" {
 		t.Fatalf("failed response = %#v, err = %v", failed, err)
 	}
+	failedWithErrorMsg, err := adapter.ParseCreate(context.Background(), []byte(`{"code":"FAILED","error_msg":"单张参考图片不能超过 20 MiB"}`))
+	if err != nil || failedWithErrorMsg.Status != StatusFailed || failedWithErrorMsg.Message != "单张参考图片不能超过 20 MiB" {
+		t.Fatalf("failed error_msg fallback = %#v, err = %v", failedWithErrorMsg, err)
+	}
 }
 
 func TestDeclarativeManifestKeepsLegacyVideoResolutionTransformCompatible(t *testing.T) {

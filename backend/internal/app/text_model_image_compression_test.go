@@ -365,9 +365,9 @@ func TestImageGenerationCompressesOversizedReferenceImage(t *testing.T) {
 	}
 
 	tooBig := baseInput
-	tooBig.ReferenceImages = []providerMedia{{StorageKey: "resource:ref-kv-40mb", MimeType: "image/png", Bytes: 40 << 20}}
+	tooBig.ReferenceImages = []providerMedia{{StorageKey: "resource:ref-kv-70mb", MimeType: "image/png", Bytes: 70 << 20}}
 	if err := validateImageTask(profile, tooBig); err == nil || !strings.Contains(err.Error(), "参考图片文件超过当前模型大小限制") {
-		t.Fatalf("image over 32MB decode cap must be rejected at admission, got: %v", err)
+		t.Fatalf("image over 64MB decode cap must be rejected at admission, got: %v", err)
 	}
 
 	withMask := baseInput
@@ -418,5 +418,51 @@ func TestImageGenerationCompressesOversizedReferenceImage(t *testing.T) {
 	}
 	if got.Width != 2200 || got.Height != 1200 {
 		t.Fatalf("expected 4K-capable image reference compression to preserve 2200x1200 dimensions, got %dx%d", got.Width, got.Height)
+	}
+}
+
+func TestVideoGenerationAdmitsCompressibleOversizedReferenceImage(t *testing.T) {
+	profile := &VideoCapabilityConfig{
+		Operations:       []string{"image_to_video"},
+		DefaultOperation: "image_to_video",
+		Ratios:           []string{"9:16"},
+		Resolutions:      []string{"1080p"},
+		Duration:         VideoDurationConfig{Selection: "range", Min: 4, Max: 45, Step: 1, Default: 5},
+		References:       VideoReferenceConfig{MaxImages: 10, MaxImageBytes: 20 << 20},
+	}
+	baseInput := canvasGenerationInput{
+		Mode:   "video",
+		Prompt: "服装面料动态展示",
+		Config: providerConfig{
+			Model:         "happywan",
+			InterfaceType: string(model.ChannelInterfaceNewAPIChannel2),
+			Size:          "9:16",
+			VQuality:      "1080p",
+			VideoSeconds:  "10",
+		},
+		ReferenceImages: []providerMedia{{
+			StorageKey: "resource:ref-21mb",
+			MimeType:   "image/jpeg",
+			Bytes:      21 << 20,
+		}},
+	}
+	if err := validateVideoTask(profile, baseInput); err != nil {
+		t.Fatalf("compressible 21MB reference on 20MB video model should pass admission, got: %v", err)
+	}
+
+	tooBig := baseInput
+	tooBig.ReferenceImages = []providerMedia{{StorageKey: "resource:ref-70mb", MimeType: "image/jpeg", Bytes: 70 << 20}}
+	if err := validateVideoTask(profile, tooBig); err == nil || !strings.Contains(err.Error(), "参考图片文件超过当前模型大小限制") {
+		t.Fatalf("video reference over 64MB decode cap must be rejected, got: %v", err)
+	}
+
+	externalURL := baseInput
+	externalURL.ReferenceImages = []providerMedia{{URL: "https://example.com/huge.jpg", MimeType: "image/jpeg", Bytes: 25 << 20}}
+	if err := validateVideoTask(profile, externalURL); err == nil || !strings.Contains(err.Error(), "参考图片文件超过当前模型大小限制") {
+		t.Fatalf("unmanaged external URL over model limit must still be rejected, got: %v", err)
+	}
+
+	if key := compressedReferenceObjectKey("yingpix/users/u1/image/a.jpg", 20<<20, "image/jpeg"); key != "yingpix/users/u1/image/a.jpg.ref-20mb-v1.jpg" {
+		t.Fatalf("unexpected compressed reference key: %q", key)
 	}
 }
