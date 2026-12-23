@@ -144,7 +144,7 @@
 
 - 模型名只有 `wan3.0-video`。
 - 时长 2 到 30 秒，或 `-1`。参考图片最多 10 张，参考视频和参考音频各最多 5 段、15 秒。
-- 没有 `reference_task_type`、`return_last_frame` 和 `output_format`，不支持视频续写和视频编辑。
+- 没有 `reference_task_type`、`return_last_frame` 和 `output_format`。视频续写和视频编辑必须有参考视频，怎么改、怎么接着拍写在提示词里。
 - 扩展参数位于 `providerOptions.haryai-wan` 命名空间：`audio`、`seed`（整数）、`prompt_extend`（布尔值）。
 
 ## HaryAI 视频（Kling）
@@ -168,7 +168,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "haryai",
   "name": "HaryAI",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "author": "HaryAI",
   "description": "通过 HaryAI 网关生成 Seedance、HappyWan、Wan 和 Kling 视频。参考素材以内嵌数据发送，不需要影策服务器能被公网访问。同一渠道里的对话和图片模型使用影策自带的 OpenAI 协议。",
   "permissions": [
@@ -5318,22 +5318,124 @@
           },
           {
             "assert": {
-              "$not": {
-                "$in": [
-                  {
-                    "$ref": "request.operation"
-                  },
-                  [
-                    "extend",
-                    "inpaint",
-                    "replace_element",
-                    "camera_motion",
-                    "style_transfer"
+              "$or": [
+                {
+                  "$not": {
+                    "$in": [
+                      {
+                        "$ref": "request.operation"
+                      },
+                      [
+                        "extend",
+                        "inpaint",
+                        "replace_element",
+                        "camera_motion",
+                        "style_transfer"
+                      ]
+                    ]
+                  }
+                },
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$ref": "request.inputs"
+                          },
+                          "as": "media",
+                          "where": {
+                            "$eq": [
+                              {
+                                "$coalesce": [
+                                  {
+                                    "$if": {
+                                      "condition": {
+                                        "$in": [
+                                          {
+                                            "$ref": "media.role"
+                                          },
+                                          [
+                                            "subject_reference",
+                                            "style_reference"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "reference_image",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.role"
+                                              },
+                                              "reference_voice"
+                                            ]
+                                          },
+                                          "then": "reference_audio",
+                                          "else": {
+                                            "$ref": "media.role"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "media.kind"
+                                          },
+                                          "image"
+                                        ]
+                                      },
+                                      "then": "reference_image",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$eq": [
+                                              {
+                                                "$ref": "media.kind"
+                                              },
+                                              "video"
+                                            ]
+                                          },
+                                          "then": "reference_video",
+                                          "else": {
+                                            "$if": {
+                                              "condition": {
+                                                "$eq": [
+                                                  {
+                                                    "$ref": "media.kind"
+                                                  },
+                                                  "audio"
+                                                ]
+                                              },
+                                              "then": "reference_audio",
+                                              "else": {
+                                                "$ref": "media.kind"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              "reference_video"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    0
                   ]
-                ]
-              }
+                }
+              ]
             },
-            "message": "Wan 3.0 · 不支持视频续写和视频编辑，请改用参考生视频，或换 HappyWan"
+            "message": "Wan 3.0 · 视频续写和视频编辑必须包含参考视频"
           }
         ],
         "create": {
