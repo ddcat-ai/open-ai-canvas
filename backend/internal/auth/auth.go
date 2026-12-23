@@ -55,6 +55,8 @@ type LoginRequest struct {
 	LoginContext LoginContext    `json:"-"`
 	Username     string          `json:"username"`
 	Password     string          `json:"password"`
+	// AcceptedTerms 是每次主动登录的服务端条件；缺省、false 或非布尔类型都不会创建会话。
+	AcceptedTerms bool `json:"acceptedTerms"`
 	// AutoRegister 由登录注册一体表单提交：账号不存在且允许注册时返回 account_not_registered，
 	// 客户端据此在同一表单补齐注册信息，不再提示“密码不正确”。
 	AutoRegister bool `json:"autoRegister"`
@@ -171,12 +173,21 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 	}, nil
 }
 
+// requireAcceptedAgreement 统一拒绝未明确同意的主动登录或注册请求。
+// 调用方只在完成人机验证后调用，且必须在任何账号、验证码或会话写入之前返回。
+func (s *Service) requireAcceptedAgreement(accepted bool) error {
+	if !accepted {
+		return kernel.BadAuthRequest("请先同意" + s.AgreementTitleForMessage())
+	}
+	return nil
+}
+
 func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.LoginContext.IP); err != nil {
 		return nil, err
 	}
-	if !req.AcceptedTerms {
-		return nil, kernel.BadAuthRequest("请先同意" + s.AgreementTitleForMessage())
+	if err := s.requireAcceptedAgreement(req.AcceptedTerms); err != nil {
+		return nil, err
 	}
 	username := NormalizeUsername(req.Username)
 	email := NormalizeEmail(req.Email)
@@ -385,6 +396,9 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 		}
 	}()
 	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.LoginContext.IP); err != nil {
+		return nil, err
+	}
+	if err := s.requireAcceptedAgreement(req.AcceptedTerms); err != nil {
 		return nil, err
 	}
 	account := strings.TrimSpace(req.Username)

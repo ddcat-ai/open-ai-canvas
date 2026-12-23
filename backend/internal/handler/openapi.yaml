@@ -5159,16 +5159,18 @@ paths:
       tags: [auth]
       security: []
       summary: 登录并设置会话 Cookie
+      description: "每次主动密码登录都必须提交布尔值 acceptedTerms: true；缺省、false、null 或非布尔类型在创建会话前返回 400。"
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [username, password]
+              required: [username, password, acceptedTerms]
               properties:
                 username: { type: string }
                 password: { type: string }
+                acceptedTerms: { type: boolean, description: 必须为 true；缺省、false、null 或非布尔类型均拒绝登录 }
                 autoRegister:
                   type: boolean
                   description: 一体表单提交；账号不存在且允许注册时返回 404 account_not_registered
@@ -5314,7 +5316,7 @@ paths:
       tags: [auth]
       security: []
       summary: 使用短信或邮箱验证码登录
-      description: 验证当前人机验证证明后，原子消费验证码票据并创建登录会话；不得重用发送验证码时的证明。
+      description: "验证当前人机验证证明后，原子消费验证码票据并创建登录会话；不得重用发送验证码时的证明。每次主动验证码登录同样必须提交 acceptedTerms: true。"
       requestBody:
         required: true
         content:
@@ -5323,11 +5325,12 @@ paths:
               allOf:
                 - { $ref: "#/components/schemas/CaptchaProof" }
                 - type: object
-                  required: [ticket]
+                  required: [ticket, acceptedTerms]
                   properties:
                     ticket: { type: string }
                     emailCode: { type: string }
                     smsCode: { type: string }
+                    acceptedTerms: { type: boolean, description: 必须为 true；缺省、false、null 或非布尔类型均拒绝登录 }
       responses:
         "200": { $ref: "#/components/responses/Envelope" }
         "400": { $ref: "#/components/responses/Error" }
@@ -5405,9 +5408,10 @@ paths:
       tags: [auth]
       security: []
       summary: 发起微信网站应用登录
+      description: 主动登录（新账号和已绑定账号）要求 acceptedTerms=true；标志写入服务端一次性 state，回调不从 query 读取。绑定与重新核验入口不接受该要求。
       parameters:
         - { name: next, in: query, schema: { type: string } }
-        - { name: acceptedTerms, in: query, schema: { type: boolean } }
+        - { name: acceptedTerms, in: query, schema: { type: boolean, description: 主动登录必须为 true；绑定与重新核验忽略 } }
       responses:
         "302": { description: 写入十分钟有效的 Secure HttpOnly 状态 Cookie，跳转微信官方授权页 }
         "403": { $ref: "#/components/responses/Error" }
@@ -5417,7 +5421,7 @@ paths:
       tags: [auth]
       security: []
       summary: 处理微信授权回调
-      description: 同时验证浏览器 Cookie 与一次性 state；已有身份登录，新身份进入注册补全。绑定和重新核验检查原账号与原会话。Token 不进入浏览器或重定向 URL。
+      description: 同时验证浏览器 Cookie 与一次性 state；已有身份登录和新身份注册补全都要求发起授权时的 state 已记录同意。绑定和重新核验检查原账号与原会话，不要求协议字段。Token 不进入浏览器或重定向 URL。
       parameters:
         - { name: state, in: query, required: true, schema: { type: string } }
         - { name: code, in: query, required: true, schema: { type: string } }
@@ -5492,9 +5496,10 @@ paths:
       tags: [auth]
       security: []
       summary: 发起 OIDC 登录
+      description: 主动登录（新账号和已绑定账号）要求 acceptedTerms=true；标志保存在一次性 OAuth state，回调不从 query 读取。
       parameters:
         - { name: next, in: query, schema: { type: string } }
-        - { name: acceptedTerms, in: query, schema: { type: boolean } }
+        - { name: acceptedTerms, in: query, schema: { type: boolean, description: 主动登录必须为 true } }
       responses:
         "302":
           description: 设置一次性状态 Cookie 并重定向到 OIDC 提供方

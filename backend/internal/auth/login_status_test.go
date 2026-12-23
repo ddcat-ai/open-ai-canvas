@@ -77,7 +77,7 @@ func TestPasswordLoginPreservesConcurrentDisable(t *testing.T) {
 	fired := disableBeforeLoginWrite(t, db, "member")
 	bonusHost := &signupBonusSpyHost{Host: svc.host}
 	svc.host = bonusHost
-	_, err = svc.Login(LoginRequest{Username: "member", Password: "password"})
+	_, err = svc.Login(LoginRequest{Username: "member", Password: "password", AcceptedTerms: true})
 	assertLoginPreservesDisable(t, db, fired, err)
 	if len(bonusHost.userIDs) != 0 {
 		t.Fatalf("password login signup bonus calls = %v, want none", bonusHost.userIDs)
@@ -124,7 +124,7 @@ func TestLinuxDOLoginPreservesConcurrentDisable(t *testing.T) {
 	if err := db.Create(&model.SystemSetting{Key: linuxDOSettingKey, ValueJSON: string(setting)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&model.OAuthState{ID: "state", Provider: "linuxdo", StateHash: HashToken("state-value"), ExpiresAt: time.Now().Add(time.Hour)}).Error; err != nil {
+	if err := db.Create(&model.OAuthState{ID: "state", Provider: "linuxdo", StateHash: HashToken("state-value"), AcceptedTerms: true, ExpiresAt: time.Now().Add(time.Hour)}).Error; err != nil {
 		t.Fatal(err)
 	}
 	fired := disableBeforeLoginWrite(t, db, "member")
