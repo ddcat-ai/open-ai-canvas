@@ -16,22 +16,13 @@ import (
 // $-prefixed operators. They can construct provider payloads without running
 // plugin code or exposing host objects.
 func evaluateManifestValue(template any, env map[string]any) (any, error) {
-	return evaluateManifestSelection(template, env, nil)
-}
-
-// 只有原样选取对象的表达式才传递来源。构造对象、计算条件和拼接字段时，
-// 子表达式里的某条引用不能代表整个结果。
-func evaluateManifestSelection(template any, env map[string]any, source *string) (any, error) {
-	if source != nil {
-		*source = ""
-	}
 	switch value := template.(type) {
 	case nil, bool, float64, float32, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return value, nil
 	case string:
 		trimmed := strings.TrimSpace(value)
 		if strings.HasPrefix(trimmed, "${") && strings.HasSuffix(trimmed, "}") {
-			return evaluateManifestOperator("$ref", strings.TrimSpace(trimmed[2:len(trimmed)-1]), env, source)
+			return manifestPathValue(env, strings.TrimSpace(trimmed[2:len(trimmed)-1])), nil
 		}
 		return value, nil
 	case []any:
@@ -50,7 +41,7 @@ func evaluateManifestSelection(template any, env map[string]any, source *string)
 		if len(value) == 1 {
 			for operator, operand := range value {
 				if strings.HasPrefix(operator, "$") {
-					return evaluateManifestOperator(operator, operand, env, source)
+					return evaluateManifestOperator(operator, operand, env)
 				}
 			}
 		}
@@ -74,19 +65,16 @@ func evaluateManifestSelection(template any, env map[string]any, source *string)
 		if err := json.Unmarshal(encoded, &normalized); err != nil {
 			return nil, err
 		}
-		return evaluateManifestSelection(normalized, env, source)
+		return evaluateManifestValue(normalized, env)
 	}
 }
 
-func evaluateManifestOperator(operator string, operand any, env map[string]any, source *string) (any, error) {
+func evaluateManifestOperator(operator string, operand any, env map[string]any) (any, error) {
 	switch operator {
 	case "$ref":
 		path, ok := operand.(string)
 		if !ok {
 			return nil, fmt.Errorf("$ref requires a string path")
-		}
-		if source != nil {
-			*source = strings.Trim(path, ".")
 		}
 		return manifestPathValue(env, path), nil
 	case "$literal":
@@ -97,7 +85,7 @@ func evaluateManifestOperator(operator string, operand any, env map[string]any, 
 			return nil, fmt.Errorf("%s requires an array", operator)
 		}
 		for _, item := range values {
-			value, err := evaluateManifestSelection(item, env, source)
+			value, err := evaluateManifestValue(item, env)
 			if err != nil {
 				return nil, err
 			}
@@ -334,9 +322,9 @@ func evaluateManifestOperator(operator string, operand any, env map[string]any, 
 			return nil, err
 		}
 		if manifestTruthy(condition) {
-			return evaluateManifestSelection(spec["then"], env, source)
+			return evaluateManifestValue(spec["then"], env)
 		}
-		return evaluateManifestSelection(spec["else"], env, source)
+		return evaluateManifestValue(spec["else"], env)
 	case "$switch":
 		spec, ok := operand.(map[string]any)
 		if !ok {
@@ -349,12 +337,12 @@ func evaluateManifestOperator(operator string, operand any, env map[string]any, 
 				return nil, err
 			}
 			if manifestTruthy(when) {
-				return evaluateManifestSelection(item["then"], env, source)
+				return evaluateManifestValue(item["then"], env)
 			}
 		}
-		return evaluateManifestSelection(spec["default"], env, source)
+		return evaluateManifestValue(spec["default"], env)
 	case "$omitEmpty":
-		value, err := evaluateManifestSelection(operand, env, source)
+		value, err := evaluateManifestValue(operand, env)
 		if err != nil || manifestEmpty(value) {
 			return nil, err
 		}

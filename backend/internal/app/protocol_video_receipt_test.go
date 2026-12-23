@@ -280,6 +280,7 @@ func TestVideoReceiptEquivalentUsageExpressions(t *testing.T) {
 	}
 	resp := cfg["contributes"].(map[string]any)["providers"].([]any)[0].(map[string]any)["response"].(map[string]any)
 	ref := map[string]any{"$ref": "response.output.usage"}
+	listRef := map[string]any{"$ref": "response.data.0.usage"}
 	missing := map[string]any{"$ref": "response.absent"}
 	const literal = "${response.output.usage}"
 	for _, expr := range []struct {
@@ -289,6 +290,12 @@ func TestVideoReceiptEquivalentUsageExpressions(t *testing.T) {
 		{"ref", ref}, {"coalesce", map[string]any{"$coalesce": []any{missing, ref}}},
 		{"default", map[string]any{"$default": []any{missing, ref}}}, {"interpolation", literal},
 		{"omit", map[string]any{"$omitEmpty": ref}},
+		{"first", map[string]any{"$first": []any{ref}}},
+		{"last", map[string]any{"$last": []any{ref}}},
+		{"at", map[string]any{"$at": []any{[]any{ref}, 0}}},
+		{"list", listRef},
+		{"list-selection", map[string]any{"$first": []any{missing, listRef}}},
+		{"list-map", map[string]any{"$first": map[string]any{"$map": map[string]any{"from": map[string]any{"$ref": "response.data"}, "in": map[string]any{"$ref": "item.usage"}}}}},
 		{"nested", map[string]any{"$omitEmpty": map[string]any{"$default": []any{missing, literal}}}},
 		{"conditional", map[string]any{"$if": map[string]any{"condition": true, "then": ref, "else": missing}}},
 		{"switch", map[string]any{"$switch": map[string]any{"cases": []any{map[string]any{"when": true, "then": literal}}, "default": missing}}},
@@ -303,8 +310,14 @@ func TestVideoReceiptEquivalentUsageExpressions(t *testing.T) {
 			t.Fatalf("load adapters: %v", err)
 		}
 		load := func(*testing.T, string, string) protocol.Adapter { return adapters[0] }
-		const main = `{"id":"T1","status":"completed","url":"VIDEO","output":{"url":"VIDEO`
-		const end = `","usage":{"input_video_tokens":30,"output_video_tokens":50,"output_video_duration":6}}}`
+		const start = `{"id":"T1","status":"completed","url":"VIDEO",`
+		body := func(suffix string) string {
+			asset := `{"url":"VIDEO` + suffix + `","usage":{"input_video_tokens":30,"output_video_tokens":50,"output_video_duration":6}}`
+			if strings.HasPrefix(expr.name, "list") {
+				return start + `"data":[` + asset + `]}`
+			}
+			return start + `"output":` + asset + `}`
+		}
 		for _, mode := range []struct {
 			order                                model.BillingOrder
 			charge, cost, fallback, fallbackCost int64
@@ -313,8 +326,8 @@ func TestVideoReceiptEquivalentUsageExpressions(t *testing.T) {
 		} {
 			t.Run(expr.name+"/"+mode.order.BillingMode, func(t *testing.T) {
 				checkVideoReceiptAdapters(t, mode.order, "", []videoReceiptCase{
-					{"match", "openai-videos", "newapi", main + end, "", mode.charge, mode.cost},
-					{"preview", "openai-videos", "newapi", main + "?preview=1" + end, "", mode.fallback, mode.fallbackCost},
+					{"match", "openai-videos", "newapi", body(""), "", mode.charge, mode.cost},
+					{"preview", "openai-videos", "newapi", body("?preview=1"), "", mode.fallback, mode.fallbackCost},
 				}, load)
 			})
 		}

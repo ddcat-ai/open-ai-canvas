@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -225,6 +226,105 @@ func TestVideoResultParserKeepsSelectedDuration(t *testing.T) {
 	}
 	if input, output, _ := videoTokenUsage(receipt.usage, receipt.ark); input != 10 || output != 30 {
 		t.Fatalf("recovered usage=%d/%d", input, output)
+	}
+}
+
+// 通过个人订单的真实回查入口，验证网关返回 HTTP 成功码不能触发退款后补扣。
+func TestVideoRecoveryFailedGatewayKeepsRefund(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	t.Setenv("REDIS_URL", "")
+	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", t.TempDir())
+	svc, db := newMediaRecoveryTestService(t)
+	var err error
+	svc.coordinator, err = platform.NewCoordinator("sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.pluginRuntime, err = newPluginRuntime(svc.dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var polls, downloads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
+		switch {
+		case req.Method == http.MethodGet && req.URL.Path == "/v1/videos/T1":
+			writer.Header().Set("Content-Type", "application/json")
+			status := "failed"
+			if polls.Add(1) == 1 {
+				status = "processing"
+			}
+			fmt.Fprintf(writer, `{"id":"T1","status":200,"url":"http://%s/clip.mp4","data":{"task_id":"T1","url":"http://%s/clip.mp4?preview=1","status":%q}}`, req.Host, req.Host, status)
+		case req.Method == http.MethodGet && req.URL.Path == "/clip.mp4":
+			downloads.Add(1)
+			writer.Header().Set("Content-Type", "video/mp4")
+			_, _ = writer.Write([]byte("\x00\x00\x00\x14ftypisom\x00\x00\x00\x00isom"))
+		default:
+			t.Errorf("unexpected request: %s %s", req.Method, req.URL.Path)
+			http.NotFound(writer, req)
+		}
+	}))
+	defer server.Close()
+	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	userID := testGroupUserID(svc)
+	channel := model.ModelChannel{ID: "test-channel", Scope: model.ChannelScopeSystem, Enabled: true, BaseURL: server.URL}
+	if err := db.Create(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	const provider = "newapi"
+	content, err := os.ReadFile("../../../plugin-packages/openai-videos.yingce-plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed, err := svc.InstallPlugin(content, "openai-videos.yingce-plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.AdminAdjustCredits(admin, userID, AdminCreditAdjustmentRequest{AmountMicrocredits: 10_000_000, Note: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	modelRequest := ChannelModelRequest{
+		ModelKey: "video", Protocol: provider, ProtocolRelease: installed.SHA256, Capability: "video",
+		CapabilityConfig: DefaultModelCapabilityConfigForModel(provider, "video"),
+		PriceTiers:       []ChannelModelPriceTierRequest{{BillingMode: "fixed_request", UnitPriceMicrocredits: 1_000_000, PriceConfigured: true}},
+	}
+	sku, err := svc.SaveAdminChannelModel(admin, channel.ID, "", modelRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	providerID := "T1"
+	task, err := svc.CreateTask(userID, CreateTaskRequest{Type: "canvas_video", Prompt: providerID, Input: map[string]any{"mode": "video", "config": map[string]any{"channelId": channel.ID, "model": sku.ModelKey}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(task).Updates(map[string]any{"status": model.TaskStatusFailed, "provider_request_id": providerID, "error": "声明式协议已完成但没有返回结果"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	log := model.ApiCallLog{ID: newID(), TaskID: task.ID, ChannelID: channel.ID, UserID: userID, Capability: "video", RequestKind: "create", Method: "POST", ProviderRequestID: providerID}
+	if err := db.Create(&log).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RefundBilling(task.BillingOrderID, "test failed upstream"); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := svc.QueryFailedVideoTask(t.Context(), userID, task.ID)
+	if err != nil || pending == nil || pending.ProviderStatus != string(protocol.StatusProcessing) || pending.Recovered || pending.BillingSettled || downloads.Load() != 0 {
+		t.Errorf("pending=%+v downloads=%d err=%v", pending, downloads.Load(), err)
+	}
+	result, queryErr := svc.QueryFailedVideoTask(t.Context(), userID, task.ID)
+	account := model.CreditAccount{}
+	if err := db.Where("user_id = ?", userID).First(&account).Error; err != nil {
+		t.Fatal(err)
+	}
+	stored, err := svc.repo.Task(task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := svc.repo.BillingOrder(task.BillingOrderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if polls.Load() != 2 || queryErr == nil || result != nil || downloads.Load() != 0 || stored.Status != model.TaskStatusFailed || order.Status != model.BillingStatusRefunded || account.AvailableMicrocredits != 10_000_000 || account.ReservedMicrocredits != 0 {
+		t.Fatalf("task=%s order=%s available=%d reserved=%d downloads=%d err=%v", stored.Status, order.Status, account.AvailableMicrocredits, account.ReservedMicrocredits, downloads.Load(), queryErr)
 	}
 }
 

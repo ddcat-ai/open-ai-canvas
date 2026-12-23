@@ -11,8 +11,11 @@ func TestManifestSelectionSource(t *testing.T) {
 	env := map[string]any{"response": map[string]any{
 		"usage": map[string]any{"output_video_tokens": 42},
 		"empty": map[string]any{},
+		"data":  []any{map[string]any{"usage": map[string]any{"output_video_tokens": 42}}, map[string]any{"usage": map[string]any{"output_video_tokens": 42}}},
 	}}
 	const source = "response.usage"
+	const second = "response.data.1.usage"
+	list := []any{"${response.missing}", "${response.data.0.usage}", "${response.data.1.usage}"}
 	for _, tc := range []struct {
 		name string
 		expr any
@@ -23,10 +26,17 @@ func TestManifestSelectionSource(t *testing.T) {
 		{"switch", map[string]any{"$switch": map[string]any{"default": "${response.usage}"}}, source},
 		{"constructed", map[string]any{"$coalesce": []any{"${response.empty}", map[string]any{"tokens": "${response.usage.output_video_tokens}"}}}, ""},
 		{"literal", map[string]any{"$literal": map[string]any{"$ref": source}}, ""},
+		{"first", map[string]any{"$first": list}, "response.data.0.usage"},
+		{"last", map[string]any{"$last": list}, second},
+		{"after-nil", map[string]any{"$at": []any{list, 1}}, second},
+		{"nested", map[string]any{"$first": map[string]any{"$default": []any{nil, list}}}, "response.data.0.usage"},
+		{"scalar", map[string]any{"$last": "${response.usage}"}, source},
+		{"constructed-identical", map[string]any{"$first": []any{map[string]any{"output_video_tokens": "${response.usage.output_video_tokens}"}}}, ""},
+		{"selected-alias", map[string]any{"$last": map[string]any{"$map": map[string]any{"from": "${response.data}", "in": "${item.usage}"}}}, second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var got string
-			value, err := evaluateManifestSelection(tc.expr, env, &got)
+			value, err := evaluateManifestValue(tc.expr, env)
+			got := manifestUsageSource(manifestObject(env["response"]), manifestObject(value))
 			if err != nil || len(manifestObject(value)) == 0 || got != tc.want {
 				t.Fatalf("source=%q value=%v err=%v", got, value, err)
 			}

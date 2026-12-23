@@ -14,8 +14,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -463,11 +465,10 @@ func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResu
 	result.Audios = manifestResponseMedia(response.Audios, env, "audio", response.ResultEphemeral)
 	if response.Usage != nil {
 		result.UsageMapped = true
-		var source string
-		if value, err := evaluateManifestSelection(response.Usage, env, &source); err == nil {
+		if value, err := evaluateManifestValue(response.Usage, env); err == nil {
 			result.Usage = manifestObject(value)
 			if result.Usage != nil && (c.Request.Capability == CapabilityVideo || len(result.Videos) != 0) {
-				result.UsageSource = source
+				result.UsageSource = manifestUsageSource(payload, result.Usage)
 			}
 		}
 	}
@@ -495,6 +496,40 @@ func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResu
 		result = nil
 	}
 	return CreateResult{TaskID: id, Status: status, Result: result, Message: message, Stage: stage, QueueAhead: queueAhead}
+}
+
+// 选择、筛选和重排都保留原 JSON 对象。按对象身份回溯一次，避免用相同的数值
+// 猜测来自哪个文件，也不把插件自行构造的账单误认成媒体用量。
+func manifestUsageSource(payload, usage map[string]any) string {
+	if usage == nil {
+		return ""
+	}
+	target := reflect.ValueOf(usage).Pointer()
+	var find func(any) (string, bool)
+	find = func(node any) (string, bool) {
+		switch v := node.(type) {
+		case map[string]any:
+			if reflect.ValueOf(v).Pointer() == target {
+				return "", true
+			}
+			for key, child := range v {
+				if suffix, ok := find(child); ok {
+					return "." + key + suffix, true
+				}
+			}
+		case []any:
+			for i, child := range v {
+				if suffix, ok := find(child); ok {
+					return "." + strconv.Itoa(i) + suffix, true
+				}
+			}
+		}
+		return "", false
+	}
+	if path, ok := find(payload); ok {
+		return "response" + path
+	}
+	return ""
 }
 
 func validateManifestRequest(rules []ManifestValidation, env map[string]any) error {
