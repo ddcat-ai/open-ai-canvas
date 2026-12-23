@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 129
+const CurrentSchemaVersion int64 = 132
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -510,6 +510,7 @@ var schemaMigrations = []migration{
 		}
 		return tx.AutoMigrate(&model.BridgeArtifact{}, &model.BridgeSessionGrant{})
 	}},
+	{version: 132, name: "resource_objects_backfill", checksum: "sha256:resource-objects-backfill-v132", apply: migrateResourceObjects},
 }
 
 func migratePaymentReconciliationBillImport(tx *gorm.DB) error {

@@ -33,6 +33,12 @@ description: 影策后端核心持久化表与状态边界
 
 文件访问先校验账号 Resource，再由对象解析实际位置。删除 worker 在对象锁内确认全局资源和有效保留引用，标记 deleting 后才能清理文件；失败允许重试，不重新开放领取。逻辑容量在账号内按独立对象去重，有效包独占保留仍计入作者容量；物理容量按对象去重。关闭和到期仅阻止新的领取，成功导入的账号副本持续持有文件。
 
+## 历史平台资源对象补齐（Schema 132）
+
+版本 132 `resource_objects_backfill` 重新运行幂等 `migrateResourceObjects`，为当前 `ready`、`object_key` 非空且 `object_id` 为空的受信任本地和平台位置资源建立 `resource_objects` 绑定；个人 OSS、归属不明和仍有未完成补传任务的本地文件保持未绑定，不搬动或删除文件。
+
+普通上传在 `SaveResourceWithinStorageLimit` 提交就绪状态的同一事务内，按相同归属规则建立或复用 `ResourceObject` 并写入 `resources.object_id`。容量拒绝、保存失败或上传会话消费失败都会整体回滚，不留下对象行或提前消费预留；之后的普通上传可被历史平台存储迁移候选直接扫描。升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。
+
 ## 任务素材引用（Schema 124）
 
 版本 124 `task_resource_references` 新增任务素材引用表，以 `(task_id, resource_id, role)` 唯一标记任务输入和产物引用，并按资源 ID 建索引。任务入队、重试、切线和结果写入在同一事务更新引用。SQLite → PostgreSQL 迁移先复制任务及索引状态，再复制引用记录。
@@ -907,11 +913,14 @@ schema v27 为 `channel_model_price_tiers` 和 `billing_orders` 添加 `cost_con
 | 表 | 用途 | 关键边界 |
 | --- | --- | --- |
 | `resources` | 保存资源元数据和实际存储位置引用 | `user_id + upload_key` 唯一约束保证逻辑上传幂等；S3 资源必须通过 `storage_setting_id` 固定绑定创建时的位置；浏览器默认经同源接口读取 |
+| `resource_objects` | 不可变物理对象绑定，按 `provider + endpoint + bucket + object_key` 的 SHA-256 标识 | `object_id` 是实际位置权威来源，覆盖资源行上的冗余位置字段；`status=ready` 可领取、写入和删除，`migrated` 仅保留旧绑定供已在途的读取使用 |
 | `storage_locations` | 保存平台或个人 S3 位置版本、加密凭据和连接测试摘要 | Endpoint、Bucket、Region、PathStyle、PathPrefix、Provider 组成不可变位置；同位置只轮换凭据，位置变化创建新记录 |
 | `resource_deletion_jobs` | 在业务记录删除后可靠清理物理对象 | 固化资源的存储位置与对象键；删除失败保留任务并重试，S3 404 按幂等成功处理 |
 | `resource_offload_jobs` | 平台对象存储写入失败后本地兜底的生成作品补传 | 固化目标位置与对象键；切换条件更新，资源 ID 与访问链接不变，详见本页首节 |
 
 `storage_locations.value_json` 中的 Secret Key 和 Session Token 使用后端设置密钥加密。启用 S3 前，关键位置字段和凭据摘要必须与最近一次 Put、Range Get、Delete 连接测试结果一致；历史资源继续按绑定的位置读取和删除，不随当前配置切换。
+
+管理员执行历史 S3 绑定迁移时，为目标 Endpoint/Bucket 新建 `resource_objects` 行并把所有引用原 `object_id` 的资源在同一事务改为新行，保留资源 ID、所有者、对象键和画布引用；原行状态改为 `migrated`。旧行只允许已持有旧 `object_id` 的在途读取继续解析，新的领取、上传写入、克隆和删除只接受 `ready`，避免切换后继续写到旧位置。迁移不复制或删除对象，也不改写历史存储位置；来源快照、目标位置与测试摘要、有效保留引用、删除任务、缩略图和播放副本状态都会在切换事务中复核。
 
 `resources.upload_key` 保存客户端 `X-Idempotency-Key` 的 SHA-256 摘要。相同用户重复提交同一逻辑上传时复用已有资源；失败重试继续使用原对象路径，避免对象存储已经接收请求但响应丢失时产生第二份物理对象。未提供幂等标识的后台生成资源保持 `NULL`，不参与该唯一约束。
 

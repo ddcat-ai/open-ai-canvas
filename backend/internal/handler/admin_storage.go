@@ -1,7 +1,10 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"yingce/backend/internal/service"
 
@@ -40,6 +43,66 @@ func RegisterAdminStorageRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"stats": stats})
+	})
+
+	r.GET("/admin/storage/s3-migration/candidates", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		limit := 0
+		if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+			limit, err = strconv.Atoi(raw)
+			if err != nil {
+				fail(c, http.StatusBadRequest, fmt.Errorf("limit 无效"))
+				return
+			}
+		}
+		page, err := svc.AdminS3MigrationCandidates(c.Request.Context(), user, c.Query("cursor"), limit)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, page)
+	})
+
+	r.POST("/admin/storage/s3-migration/verify", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		var req service.AdminS3MigrationVerifyRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			failService(c, service.BadAuthRequest("验证请求无效"))
+			return
+		}
+		page, err := svc.AdminS3MigrationVerify(c.Request.Context(), user, req)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, page)
+	})
+
+	r.POST("/admin/storage/s3-migration/switch", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		var req service.AdminS3MigrationSwitchRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			failService(c, service.BadAuthRequest("切换请求无效"))
+			return
+		}
+		result, err := svc.AdminS3MigrationSwitch(c.Request.Context(), user, req)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, result)
 	})
 
 	r.GET("/admin/resources", func(c *gin.Context) {
