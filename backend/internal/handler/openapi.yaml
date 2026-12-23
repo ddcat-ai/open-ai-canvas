@@ -2526,6 +2526,47 @@ paths:
                                     type: string
                                     maxLength: 500
                                     default: ""
+                                  availability:
+                                    type: object
+                                    description: |
+                                      该渠道模型最近 10 次已记录的 request_kind=create 调用结果，窗口沿用目录的 7 个 UTC 自然日；不代表最终生成任务成功率，也不改变 available 的当前路由结论。
+                                      recentResults 为兼容字段（左旧右新）；recentRuns 额外携带 seq，客户端应将当前分组真实成员去重后按 seq 合并，取全组最新 10 条。
+                                      seq 是同一响应快照内跨渠道模型单调递增的序号，同一时间戳由服务端按内部日志 ID 确定性打破平局；不返回用户、日志 ID、请求内容或密钥。
+                                    properties:
+                                      rate24h:
+                                        type: number
+                                        nullable: true
+                                      sampleCount24h:
+                                        type: integer
+                                      trend7d:
+                                        type: array
+                                        items:
+                                          type: object
+                                      recentResults:
+                                        type: array
+                                        items:
+                                          type: boolean
+                                      recentRuns:
+                                        type: array
+                                        items:
+                                          type: object
+                                          required: [success, seq]
+                                          properties:
+                                            success:
+                                              type: boolean
+                                            seq:
+                                              type: integer
+                                              format: int64
+                                      dataState:
+                                        type: string
+                                        enum: [ready, insufficient, no_data]
+                                      computedAt:
+                                        type: string
+                                        format: date-time
+                                      dataThrough:
+                                        type: string
+                                        format: date-time
+                                        nullable: true
         "401":
           $ref: "#/components/responses/Error"
   /model-catalog/quote:

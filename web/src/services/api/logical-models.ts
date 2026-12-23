@@ -208,11 +208,17 @@ export type PublicChannelModel = {
     referenceVideoBilling?: boolean;
 };
 
+export type PublicChannelModelAvailabilityRun = {
+    success: boolean;
+    seq: number;
+};
+
 export type PublicChannelModelAvailability = {
     rate24h: number | null;
     sampleCount24h: number;
     trend7d: PublicChannelModelAvailabilityDay[];
     recentResults?: boolean[];
+    recentRuns?: PublicChannelModelAvailabilityRun[];
     dataState: "ready" | "insufficient" | "no_data";
     computedAt: string;
     dataThrough?: string;

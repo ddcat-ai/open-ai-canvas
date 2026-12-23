@@ -1,13 +1,19 @@
 package app
 
 import (
+	"sort"
+	"strings"
 	"time"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
 
-const publicModelAvailabilityMinimumSamples = 10
+const (
+	publicModelAvailabilityMinimumSamples = 10
+	publicModelAvailabilityRecentLimit    = 10
+	publicModelAvailabilityCacheTTL       = 30 * time.Second
+)
 
 type publicModelAvailabilityKey struct {
 	channelID string
@@ -18,6 +24,17 @@ type publicModelAvailabilityAccumulator struct {
 	total   int
 	success int
 	latest  time.Time
+}
+
+// publicModelAvailabilitySnapshot is a cached catalog response slice. scopeKey
+// includes the exact channel/model pairs and the UTC window start, so a cache
+// entry is never reused for a different group or after the 7-day window moves.
+// computedAt is the snapshot clock used to assign RecentRuns seq values; it is
+// also the catalog response computedAt, keeping seq comparable across members.
+type publicModelAvailabilitySnapshot struct {
+	scopeKey   string
+	computedAt time.Time
+	results    map[publicModelAvailabilityKey]*PublicModelAvailability
 }
 
 // publicModelAvailability builds a deliberately small public read model. The
@@ -45,16 +62,18 @@ func (s *Service) publicModelAvailability(channels []PublicChannelCatalog, now t
 	if len(channelIDs) == 0 || len(known) == 0 {
 		return result, nil
 	}
+	scopeKey := publicModelAvailabilityScopeKey(known, trendFrom)
 
 	// 30 秒 TTL 缓存，避免每次模型目录请求都全量扫描 api_call_logs。
+	// 缓存必须按渠道/模型集合和 UTC 时间窗隔离，否则不同分组的目录会互相串用。
 	s.modelAvailabilityMu.RLock()
-	if s.modelAvailabilityCache != nil && time.Since(s.modelAvailabilityAt) < 30*time.Second {
-		cached := make(map[publicModelAvailabilityKey]*PublicModelAvailability, len(s.modelAvailabilityCache))
-		for k, v := range s.modelAvailabilityCache {
-			cached[k] = v
+	if cached := s.modelAvailabilityCache; cached != nil && cached.scopeKey == scopeKey && publicModelAvailabilityCacheFresh(cached.computedAt, now) {
+		copied := make(map[publicModelAvailabilityKey]*PublicModelAvailability, len(cached.results))
+		for k, v := range cached.results {
+			copied[k] = v
 		}
 		s.modelAvailabilityMu.RUnlock()
-		return cached, nil
+		return copied, nil
 	}
 	s.modelAvailabilityMu.RUnlock()
 
@@ -63,18 +82,30 @@ func (s *Service) publicModelAvailability(channels []PublicChannelCatalog, now t
 	if err != nil {
 		return nil, err
 	}
+	// 查询只保证 created_at 升序；同一毫秒内的记录顺序交给稳定的 ID 决定，
+	// 这样快照内的 Seq 排列在 SQLite/PostgreSQL 上都可复现。
+	sort.SliceStable(logs, func(i, j int) bool {
+		if !logs[i].CreatedAt.Equal(logs[j].CreatedAt) {
+			return logs[i].CreatedAt.Before(logs[j].CreatedAt)
+		}
+		return logs[i].ID < logs[j].ID
+	})
 
-	// 从趋势数据逆序遍历导出最近结果，避免第二次全表扫描。
-	recentMap := make(map[publicModelAvailabilityKey][]bool)
-	for i := len(logs) - 1; i >= 0; i-- {
-		log := logs[i]
+	// 从趋势数据逆序遍历导出最近结果，避免第二次全表扫描（最新在前，稍后反转）。
+	recentRuns := make(map[publicModelAvailabilityKey][]PublicModelAvailabilityRun)
+	for index := len(logs) - 1; index >= 0; index-- {
+		log := logs[index]
 		key := publicModelAvailabilityKey{channelID: log.ChannelID, modelKey: log.Model}
 		if _, ok := known[key]; !ok {
 			continue
 		}
-		if len(recentMap[key]) < 10 {
-			recentMap[key] = append(recentMap[key], log.Status == model.ApiCallStatusSucceeded)
+		if len(recentRuns[key]) >= publicModelAvailabilityRecentLimit {
+			continue
 		}
+		recentRuns[key] = append(recentRuns[key], PublicModelAvailabilityRun{
+			Success: log.Status == model.ApiCallStatusSucceeded,
+			Seq:     int64(index),
+		})
 	}
 
 	last24 := make(map[publicModelAvailabilityKey]*publicModelAvailabilityAccumulator)
@@ -98,15 +129,20 @@ func (s *Service) publicModelAvailability(channels []PublicChannelCatalog, now t
 
 	for key := range known {
 		primary := last24[key]
-		results := make([]bool, len(recentMap[key]))
-		copy(results, recentMap[key])
+		runs := make([]PublicModelAvailabilityRun, len(recentRuns[key]))
+		copy(runs, recentRuns[key])
 		// 将倒序取出的切片反转，使得从左到右表示时间演进（最右侧为最新一次调用）
-		for i, j := 0, len(results)-1; i < j; i, j = i+1, j-1 {
-			results[i], results[j] = results[j], results[i]
+		for i, j := 0, len(runs)-1; i < j; i, j = i+1, j-1 {
+			runs[i], runs[j] = runs[j], runs[i]
+		}
+		results := make([]bool, len(runs))
+		for index, run := range runs {
+			results[index] = run.Success
 		}
 		item := &PublicModelAvailability{
 			Trend7d:       make([]PublicModelAvailabilityDay, 0, 7),
 			RecentResults: results,
+			RecentRuns:    runs,
 			DataState:     publicAvailabilityState(sampleCount(primary), publicModelAvailabilityMinimumSamples),
 			ComputedAt:    now,
 		}
@@ -142,10 +178,23 @@ func (s *Service) publicModelAvailability(channels []PublicChannelCatalog, now t
 		result[key] = item
 	}
 	s.modelAvailabilityMu.Lock()
-	s.modelAvailabilityCache = result
-	s.modelAvailabilityAt = time.Now()
+	s.modelAvailabilityCache = &publicModelAvailabilitySnapshot{scopeKey: scopeKey, computedAt: now, results: result}
 	s.modelAvailabilityMu.Unlock()
 	return result, nil
+}
+
+func publicModelAvailabilityCacheFresh(computedAt time.Time, now time.Time) bool {
+	age := now.Sub(computedAt)
+	return age >= 0 && age < publicModelAvailabilityCacheTTL
+}
+
+func publicModelAvailabilityScopeKey(known map[publicModelAvailabilityKey]struct{}, windowStart time.Time) string {
+	keys := make([]string, 0, len(known))
+	for key := range known {
+		keys = append(keys, key.channelID+"\x1f"+key.modelKey)
+	}
+	sort.Strings(keys)
+	return windowStart.UTC().Format(time.RFC3339) + "\x1e" + strings.Join(keys, "\x1e")
 }
 
 func addAvailabilityLog(target map[publicModelAvailabilityKey]*publicModelAvailabilityAccumulator, key publicModelAvailabilityKey, log model.ApiCallLog) {
