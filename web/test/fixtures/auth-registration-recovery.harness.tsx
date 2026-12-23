@@ -618,3 +618,78 @@ test("切换登录方式后，旧发码响应不能覆盖当前验证码票据",
     expect(writes).toEqual(["/auth/verification"]);
     expect(authenticated).toBe(0);
 });
+
+test("登录不显示邀请码也不发送 referralCode；注册支持预填、编辑、清空、无效提示且不阻断注册", async () => {
+    const writes: Array<{ path: string; body: Record<string, unknown> }> = [];
+    post.mockImplementation(async (path, body) => {
+        writes.push({ path: String(path), body: body as Record<string, unknown> });
+        if (path === "/auth/login") {
+            logins++;
+            throw new ApiError("尚未注册", { status: 404, reason: "account_not_registered", details: { accountKind: "username" } });
+        }
+        if (path === "/auth/register") {
+            registrations++;
+            return { user };
+        }
+        throw new Error(`Unexpected write: ${String(path)}`);
+    });
+    window.sessionStorage.setItem("yingce:referral-code", "abcd2345");
+    await showLogin();
+    // 登录阶段不应显示邀请码输入框，也不应发送 referralCode
+    expect(document.querySelector('input[aria-label="推广码（选填）"]')).toBeNull();
+    await submit();
+    expect(writes[0].path).toBe("/auth/login");
+    expect(writes[0].body.referralCode).toBeUndefined();
+
+    // 进入注册步骤后，应从 sessionStorage 预填并允许编辑
+    const referralInput = document.querySelector<HTMLInputElement>('input[aria-label="推广码（选填）"]');
+    expect(referralInput).toBeTruthy();
+    expect(referralInput!.value).toBe("abcd2345");
+
+    // 覆盖为无效格式时显示非阻断提示，仍可完成注册
+    await input("推广码（选填）", "bad1");
+    expect(referralInput!.value).toBe("BAD1");
+    expect(document.body.textContent).toContain("推广码应为 8 位字母或数字");
+
+    // 清空后 rerender 不恢复 sessionStorage 中的旧值，提交时不发送 referralCode
+    await input("推广码（选填）", "");
+    expect(referralInput!.value).toBe("");
+    await act(async () => {
+        root!.render(
+            <antd.ConfigProvider theme={{ token: { motion: false } }}>
+                <AuthLoginForm settings={settings} settingsFailed={false} onReloadSettings={() => {}} next="/" onAuthenticated={() => authenticated++} onViewChange={() => {}} />
+            </antd.ConfigProvider>,
+        );
+    });
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="推广码（选填）"]')!.value).toBe("");
+    await input("确认密码", "local-test-only-password");
+    await submit();
+    expect(writes[1].path).toBe("/auth/register");
+    expect(writes[1].body.referralCode).toBeUndefined();
+    expect(authenticated).toBe(1);
+});
+
+test("注册手填有效小写推广码时自动转大写并随注册提交", async () => {
+    const writes: Array<{ path: string; body: Record<string, unknown> }> = [];
+    post.mockImplementation(async (path, body) => {
+        writes.push({ path: String(path), body: body as Record<string, unknown> });
+        if (path === "/auth/login") {
+            logins++;
+            throw new ApiError("尚未注册", { status: 404, reason: "account_not_registered", details: { accountKind: "username" } });
+        }
+        if (path === "/auth/register") {
+            registrations++;
+            return { user };
+        }
+        throw new Error(`Unexpected write: ${String(path)}`);
+    });
+    window.sessionStorage.removeItem("yingce:referral-code");
+    await beginRegistration();
+    await input("推广码（选填）", "ab23cd45");
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="推广码（选填）"]')!.value).toBe("AB23CD45");
+    await submit();
+    expect(writes[1].path).toBe("/auth/register");
+    expect(writes[1].body.referralCode).toBe("AB23CD45");
+    expect(window.sessionStorage.getItem("yingce:referral-code")).toBeNull();
+    expect(authenticated).toBe(1);
+});
