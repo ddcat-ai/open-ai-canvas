@@ -184,6 +184,8 @@ type Result struct {
 	UsageMapped bool `json:"-"`
 	// 直接引用上游对象时保留来源，供宿主区分任务账单与单个素材的用量。
 	UsageSource string `json:"-"`
+	// 仅在协议明确解析出任务成功时置位。由媒体地址推断出的成功不作凭据。
+	VideoTaskSucceeded bool `json:"-"`
 }
 
 type Parameter struct {

@@ -229,8 +229,31 @@ func TestVideoResultParserKeepsSelectedDuration(t *testing.T) {
 	}
 }
 
-// 通过个人订单的真实回查入口，验证网关返回 HTTP 成功码不能触发退款后补扣。
+// 经过个人订单真实回查入口，核对失败、错单和成功成片对退款余额的影响。
 func TestVideoRecoveryFailedGatewayKeepsRefund(t *testing.T) {
+	const gateway = `{"id":"T1","status":200,"url":"VIDEO","data":{"task_id":"T1","url":"VIDEO?preview=1","status":"failed"}}`
+	const prefix = `{"id":"T1","status":"completed","url":"VIDEO","data":[{"task_id":"T1","url":"VIDEO","usage":{"task_id":"T2","output_video_tokens":30}}`
+	const failedPreview = `,"file":{"url":"VIDEO?preview=1","status":"failed"}`
+	const main = `"result":{"url":"VIDEO"}}`
+	const nested = `{"id":"T1","data":{"id":"T1","status":"completed",` + main
+	for _, tc := range []struct {
+		name, pkg, provider, body string
+		recover                   bool
+	}{
+		{"gateway", "openai-videos", "newapi", gateway, false},
+		{"wrong-task", "openai-videos", "newapi", prefix + `]}`, false},
+		{"wrong-task-tag", "openai-videos", "newapi", prefix + `,{"label":"alternate"}]}`, false},
+		{"nested", "muse2api-video", "muse2api-video", nested + `}`, true},
+		{"nested-preview", "muse2api-video", "muse2api-video", nested + failedPreview + `}`, true},
+		{"outer-preview", "muse2api-video", "muse2api-video", `{"id":"T1","status":"completed","data":{"id":"T1",` + main + failedPreview + `}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkVideoRefundRecovery(t, tc.pkg, tc.provider, tc.body, tc.recover, tc.name == "gateway")
+		})
+	}
+}
+
+func checkVideoRefundRecovery(t *testing.T, pkg, provider, body string, wantRecovery, pendingFirst bool) {
 	allowLoopbackProviderTest(t)
 	t.Setenv("REDIS_URL", "")
 	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", t.TempDir())
@@ -249,12 +272,15 @@ func TestVideoRecoveryFailedGatewayKeepsRefund(t *testing.T) {
 		switch {
 		case req.Method == http.MethodGet && req.URL.Path == "/v1/videos/T1":
 			writer.Header().Set("Content-Type", "application/json")
-			status := "failed"
-			if polls.Add(1) == 1 {
-				status = "processing"
+			response := body
+			if polls.Add(1) == 1 && pendingFirst {
+				response = strings.Replace(response, "failed", "processing", 1)
 			}
-			fmt.Fprintf(writer, `{"id":"T1","status":200,"url":"http://%s/clip.mp4","data":{"task_id":"T1","url":"http://%s/clip.mp4?preview=1","status":%q}}`, req.Host, req.Host, status)
+			_, _ = writer.Write([]byte(strings.ReplaceAll(response, "VIDEO", "http://"+req.Host+"/clip.mp4")))
 		case req.Method == http.MethodGet && req.URL.Path == "/clip.mp4":
+			if req.URL.RawQuery != "" {
+				t.Error("downloaded failed preview")
+			}
 			downloads.Add(1)
 			writer.Header().Set("Content-Type", "video/mp4")
 			_, _ = writer.Write([]byte("\x00\x00\x00\x14ftypisom\x00\x00\x00\x00isom"))
@@ -270,12 +296,11 @@ func TestVideoRecoveryFailedGatewayKeepsRefund(t *testing.T) {
 	if err := db.Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	const provider = "newapi"
-	content, err := os.ReadFile("../../../plugin-packages/openai-videos.yingce-plugin")
+	content, err := os.ReadFile("../../../plugin-packages/" + pkg + ".yingce-plugin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	installed, err := svc.InstallPlugin(content, "openai-videos.yingce-plugin")
+	installed, err := svc.InstallPlugin(content, pkg+".yingce-plugin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,9 +331,13 @@ func TestVideoRecoveryFailedGatewayKeepsRefund(t *testing.T) {
 	if err := svc.RefundBilling(task.BillingOrderID, "test failed upstream"); err != nil {
 		t.Fatal(err)
 	}
-	pending, err := svc.QueryFailedVideoTask(t.Context(), userID, task.ID)
-	if err != nil || pending == nil || pending.ProviderStatus != string(protocol.StatusProcessing) || pending.Recovered || pending.BillingSettled || downloads.Load() != 0 {
-		t.Errorf("pending=%+v downloads=%d err=%v", pending, downloads.Load(), err)
+	wantPolls := int32(1)
+	if pendingFirst {
+		wantPolls++
+		pending, err := svc.QueryFailedVideoTask(t.Context(), userID, task.ID)
+		if err != nil || pending == nil || pending.ProviderStatus != string(protocol.StatusProcessing) || pending.Recovered || pending.BillingSettled || downloads.Load() != 0 {
+			t.Errorf("pending=%+v downloads=%d err=%v", pending, downloads.Load(), err)
+		}
 	}
 	result, queryErr := svc.QueryFailedVideoTask(t.Context(), userID, task.ID)
 	account := model.CreditAccount{}
@@ -323,7 +352,16 @@ func TestVideoRecoveryFailedGatewayKeepsRefund(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if polls.Load() != 2 || queryErr == nil || result != nil || downloads.Load() != 0 || stored.Status != model.TaskStatusFailed || order.Status != model.BillingStatusRefunded || account.AvailableMicrocredits != 10_000_000 || account.ReservedMicrocredits != 0 {
+	if polls.Load() != wantPolls || account.ReservedMicrocredits != 0 {
+		t.Fatalf("polls=%d reserved=%d", polls.Load(), account.ReservedMicrocredits)
+	}
+	if wantRecovery {
+		if queryErr != nil || result == nil || !result.Recovered || !result.BillingSettled || downloads.Load() != 1 || stored.Status != model.TaskStatusSucceeded || order.Status != model.BillingStatusSettled || account.AvailableMicrocredits != 9_000_000 {
+			t.Fatalf("recovery=%+v task=%s order=%s available=%d downloads=%d err=%v", result, stored.Status, order.Status, account.AvailableMicrocredits, downloads.Load(), queryErr)
+		}
+		return
+	}
+	if queryErr == nil || result != nil || downloads.Load() != 0 || stored.Status != model.TaskStatusFailed || order.Status != model.BillingStatusRefunded || account.AvailableMicrocredits != 10_000_000 {
 		t.Fatalf("task=%s order=%s available=%d reserved=%d downloads=%d err=%v", stored.Status, order.Status, account.AvailableMicrocredits, account.ReservedMicrocredits, downloads.Load(), queryErr)
 	}
 }

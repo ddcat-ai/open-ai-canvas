@@ -126,7 +126,27 @@ func selectedVideoURL(result *protocol.Result) string {
 	return strings.TrimSpace(result.Videos[0].URL)
 }
 
-func videoReceiptLayers(payload map[string]any, requestID string, format videoReceiptFormat, taskSucceeded bool) ([]videoReceiptLayer, bool, error) {
+// 状态、任务归属和计费共用插件选中的成片。没有唯一交付地址时只接受整单用量。
+type videoReceiptScope struct {
+	selected      string
+	taskSucceeded bool
+	layers        []videoReceiptLayer
+	sources       []map[string]any
+	discardMapped bool
+}
+
+func (scope videoReceiptScope) selects(fields map[string]any) bool {
+	return scope.selected != "" && hasVideoMediaURL(videoMediaFields(fields), scope.selected)
+}
+
+func resolveVideoReceiptScope(payload map[string]any, requestID string, format videoReceiptFormat, result *protocol.Result) (videoReceiptScope, error) {
+	scope := videoReceiptScope{
+		selected:      selectedVideoURL(result),
+		taskSucceeded: videoTaskSucceeded(payload, format) || (result != nil && result.VideoTaskSucceeded),
+	}
+	if !format.plugin && result == nil {
+		scope.selected = legacyVideoURL(payload, format)
+	}
 	task, _ := payload["task"].(map[string]any)
 	data, _ := payload["data"].(map[string]any)
 	items, _ := payload["data"].([]any)
@@ -140,7 +160,7 @@ func videoReceiptLayers(payload map[string]any, requestID string, format videoRe
 	output, _ := payload["output"].(map[string]any)
 	// data 对象和列表项共享素材语义，批量任务项的状态始终按任务校验。
 	isDataMedia := func(fields map[string]any) bool {
-		return !format.taskList && (taskSucceeded || format.mediaList) && videoMediaFields(fields) != nil
+		return !format.taskList && (scope.taskSucceeded || format.mediaList) && videoMediaFields(fields) != nil
 	}
 	// 百炼的 output.task_id 标识任务，外层 id 和 data.id 可分别标识网关请求和素材。
 	layers := []videoReceiptLayer{
@@ -153,40 +173,50 @@ func videoReceiptLayers(payload map[string]any, requestID string, format videoRe
 	layers = appendVideoMediaLayers(layers, task, 2, false)
 	layers = appendVideoMediaLayers(layers, data, 2, false)
 	layers = appendVideoMediaLayers(layers, output, 2, false)
+	response, _ := payload["response"].(map[string]any)
 	if format.gemini {
-		response, _ := payload["response"].(map[string]any)
 		layers = append(layers, videoReceiptLayer{fields: response})
 		layers = appendVideoMediaLayers(layers, response, 3, false)
 	}
-	// 空数组不改变单任务语义。只有声明按任务筛选列表的协议能忽略其他任务项。
-	selectedOnly := format.taskList && items != nil
+
+	// 任务 ID 和账单必须按同一个协议选取。百炼的 task 可能只是附加元数据。
+	id, err := firstJSONString(payload, "task_id", "taskId", "id")
+	taskFields := []map[string]any{payload, data, output}
+	switch {
+	case format.outputTask:
+		id, err = firstJSONString(output, "task_id", "taskId")
+		id = firstNonEmpty(id, outerID)
+	case format.gemini:
+		id, err = firstJSONString(payload, "name")
+		taskFields = append(taskFields, response)
+	case format.taskList && items != nil:
+		// 批量任务只认插件按任务 ID 映射的那一项。
+		taskFields = nil
+	case len(task) > 0 && !format.mediaList:
+		taskID, _ := firstJSONString(task, "task_id", "taskId", "id")
+		id = firstNonEmpty(taskID, id)
+		metadata, _ := task["metadata"].(map[string]any)
+		taskFields = []map[string]any{task, metadata}
+	}
+
+	var mediaFields []map[string]any
+	if format.mediaList {
+		if nested, ok := data["data"].(map[string]any); ok && videoMediaFields(nested) != nil {
+			mediaFields = append(mediaFields, nested)
+		}
+	}
 	if len(items) > 0 {
-		// 按协议取任务身份。百炼的网关 id、附加标签和媒体记录不改变 output 的归属。
-		id, err := firstJSONString(payload, "task_id", "taskId", "id")
-		switch {
-		case format.outputTask:
-			id, err = firstJSONString(output, "task_id", "taskId")
-			id = firstNonEmpty(id, outerID)
-		case format.gemini:
-			id, err = firstJSONString(payload, "name")
-		case task != nil && !format.mediaList:
-			taskID, _ := firstJSONString(task, "task_id", "taskId", "id")
-			id = firstNonEmpty(taskID, id)
-		}
 		if err != nil {
-			return nil, false, errVideoReceiptID
+			return videoReceiptScope{}, errVideoReceiptID
 		}
-		selectedOnly = format.taskList || id == "" || id != requestID
+		identified := id != "" && id == requestID
+		if !identified {
+			// 无法确认整单归属时，不得使用网关合计。单项仍可通过自身的 task_id 匹配。
+			taskFields = nil
+		}
 		for _, item := range items {
 			media, ok := item.(map[string]any)
-			if !ok {
-				// 普通单任务响应可以附带字符串标签，只有媒体列表才需要识别列表项。
-				if format.mediaList || format.taskList {
-					selectedOnly = true
-				}
-				continue
-			}
-			if format.taskList && (requestID == "" || media["id"] != requestID) {
+			if !ok || (format.taskList && (requestID == "" || media["id"] != requestID)) {
 				continue
 			}
 			itemID, _ := firstJSONString(media, "task_id", "taskId")
@@ -195,9 +225,30 @@ func videoReceiptLayers(payload map[string]any, requestID string, format videoRe
 			idIsTask := format.taskList || (!asset && !format.outputTask && (media["status"] != nil || media["usage"] != nil))
 			layers = append(layers, videoReceiptLayer{fields: media, idIsTask: idIsTask, media: isMedia})
 			layers = appendVideoMediaLayers(layers, media, 2, false)
+			if format.taskList || videoMediaFields(media) == nil {
+				continue
+			}
+			if !identified && (requestID == "" || itemID != requestID) {
+				continue
+			}
+			mediaFields = append(mediaFields, media)
 		}
 	}
-	return layers, selectedOnly, nil
+	// 旧接口没有插件提供的选中结果，不能把多个文件的局部用量视作整单。
+	if format.plugin || len(mediaFields) <= 1 {
+		taskFields = append(taskFields, mediaFields...)
+	}
+	scope.layers = layers
+	scope.sources = scope.usageSources(taskFields, format.mediaList && !format.plugin && result == nil)
+	var mapped map[string]any
+	if result != nil {
+		mapped = result.Usage
+		scope.discardMapped = videoUsageIsOtherMedia(payload, result.UsageSource, scope.selected)
+	}
+	if err := scope.checkTaskIDs(requestID, mapped); err != nil {
+		return videoReceiptScope{}, err
+	}
+	return scope, nil
 }
 
 // 只遍历交付媒体的容器，不进入参考素材、输入参数或其他任务。素材 id 不代表任务 id。
@@ -241,26 +292,14 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 		}
 		requestID = firstNonEmpty(requestID, name)
 	}
-	taskSucceeded := videoTaskSucceeded(payload, format)
-	layers, selectedOnly, err := videoReceiptLayers(payload, requestID, format, taskSucceeded)
+	scope, err := resolveVideoReceiptScope(payload, requestID, format, result)
 	if err != nil {
 		return videoReceipt{}, err
 	}
-	selected := selectedVideoURL(result)
-	if !format.plugin && result == nil {
-		selected = legacyVideoURL(payload, format)
-	}
-	sources, discardMapped := videoUsageSources(payload, requestID, format, result, selectedOnly, selected)
+	receipt := videoReceipt{final: true, url: scope.selected, ark: format.ark, discardMapped: scope.discardMapped}
 	var mapped map[string]any
-	if result != nil {
+	if result != nil && !scope.discardMapped {
 		mapped = result.Usage
-	}
-	if err := checkVideoTaskIDs(requestID, layers, append(sources, mapped)); err != nil {
-		return videoReceipt{}, err
-	}
-	receipt := videoReceipt{final: true, url: selected, ark: format.ark, discardMapped: discardMapped}
-	if discardMapped {
-		mapped = nil
 	}
 	if format.gemini {
 		if done, _ := payload["done"].(bool); !done {
@@ -276,7 +315,7 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 			return videoReceipt{status: "failed"}, nil
 		}
 	}
-	for i, layer := range layers {
+	for i, layer := range scope.layers {
 		for _, key := range []string{"status", "state", "task_status"} {
 			value, exists := layer.fields[key]
 			if !exists {
@@ -295,7 +334,7 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 			status = strings.ToLower(strings.TrimSpace(status))
 			// 文件就绪和其他素材的状态不改变所选任务的状态。显式任务状态始终校验。
 			if layer.media && key != "task_status" {
-				if status == "ready" || (taskSucceeded && selected != "" && !hasVideoMediaURL(videoMediaFields(layer.fields), selected)) {
+				if status == "ready" || (scope.taskSucceeded && scope.selected != "" && !scope.selects(layer.fields)) {
 					continue
 				}
 			}
@@ -314,13 +353,16 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 	if !receipt.final {
 		return receipt, nil
 	}
-	if len(sources) == 0 {
+	if receipt.status == "" && scope.taskSucceeded {
+		receipt.status = string(protocol.StatusSucceeded)
+	}
+	if len(scope.sources) == 0 {
 		receipt.usage = mapped
 		return receipt, nil
 	}
 
 	var raw map[string]any
-	for _, usage := range sources {
+	for _, usage := range scope.sources {
 		raw = supplementVideoUsage(raw, usage, format.ark)
 	}
 	receipt.usage = raw
@@ -331,74 +373,47 @@ func readVideoReceipt(payload map[string]any, requestID string, format videoRece
 	return receipt, nil
 }
 
-// 先按协议确定任务范围，再统一按插件的交付地址筛选素材。无地址的任务用量
-// 仍可用于整单，带地址的明细只能用于同一个输出。
-func videoUsageSources(payload map[string]any, requestID string, format videoReceiptFormat, result *protocol.Result, selectedOnly bool, selected string) ([]map[string]any, bool) {
-	data, _ := payload["data"].(map[string]any)
-	output, _ := payload["output"].(map[string]any)
-	items, _ := payload["data"].([]any)
-	type container struct {
-		fields map[string]any
-		media  map[string]any
-	}
-	var containers []container
-	add := func(fields map[string]any) {
-		if fields == nil {
-			return
+// 无地址的任务用量可用于整单，带地址的明细只能用于同一个输出。
+// 保留所有选中来源以核对任务 ID，即使另一层已提供完整的明细。
+func (scope videoReceiptScope) usageSources(fields []map[string]any, allowUniqueLegacy bool) []map[string]any {
+	var sources []map[string]any
+	var candidates []map[string]any
+	for _, parent := range fields {
+		if parent == nil {
+			continue
 		}
-		containers = append(containers, container{fields, videoMediaFields(fields)})
-		if nested, ok := fields["result"].(map[string]any); ok && nested["usage"] != nil && hasVideoMediaURL(nested, "") {
-			containers = append(containers, container{nested, nested})
+		if videoMediaFields(parent) != nil {
+			candidates = append(candidates, parent)
+		} else if usage, ok := parent["usage"].(map[string]any); ok {
+			sources = append(sources, usage)
 		}
-	}
-	if !selectedOnly {
-		if task, _ := payload["task"].(map[string]any); task != nil && !format.mediaList {
-			metadata, _ := task["metadata"].(map[string]any)
-			add(task)
-			add(metadata)
-		} else {
-			add(payload)
-			add(data)
-			add(output)
-			if format.gemini {
-				response, _ := payload["response"].(map[string]any)
-				add(response)
+		if nested, ok := parent["result"].(map[string]any); ok && nested["usage"] != nil && hasVideoMediaURL(nested, "") {
+			candidates = append(candidates, nested)
+		}
+		// 文件清单只能补充已选中地址的用量，不能用一条预览猜测整单。
+		if scope.selected != "" {
+			if file, ok := parent["file"].(map[string]any); ok {
+				candidates = append(candidates, file)
+			}
+			files, _ := parent["files"].([]any)
+			for _, item := range files {
+				if file, ok := item.(map[string]any); ok {
+					candidates = append(candidates, file)
+				}
 			}
 		}
 	}
-	if !format.taskList && (format.mediaList || len(items) == 1) {
-		media, _ := data["data"].(map[string]any)
-		if len(items) == 1 {
-			media, _ = items[0].(map[string]any)
-		}
-		id, _ := firstJSONString(media, "task_id", "taskId")
-		if videoMediaFields(media) != nil && (!selectedOnly || (requestID != "" && id == requestID)) {
-			add(media)
-		}
-	}
-
-	var sources []map[string]any
-	var candidates []container
-	for _, source := range containers {
-		if source.media != nil {
-			candidates = append(candidates, source)
-		} else if usage, ok := source.fields["usage"].(map[string]any); ok {
-			sources = append(sources, usage)
-		}
-	}
 	for _, source := range candidates {
-		usage, ok := source.fields["usage"].(map[string]any)
+		usage, ok := source["usage"].(map[string]any)
 		if !ok {
 			continue
 		}
-		// 插件未选中地址时可能还要请求独立下载接口，唯一的预览也不能作成片。
-		// 插件已经选中唯一成片时，其他附加记录的数量不能抹掉该成片的实际用量。
-		uniqueLegacy := format.mediaList && !format.plugin && result == nil && selected == "" && len(candidates) == 1 && len(items) <= 1
-		if uniqueLegacy || (selected != "" && hasVideoMediaURL(source.media, selected)) {
+		uniqueLegacy := allowUniqueLegacy && scope.selected == "" && len(candidates) == 1
+		if uniqueLegacy || scope.selects(source) {
 			sources = append(sources, usage)
 		}
 	}
-	return sources, result != nil && videoUsageIsOtherMedia(payload, result.UsageSource, selected)
+	return sources
 }
 
 // 映射可能选中列表中任一条记录，独立于上述原始用量的候选范围。
@@ -444,7 +459,7 @@ func successfulHTTPStatus(value any) bool {
 	return false
 }
 
-func checkVideoTaskIDs(expected string, layers []videoReceiptLayer, usages []map[string]any) error {
+func (scope videoReceiptScope) checkTaskIDs(expected string, mapped map[string]any) error {
 	check := func(object map[string]any, idIsTask bool) error {
 		keys := []string{"task_id", "taskId"}
 		if idIsTask {
@@ -461,17 +476,25 @@ func checkVideoTaskIDs(expected string, layers []videoReceiptLayer, usages []map
 		}
 		return nil
 	}
-	for _, layer := range layers {
+	for _, layer := range scope.layers {
 		if err := check(layer.fields, layer.idIsTask); err != nil {
 			return err
 		}
+		// 缺少任务标识的列表项可能不能作为账单，但成片自身显式的错单用量仍须拒绝。
+		if scope.selects(layer.fields) {
+			if usage, ok := layer.fields["usage"].(map[string]any); ok {
+				if err := check(usage, false); err != nil {
+					return err
+				}
+			}
+		}
 	}
-	for _, usage := range usages {
+	for _, usage := range scope.sources {
 		if err := check(usage, false); err != nil {
 			return err
 		}
 	}
-	return nil
+	return check(mapped, false)
 }
 
 // 同一任务的完整视频分项优先于合计或文本用量。整组选择，不跨层拼凑输入和输出，

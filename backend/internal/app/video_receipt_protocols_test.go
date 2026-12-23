@@ -105,6 +105,9 @@ func checkPackagedVideoReceipt(t *testing.T, adapter protocol.Adapter) {
 	}
 	preview := `,"` + previewKey + `":{"url":"https://cdn.example.org/preview.mp4","usage":{"input_video_tokens":30,"output_video_tokens":50,"output_video_duration":6}}`
 	file := `,"file":{"url":"` + main + `",`
+	// 独立下载协议在轮询时没有可核对的成片地址，不能直接放过失败的文件。
+	noSelection := meta.ID == "video-order-v1"
+	previewFile := `{"url":"https://cdn.example.org/preview.mp4","status":"failed","usage":{"input_video_tokens":99,"output_video_tokens":99,"output_video_duration":9}}`
 	add := func(body, fields string) string { return strings.TrimSuffix(body, "}") + fields + "}" }
 	pending := strings.NewReplacer(`"succeeded"`, `"processing"`, `"done":true`, `"done":false`, `:"done"`, `:"processing"`).Replace(withUsage)
 	poll := protocol.PollContext{TaskID: "T1", Request: protocol.GenerationRequest{Capability: protocol.CapabilityVideo}}
@@ -121,6 +124,9 @@ func checkPackagedVideoReceipt(t *testing.T, adapter protocol.Adapter) {
 		{"other-file", add(withUsage, file+`"task_id":"T2"}`), true, false},
 		{"other-usage", strings.Replace(withUsage, usage, strings.Replace(usage, "T1", "T2", 1), 1), true, false},
 		{"file-failed", add(withUsage, file+`"status":"failed"}`), true, false},
+		{"failed-preview", add(withUsage, `,"file":`+previewFile), noSelection, true},
+		{"failed-preview-list", add(withUsage, `,"files":[`+previewFile+`]`), noSelection, true},
+		{"preview-task-failed", add(withUsage, `,"file":`+strings.Replace(previewFile, `"status"`, `"task_status"`, 1)), true, false},
 		{"file-pending", add(withUsage, file+`"state":"processing"}`), true, false},
 		{"file-unknown", add(withUsage, file+`"state":"UNKNOWN"}`), true, false},
 		{"explicit-task-not-ready", add(withUsage, file+`"task_status":"ready"}`), true, false},

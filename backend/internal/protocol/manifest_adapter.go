@@ -487,6 +487,8 @@ func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResu
 			}
 		}
 	}
+	// 必须在按结果地址推断成功之前保存协议的判断，包括批量查询选中的那一项。
+	result.VideoTaskSucceeded = status == StatusSucceeded && (c.Request.Capability == CapabilityVideo || len(result.Videos) != 0)
 	if status == StatusPending && (result.Text != "" || len(result.Images) > 0 || len(result.Videos) > 0 || len(result.Audios) > 0) {
 		status = StatusSucceeded
 	}
