@@ -160,6 +160,20 @@ func uploadedResourceKind(mimeType string) string {
 	return normalizeResourceKind("", mimeType)
 }
 
+// resourceImageProbeBytes 限制原图尺寸探测只读取文件头，避免为取宽高把大文件整体读入内存。
+const resourceImageProbeBytes = 1 << 20
+
+// probeImageDimensions 以原始图片字节为准解码宽高，并把已读头部与剩余内容重新拼接，
+// 保证落盘仍是完整原图。无法解码时返回 0（未知），不回退调用方声明的预览尺寸。
+func probeImageDimensions(body io.Reader) (int, int, io.Reader) {
+	if body == nil {
+		return 0, 0, nil
+	}
+	head, _ := io.ReadAll(io.LimitReader(body, resourceImageProbeBytes))
+	width, height := imageDimensions(head)
+	return width, height, io.MultiReader(bytes.NewReader(head), body)
+}
+
 func (s *Service) ImportResourceURL(userID string, rawURL string, kind string, width int, height int, durationMs int64, uploadIdentity ...string) (*model.Resource, error) {
 	uploadKey := normalizedResourceUploadKey(uploadIdentity)
 	existing, err := s.resourceForUploadKey(userID, uploadKey)
@@ -188,12 +202,6 @@ func (s *Service) storeFetchedResource(userID string, existing *model.Resource, 
 		return nil, err
 	}
 	kind := uploadedResourceKind(mimeType)
-	if kind == "image" && (width <= 0 || height <= 0) {
-		if decodedWidth, decodedHeight := imageDimensions(data); decodedWidth > 0 && decodedHeight > 0 {
-			width = decodedWidth
-			height = decodedHeight
-		}
-	}
 	size := int64(len(data))
 	if existing != nil {
 		return s.retryStoredResource(userID, existing, kind, mimeType, size, bytes.NewReader(data))
@@ -316,6 +324,10 @@ func (s *Service) storeResourceWithWriter(userID string, kind string, fileName s
 			return existing, false, nil
 		}
 		return nil, false, resourceUploadInProgress()
+	}
+	// 上传方携带的宽高可能只是画布预览尺寸，图片一律以实际字节解码结果为准。
+	if kind == "image" {
+		width, height, body = probeImageDimensions(body)
 	}
 	now := time.Now()
 	var setting ossSettingValue
@@ -456,6 +468,12 @@ func (s *Service) retryStoredResource(userID string, resource *model.Resource, k
 	resource.Status = model.ResourceStatusPending
 	resource.Error = ""
 	resource.UpdatedAt = time.Now()
+	// 重试同样按本次提交的原图字节校正尺寸，避免沿用首次上传的预览尺寸。
+	if kind == "image" {
+		width, height, replay := probeImageDimensions(body)
+		body = replay
+		resource.Width, resource.Height = width, height
+	}
 	day, err := s.reserveRetryUploadQuota(userID, size)
 	if err != nil {
 		resource.Status = model.ResourceStatusFailed
