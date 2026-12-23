@@ -34,10 +34,10 @@ type ChannelModelRequest struct {
 	CacheWriteTokenPriceMicrocredits int64                   `json:"cacheWriteTokenPriceMicrocredits"`
 	PriceConfigured                  bool                    `json:"priceConfigured"`
 	// PriceCurrency 为空指针表示保留已有计价货币（新建时为积分）；取值 credits / USD / CNY。
-	PriceCurrency    *string                        `json:"priceCurrency"`
-	Enabled          *bool                          `json:"enabled"`
-	CapabilityConfig *ModelCapabilityConfig         `json:"capabilityConfig"`
-	PriceTiers       []ChannelModelPriceTierRequest `json:"priceTiers"`
+	PriceCurrency    *string                `json:"priceCurrency"`
+	Enabled          *bool                  `json:"enabled"`
+	CapabilityConfig *ModelCapabilityConfig `json:"capabilityConfig"`
+	PriceTiers       channelModelPriceTiers `json:"priceTiers"`
 	// ReferenceVideoBilling 为空指针表示保留已有设置（新建时关闭）；仅视频模型可开启。
 	ReferenceVideoBilling *bool `json:"referenceVideoBilling"`
 }
@@ -69,6 +69,29 @@ type ChannelModelPriceTierRequest struct {
 	ReferenceVideoOutputTokenPriceMicrocredits int64 `json:"referenceVideoOutputTokenPriceMicrocredits"`
 	PriceConfigured                            bool  `json:"priceConfigured"`
 	Enabled                                    *bool `json:"enabled"`
+	// 仅 JSON 请求保留字段存在性，区分显式免费与缺失、null。
+	fields map[string]json.RawMessage
+}
+
+type channelModelPriceTiers []ChannelModelPriceTierRequest
+
+func (tiers *channelModelPriceTiers) UnmarshalJSON(data []byte) error {
+	var decoded []ChannelModelPriceTierRequest
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	var raw []map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	for i := range decoded {
+		if raw[i] == nil {
+			return BadAuthRequest("价格档必须为 JSON 对象")
+		}
+		decoded[i].fields = raw[i]
+	}
+	*tiers = decoded
+	return nil
 }
 
 // AdminChannelModelFetchResult 是管理员从上游拉目录后的汇总：models 为去重后的标识，added 为本次新建条数。
@@ -205,6 +228,14 @@ func (s *Service) SaveAdminChannelModel(actor *model.User, channelID string, id 
 		}
 		req.CapabilityConfig = validated
 	}
+	if req.ReferenceVideoBilling != nil {
+		item.ReferenceVideoBilling = *req.ReferenceVideoBilling
+	}
+	if capability != "video" {
+		item.ReferenceVideoBilling = false
+	} else if err := validateVideoPriceAmounts(req, item.ReferenceVideoBilling); err != nil {
+		return nil, err
+	}
 	tiers, err := s.normalizeChannelModelPriceTiers(req, capability, protocol, providerModelKey)
 	if err != nil {
 		return nil, err
@@ -270,12 +301,6 @@ func (s *Service) SaveAdminChannelModel(actor *model.User, channelID string, id 
 	item.ProtocolRelease = release.SHA256
 	if req.Enabled != nil {
 		item.Enabled = *req.Enabled
-	}
-	if req.ReferenceVideoBilling != nil {
-		item.ReferenceVideoBilling = *req.ReferenceVideoBilling
-	}
-	if capability != "video" {
-		item.ReferenceVideoBilling = false
 	}
 	if err := validateReferenceVideoTierPrices(item.ReferenceVideoBilling, tiers); err != nil {
 		return nil, err

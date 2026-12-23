@@ -201,7 +201,12 @@ func checkVideoReceiptCases(t *testing.T, template model.BillingOrder, initial s
 			if err := db.Model(&task).Updates(map[string]any{"status": model.TaskStatusSucceeded, "result_json": mustJSON(out)}).Error; err != nil {
 				t.Fatal(err)
 			}
-			if err := s.SettleBilling(order.ID, "T1"); err != nil {
+			if order.Status == model.BillingStatusRefunded {
+				err = s.repo.RestoreRefundedBillingOrder(order.ID, "T1")
+			} else {
+				err = s.SettleBilling(order.ID, "T1")
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 			assertVideoReceiptCharge(t, s, order.ID, tc.charge, tc.cost)
@@ -322,7 +327,7 @@ func TestVideoProtocolSelectedTaskUsage(t *testing.T) {
 				t.Fatalf("status=%s err=%v", result.Status, err)
 			}
 			s, order, root := videoUsagePollFixture(t)
-			poll := model.ApiCallLog{TaskID: root.TaskID, BillingOrderID: order.ID, RequestKind: "poll", ProviderRequestID: "T1", Capability: "video", Status: model.ApiCallStatusSucceeded, CreatedAt: time.Now()}
+			poll := model.ApiCallLog{UserID: order.UserID, TaskID: root.TaskID, BillingOrderID: order.ID, RequestKind: "poll", ProviderRequestID: "T1", Capability: "video", Status: model.ApiCallStatusSucceeded, CreatedAt: time.Now()}
 			s.enrichProviderCallLog(&poll, body, result.Result)
 			poll.ProviderStatus = firstNonEmpty(poll.ProviderStatus, string(result.Status))
 			if merged, err := s.mergeAsyncMediaAPICallLog(poll); !merged || err != nil {

@@ -283,7 +283,9 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 
 `changes` 可包含 `capability`（仅初始化未设置类型的模型）、`protocol`、`protocolRelease`（指定目标插件发行版 SHA-256，传空串切换到当前发行版，省略沿用原行为）、`displayName`、`description`、`enabled`、`pricingEnabled`、`capabilityTemplate`、`pricingTemplate`。省略字段保持原值，不接受以 `null` 隐式清空或设置为零。`capabilityTemplate` 只需 `{capabilityConfig}`，不能用模板内容隐式切换协议；`pricingTemplate` 为 `{priceCurrency,referenceVideoBilling,priceTiers}`，金额和开关按价格档合同明确提供。
 
-批量应用视频价格模板时，`referenceVideoBilling` 只控制用户侧的参考输入售价。启用 `costPricing.configured` 后，按秒档必须明确填写 `costPricing.referenceVideoUnitPriceMicrocredits`，视频 Token 档必须明确填写 `costPricing.referenceVideoOutputTokenPriceMicrocredits`。上游不收取参考输入费用时填 `0`，漏填会拒绝整个批次。
+单个视频模型保存与批量价格模板都要求按秒档、视频 Token 档明确填写输出价。开启 `referenceVideoBilling` 时，按秒档须填写 `referenceVideoUnitPriceMicrocredits`，视频 Token 档须填写 `referenceVideoOutputTokenPriceMicrocredits`。单个模型编辑时省略开关会沿用原设置，开启时必须通过 `priceTiers` 提交分项价格。
+
+启用 `costPricing.configured` 后，即使用户侧不收取参考输入费用，也要在 `costPricing` 中填写对应的输出成本和参考输入成本。免费请明确填 `0`。漏填必填金额或传 `null` 时，单个模型不保存，批量请求整批拒绝。
 
 `pricingEnabled` 对所选模型全部价格档的「可供用户使用」生效，不修改金额、成本或免费状态。整个批次先组合并校验最终配置，检查模型时间戳及能力 / 价格版本，再在一个事务内写入；任一项失效或类型冲突则整批零写入，返回 HTTP 400、`reason=invalid_argument`。接口拒绝未知字段及多余 JSON 对象，批量请求体上限为 2 MiB。客户端收到成功后刷新失败时，应刷新列表而非重发修改。
 

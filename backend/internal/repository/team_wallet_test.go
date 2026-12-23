@@ -169,17 +169,37 @@ func TestTeamWalletConcurrentAllocationCannotOverspend(t *testing.T) {
 
 func seedTeamBillingOrder(t *testing.T, repo *Repository, amount int64) *model.BillingOrder {
 	t.Helper()
+	order := fundedTeamBillingOrder(t, repo, amount)
+	if err := repo.ReserveBillingOrder(order); err != nil {
+		t.Fatal(err)
+	}
+	return order
+}
+
+func fundedTeamBillingOrder(t *testing.T, repo *Repository, amount int64) *model.BillingOrder {
+	t.Helper()
 	if _, err := repo.TransferTeamCredits("owner", "team", "", "fund", 1000, "fund"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repo.TransferTeamCredits("owner", "team", "member-1", "allocate", 800, "allocate"); err != nil {
 		t.Fatal(err)
 	}
-	order := &model.BillingOrder{ID: "team-bill", UserID: "member", TeamID: "team", MembershipID: "member-1", BillingAccountID: model.TeamMemberCreditAccountID("member-1"), IdempotencyKey: "team-bill", Capability: "text", Scene: "team_text", BillingMode: "token", AmountMicrocredits: amount, ChargeLimitSet: true, ChargeLimitMicrocredits: amount, OutputTokenPriceMicrocredits: 1_000_000, MultiplierBasisPoints: 10_000, Status: model.BillingStatusReserved}
-	if err := repo.ReserveBillingOrder(order); err != nil {
-		t.Fatal(err)
+	return &model.BillingOrder{ID: "team-bill", UserID: "member", TeamID: "team", MembershipID: "member-1", BillingAccountID: model.TeamMemberCreditAccountID("member-1"), IdempotencyKey: "team-bill", Capability: "text", Scene: "team_text", BillingMode: "token", AmountMicrocredits: amount, ChargeLimitSet: true, ChargeLimitMicrocredits: amount, OutputTokenPriceMicrocredits: 1_000_000, MultiplierBasisPoints: 10_000, Status: model.BillingStatusReserved}
+}
+
+func TestTeamWalletVideoReservationRemainsForbidden(t *testing.T) {
+	repo, _ := newTeamWalletTestRepo(t)
+	order := fundedTeamBillingOrder(t, repo, 100)
+	order.Capability, order.Scene = "video", "team_video"
+	order.ReferenceVideoBilled, order.ReferenceVideoCount = true, 1
+	for _, mode := range []string{"per_second", "token"} {
+		order.BillingMode = mode
+		if err := repo.ReserveBillingOrder(order); !errors.Is(err, ErrTeamWalletForbidden) {
+			t.Fatalf("team video reservation %s: %v", mode, err)
+		}
+		requireTeamBalance(t, repo, order.BillingAccountID, 800, 0)
+		requireTeamBalance(t, repo, model.PersonalCreditAccountID(order.UserID), 500, 0)
 	}
-	return order
 }
 
 func TestTeamWalletBillingNeverChargesPersonalOrBeyondCap(t *testing.T) {

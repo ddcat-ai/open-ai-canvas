@@ -349,8 +349,12 @@ func visibleAPICallLogQuery(query *gorm.DB) *gorm.DB {
 	return query.Where("api_call_logs.request_kind <> ?", "poll")
 }
 
-// 视频轮询与结算使用相同的渠道和上游任务边界。旧日志可能缺少标识，优先匹配明确的任务。
-func videoReceiptScope(query *gorm.DB, channelID, requestID string) *gorm.DB {
+// 仅允许同一用户或团队空间的视频回执。旧日志可能缺少渠道或上游 ID，优先匹配明确的任务。
+func videoReceiptScope(query *gorm.DB, owner, channelID, requestID string) *gorm.DB {
+	if strings.TrimSpace(owner) == "" {
+		return query.Where("1 = 0")
+	}
+	query = query.Where("user_id = ? AND capability = ?", owner, "video")
 	if channelID != "" {
 		query = query.Where("channel_id = ? OR COALESCE(channel_id, '') = ''", channelID)
 	}
@@ -390,6 +394,9 @@ func (r *Repository) UpdateAsyncMediaAPICallRoot(log model.ApiCallLog, update fu
 func (r *Repository) AsyncMediaAPICallRoot(log model.ApiCallLog) (*model.ApiCallLog, error) {
 	var root model.ApiCallLog
 	if log.Capability == "video" && log.RequestKind == "download" {
+		if strings.TrimSpace(log.UserID) == "" {
+			return nil, gorm.ErrRecordNotFound
+		}
 		// 结果清单只能补充同一订单、同一上游任务已确认的回查。禁止退回无 ID 的历史记录。
 		query := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("task_id = ? AND user_id = ? AND billing_order_id = ? AND provider_request_id = ?", log.TaskID, log.UserID, log.BillingOrderID, log.ProviderRequestID).
@@ -407,7 +414,7 @@ func (r *Repository) AsyncMediaAPICallRoot(log model.ApiCallLog) (*model.ApiCall
 		query = query.Where("user_id = ? AND channel_id = ? AND provider_request_id = ?", log.UserID, log.ChannelID, log.ProviderRequestID)
 	}
 	if log.Capability == "video" {
-		query = videoReceiptScope(query, log.ChannelID, log.ProviderRequestID).Clauses(clause.Locking{Strength: "UPDATE"})
+		query = videoReceiptScope(query, log.UserID, log.ChannelID, log.ProviderRequestID).Clauses(clause.Locking{Strength: "UPDATE"})
 		if log.ProviderRequestID != "" {
 			// 无 ID 的历史用量不能被重新标成另一次请求的用量。
 			query = query.Where("provider_request_id = ? OR usage_available = ?", log.ProviderRequestID, false)

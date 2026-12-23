@@ -10,7 +10,7 @@ import (
 	"yingce/backend/internal/model"
 )
 
-func batchRequiredAmounts(capability, billingMode string, includeReferenceInput bool) []string {
+func requiredTierAmounts(capability, billingMode string, includeReferenceInput bool) []string {
 	if billingMode == imagebilling.Mode {
 		return []string{"imagePricing"}
 	}
@@ -41,7 +41,7 @@ func batchTierAmountsComplete(item model.ChannelModel, tier model.ChannelModelPr
 		"cacheWriteTokenPriceMicrocredits":    tier.CacheWriteTokenPriceMicrocredits,
 		"referenceVideoUnitPriceMicrocredits": tier.ReferenceVideoUnitPriceMicrocredits, "referenceVideoOutputTokenPriceMicrocredits": tier.ReferenceVideoOutputTokenPriceMicrocredits,
 	}
-	for _, name := range batchRequiredAmounts(item.Capability, tier.BillingMode, item.ReferenceVideoBilling) {
+	for _, name := range requiredTierAmounts(item.Capability, tier.BillingMode, item.ReferenceVideoBilling) {
 		value := amounts[name]
 		// Match priceTierToForm: inactive, unconfigured zero amounts display as
 		// empty. A configured zero remains explicit when availability changes.
@@ -52,11 +52,50 @@ func batchTierAmountsComplete(item model.ChannelModel, tier model.ChannelModelPr
 	return true
 }
 
-func requireBatchAmounts(fields map[string]json.RawMessage, names []string) error {
+func requireTierAmounts(fields map[string]json.RawMessage, names []string) error {
 	for _, name := range names {
 		value, ok := fields[name]
 		if !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			return BadAuthRequest("金额字段 " + name + " 必须明确填写，空金额不等于免费")
+		}
+	}
+	return nil
+}
+
+func validateTierAmounts(tier ChannelModelPriceTierRequest, capability string, referenceInput bool) error {
+	if tier.fields == nil {
+		return nil // 由内部代码直接构造的数值已明确。
+	}
+	mode := strings.TrimSpace(tier.BillingMode)
+	if err := requireTierAmounts(tier.fields, requiredTierAmounts(capability, mode, referenceInput)); err != nil {
+		return err
+	}
+	if tier.CostPricing.Configured {
+		var cost map[string]json.RawMessage
+		if err := json.Unmarshal(tier.fields["costPricing"], &cost); err != nil {
+			return BadAuthRequest("请完整填写积分成本")
+		}
+		// 上游输入成本独立于参考视频售价开关。免费也必须明确填 0。
+		if err := requireTierAmounts(cost, requiredTierAmounts(capability, mode, true)); err != nil {
+			return fmt.Errorf("成本：%w", err)
+		}
+	}
+	return nil
+}
+
+func validateVideoPriceAmounts(req ChannelModelRequest, referenceInput bool) error {
+	if len(req.PriceTiers) == 0 && referenceInput {
+		switch strings.TrimSpace(req.BillingMode) {
+		case "token", "per_second":
+			return BadAuthRequest("请在价格档中明确填写参考视频输入价格")
+		}
+	}
+	for i, tier := range req.PriceTiers {
+		switch strings.TrimSpace(tier.BillingMode) {
+		case "token", "per_second":
+			if err := validateTierAmounts(tier, "video", referenceInput); err != nil {
+				return fmt.Errorf("价格档 %d：%w", i+1, err)
+			}
 		}
 	}
 	return nil
@@ -77,31 +116,17 @@ func validateBatchPricingTemplate(template *BatchModelPricingTemplate, item mode
 		if key != "" && key != upstream {
 			return BadAuthRequest("积分模板不能包含独立上游型号")
 		}
-		if template.tierFields == nil {
-			continue // Typed in-process requests have explicit numeric values.
-		}
-		fields := template.tierFields[i]
-		if err := requireBatchAmounts(fields, batchRequiredAmounts(item.Capability, tier.BillingMode, template.ReferenceVideoBilling)); err != nil {
+		if err := validateTierAmounts(tier, item.Capability, template.ReferenceVideoBilling); err != nil {
 			return fmt.Errorf("价格档 %d：%w", i+1, err)
 		}
-		if tier.CostPricing.Configured {
-			var cost map[string]json.RawMessage
-			if err := json.Unmarshal(fields["costPricing"], &cost); err != nil {
-				return BadAuthRequest("请完整填写积分成本")
-			}
-			// 上游输入成本独立于参考视频售价开关。免费也必须明确填 0。
-			if err := requireBatchAmounts(cost, batchRequiredAmounts(item.Capability, tier.BillingMode, true)); err != nil {
-				return fmt.Errorf("价格档 %d 成本：%w", i+1, err)
-			}
-		}
 		var rules []map[string]json.RawMessage
-		if raw, ok := fields["tokenPriceRules"]; ok {
+		if raw, ok := tier.fields["tokenPriceRules"]; ok {
 			if err := json.Unmarshal(raw, &rules); err != nil {
 				return err
 			}
 		}
 		for _, rule := range rules {
-			if err := requireBatchAmounts(rule, batchRequiredAmounts("text", "token", false)); err != nil {
+			if err := requireTierAmounts(rule, requiredTierAmounts("text", "token", false)); err != nil {
 				return err
 			}
 		}

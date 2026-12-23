@@ -196,7 +196,7 @@ func TestUnifiedVideoTokenQuoteAndSettlement(t *testing.T) {
 				o := *order
 				o.Status = status
 				svc, db := videoSettlementFixture(t, o)
-				log := model.ApiCallLog{ID: "log", BillingOrderID: o.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
+				log := model.ApiCallLog{UserID: o.UserID, ID: "log", BillingOrderID: o.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
 				svc.EnrichAPICallLog(&log, []byte(`{"status":"succeeded","usage":`+tc.usage+`}`))
 				if err := db.Create(&log).Error; err != nil {
 					t.Fatal(err)

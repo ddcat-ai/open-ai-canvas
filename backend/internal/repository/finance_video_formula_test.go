@@ -62,6 +62,7 @@ func TestVideoTokenSettlementChoosesProviderOrFormulaSnapshot(t *testing.T) {
 				}
 				if test.log != nil {
 					log := *test.log
+					log.UserID, log.Capability = order.UserID, order.Capability
 					log.ID, log.BillingOrderID, log.Status = "log", "order", model.ApiCallStatusSucceeded
 					if err := db.Create(&log).Error; err != nil {
 						t.Fatal(err)

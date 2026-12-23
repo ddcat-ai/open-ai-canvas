@@ -353,7 +353,7 @@ func videoUsagePollFixture(t *testing.T) (*Service, model.BillingOrder, model.Ap
 	t.Helper()
 	order := videoPollOrder()
 	s, db := videoSettlementFixture(t, order)
-	root := model.ApiCallLog{ID: "log", TaskID: "task", RequestKind: "create", BillingOrderID: order.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
+	root := model.ApiCallLog{UserID: order.UserID, ID: "log", TaskID: "task", RequestKind: "create", BillingOrderID: order.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
 	if err := db.Create(&root).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +377,7 @@ func TestVideoLatePollPreservesSuccessfulUsage(t *testing.T) {
 		t.Run(late, func(t *testing.T) {
 			s, order, root := videoUsagePollFixture(t)
 			for i, status := range []string{"succeeded", late, "succeeded"} {
-				poll := model.ApiCallLog{TaskID: root.TaskID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded, ProviderStatus: status, CreatedAt: time.Now()}
+				poll := model.ApiCallLog{UserID: order.UserID, TaskID: root.TaskID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded, ProviderStatus: status, CreatedAt: time.Now()}
 				if i == 0 {
 					poll.UsageAvailable, poll.VideoTokenKind, poll.InputTokens, poll.OutputTokens = true, model.VideoTokensDetail, 10, 30
 				}
@@ -409,7 +409,7 @@ func TestVideoReceiptBelongsToAttempt(t *testing.T) {
 			order := videoPollOrder()
 			order.TaskID, order.ChannelID, order.ProviderRequestID = "task", "channel", "provider"
 			s, db := videoSettlementFixture(t, order)
-			root := model.ApiCallLog{ID: "root", TaskID: order.TaskID, ChannelID: order.ChannelID, ProviderRequestID: order.ProviderRequestID, BillingOrderID: order.ID, Capability: "video", RequestKind: "create", Status: model.ApiCallStatusSucceeded, ProviderStatus: "succeeded", UsageAvailable: true, InputTokens: 10, OutputTokens: 30, VideoTokenKind: model.VideoTokensDetail}
+			root := model.ApiCallLog{UserID: order.UserID, ID: "root", TaskID: order.TaskID, ChannelID: order.ChannelID, ProviderRequestID: order.ProviderRequestID, BillingOrderID: order.ID, Capability: "video", RequestKind: "create", Status: model.ApiCallStatusSucceeded, ProviderStatus: "succeeded", UsageAvailable: true, InputTokens: 10, OutputTokens: 30, VideoTokenKind: model.VideoTokensDetail}
 			switch mismatch {
 			case "task":
 				root.TaskID = "another"
@@ -423,7 +423,7 @@ func TestVideoReceiptBelongsToAttempt(t *testing.T) {
 			if err := db.Create(&root).Error; err != nil {
 				t.Fatal(err)
 			}
-			poll := model.ApiCallLog{TaskID: order.TaskID, ChannelID: order.ChannelID, ProviderRequestID: order.ProviderRequestID, BillingOrderID: order.ID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded, ProviderStatus: "succeeded"}
+			poll := model.ApiCallLog{UserID: order.UserID, TaskID: order.TaskID, ChannelID: order.ChannelID, ProviderRequestID: order.ProviderRequestID, BillingOrderID: order.ID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded, ProviderStatus: "succeeded"}
 			if merged, err := s.mergeAsyncMediaAPICallLog(poll); merged || err != nil {
 				t.Fatalf("merged=%v err=%v", merged, err)
 			}
@@ -551,7 +551,7 @@ func TestVideoUsagePollingExistingRoot(t *testing.T) {
 			if err := s.repo.Save(&root); err != nil {
 				t.Fatal(err)
 			}
-			poll := model.ApiCallLog{TaskID: root.TaskID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded, ProviderStatus: "succeeded"}
+			poll := model.ApiCallLog{UserID: order.UserID, TaskID: root.TaskID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded, ProviderStatus: "succeeded"}
 			if merged, err := s.mergeAsyncMediaAPICallLog(poll); !merged || err != nil {
 				t.Fatalf("merged=%v err=%v", merged, err)
 			}
@@ -588,7 +588,7 @@ func TestVideoUsagePollingSettlement(t *testing.T) {
 				`{"output":{"task_status":"RUNNING"},"usage":{"input_video_tokens":99,"output_video_tokens":99}}`,
 				tc.final,
 			} {
-				poll := model.ApiCallLog{TaskID: root.TaskID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded}
+				poll := model.ApiCallLog{UserID: order.UserID, TaskID: root.TaskID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded}
 				s.EnrichAPICallLog(&poll, []byte(body))
 				if merged, err := s.mergeAsyncMediaAPICallLog(poll); !merged || err != nil {
 					t.Fatalf("merged=%v err=%v", merged, err)
@@ -651,7 +651,7 @@ func TestVideoUsageSettlementFromResponse(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, order, log := videoUsagePollFixture(t)
-			poll := model.ApiCallLog{TaskID: log.TaskID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded}
+			poll := model.ApiCallLog{UserID: order.UserID, TaskID: log.TaskID, RequestKind: "poll", Capability: "video", Status: model.ApiCallStatusSucceeded}
 			if strings.HasPrefix(tc.name, "ark ") {
 				poll.Path = "/api/v3/contents/generations/tasks/provider"
 			}
@@ -792,7 +792,7 @@ func TestVideoTokenZeroDetailWithoutReference(t *testing.T) {
 			order.CostBillingMode, order.CostVideoFormulaTokens = "token", 108_000
 			order.CostPricing = model.CreditCostPricing{Configured: true, OutputTokenPriceMicrocredits: 6_000_000}
 			s, db := videoSettlementFixture(t, order)
-			log := model.ApiCallLog{ID: "log", BillingOrderID: order.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
+			log := model.ApiCallLog{UserID: order.UserID, ID: "log", BillingOrderID: order.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
 			s.EnrichAPICallLog(&log, []byte(`{"status":"succeeded","usage":{"input_video_tokens":0,"output_video_tokens":0}}`))
 			if err := db.Create(&log).Error; err != nil {
 				t.Fatal(err)
@@ -859,7 +859,7 @@ func TestUnifiedVideoTokenRouteSwitchKeepsSalesAndUsesDeliveredCost(t *testing.T
 	if err := db.Model(&task).Updates(map[string]any{"status": model.TaskStatusSucceeded, "result_json": `{"usage":{"output_video_duration":4}}`}).Error; err != nil {
 		t.Fatal(err)
 	}
-	log := model.ApiCallLog{ID: "log", ChannelID: "channel", BillingOrderID: order.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
+	log := model.ApiCallLog{UserID: order.UserID, ID: "log", ChannelID: "channel", BillingOrderID: order.ID, Capability: "video", Status: model.ApiCallStatusSucceeded}
 	s.EnrichAPICallLog(&log, []byte(`{"status":"succeeded","usage":{"total_tokens":100,"input_video_tokens":25}}`))
 	if err := db.Create(&log).Error; err != nil {
 		t.Fatal(err)

@@ -142,6 +142,57 @@ func TestVideoReceiptMediaBilling(t *testing.T) {
 	}
 }
 
+func TestVideoReceiptSelectedMediaSettlement(t *testing.T) {
+	const pkg, id = "newapi-video-generations-v1", "newapi-channel-2"
+	const start = `{"task_id":"T1","status":"succeeded",`
+	const selected = `{"video_url":"VIDEO","usage":{"task_id":"T1","input_video_tokens":10,"output_video_tokens":30,"output_video_duration":3.6}}`
+	const other = `"output":{"url":"VIDEO/alternate.mp4","usage":{"task_id":"T1","input_video_tokens":30,"output_video_tokens":50,"output_video_duration":6}}`
+	const preview = `"output":{"url":"VIDEO?preview=1","usage":{"task_id":"T1","input_video_tokens":5,"output_video_tokens":20,"output_video_duration":2}}`
+	for _, tc := range []struct {
+		order                                      model.BillingOrder
+		charge, cost, fallbackCharge, fallbackCost int64
+	}{
+		{videoPollOrder(), 700, 310, 1500, 650},
+		{videoSecondsReceiptOrder(), 900, 540, 990, 600},
+	} {
+		for _, status := range []model.BillingStatus{model.BillingStatusRunning, model.BillingStatusRefunded} {
+			order := tc.order
+			order.Status = status
+			t.Run(order.BillingMode+"/"+string(status), func(t *testing.T) {
+				checkVideoReceiptCases(t, order, "", []videoReceiptCase{
+					{"nested", pkg, id, start + `"data":{"data":` + selected + `},` + other + `}`, "", tc.charge, tc.cost},
+					{"preview", pkg, id, start + preview + `,"data":{"data":` + selected + `}}`, "", tc.charge, tc.cost},
+					{"array", pkg, id, start + `"data":[` + selected + `],` + other + `}`, "", tc.charge, tc.cost},
+					{"only-alternate-usage", pkg, id, start + `"data":{"data":{"video_url":"VIDEO"}},` + other + `}`, "", tc.fallbackCharge, tc.fallbackCost},
+				})
+			})
+		}
+	}
+}
+
+func TestVideoReceiptWithoutMediaSelection(t *testing.T) {
+	const media = `"data":{"data":{"video_url":"film","usage":{"total_tokens":40}}}`
+	for _, tc := range []struct {
+		name, other string
+		want        int64
+	}{
+		{"unique", "", 40},
+		{"ambiguous", `,"output":{"url":"preview","usage":{"total_tokens":20}}`, 0},
+		{"task-total", `,"output":{"url":"preview","usage":{"total_tokens":20}},"usage":{"total_tokens":80}`, 80},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload, ok := decodeProviderResponsePayload([]byte(`{"task_id":"T1","status":"succeeded",` + media + tc.other + `}`))
+			if !ok {
+				t.Fatal("invalid test payload")
+			}
+			receipt, err := readVideoReceipt(payload, "T1", videoReceiptFormat{mediaList: true}, nil)
+			if _, output, _ := videoTokenUsage(receipt.usage, false); err != nil || output != tc.want {
+				t.Fatalf("usage=%v want=%d err=%v", receipt.usage, tc.want, err)
+			}
+		})
+	}
+}
+
 func TestVideoReceiptUsageScope(t *testing.T) {
 	const detail = `"usage":{"input_video_tokens":10,"output_video_tokens":30,"output_video_duration":3.6}`
 	for _, tc := range []struct {
@@ -165,6 +216,8 @@ func TestVideoReceiptUsageScope(t *testing.T) {
 		{"item-no-usage", `{"data":[{"task_id":"T1","url":"one"}],` + detail + `}`, videoReceiptFormat{mediaList: true}, nil, false},
 		{"item-multiple", `{"data":[{"task_id":"T1","url":"one",` + detail + `},{"task_id":"T1","url":"two"}]}`, videoReceiptFormat{mediaList: true}, nil, false},
 		{"item-wrong-task", `{"data":[{"task_id":"T2","url":"one",` + detail + `}]}`, videoReceiptFormat{mediaList: true}, nil, true},
+		{"other-root", `{"task_id":"T1","video_url":"two",` + detail + `,"data":[{"url":"one"}]}`, videoReceiptFormat{mediaList: true}, nil, false},
+		{"other-data", `{"task_id":"T1","data":{"url":"two",` + detail + `},"output":{"url":"one"}}`, videoReceiptFormat{mediaList: true}, nil, false},
 		{"unrelated", `{"task_id":"T1","referenceVideos":[{` + detail + `}]}`, videoReceiptFormat{mediaList: true}, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -284,6 +337,60 @@ func TestVideoUsageSupplementBoundaries(t *testing.T) {
 			if input != tc.input || output != tc.output || kind != tc.kind || generatedVideoOutputSeconds(got) != 3.6 {
 				t.Fatalf("usage=%v, input=%d output=%d kind=%s", got, input, output, kind)
 			}
+		})
+	}
+}
+
+func TestVideoReceiptOwnerAndCapability(t *testing.T) {
+	for _, scenario := range []string{"other-user", "merge-other-user", "other-capability", "missing-user", "missing-capability", "team"} {
+		t.Run(scenario, func(t *testing.T) {
+			order := videoPollOrder()
+			order.TaskID, order.ProviderRequestID, order.ChannelID = "task", "T1", "channel"
+			owner := order.UserID
+			if scenario == "team" {
+				order.TeamID = "team"
+				owner = model.TeamContentKey(order.TeamID)
+			}
+			s, db := videoSettlementFixture(t, order)
+			root := model.ApiCallLog{ID: "root", UserID: owner, TaskID: order.TaskID, ChannelID: order.ChannelID, BillingOrderID: order.ID,
+				ProviderRequestID: "T1", RequestKind: "create", Capability: "video", Status: model.ApiCallStatusSucceeded, ProviderStatus: "succeeded",
+				UsageAvailable: true, VideoTokenKind: model.VideoTokensDetail, InputTokens: 10, OutputTokens: 30, CreatedAt: time.Now().Add(-time.Minute)}
+			if err := db.Create(&root).Error; err != nil {
+				t.Fatal(err)
+			}
+			later := root
+			later.ID, later.CreatedAt, later.RequestKind = "later", time.Now(), "poll"
+			later.InputTokens, later.OutputTokens = 50, 60
+			switch scenario {
+			case "other-user", "merge-other-user":
+				later.UserID = "other"
+			case "other-capability":
+				later.Capability = "image"
+			case "missing-user":
+				later.UserID = ""
+			case "missing-capability":
+				later.Capability = ""
+			case "team":
+				later.UserID = order.UserID
+			}
+			if scenario == "merge-other-user" {
+				if merged, err := s.mergeAsyncMediaAPICallLog(later); err != nil || merged {
+					t.Fatalf("foreign receipt merged=%v err=%v", merged, err)
+				}
+			} else if err := db.Create(&later).Error; err != nil {
+				t.Fatal(err)
+			}
+			usage, err := s.repo.BillingUsage(order.ID)
+			if err != nil || usage.InputTokens != 10 || usage.OutputTokens != 30 {
+				t.Errorf("wrong usage=%+v err=%v", usage, err)
+			}
+			if scenario == "team" {
+				return // 团队归属按任务空间校验，此处不创建团队资金池。
+			}
+			if err := s.SettleBilling(order.ID, "T1"); err != nil {
+				t.Fatal(err)
+			}
+			assertVideoReceiptCharge(t, s, order.ID, 700, 310)
 		})
 	}
 }

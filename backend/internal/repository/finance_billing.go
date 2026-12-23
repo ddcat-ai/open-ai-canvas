@@ -236,6 +236,13 @@ type BillingUsage struct {
 }
 
 func (r *Repository) BillingUsage(orderID string) (*BillingUsage, error) {
+	order, err := r.BillingOrder(orderID)
+	if err != nil {
+		return nil, err
+	}
+	if order.Capability == "video" {
+		return videoBillingUsage(r.db, *order, order.ProviderRequestID)
+	}
 	return billingUsage(r.db, orderID)
 }
 
@@ -348,12 +355,15 @@ func (s tokenSettlement) apply(updates map[string]any, rule int) {
 	}
 }
 
-func billedVideoTask(db *gorm.DB, order model.BillingOrder) *gorm.DB {
-	owner := order.UserID
+func billedVideoOwner(order model.BillingOrder) string {
 	if order.TeamID != "" {
-		owner = model.TeamContentKey(order.TeamID)
+		return model.TeamContentKey(order.TeamID)
 	}
-	return db.Where("id = ? AND user_id = ? AND billing_order_id = ?", order.TaskID, owner, order.ID)
+	return order.UserID
+}
+
+func billedVideoTask(db *gorm.DB, order model.BillingOrder) *gorm.DB {
+	return db.Where("id = ? AND user_id = ? AND billing_order_id = ?", order.TaskID, billedVideoOwner(order), order.ID)
 }
 
 // 旧渠道订单记录了参考数量，旧统一价订单则要从原任务区分参考输入、普通生成和视频处理。
@@ -381,6 +391,28 @@ func legacyVideoHasReferences(db *gorm.DB, order model.BillingOrder) (bool, erro
 	return json.Unmarshal([]byte(task.InputJSON), &input) == nil && !input.Metadata.VideoProcessing && len(input.ReferenceVideos) > 0, nil
 }
 
+func videoBillingUsage(db *gorm.DB, order model.BillingOrder, providerRequestID string) (*BillingUsage, error) {
+	if providerRequestID == "" {
+		providerRequestID = order.ProviderRequestID
+	}
+	// 取消确认、素材上传和下载都可能共用订单 ID。取消后的终态查询仍是有效回执。
+	query := videoReceiptScope(db, billedVideoOwner(order), order.ChannelID, providerRequestID).
+		Where("COALESCE(request_kind, '') NOT IN ?", model.VideoNonGenerationKinds())
+	if order.TaskID != "" {
+		query = query.Where("task_id = ? OR COALESCE(task_id, '') = ''", order.TaskID)
+	}
+	if order.RecoveredVideoRequestID != "" || (order.ProviderRequestID != "" && order.ProviderRequestID != providerRequestID) {
+		// 人工更正了上游任务 ID，不允许复用原任务或缺少标识的历史用量。
+		query = query.Where("provider_request_id = ?", providerRequestID)
+	} else if providerRequestID != "" {
+		// 补填 ID 时，即使对应的回执没有用量，也不能回退到无 ID 的旧回执。
+		exact := query.Session(&gorm.Session{}).Model(&model.ApiCallLog{}).Select("1").
+			Where("billing_order_id = ? AND provider_request_id = ?", order.ID, providerRequestID)
+		query = query.Where("provider_request_id = ? OR NOT EXISTS (?)", providerRequestID, exact)
+	}
+	return latestBillingUsage(query, order.ID, true)
+}
+
 func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder, providerRequestID string) (tokenSettlement, error) {
 	// 只读一次回执，分别保存用户和供应商用量。按次、按秒销售也可能需要 Token 成本。
 	sale := order.BillingMode == "token" && !zeroPricedTokenOrder(order)
@@ -397,25 +429,7 @@ func tokenSettlementUsage(db *gorm.DB, order model.BillingOrder, providerRequest
 	var raw *BillingUsage
 	var err error
 	if (sale && !outputFormulaOnly) || cost {
-		if providerRequestID == "" {
-			providerRequestID = order.ProviderRequestID
-		}
-		// 取消确认、素材上传和下载都可能共用订单 ID。取消后的终态查询仍是有效回执。
-		query := videoReceiptScope(db, order.ChannelID, providerRequestID).
-			Where("COALESCE(request_kind, '') NOT IN ?", model.VideoNonGenerationKinds())
-		if order.TaskID != "" {
-			query = query.Where("task_id = ? OR COALESCE(task_id, '') = ''", order.TaskID)
-		}
-		if order.RecoveredVideoRequestID != "" || (order.ProviderRequestID != "" && order.ProviderRequestID != providerRequestID) {
-			// 人工更正了上游任务 ID，不允许复用原任务或缺少标识的历史用量。
-			query = query.Where("provider_request_id = ?", providerRequestID)
-		} else if providerRequestID != "" {
-			// 补填 ID 时，即使对应的回执没有用量，也不能回退到无 ID 的旧回执。
-			exact := query.Session(&gorm.Session{}).Model(&model.ApiCallLog{}).Select("1").
-				Where("billing_order_id = ? AND provider_request_id = ?", order.ID, providerRequestID)
-			query = query.Where("provider_request_id = ? OR NOT EXISTS (?)", providerRequestID, exact)
-		}
-		raw, err = latestBillingUsage(query, order.ID, true)
+		raw, err = videoBillingUsage(db, order, providerRequestID)
 		if err != nil && !errors.Is(err, ErrBillingUsageUnavailable) {
 			return tokenSettlement{}, err
 		}

@@ -41,7 +41,7 @@ func TestSplitVideoTokenBilling(t *testing.T) {
 					t.Fatal(err)
 				}
 				if tc.output > 0 {
-					log := model.ApiCallLog{ID: "log", BillingOrderID: order.ID, Status: model.ApiCallStatusSucceeded, UsageAvailable: true, InputTokens: tc.input, OutputTokens: tc.output}
+					log := model.ApiCallLog{ID: "log", UserID: order.UserID, Capability: order.Capability, BillingOrderID: order.ID, Status: model.ApiCallStatusSucceeded, UsageAvailable: true, InputTokens: tc.input, OutputTokens: tc.output}
 					log.VideoTokenKind = tc.kind
 					if err := db.Create(&log).Error; err != nil {
 						t.Fatal(err)

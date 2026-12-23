@@ -40,8 +40,6 @@ type BatchModelPricingTemplate struct {
 	PriceCurrency         string                         `json:"priceCurrency"`
 	ReferenceVideoBilling bool                           `json:"referenceVideoBilling"`
 	PriceTiers            []ChannelModelPriceTierRequest `json:"priceTiers"`
-	// Presence is retained only for decoded JSON: a missing amount is not free.
-	tierFields []map[string]json.RawMessage
 }
 
 func decodeBatchObject(data []byte, target any, required ...string) (map[string]json.RawMessage, error) {
@@ -161,14 +159,13 @@ func (r *BatchModelPricingTemplate) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(fields["priceTiers"], &tiers); err != nil {
 		return err
 	}
-	r.tierFields = make([]map[string]json.RawMessage, len(tiers))
 	for i, data := range tiers {
 		var tier ChannelModelPriceTierRequest
 		fields, err := decodeBatchObject(data, &tier, "billingMode", "priceConfigured", "enabled")
 		if err != nil {
 			return fmt.Errorf("价格档 %d：%w", i+1, err)
 		}
-		r.tierFields[i] = fields
+		r.PriceTiers[i].fields = fields
 	}
 	return nil
 }

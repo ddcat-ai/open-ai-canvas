@@ -234,6 +234,106 @@ func TestBatchModelRollsBackCompatibilityAndAuditFailure(t *testing.T) {
 	}
 }
 
+func TestSingleModelVideoInputPricesMustBeExplicit(t *testing.T) {
+	svc, db, channel, item, profile := newVideoTokenQuoteFixture(t)
+	admin := &model.User{ID: "admin", Username: "admin", Email: "admin@example.invalid", Status: model.UserStatusActive, Role: model.UserRoleAdmin}
+	if err := db.AutoMigrate(&model.AdminAuditEvent{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ mode, output, input string }{
+		{"per_second", "unitPriceMicrocredits", "referenceVideoUnitPriceMicrocredits"},
+		{"token", "outputTokenPriceMicrocredits", "referenceVideoOutputTokenPriceMicrocredits"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			save := func(sale, cost string, enabled *bool) error {
+				t.Helper()
+				before, err := svc.repo.ChannelModelByID(channel.ID, item.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				field := func(v string) string {
+					if v == "" {
+						return ""
+					}
+					return fmt.Sprintf(`,%q:%s`, tc.input, v)
+				}
+				raw := fmt.Sprintf(`{"priceTiers":[{"billingMode":%q,"enabled":true,"priceConfigured":true,%q:9000000%s,"costPricing":{"configured":true,%q:6000000%s}}]}`, tc.mode, tc.output, field(sale), tc.output, field(cost))
+				var req ChannelModelRequest
+				if err := json.Unmarshal([]byte(raw), &req); err != nil {
+					t.Fatal(err)
+				}
+				req.ModelKey, req.ProviderModelKey, req.DisplayName = before.ModelKey, before.ProviderModelKey, "video"
+				req.Capability, req.Protocol, req.CapabilityConfig = "video", string(before.Protocol), profile
+				req.ExpectedUpdatedAt, req.ExpectedPriceVersion = before.UpdatedAt, before.PriceVersion
+				req.ReferenceVideoBilling = enabled
+				_, err = svc.SaveAdminChannelModel(admin, channel.ID, item.ID, req)
+				return err
+			}
+			if err := save("2000000", "3000000", batchBool(true)); err != nil {
+				t.Fatal(err)
+			}
+			before, err := svc.repo.ChannelModelByID(channel.ID, item.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, missing := range []string{"", "null"} {
+				for _, invalid := range []struct {
+					sale, cost string
+					enabled    *bool
+				}{
+					{missing, "3000000", batchBool(true)},
+					{missing, "3000000", nil},
+					{"2000000", missing, batchBool(true)},
+					{"", missing, batchBool(false)},
+				} {
+					if err := save(invalid.sale, invalid.cost, invalid.enabled); err == nil || !strings.Contains(err.Error(), tc.input) {
+						t.Errorf("accepted missing input sale=%q cost=%q err=%v", invalid.sale, invalid.cost, err)
+					}
+				}
+			}
+			after, err := svc.repo.ChannelModelByID(channel.ID, item.ID)
+			if err != nil || after.PriceVersion != before.PriceVersion || !reflect.DeepEqual(after.PriceTiers, before.PriceTiers) {
+				t.Fatalf("invalid save changed price tiers: %v", err)
+			}
+			if err := save("0", "0", nil); err != nil {
+				t.Fatalf("explicit zero rejected: %v", err)
+			}
+			if err := save("", "0", batchBool(false)); err != nil {
+				t.Fatalf("disabled reference sale rejected: %v", err)
+			}
+		})
+	}
+}
+
+func TestSingleModelVideoAmountBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		reference bool
+		reject    bool
+	}{
+		{"no-tier", `{"billingMode":"token","outputTokenPriceMicrocredits":1}`, true, true},
+		{"legacy-disabled", `{"billingMode":"per_second","unitPriceMicrocredits":1}`, false, false},
+		{"fixed-request", `{"priceTiers":[{"billingMode":"fixed_request","unitPriceMicrocredits":1}]}`, true, false},
+		{"sale-output", `{"priceTiers":[{"billingMode":"token","referenceVideoOutputTokenPriceMicrocredits":0}]}`, true, true},
+		{"cost-output", `{"priceTiers":[{"billingMode":"per_second","unitPriceMicrocredits":9,"costPricing":{"configured":true,"unitPriceMicrocredits":null,"referenceVideoUnitPriceMicrocredits":0}}]}`, false, true},
+		{"second-tier", `{"priceTiers":[{"billingMode":"fixed_request","unitPriceMicrocredits":1},{"billingMode":" per_second ","unitPriceMicrocredits":9}]}`, true, true},
+		{"explicit-free", `{"priceTiers":[{"billingMode":"token","outputTokenPriceMicrocredits":0,"referenceVideoOutputTokenPriceMicrocredits":0,"costPricing":{"configured":false}}]}`, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var req ChannelModelRequest
+			if err := json.Unmarshal([]byte(tc.raw), &req); err != nil {
+				t.Fatal(err)
+			}
+			if err := validateVideoPriceAmounts(req, tc.reference); (err != nil) != tc.reject {
+				t.Fatalf("reject=%v err=%v", tc.reject, err)
+			}
+		})
+	}
+}
+
 func TestBatchModelVideoCostRequiresExplicitInputWhenSaleDisabled(t *testing.T) {
 	svc, db, channel, item, _ := newVideoTokenQuoteFixture(t)
 	admin := &model.User{ID: "batch-admin", Username: "batch-admin", Email: "batch@example.invalid", Status: model.UserStatusActive, Role: model.UserRoleAdmin}

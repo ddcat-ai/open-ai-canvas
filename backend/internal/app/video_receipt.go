@@ -267,47 +267,76 @@ func videoUsageSources(payload map[string]any, requestID string, format videoRec
 		}
 	}
 	data, _ := payload["data"].(map[string]any)
-	if !selectedOnly {
-		if task, _ := payload["task"].(map[string]any); task != nil {
-			add(task)
-			metadata, _ := task["metadata"].(map[string]any)
-			add(metadata)
-			return sources
+	output, _ := payload["output"].(map[string]any)
+	if format.mediaList && !format.taskList {
+		for _, fields := range videoMediaUsageContainers(payload, data, output, requestID, result, selectedOnly) {
+			add(fields)
 		}
-		add(payload)
-		add(data)
-		output, _ := payload["output"].(map[string]any)
-		add(output)
-		if format.gemini {
-			response, _ := payload["response"].(map[string]any)
-			add(response)
-		}
-	}
-	if !format.mediaList || format.taskList || hasVideoMediaURL(data, "") {
 		return sources
 	}
+	if selectedOnly {
+		return nil
+	}
+	if task, _ := payload["task"].(map[string]any); task != nil {
+		add(task)
+		metadata, _ := task["metadata"].(map[string]any)
+		add(metadata)
+		return sources
+	}
+	add(payload)
+	add(data)
+	add(output)
+	if format.gemini {
+		response, _ := payload["response"].(map[string]any)
+		add(response)
+	}
+	return sources
+}
+
+// NewAPI 的根对象、data、output 都可能直接描述一个候选视频。先按交付地址
+// 排除其他素材，再比较用量精度，避免预览视频的明细覆盖实际交付视频。
+func videoMediaUsageContainers(payload, data, output map[string]any, requestID string, result *protocol.Result, selectedOnly bool) []map[string]any {
 	media, _ := data["data"].(map[string]any)
-	if items, ok := payload["data"].([]any); ok && len(items) == 1 {
+	items, _ := payload["data"].([]any)
+	if len(items) == 1 {
 		media, _ = items[0].(map[string]any)
 	}
-	// 无外层任务标识时只接受唯一且明确属于本次请求的素材，外层合计仍不可用。
+	var taskFields, candidates []map[string]any
 	if selectedOnly {
 		id, _ := firstJSONString(media, "task_id", "taskId")
 		if requestID == "" || id != requestID {
 			return nil
 		}
-	}
-	var selected string
-	if result != nil {
-		if len(result.Videos) != 1 || result.Videos[0].URL == "" {
-			return sources
+	} else {
+		for _, fields := range []map[string]any{payload, data, output} {
+			if hasVideoMediaURL(fields, "") {
+				candidates = append(candidates, fields)
+			} else if fields != nil {
+				taskFields = append(taskFields, fields)
+			}
 		}
-		selected = result.Videos[0].URL
 	}
-	if hasVideoMediaURL(media, selected) {
-		add(media)
+	if hasVideoMediaURL(media, "") {
+		candidates = append(candidates, media)
 	}
-	return sources
+	if len(items) > 1 {
+		return taskFields
+	}
+	if result == nil {
+		// 没有插件选择结果时，多个候选地址不能凭字段顺序猜测。
+		if len(candidates) == 1 {
+			return append(taskFields, candidates[0])
+		}
+		return taskFields
+	}
+	if len(result.Videos) == 1 && result.Videos[0].URL != "" {
+		for _, fields := range candidates {
+			if hasVideoMediaURL(fields, result.Videos[0].URL) {
+				taskFields = append(taskFields, fields)
+			}
+		}
+	}
+	return taskFields
 }
 
 func successfulHTTPStatus(value any) bool {

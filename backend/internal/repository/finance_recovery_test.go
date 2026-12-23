@@ -82,7 +82,7 @@ func TestRestoreRefundedBillingOrderUsesObservedTokenAmount(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.Create(&model.ApiCallLog{
-		ID: "poll-log-1", BillingOrderID: "order-1", RequestKind: "poll", Billable: false,
+		ID: "poll-log-1", UserID: "user-1", Capability: "video", BillingOrderID: "order-1", RequestKind: "poll", Billable: false,
 		Status: model.ApiCallStatusSucceeded, UsageAvailable: true, OutputTokens: 108900,
 	}).Error; err != nil {
 		t.Fatal(err)
