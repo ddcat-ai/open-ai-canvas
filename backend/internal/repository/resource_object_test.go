@@ -49,6 +49,11 @@ func objectTestRepository(t *testing.T) *Repository {
 	if err := db.AutoMigrate(&model.Resource{}, &model.ResourceObject{}, &model.ResourceObjectPin{}, &model.StorageLocation{}); err != nil {
 		t.Fatal(err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	return New(db)
 }
 
