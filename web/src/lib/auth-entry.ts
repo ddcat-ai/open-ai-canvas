@@ -11,6 +11,18 @@ const AUTH_VIEW_PATHS: Record<AuthView, string> = {
 };
 
 const REFERRAL_CODE_STORAGE_KEY = "yingce:referral-code";
+export const REFERRAL_CODE_LENGTH = 8;
+export const REFERRAL_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const REFERRAL_CODE_PATTERN = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/;
+
+/** 与后端 normalizeReferralCode 的预处理一致：去首尾空白并转大写。 */
+export function formatReferralCodeInput(value: string | null | undefined) {
+    return (value || "").trim().toUpperCase();
+}
+
+export function isValidReferralCode(value: string | null | undefined) {
+    return REFERRAL_CODE_PATTERN.test(formatReferralCodeInput(value));
+}
 
 export function authViewFromPath(pathname: string): AuthView | null {
     const entry = (Object.entries(AUTH_VIEW_PATHS) as Array<[AuthView, string]>).find(([, path]) => path === pathname);
@@ -51,7 +63,7 @@ export function authDialogLanding(next: string) {
 
 /** 推广码只存会话级缓存：用户从推广链接进入后切换登录与注册仍能归属，关闭浏览器后失效。 */
 export function rememberReferralCode(value: string | null | undefined) {
-    const code = (value || "").trim();
+    const code = formatReferralCodeInput(value);
     if (code) window.sessionStorage.setItem(REFERRAL_CODE_STORAGE_KEY, code);
 }
 

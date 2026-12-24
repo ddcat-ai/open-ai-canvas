@@ -328,3 +328,21 @@ test("注册请求本身失败仍允许修正后重试，未创建账号可正�
     expect(cancellations).toBe(1);
     expect(currentLocation()).toBe(`/login?next=${encodeURIComponent("/from-form")}`);
 });
+
+test("微信补全注册支持推广码预填、编辑、清空且 rerender 不恢复旧值", async () => {
+    window.sessionStorage.setItem("yingce:referral-code", "wx23ab45");
+    await showRegistration();
+    const referralInput = document.querySelector<HTMLInputElement>('input[aria-label="推广码（选填）"]');
+    expect(referralInput).toBeTruthy();
+    expect(referralInput!.value).toBe("wx23ab45");
+
+    // 清空后 rerender 不恢复，提交不带 referralCode
+    await input("推广码（选填）", "");
+    expect(referralInput!.value).toBe("");
+    await showRegistration();
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="推广码（选填）"]')!.value).toBe("");
+    await submit();
+    expect(registrationBodies).toHaveLength(1);
+    expect((registrationBodies[0] as Record<string, unknown>).referralCode).toBeUndefined();
+    expect(window.sessionStorage.getItem("yingce:referral-code")).toBeNull();
+});
