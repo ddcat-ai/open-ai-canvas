@@ -32,14 +32,29 @@ type ModelCatalogResponse struct {
 // PublicModelAvailability is the historical signal shown next to a model
 // without changing the binary current availability decision above it.
 // Rate24h is nil for no-data or insufficient-sample windows.
+// RecentResults keeps the legacy bool-only view for callers that read a single
+// channel model. RecentRuns additionally carries a snapshot-local sequence so
+// clients can merge the latest recorded runs of several channel models.
 type PublicModelAvailability struct {
 	Rate24h       *float64                         `json:"rate24h"`
 	SampleCount   int                              `json:"sampleCount24h"`
 	Trend7d       []PublicModelAvailabilityDay     `json:"trend7d"`
 	RecentResults []bool                           `json:"recentResults"`
+	RecentRuns    []PublicModelAvailabilityRun     `json:"recentRuns"`
 	DataState     PublicModelAvailabilityDataState `json:"dataState"`
 	ComputedAt    time.Time                        `json:"computedAt"`
 	DataThrough   *time.Time                       `json:"dataThrough,omitempty"`
+}
+
+// PublicModelAvailabilityRun is one recorded create outcome. Seq is a
+// snapshot-local ordinal over all runs returned by the same catalog response;
+// it increases with call time and breaks equal timestamps by the internal log
+// ID on the server. Clients sort merged runs by Seq to keep the whole-group
+// latest order without receiving user identity or raw log IDs. RecentRuns (and
+// the legacy RecentResults) are ordered oldest to newest.
+type PublicModelAvailabilityRun struct {
+	Success bool  `json:"success"`
+	Seq     int64 `json:"seq"`
 }
 
 type PublicModelAvailabilityDataState string

@@ -116,8 +116,7 @@ type Service struct {
 	providerCatalog          *providercatalog.Source
 	userGroups               userGroupState
 	modelAvailabilityMu      sync.RWMutex
-	modelAvailabilityCache   map[publicModelAvailabilityKey]*PublicModelAvailability
-	modelAvailabilityAt      time.Time
+	modelAvailabilityCache   *publicModelAvailabilitySnapshot
 	adminModelHealthMu       sync.Mutex
 	adminModelHealthCache    *AdminChannelModelHealthReport
 	// dramaTaskHook 只在测试中替换短剧调度的任务提交，生产路径始终走 CreateTask 准入。

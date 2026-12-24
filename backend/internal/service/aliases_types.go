@@ -306,6 +306,7 @@ type (
 	PublicModelAvailability                = app.PublicModelAvailability
 	PublicModelAvailabilityDataState       = app.PublicModelAvailabilityDataState
 	PublicModelAvailabilityDay             = app.PublicModelAvailabilityDay
+	PublicModelAvailabilityRun             = app.PublicModelAvailabilityRun
 	PublicModelChannel                     = app.PublicModelChannel
 	PublicOSSSetting                       = app.PublicOSSSetting
 	PublicRegistrationSetting              = app.PublicRegistrationSetting

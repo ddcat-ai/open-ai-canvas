@@ -116,7 +116,7 @@ func (r *Repository) PublicModelAvailabilityLogs(filter PublicModelAvailabilityF
 	if len(filter.ChannelIDs) == 0 || !filter.To.After(filter.From) {
 		return logs, nil
 	}
-	query := whereTimeRange(r.db.Select("channel_id", "model", "status", "created_at"), "api_call_logs.created_at", filter.From, filter.To).
+	query := whereTimeRange(r.db.Select("id", "channel_id", "model", "status", "created_at"), "api_call_logs.created_at", filter.From, filter.To).
 		Where("api_call_logs.channel_id IN ?", filter.ChannelIDs).
 		Where("api_call_logs.user_id <> ''").
 		Where("api_call_logs.model <> ''").
