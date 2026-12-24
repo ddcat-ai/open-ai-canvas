@@ -89,22 +89,22 @@ func (s *Service) persistGeneratedMediaValueMode(userID string, value interface{
 						item["durationMs"] = duration
 					}
 				}
-				quotaDay := ""
+				reservationID := ""
 				if enforceQuota {
-					quotaDay, err = s.reserveGeneratedResourceQuota(userID, int64(len(data)))
+					reservationID, err = s.reserveGeneratedResourceQuota(userID, int64(len(data)))
 					if err != nil {
 						return nil, err
 					}
 				}
-				resource, _, err := s.storeResource(userID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, int64(len(data)), width, height, duration, bytes.NewReader(data), nil, false)
+				resource, _, err := s.storeResource(userID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, int64(len(data)), width, height, duration, bytes.NewReader(data), nil, false, reservationID)
 				if err != nil {
 					if enforceQuota {
-						s.releaseUserUploadQuota(userID, quotaDay, int64(len(data)))
+						s.releaseUserUploadQuota(userID, reservationID, int64(len(data)))
 					}
 					return nil, fmt.Errorf("生成内容写入资源存储失败：%w", err)
 				}
 				if enforceQuota {
-					s.commitUserUploadQuota(userID, int64(len(data)))
+					s.commitUserUploadQuota(userID, int64(len(data)), reservationID)
 				}
 				resourceURL := resourceFileURL(resource.ID)
 				for _, key := range []string{"dataUrl", "content", "url", "coverUrl"} {

@@ -376,25 +376,58 @@ func (s *Service) ecommerceLiveImageConfig(req ecommerceagent.Request, cfg ecomm
 }
 
 func (s *Service) ecommerceAgentGeneratedURL(userID string, data []byte, rawURL, ratio string) (string, error) {
-	var err error
-	if len(data) == 0 && rawURL != "" {
-		_, data, _, err = s.ecommerceReference(userID, rawURL)
-		if err != nil {
-			return "", err
-		}
+	policy, err := s.RuntimePolicy()
+	if err != nil {
+		return "", err
 	}
+	limit := megabytes(policy.Resource.GeneratedFileMB)
 	if len(data) == 0 {
-		return "", errors.New("图像模型没有返回图片")
+		if strings.TrimSpace(rawURL) == "" {
+			return "", errors.New("图像模型没有返回图片")
+		}
+		// 模型只返回图片 URL 时按生成产物处理：走受 SSRF 防护、长度受限的远程
+		// 下载取字节，随后只保存一次生成资源。不能复用 ecommerceReference /
+		// ImportResourceURL，否则会把原图当成用户上传并占用跨线资格，再落盘
+		// 一份生成图造成重复对象。
+		payload, downloadErr := downloadRemoteResource(rawURL, limit+1)
+		if downloadErr != nil {
+			return "", downloadErr
+		}
+		data = payload.data
+	}
+	if int64(len(data)) > limit {
+		return "", ecommerceErr("UPSTREAM_ERROR", fmt.Sprintf("生成图片超过 %dMB", policy.Resource.GeneratedFileMB))
+	}
+	mimeType, err := detectUploadedMimeType(bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+	switch mimeType {
+	case "image/png", "image/jpeg", "image/webp":
+	default:
+		return "", ecommerceErr("UPSTREAM_ERROR", "图像模型返回的图片格式不受支持")
 	}
 	data, err = ecommerceagent.PadImageToRatio(data, ratio)
 	if err != nil {
 		return "", err
 	}
-	resource, err := s.UploadResourceFile(userID, "ecommerce-agent.png", int64(len(data)), "image", 0, 0, 0, bytes.NewReader(data))
+	resource, err := s.UploadGeneratedResourceFile(userID, "ecommerce-agent.png", int64(len(data)), "image", 0, 0, 0, bytes.NewReader(data))
 	if err != nil {
 		return "", err
 	}
 	return "/api/resources/" + resource.ID + "/file", nil
+}
+
+// 电商 Agent 每页都会回存为图片资源，所以沿用画布图片任务的容量准入口径；
+// 仅在 live 生成时调用，mock / 开发模式不占用文件容量。
+const ecommerceAgentStoredFileTaskType = "canvas_image"
+
+func (s *Service) requireEcommerceAgentStoredFileCapacity(userID string) error {
+	policy, err := s.RuntimePolicy()
+	if err != nil {
+		return err
+	}
+	return s.requireStoredFileCapacityForTask(userID, ecommerceAgentStoredFileTaskType, policy)
 }
 
 func (s *Service) GenerateEcommerceAgent(ctx context.Context, userID string, req ecommerceagent.Request, emit func(ecommerceagent.Event) error) (view *EcommerceAgentTaskView, err error) {
@@ -419,6 +452,13 @@ func (s *Service) GenerateEcommerceAgent(ctx context.Context, userID string, req
 		return nil, err
 	}
 	cfg := ecommerceConfig()
+	if cfg.Mode == "live" {
+		// 容量已满时必须在预扣积分和调用上游前拒绝，避免扣费后无法回存
+		// 生成结果。幂等命中已在函数入口处理，不会因为容量变化阻断重放。
+		if err = s.requireEcommerceAgentStoredFileCapacity(userID); err != nil {
+			return nil, err
+		}
+	}
 	cfg, err = s.ecommerceConfiguredText(userID, cfg)
 	if err != nil {
 		return nil, err

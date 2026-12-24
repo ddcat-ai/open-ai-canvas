@@ -58,7 +58,7 @@ func (s *Service) updateCloudAgentMediaApproval(repo *repository.Repository, run
 	if err != nil {
 		return err
 	}
-	task, preparation, err := s.prepareCloudAgentEditedMedia(run, state, &req, plan)
+	task, preparation, err := s.prepareCloudAgentEditedMedia(repo, run, state, &req, plan)
 	if err != nil {
 		return err
 	}
@@ -132,14 +132,14 @@ func applyCloudAgentMediaApprovalSettings(args *cloudAgentMediaArgs, settings Cl
 	return nil
 }
 
-func (s *Service) prepareCloudAgentEditedMedia(run *model.CloudAgentExecution, state *cloudAgentRuntime, req *CreateTaskRequest, plan *cloudAgentMediaPlan) (*model.Task, *creationTaskPreparation, error) {
+func (s *Service) prepareCloudAgentEditedMedia(repo *repository.Repository, run *model.CloudAgentExecution, state *cloudAgentRuntime, req *CreateTaskRequest, plan *cloudAgentMediaPlan) (*model.Task, *creationTaskPreparation, error) {
 	// Dry admission uses the same model, ownership and option checks as task
 	// submission, without reserving credits or creating a generation task.
-	// DecideCloudAgentApproval already holds storageMu for this mutation.
 	preparation := &creationTaskPreparation{}
 	req.creationPrepare = preparation
-	req.callerHoldsStorageMu = true
-	task, err := s.CreateTask(run.UserID, *req)
+	dryRun := *req
+	dryRun.approvalTx = repo
+	task, err := s.CreateTask(run.UserID, dryRun)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -212,7 +212,7 @@ func (s *Service) updateCloudAgentMediaBatchApproval(repo *repository.Repository
 		if err != nil {
 			return err
 		}
-		task, preparation, err := s.prepareCloudAgentEditedMedia(run, state, &req, plan)
+		task, preparation, err := s.prepareCloudAgentEditedMedia(repo, run, state, &req, plan)
 		if err != nil {
 			return err
 		}

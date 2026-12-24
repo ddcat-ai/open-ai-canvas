@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"yingce/backend/internal/model"
 )
 
@@ -17,57 +18,227 @@ func lockUploadStorage(tx *gorm.DB, userID string) error {
 	case "postgres":
 		return tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?)::bigint)", "upload-storage:"+userID).Error
 	case "sqlite":
-		return tx.Exec("UPDATE upload_reservations SET size = size WHERE 1 = 0").Error
+		// SQLite has no advisory lock. Upsert a dedicated account row so every
+		// reservation transaction starts with a real write and serializes read
+		// plus reserved-capacity decisions across instances sharing the file.
+		lock := model.UploadStorageLock{UserID: userID, LockedAt: time.Now()}
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "user_id"}},
+			DoUpdates: clause.Assignments(map[string]any{"locked_at": time.Now()}),
+		}).Create(&lock).Error
 	default:
 		return gorm.ErrInvalidData
 	}
 }
 
-func (r *Repository) ReserveUploadSession(reservation *model.UploadReservation, dailyLimit, storedLimit int64, sessionLimit int) error {
+// releaseExpiredUploadReservations frees both the daily quota and the capacity
+// held by reservations that can no longer commit. Callers already hold the
+// account lock and run inside the transaction that will create or consume a
+// reservation.
+func releaseExpiredUploadReservations(tx *gorm.DB, userID string, now time.Time) error {
+	var expired []model.UploadReservation
+	if err := tx.Where("user_id = ? AND expires_at <= ?", userID, now).Find(&expired).Error; err != nil {
+		return err
+	}
+	repo := New(tx)
+	for _, old := range expired {
+		if old.Size > 0 && old.Day != "" {
+			if err := repo.ReleaseDailyUpload(old.UserID, old.Day, old.Size); err != nil {
+				return err
+			}
+		}
+		if err := tx.Delete(&model.UploadReservation{}, "id = ? AND user_id = ?", old.ID, old.UserID).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func activeUploadPendingBytes(tx *gorm.DB, userID string, now time.Time) (int64, error) {
+	var pending int64
+	err := tx.Model(&model.UploadReservation{}).Select("COALESCE(SUM(size),0)").
+		Where("user_id = ? AND expires_at > ?", userID, now).Scan(&pending).Error
+	return pending, err
+}
+
+func activeCrossLimitReservations(tx *gorm.DB, userID string, now time.Time) (int64, error) {
+	var active int64
+	err := tx.Model(&model.UploadReservation{}).
+		Where("user_id = ? AND expires_at > ? AND allow_cross_limit = ?", userID, now, true).
+		Count(&active).Error
+	return active, err
+}
+
+type uploadReservationPolicy struct {
+	dailyLimit      int64
+	storedLimit     int64
+	sessionLimit    int
+	allowCrossLimit bool
+	replay          bool
+}
+
+func (r *Repository) reserveUploadReservation(reservation *model.UploadReservation, policy uploadReservationPolicy) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := lockUploadStorage(tx, reservation.UserID); err != nil {
 			return err
 		}
-		repo := New(tx)
 		now := time.Now()
 		if !reservation.ExpiresAt.After(now) {
 			return ErrUploadReservationExpired
 		}
-		reservation.Day = now.UTC().Format("2006-01-02")
-		var expired []model.UploadReservation
-		if err := tx.Where("user_id = ? AND expires_at <= ?", reservation.UserID, now).Find(&expired).Error; err != nil {
+		if err := releaseExpiredUploadReservations(tx, reservation.UserID, now); err != nil {
 			return err
 		}
-		for _, old := range expired {
-			if err := repo.ReleaseDailyUpload(old.UserID, old.Day, old.Size); err != nil {
+		repo := New(tx)
+		if policy.sessionLimit > 0 {
+			var active int64
+			if err := tx.Model(&model.UploadReservation{}).Where("user_id = ? AND expires_at > ?", reservation.UserID, now).Count(&active).Error; err != nil {
 				return err
 			}
-			if err := tx.Delete(&old).Error; err != nil {
-				return err
+			if active >= int64(policy.sessionLimit) {
+				return ErrUploadSessionLimit
 			}
 		}
-		var active int64
-		if err := tx.Model(&model.UploadReservation{}).Where("user_id = ?", reservation.UserID).Count(&active).Error; err != nil {
-			return err
+		if policy.replay {
+			reservation.Size = 0
+			reservation.Day = ""
+			reservation.Kind = model.UploadReservationKindReplay
+			reservation.AllowCrossLimit = false
+			return tx.Create(reservation).Error
 		}
-		if active >= int64(sessionLimit) {
-			return ErrUploadSessionLimit
+		if reservation.Size <= 0 {
+			return ErrUploadStorageLimit
 		}
 		stored, err := repo.UserStoredFileBytes(reservation.UserID)
 		if err != nil {
 			return err
 		}
-		var pending int64
-		if err := tx.Model(&model.UploadReservation{}).Select("COALESCE(SUM(size),0)").Where("user_id = ?", reservation.UserID).Scan(&pending).Error; err != nil {
+		pending, err := activeUploadPendingBytes(tx, reservation.UserID, now)
+		if err != nil {
 			return err
 		}
-		if reservation.Size <= 0 || stored >= storedLimit || pending >= storedLimit-stored || reservation.Size >= storedLimit-stored-pending {
-			return ErrUploadStorageLimit
+		if policy.allowCrossLimit {
+			if stored > policy.storedLimit {
+				return ErrUploadStorageLimit
+			}
+			if stored+pending > policy.storedLimit {
+				return ErrUploadStorageLimit
+			}
+			activeCrossing, err := activeCrossLimitReservations(tx, reservation.UserID, now)
+			if err != nil {
+				return err
+			}
+			if activeCrossing > 0 {
+				return ErrUploadStorageLimit
+			}
+			reservation.AllowCrossLimit = stored+pending+reservation.Size > policy.storedLimit
+		} else {
+			reservation.AllowCrossLimit = false
+			if stored+pending+reservation.Size >= policy.storedLimit {
+				return ErrUploadStorageLimit
+			}
 		}
-		if err := repo.ReserveDailyUpload(reservation.UserID, reservation.Day, reservation.Size, dailyLimit); err != nil {
+		reservation.Day = now.UTC().Format("2006-01-02")
+		if err := repo.ReserveDailyUpload(reservation.UserID, reservation.Day, reservation.Size, policy.dailyLimit); err != nil {
 			return err
 		}
 		return tx.Create(reservation).Error
+	})
+}
+
+// ReserveUploadSession reserves a chunked upload. Chunk and ordinary uploads
+// share the same per-account crossing entitlement, decided atomically here.
+func (r *Repository) ReserveUploadSession(reservation *model.UploadReservation, dailyLimit, storedLimit int64, sessionLimit int) error {
+	if reservation.Kind == "" {
+		reservation.Kind = model.UploadReservationKindChunk
+	}
+	return r.reserveUploadReservation(reservation, uploadReservationPolicy{
+		dailyLimit: dailyLimit, storedLimit: storedLimit, sessionLimit: sessionLimit, allowCrossLimit: true,
+	})
+}
+
+// ReserveUploadReservation reserves an ordinary upload, URL import or retry.
+func (r *Repository) ReserveUploadReservation(reservation *model.UploadReservation, dailyLimit, storedLimit int64) error {
+	reservation.Kind = model.UploadReservationKindUpload
+	return r.reserveUploadReservation(reservation, uploadReservationPolicy{
+		dailyLimit: dailyLimit, storedLimit: storedLimit, allowCrossLimit: true,
+	})
+}
+
+// ReserveGeneratedUploadReservation keeps generated output strict: it may not
+// fill or exceed the account capacity, even if a user upload crossed it.
+func (r *Repository) ReserveGeneratedUploadReservation(reservation *model.UploadReservation, dailyLimit, storedLimit int64) error {
+	reservation.Kind = model.UploadReservationKindGenerated
+	return r.reserveUploadReservation(reservation, uploadReservationPolicy{
+		dailyLimit: dailyLimit, storedLimit: storedLimit,
+	})
+}
+
+// ReserveUploadReplaySession records an idempotent retry of an already-ready
+// upload. It holds no bytes and must not consume the crossing entitlement, but
+// it still counts toward the account's concurrent upload session limit.
+func (r *Repository) ReserveUploadReplaySession(reservation *model.UploadReservation, sessionLimit int) error {
+	if sessionLimit <= 0 {
+		return ErrUploadSessionLimit
+	}
+	return r.reserveUploadReservation(reservation, uploadReservationPolicy{replay: true, sessionLimit: sessionLimit})
+}
+
+// UploadStorageSnapshotLocked returns stored and active reservation bytes
+// without opening a new transaction or taking the lock again. The caller must
+// already hold the account upload storage lock in this transaction, as
+// WithCanvasTransferStorageLock does for bulk internal canvas transfers.
+func (r *Repository) UploadStorageSnapshotLocked(userID string) (int64, int64, error) {
+	now := time.Now()
+	if err := releaseExpiredUploadReservations(r.db, userID, now); err != nil {
+		return 0, 0, err
+	}
+	stored, err := New(r.db).UserStoredFileBytes(userID)
+	if err != nil {
+		return 0, 0, err
+	}
+	pending, err := activeUploadPendingBytes(r.db, userID, now)
+	return stored, pending, err
+}
+
+// UploadStorageSnapshot returns stored bytes and active reservation bytes for
+// generation admission. Expired reservations are released before reading so a
+// crashed or abandoned upload cannot block generation indefinitely.
+func (r *Repository) UploadStorageSnapshot(userID string) (int64, int64, error) {
+	var stored, pending int64
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockUploadStorage(tx, userID); err != nil {
+			return err
+		}
+		var err error
+		stored, pending, err = New(tx).UploadStorageSnapshotLocked(userID)
+		return err
+	})
+	return stored, pending, err
+}
+
+// ConsumeUploadReservation drops a reservation once its resource is persisted.
+// The daily quota stays charged; this only makes the call idempotent with the
+// transactional save that already deleted the row.
+func (r *Repository) ConsumeUploadReservation(userID, id string, size int64) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockUploadStorage(tx, userID); err != nil {
+			return err
+		}
+		if id != "" {
+			return tx.Delete(&model.UploadReservation{}, "id = ? AND user_id = ?", id, userID).Error
+		}
+		if size <= 0 {
+			return nil
+		}
+		var reservation model.UploadReservation
+		if err := tx.Where("user_id = ? AND size = ? AND expires_at > ?", userID, size, time.Now()).Order("expires_at asc").First(&reservation).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		return tx.Delete(&model.UploadReservation{}, "id = ? AND user_id = ?", reservation.ID, userID).Error
 	})
 }
 
@@ -83,8 +254,10 @@ func (r *Repository) ReleaseUploadSession(userID, id string) error {
 			}
 			return err
 		}
-		if err := New(tx).ReleaseDailyUpload(userID, reservation.Day, reservation.Size); err != nil {
-			return err
+		if reservation.Size > 0 && reservation.Day != "" {
+			if err := New(tx).ReleaseDailyUpload(userID, reservation.Day, reservation.Size); err != nil {
+				return err
+			}
 		}
 		return tx.Delete(&reservation).Error
 	})
@@ -92,19 +265,30 @@ func (r *Repository) ReleaseUploadSession(userID, id string) error {
 
 // SaveResourceWithinStorageLimit publishes ready bytes and consumes the session
 // reservation under the same database lock used by admission on every instance.
+// A valid upload/chunk reservation is honored even when other admitted uploads
+// have already consumed the nominal remaining space; only one reservation per
+// account is allowed to cross the limit. Generated and unreserved writes stay
+// strict and are rejected at or above capacity.
 func (r *Repository) SaveResourceWithinStorageLimit(resource *model.Resource, limit, dailyLimit int64, reservationID string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := lockUploadStorage(tx, resource.UserID); err != nil {
 			return err
 		}
 		now := time.Now()
-		if reservationID != "" {
-			var reservation model.UploadReservation
+		if err := releaseExpiredUploadReservations(tx, resource.UserID, now); err != nil {
+			return err
+		}
+		var reservation model.UploadReservation
+		hasReservation := reservationID != ""
+		if hasReservation {
 			if err := tx.Where("id = ? AND user_id = ? AND size = ? AND expires_at > ?", reservationID, resource.UserID, resource.Size, now).First(&reservation).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					return ErrUploadReservationExpired
 				}
 				return err
+			}
+			if reservation.Kind == model.UploadReservationKindReplay {
+				return ErrUploadReservationExpired
 			}
 			day := now.UTC().Format("2006-01-02")
 			if reservation.Day != day {
@@ -126,15 +310,28 @@ func (r *Repository) SaveResourceWithinStorageLimit(resource *model.Resource, li
 		if err != nil {
 			return err
 		}
+		if hasReservation {
+			if reservation.Kind == model.UploadReservationKindGenerated {
+				var pending int64
+				if err := tx.Model(&model.UploadReservation{}).Select("COALESCE(SUM(size),0)").
+					Where("user_id = ? AND id <> ? AND expires_at > ? AND kind <> ?", resource.UserID, reservationID, now, model.UploadReservationKindReplay).
+					Scan(&pending).Error; err != nil {
+					return err
+				}
+				if stored >= limit || pending >= limit-stored {
+					return ErrUploadStorageLimit
+				}
+			}
+			return tx.Delete(&model.UploadReservation{}, "id = ? AND user_id = ?", reservationID, resource.UserID).Error
+		}
 		var pending int64
-		if err := tx.Model(&model.UploadReservation{}).Select("COALESCE(SUM(size),0)").Where("user_id = ? AND id <> ? AND expires_at > ?", resource.UserID, reservationID, now).Scan(&pending).Error; err != nil {
+		if err := tx.Model(&model.UploadReservation{}).Select("COALESCE(SUM(size),0)").
+			Where("user_id = ? AND expires_at > ? AND kind <> ?", resource.UserID, now, model.UploadReservationKindReplay).
+			Scan(&pending).Error; err != nil {
 			return err
 		}
 		if stored >= limit || pending >= limit-stored {
 			return ErrUploadStorageLimit
-		}
-		if reservationID != "" {
-			return tx.Delete(&model.UploadReservation{}, "id = ? AND user_id = ?", reservationID, resource.UserID).Error
 		}
 		return nil
 	})

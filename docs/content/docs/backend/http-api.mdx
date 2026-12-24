@@ -497,7 +497,9 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 `POST /resources/uploads` 在接收分片前预留整个文件的日额度和账号容量。文件大小必须严格小于 `resourceUploadMB`；同一账号最多 32 个未到期会话，跨后端实例共同计数。未满足配额的请求不会创建分片目录。分片和完成请求按会话串行执行；会话过期或已完成返回 404，重新创建会话后可整传重试。
 
-完成上传时以数据库事务提交容量并消费预留，使用既有资源幂等标识。失败释放预留；跨 UTC 日期完成需要通过当天日额度检查。请求与响应字段不变。
+普通上传、URL 导入和分片上传共享账号唯一的跨线资格：未超额时，当前一个逻辑文件可以完成一次越过容量线的上传；该预留提交后账号进入超额，后续新增上传在预留阶段直接拒绝，直到清理或扩容回落。恰好填满容量不算越线。普通上传、分片和并发请求在数据库账号锁内原子决定谁取得资格；重试或续传同一幂等文件使用同一逻辑资源，不重复消耗资格。生成的输出文件不属于用户主动上传，始终按严格容量规则拒绝。
+
+完成上传时以数据库事务提交容量并消费预留，使用既有资源幂等标识。失败、取消或过期释放预留并删除数据库行；跨 UTC 日期完成需要通过当天日额度检查。请求与响应字段不变。
 
 ## 存储容量与只读
 
@@ -518,7 +520,9 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 超额后的行为：
 
-- 宽限期内：上传、分片上传、生成资源落库和媒体生成任务准入返回 `storage_capacity_exceeded`，其它写入照常。
+- 未超额时，当前一个主动上传（普通上传、URL 导入或分片）可以完成一次越线；恰好填满不算越线。该次提交完成后账号进入超额，后续新增上传在预留阶段返回 `storage_capacity_exceeded`，重试/续传同一幂等文件直接重放已有资源、不重新占用资格。
+- 生成输出文件不属于主动上传：媒体生成任务在计费、入队和上游调用前按严格容量拒绝；生成结果落库时再次按严格容量检查。文本等不产出文件的任务不受文件容量影响。
+- 宽限期内：新的上传、生成资源落库和媒体生成任务准入返回 `storage_capacity_exceeded`，其它写入照常。
 - 宽限期结束：`/api` 下的非 GET 请求先经过只读守卫，返回 HTTP 403、`code=40302`、`reason=storage_read_only`。放行的请求：所有 `GET`/`HEAD`/`OPTIONS`/`DELETE`；路径前缀 `/auth/`、`/payments/`、`/wallet/`、`/admin/`、`/settings/`、`/diagnostics/`、`/model-catalog/`；以及 `POST /assets/batch-delete`、`/assets/batch`、`/resources/access`、`/announcements/read`、`/models/available`、`/models/:id/quote`、`/ai/models`、`/runninghub/*-info`、`/canvas-projects/:id/edit-lease`、`/feedbacks`、`/feedbacks/attachments`、`/tasks/:id/{cancel,query-provider,recover-media,text-deltas,text-replay-complete}`、`/agent/runs/:id/cancel`、`/dramas/:id/pause`、`/creation-runs/:id/{release,heartbeat}`。新增的写接口默认受只读约束，确需放行时在 `backend/internal/handler/storage_guard.go` 登记。
 
 扩容相关接口：

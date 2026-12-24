@@ -22,6 +22,7 @@ func Models() []any {
 		&model.CloudAgentExecution{},
 		&model.CloudAgentHistoryArchive{},
 		&model.UploadReservation{},
+		&model.UploadStorageLock{},
 		&model.CloudAgentPiSession{},
 		&model.AgentStorageUsage{},
 		&model.CloudAgentEventRecord{},

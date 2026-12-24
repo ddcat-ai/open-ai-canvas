@@ -48,7 +48,6 @@ type Service struct {
 	activeStorageTests       map[string]bool
 	characterTaskMu          sync.Mutex
 	activeCancels            map[string]context.CancelFunc
-	pendingStorage           map[string]int64
 	taskStorageUsageCache    map[string]taskStorageUsageEntry
 	storageStatusMu          sync.Mutex
 	storageStatusCache       map[string]storageStatusEntry
@@ -136,9 +135,8 @@ type CreateTaskRequest struct {
 	creationPrepare *creationTaskPreparation
 	admission       *taskAdmission
 	workbenchKind   string
-	// callerHoldsStorageMu 只给已经持有 Service.storageMu 的内部调用设置。
-	// 文件容量检查不能再锁一次，否则审批改参数会自锁。
-	callerHoldsStorageMu  bool
+	// 审批改参已持有 storageMu，容量校验必须复用同一写事务。
+	approvalTx            *repository.Repository
 	ProjectID             string         `json:"projectId"`
 	Type                  string         `json:"type"`
 	Operation             string         `json:"operation"`
