@@ -368,7 +368,8 @@ func (r *Repository) ClaimPlaybackTranscode(id string) (bool, error) {
 	if resource.ObjectID != "" {
 		claimed := false
 		err := r.db.Transaction(func(tx *gorm.DB) error {
-			result := tx.Model(&model.ResourceObject{}).Where("id = ? AND status = ? AND (playback_status IS NULL OR playback_status IN ?)", resource.ObjectID, "ready", []string{"", model.PlaybackStatusNone}).Update("playback_status", model.PlaybackStatusProcessing)
+			now := time.Now()
+			result := tx.Model(&model.ResourceObject{}).Where("id = ? AND status = ? AND (playback_status IS NULL OR playback_status IN ?)", resource.ObjectID, "ready", []string{"", model.PlaybackStatusNone}).Updates(map[string]any{"playback_status": model.PlaybackStatusProcessing, "updated_at": now})
 			if result.Error != nil {
 				return result.Error
 			}
@@ -376,30 +377,30 @@ func (r *Repository) ClaimPlaybackTranscode(id string) (bool, error) {
 			if !claimed {
 				return nil
 			}
-			return tx.Model(&model.Resource{}).Where("id = ? AND object_id = ?", id, resource.ObjectID).Updates(map[string]any{"playback_status": model.PlaybackStatusProcessing, "playback_error": ""}).Error
+			return tx.Model(&model.Resource{}).Where("id = ? AND object_id = ?", id, resource.ObjectID).Updates(map[string]any{"playback_status": model.PlaybackStatusProcessing, "playback_error": "", "updated_at": now}).Error
 		})
 		return claimed, err
 	}
 	res := r.db.Model(&model.Resource{}).
 		Where("id = ? AND (playback_status = ? OR playback_status IS NULL OR playback_status = ?)",
 			id, "", model.PlaybackStatusNone).
-		Updates(map[string]any{"playback_status": model.PlaybackStatusProcessing, "playback_error": ""})
+		Updates(map[string]any{"playback_status": model.PlaybackStatusProcessing, "playback_error": "", "updated_at": time.Now()})
 	if res.Error != nil {
 		return false, res.Error
 	}
 	return res.RowsAffected > 0, nil
 }
 
-// ResetStuckPlaybackTranscodes 服务重启时把卡在 processing 的转码记录重置回待判定
-// （进程崩溃后转码 goroutine 随进程消亡，状态永远停在 processing）。
-func (r *Repository) ResetStuckPlaybackTranscodes() error {
+// ResetStuckPlaybackTranscodes 只重置早于 olderThan 的 processing 记录。多实例部署下，
+// 新启动的实例不能把其他实例仍在进行的转码抢回待判定；崩溃遗留的旧记录超过租约后才回收。
+func (r *Repository) ResetStuckPlaybackTranscodes(olderThan time.Time) error {
 	if r.db.Migrator().HasTable(&model.ResourceObject{}) {
-		if err := r.db.Model(&model.ResourceObject{}).Where("status = ? AND playback_status = ?", "ready", model.PlaybackStatusProcessing).Update("playback_status", "").Error; err != nil {
+		if err := r.db.Model(&model.ResourceObject{}).Where("status = ? AND playback_status = ? AND updated_at <= ?", "ready", model.PlaybackStatusProcessing, olderThan).Updates(map[string]any{"playback_status": "", "updated_at": time.Now()}).Error; err != nil {
 			return err
 		}
 	}
 	return r.db.Model(&model.Resource{}).
-		Where("playback_status = ?", model.PlaybackStatusProcessing).
+		Where("playback_status = ? AND updated_at <= ?", model.PlaybackStatusProcessing, olderThan).
 		Updates(map[string]any{"playback_status": "", "playback_error": ""}).Error
 }
 

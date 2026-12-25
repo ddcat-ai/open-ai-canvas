@@ -2,6 +2,7 @@ package repository
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -87,7 +88,32 @@ func (r *Repository) CreateDiscoverCanvas(item *model.DiscoverCanvas) error {
 	return r.db.Create(item).Error
 }
 
+var allowedDiscoverCanvasUpdateColumns = map[string]struct{}{
+	"title":                      {},
+	"description":                {},
+	"category":                   {},
+	"tags_json":                  {},
+	"snapshot_payload_json":      {},
+	"snapshot_resource_ids_json": {},
+	"node_count":                 {},
+	"asset_count":                {},
+	"total_bytes":                {},
+	"cover_resource_id":          {},
+	"sort_order":                 {},
+	"status":                     {},
+	"published_at":               {},
+	"updated_at":                 {},
+}
+
 func (r *Repository) UpdateDiscoverCanvasFields(id string, fields map[string]any) error {
+	if len(fields) == 0 {
+		return errors.New("no discover canvas fields to update")
+	}
+	for key := range fields {
+		if _, ok := allowedDiscoverCanvasUpdateColumns[key]; !ok {
+			return fmt.Errorf("discover canvas field %q is not updatable", key)
+		}
+	}
 	res := r.db.Model(&model.DiscoverCanvas{}).
 		Where("id = ? AND deleted_at IS NULL", strings.TrimSpace(id)).
 		Updates(fields)
@@ -146,14 +172,17 @@ func (r *Repository) ToggleDiscoverCanvasLike(discoverID string, userID string, 
 		findErr := tx.Where("discover_id = ? AND user_id = ?", discoverID, userID).First(&existing).Error
 		switch {
 		case findErr == nil:
-			if err := tx.Delete(&existing).Error; err != nil {
-				return err
+			res := tx.Delete(&existing)
+			if res.Error != nil {
+				return res.Error
 			}
 			liked = false
-			if err := tx.Model(&model.DiscoverCanvas{}).
-				Where("id = ?", discoverID).
-				UpdateColumn("like_count", gorm.Expr("CASE WHEN like_count > 0 THEN like_count - 1 ELSE 0 END")).Error; err != nil {
-				return err
+			if res.RowsAffected > 0 {
+				if err := tx.Model(&model.DiscoverCanvas{}).
+					Where("id = ?", discoverID).
+					UpdateColumn("like_count", gorm.Expr("CASE WHEN like_count > 0 THEN like_count - 1 ELSE 0 END")).Error; err != nil {
+					return err
+				}
 			}
 		case errors.Is(findErr, gorm.ErrRecordNotFound):
 			like := &model.DiscoverCanvasLike{
@@ -206,7 +235,14 @@ func (r *Repository) CreateDiscoverCanvasClone(clone *model.DiscoverCanvasClone)
 }
 
 func (r *Repository) UpdateDiscoverCanvasCloneFields(id string, fields map[string]any) error {
-	return r.db.Model(&model.DiscoverCanvasClone{}).Where("id = ?", strings.TrimSpace(id)).Updates(fields).Error
+	res := r.db.Model(&model.DiscoverCanvasClone{}).Where("id = ?", strings.TrimSpace(id)).Updates(fields)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (r *Repository) DiscoverCanvasCloneForUser(userID string, cloneID string) (*model.DiscoverCanvasClone, error) {

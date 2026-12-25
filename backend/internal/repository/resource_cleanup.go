@@ -77,6 +77,26 @@ func (r *Repository) DeleteDetachedResources(resources []model.Resource, deletio
 		if len(logReferences) > 0 {
 			return ErrResourceCleanupStillReferenced
 		}
+		// The service reads the global appearance document before this
+		// transaction. Re-read it here so a brand, Live2D or update asset
+		// attached after that snapshot is not swept away. Field semantics stay
+		// in the service; a quoted-token check is a conservative superset for
+		// the resource IDs stored in that document.
+		var appearanceSettings []model.SystemSetting
+		appearanceQuery := tx.Where("key = ?", "appearance")
+		if r.Dialect() == "postgres" {
+			appearanceQuery = appearanceQuery.Clauses(clause.Locking{Strength: "SHARE"})
+		}
+		if err := appearanceQuery.Find(&appearanceSettings).Error; err != nil {
+			return err
+		}
+		for _, setting := range appearanceSettings {
+			for _, resourceID := range resourceIDs {
+				if strings.Contains(setting.ValueJSON, `"`+resourceID+`"`) {
+					return ErrResourceCleanupStillReferenced
+				}
+			}
+		}
 		for _, check := range []struct {
 			model any
 			query string
@@ -84,6 +104,9 @@ func (r *Repository) DeleteDetachedResources(resources []model.Resource, deletio
 			{&model.Announcement{}, "image_resource_id IN ?"},
 			{&model.AnnouncementImageDraft{}, "resource_id IN ?"},
 			{&model.AssetRepresentation{}, "resource_id IN ?"},
+			{&model.Project{}, "cover_resource_id IN ?"},
+			{&model.WorkbenchTool{}, "icon_resource_id IN ?"},
+			{&model.WorkbenchTool{}, "cover_resource_id IN ?"},
 			{&model.CreationConversationResource{}, "resource_id IN ?"},
 			{&model.VoiceProfile{}, "sample_resource_id IN ?"},
 			{&model.ShotArtifact{}, "resource_id IN ?"},

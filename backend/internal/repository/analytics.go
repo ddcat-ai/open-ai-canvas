@@ -102,12 +102,6 @@ func (r *Repository) AnalyticsTasks(filter AnalyticsFilter) ([]model.Task, error
 	return tasks, query.Find(&tasks).Error
 }
 
-func (r *Repository) AnalyticsAPICallLogs(filter AnalyticsFilter) ([]model.ApiCallLog, error) {
-	var logs []model.ApiCallLog
-	query := r.apiCallLogQuery(filter)
-	return logs, query.Omit("RequestBody", "ResponseBody", "GenerationContentJSON").Find(&logs).Error
-}
-
 // PublicModelAvailabilityLogs returns the compact, user-facing create
 // outcomes used by the model catalog availability read model. Polling,
 // downloads, uploads and local bookkeeping are deliberately excluded here.
@@ -302,22 +296,6 @@ func (r *Repository) LatestAPICallForTask(taskID string) (model.ApiCallLog, erro
 	err := r.db.Select("status,status_code,error_code,error,provider_status").Where("task_id = ? AND request_kind <> ?", taskID, "poll").
 		Order("created_at DESC").Limit(1).Find(&log).Error
 	return log, err
-}
-
-// LatestAPICallStatusForTask 返回任务最近一次上游调用的 HTTP 状态码；
-// 任务没收到任何上游响应（例如网络错误）时返回 0。
-func (r *Repository) LatestAPICallStatusForTask(taskID string) (int, error) {
-	log, err := r.LatestAPICallForTask(taskID)
-	return log.StatusCode, err
-}
-
-func (r *Repository) HasAPICallLogForTask(taskID string) (bool, error) {
-	if strings.TrimSpace(taskID) == "" {
-		return false, nil
-	}
-	var count int64
-	err := r.db.Model(&model.ApiCallLog{}).Where("task_id = ?", taskID).Count(&count).Error
-	return count > 0, err
 }
 
 // HasVisibleFailedAPICallLogForTask 判断管理端默认请求明细里是否已经有这条任务的失败记录。

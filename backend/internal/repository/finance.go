@@ -41,14 +41,28 @@ func (r *Repository) GrantCreditsOnce(userID string, entryType model.CreditLedge
 		if created.RowsAffected == 0 {
 			return tx.First(&account, "user_id = ?", userID).Error
 		}
-		granted = true
-		if err := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID).Updates(map[string]any{
+		if amount > maxPaymentCreditBalance {
+			return ErrPaymentCreditOverflow
+		}
+		updated := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID)
+		if amount > 0 {
+			updated = updated.Where("available_microcredits <= ?", maxPaymentCreditBalance-amount)
+		}
+		result := updated.Updates(map[string]any{
 			"available_microcredits": gorm.Expr("available_microcredits + ?", amount),
 			"version":                gorm.Expr("version + 1"),
 			"updated_at":             time.Now(),
-		}).Error; err != nil {
-			return err
+		})
+		if result.Error != nil {
+			return result.Error
 		}
+		if result.RowsAffected != 1 {
+			if amount > 0 {
+				return ErrPaymentCreditOverflow
+			}
+			return ErrInsufficientCredits
+		}
+		granted = true
 		if err := tx.First(&account, "user_id = ?", userID).Error; err != nil {
 			return err
 		}
