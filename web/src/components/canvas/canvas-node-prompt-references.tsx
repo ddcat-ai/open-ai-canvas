@@ -279,6 +279,7 @@ export function ConnectedReferenceShelf({
                                 data-reference-title={reference.title || reference.label}
                                 data-target-node-id={targetNodeId}
                                 data-dragging={isDraggedChip || undefined}
+                                data-dimmed={reorderDrag && !isDraggedChip ? "true" : undefined}
                                 data-reorder-settling={isDraggedChip && reorderDrag?.settling ? "true" : undefined}
                                 style={reorderDrag ? { transform: isDraggedChip ? `translate(${reorderDrag.deltaX}px, ${reorderDrag.deltaY}px) scale(1.04)` : shift ? `translateX(${shift}px)` : undefined } : undefined}
                                 onPointerDown={(event) => handleChipPointerDown(event, reference, index)}

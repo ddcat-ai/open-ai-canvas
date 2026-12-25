@@ -3325,6 +3325,7 @@ function CanvasViewportPage() {
                                                             batchSourceNodeIds={batchSourceNodeIds}
                                                             batchConnectionPreview={batchConnectionPreview}
                                                             isNodeDragging={isNodeDragging}
+                                                            connectingNodeId={connectingParams?.nodeId || null}
                                                             selectionBoundsElementRef={selectionBoundsElementRef}
                                                             renderCanvasNodeContent={renderCanvasNodeContent}
                                                             onConnectionSelect={handleConnectionSelect}
