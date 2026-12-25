@@ -80,7 +80,7 @@ async function mount() {
             </App>,
         ),
     );
-    const pointerEvent = (pointerId = 1, clientX = 100, clientY = 50) => ({ pointerId, clientX, clientY, preventDefault: noop, stopPropagation: noop });
+    const pointerEvent = (pointerId = 1, clientX = 100, clientY = 50) => ({ button: 0, pointerId, clientX, clientY, preventDefault: noop, stopPropagation: noop });
     return {
         controller: () => controller,
         edges: () => edges,

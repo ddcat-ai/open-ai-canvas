@@ -215,7 +215,7 @@ export function canvasConnectionPath(connection: CanvasConnection, from: CanvasN
     const endY = toCell?.y ?? connectionHandleY(to, connection.toHandleId, toScrollTop);
     const controlOffset = connectionCurveControlOffset(startX, endX);
     return {
-        pathD: `M ${startX} ${startY} C ${startX + controlOffset} ${startY}, ${endX - controlOffset} ${endY}, ${endX} ${endY}`,
+        pathD: bezierConnectionPath(startX, startY, endX, endY),
         startX,
         startY,
         endX,
@@ -225,6 +225,11 @@ export function canvasConnectionPath(connection: CanvasConnection, from: CanvasN
         control2X: endX - controlOffset,
         control2Y: endY,
     };
+}
+
+function bezierConnectionPath(startX: number, startY: number, endX: number, endY: number) {
+    const controlOffset = connectionCurveControlOffset(startX, endX);
+    return `M ${startX} ${startY} C ${startX + controlOffset} ${startY}, ${endX - controlOffset} ${endY}, ${endX} ${endY}`;
 }
 
 /** 指针到三次贝塞尔曲线的最近点：粗采样定位区间，再二分细化，跟手不抖动。 */
@@ -277,8 +282,7 @@ export function activeConnectionPath(node: CanvasNodeData | undefined, handle: C
     const endX = handle.handleType === "source" ? mouseWorld.x : (nodeCell?.x ?? node.position.x);
     const endY = handle.handleType === "source" ? mouseWorld.y : (nodeCell?.y ?? connectionHandleY(node, handle.handleId, nodeScrollTop));
     // 悬停目标由卡片反馈；松手前的自由端始终跟随指针。
-    const controlOffset = connectionCurveControlOffset(startX, endX);
-    return `M ${startX} ${startY} C ${startX + controlOffset} ${startY}, ${endX - controlOffset} ${endY}, ${endX} ${endY}`;
+    return bezierConnectionPath(startX, startY, endX, endY);
 }
 
 /**
