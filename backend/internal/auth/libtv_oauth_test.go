@@ -64,13 +64,13 @@ func newLibTVFakeServer() *libTVFakeServer {
 					"width":     "640",
 					"height":    "360",
 					"type":      "image",
-					"url":       []any{"https://example.com/first.png"},
+					"url":       []any{"https://libtv-res.liblib.art/first.png"},
 					"params":    map[string]any{"prompt": "prompt", "model": "model"},
 				},
 				map[string]any{
 					"nodeKey": "video-1", "name": "示例视频",
 					"position": map[string]any{"x": 720, "y": -48},
-					"data":     map[string]any{"type": "video", "url": []string{"https://example.com/clip.mp4"}},
+					"data":     map[string]any{"type": "video", "url": []string{"https://libtv-res.liblib.art/clip.mp4"}},
 				},
 			},
 			"edges": []any{map[string]any{"id": "edge-1", "source": "image-1", "target": "video-1"}},
@@ -203,7 +203,7 @@ func newLibTVTestService(t *testing.T, server *httptest.Server) (*Service, *gorm
 	if err := db.Create(admin).Error; err != nil {
 		t.Fatal(err)
 	}
-	svc := New(repository.New(db), nil, nil)
+	svc := New(repository.New(db), permissiveTestHost{}, nil)
 	if server != nil {
 		svc.libtv = &libTVRuntime{issuer: server.URL, mcpURL: server.URL + "/mcp", resource: "https://mcp.liblib.tv/mcp", client: server.Client(), now: time.Now}
 	}
@@ -413,10 +413,10 @@ func TestLibTVReadsFullNodesForConnectionTestAndImport(t *testing.T) {
 				t.Fatalf("import result = %#v", result)
 			}
 			image, video := result.Nodes[0], result.Nodes[1]
-			if image.Type != "image" || image.Content != "https://example.com/first.png" || image.X != 12 || image.Y != 34 {
+			if image.Type != "image" || image.Content != "https://libtv-res.liblib.art/first.png" || image.X != 12 || image.Y != 34 {
 				t.Errorf("image = %#v", image)
 			}
-			if video.Type != "video" || video.Content != "https://example.com/clip.mp4" || video.X != 720 || video.Y != -48 {
+			if video.Type != "video" || video.Content != "https://libtv-res.liblib.art/clip.mp4" || video.X != 720 || video.Y != -48 {
 				t.Errorf("video = %#v", video)
 			}
 			if edge := result.Connections[0]; edge.FromNodeID != image.ID || edge.ToNodeID != video.ID {

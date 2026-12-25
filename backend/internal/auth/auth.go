@@ -29,6 +29,10 @@ var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{3,32}$`)
 
 var usernameInvalidChars = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
 
+var dummyPasswordHash, _ = HashPassword("yingce-password-timing-equalizer")
+
+var randomTokenRead = rand.Read
+
 // AuthError 保留为兼容别名；跨认证域的新代码应直接使用 AppError。
 type AuthError = kernel.AppError
 
@@ -172,30 +176,9 @@ func (s *Service) PublicAuthSettings() (*PublicAuthSettings, error) {
 }
 
 func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
-	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.LoginContext.IP); err != nil {
+	username, email, generateUsername, err := s.validateRegisterInput(req)
+	if err != nil {
 		return nil, err
-	}
-	if !req.AcceptedTerms {
-		return nil, kernel.BadAuthRequest("请先同意" + s.AgreementTitleForMessage())
-	}
-	username := NormalizeUsername(req.Username)
-	email := NormalizeEmail(req.Email)
-	// 一体表单用邮箱作账号时不提交用户名，加锁后再按邮箱前缀生成。
-	generateUsername := username == "" && email != ""
-	if !generateUsername {
-		if err := ValidateUsername(username); err != nil {
-			return nil, err
-		}
-	}
-	if req.wechatRegistration == nil || req.Password != "" {
-		if err := ValidatePassword(req.Password); err != nil {
-			return nil, err
-		}
-	}
-	if email != "" {
-		if err := ValidateEmail(email); err != nil {
-			return nil, err
-		}
 	}
 	s.registrationMu.Lock()
 	defer s.registrationMu.Unlock()
@@ -203,59 +186,9 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	var verifiedCode *model.EmailVerificationCode
-	var verification *model.AuthVerification
-	phone := ""
-	if count > 0 {
-		_, registration, err := s.readRegistrationSetting()
-		if err != nil {
-			return nil, err
-		}
-		if !registration.Enabled {
-			return nil, kernel.Forbidden("管理员未开放新用户注册")
-		}
-		if registration.emailRequired() && email == "" {
-			return nil, kernel.BadAuthRequest("请输入邮箱")
-		}
-		if email != "" {
-			if err := s.validateRegistrationEmailDomain(email); err != nil {
-				return nil, err
-			}
-		}
-		if req.Ticket != "" {
-			verification, err = s.verifyTicket("register", VerificationConfirm{Ticket: req.Ticket, EmailCode: req.EmailCode, SMSCode: req.SMSCode})
-			if err != nil {
-				return nil, err
-			}
-			// 短信验证时邮箱可以另填，按未验证保存；邮箱验证时提交的邮箱必须与验证码一致。
-			if (verification.Email != "" && verification.Email != email) || (verification.Email == "" && verification.Method != "sms") || (verification.Phone != "" && strings.TrimSpace(req.Phone) != verification.Phone && "+86"+strings.TrimSpace(req.Phone) != verification.Phone) || (verification.Phone == "" && req.Phone != "") {
-				return nil, invalidVerification()
-			}
-			phone = verification.Phone
-			if err := s.contactAvailable(email, phone, ""); err != nil {
-				return nil, err
-			}
-		} else {
-			p, err := s.verificationPolicy()
-			if err != nil {
-				return nil, err
-			}
-			if p.SMSAndEmailRegistration || req.Phone != "" {
-				return nil, kernel.BadAuthRequest("请先获取本次注册验证码")
-			}
-			if registration.verificationRequired() {
-				if !p.EmailRegistration {
-					return nil, kernel.BadAuthRequest("请先获取本次注册验证码")
-				}
-				if email == "" {
-					return nil, kernel.BadAuthRequest("请输入邮箱")
-				}
-				verifiedCode, err = s.VerifyRegistrationEmailCode(email, req.EmailCode)
-				if err != nil {
-					return nil, err
-				}
-			}
-		}
+	verification, verifiedCode, phone, err := s.resolveRegisterVerification(req, email, count)
+	if err != nil {
+		return nil, err
 	}
 	if generateUsername {
 		if username, err = s.usernameFromEmail(email); err != nil {
@@ -296,56 +229,13 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	if count == 0 && req.wechatRegistration == nil {
 		user.Role = model.UserRoleAdmin
 	}
-	createUser := func(repo *repository.Repository) error {
-		if verification != nil {
-			if verification.Email != "" {
-				user.EmailVerifiedAt = &now
-			}
-			if phone != "" {
-				user.PhoneVerifiedAt = &now
-			}
-			if err := repo.CreateUserWithVerification(&user, verification.ID); err != nil {
-				if errors.Is(err, repository.ErrVerificationInvalid) {
-					return invalidVerification()
-				}
-				return err
-			}
-			return nil
+	allowInitialAdmin := count == 0 && req.wechatRegistration == nil
+	if err := s.repo.Transaction(func(txRepo *repository.Repository) error {
+		if err := s.persistRegistration(txRepo, req, &user, verification, verifiedCode, now, count, allowInitialAdmin); err != nil {
+			return err
 		}
-		if verifiedCode != nil {
-			user.EmailVerifiedAt = &now
-			return repo.CreateUserWithEmailVerification(&user, verifiedCode.ID, time.Now())
-		}
-		return repo.CreateRegisteredUser(&user)
-	}
-	if pending := req.wechatRegistration; pending != nil {
-		if count == 0 {
-			return nil, kernel.Forbidden("请先创建本地管理员账号")
-		}
-		err = s.repo.Transaction(func(repo *repository.Repository) error {
-			state, err := repo.ConsumeOAuthState(wechatRegistrationProvider, pending.StateHash)
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return kernel.BadAuthRequest("微信注册已过期或已完成，请重新登录")
-			}
-			if err != nil {
-				return err
-			}
-			var profile wechatProfile
-			if state.ID != pending.ID || json.Unmarshal([]byte(state.ProfileJSON), &profile) != nil || profile.Subject == "" {
-				return kernel.BadAuthRequest("微信注册身份无效")
-			}
-			if err := createUser(repo); err != nil {
-				return err
-			}
-			return repo.CreateUserIdentity(&model.UserIdentity{ID: kernel.NewID(), UserID: user.ID, Provider: "wechat", Subject: profile.Subject, ProviderUsername: profile.Name, AvatarURL: profile.AvatarURL})
-		})
-	} else {
-		err = createUser(s.repo)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := s.host.EnsureSignupBonus(user.ID); err != nil {
+		return s.host.EnsureSignupBonus(txRepo, user.ID)
+	}); err != nil {
 		return nil, err
 	}
 	if count > 0 {
@@ -361,6 +251,156 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 		return nil, s.recordLoginFailure(event, err)
 	}
 	return result, nil
+}
+
+func (s *Service) validateRegisterInput(req RegisterRequest) (username, email string, generateUsername bool, err error) {
+	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.LoginContext.IP); err != nil {
+		return "", "", false, err
+	}
+	if !req.AcceptedTerms {
+		return "", "", false, kernel.BadAuthRequest("请先同意" + s.AgreementTitleForMessage())
+	}
+	username = NormalizeUsername(req.Username)
+	email = NormalizeEmail(req.Email)
+	// 一体表单用邮箱作账号时不提交用户名，加锁后再按邮箱前缀生成。
+	generateUsername = username == "" && email != ""
+	if !generateUsername {
+		if err := ValidateUsername(username); err != nil {
+			return "", "", false, err
+		}
+	}
+	if req.wechatRegistration == nil || req.Password != "" {
+		if err := ValidatePassword(req.Password); err != nil {
+			return "", "", false, err
+		}
+	}
+	if email != "" {
+		if err := ValidateEmail(email); err != nil {
+			return "", "", false, err
+		}
+	}
+	return username, email, generateUsername, nil
+}
+
+func (s *Service) resolveRegisterVerification(req RegisterRequest, email string, count int64) (*model.AuthVerification, *model.EmailVerificationCode, string, error) {
+	if count == 0 {
+		return nil, nil, "", nil
+	}
+	_, registration, err := s.readRegistrationSetting()
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if !registration.Enabled {
+		return nil, nil, "", kernel.Forbidden("管理员未开放新用户注册")
+	}
+	if registration.emailRequired() && email == "" {
+		return nil, nil, "", kernel.BadAuthRequest("请输入邮箱")
+	}
+	if email != "" {
+		if err := s.validateRegistrationEmailDomain(email); err != nil {
+			return nil, nil, "", err
+		}
+	}
+	if req.Ticket != "" {
+		verification, err := s.verifyTicket("register", VerificationConfirm{Ticket: req.Ticket, EmailCode: req.EmailCode, SMSCode: req.SMSCode})
+		if err != nil {
+			return nil, nil, "", err
+		}
+		// 短信验证时邮箱可以另填，按未验证保存；邮箱验证时提交的邮箱必须与验证码一致。
+		if !registerTicketContactMatches(verification, email, req.Phone) {
+			return nil, nil, "", invalidVerification()
+		}
+		phone := verification.Phone
+		if err := s.contactAvailable(email, phone, ""); err != nil {
+			return nil, nil, "", err
+		}
+		return verification, nil, phone, nil
+	}
+	p, err := s.verificationPolicy()
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if p.SMSAndEmailRegistration || req.Phone != "" {
+		return nil, nil, "", kernel.BadAuthRequest("请先获取本次注册验证码")
+	}
+	if registration.verificationRequired() {
+		if !p.EmailRegistration {
+			return nil, nil, "", kernel.BadAuthRequest("请先获取本次注册验证码")
+		}
+		if email == "" {
+			return nil, nil, "", kernel.BadAuthRequest("请输入邮箱")
+		}
+		verifiedCode, err := s.VerifyRegistrationEmailCode(email, req.EmailCode)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		return nil, verifiedCode, "", nil
+	}
+	return nil, nil, "", nil
+}
+
+func registerTicketContactMatches(verification *model.AuthVerification, email, rawPhone string) bool {
+	phone := strings.TrimSpace(rawPhone)
+	if verification.Email != "" && verification.Email != email {
+		return false
+	}
+	if verification.Email == "" && verification.Method != "sms" {
+		return false
+	}
+	if verification.Phone != "" && phone != verification.Phone && "+86"+phone != verification.Phone {
+		return false
+	}
+	if verification.Phone == "" && rawPhone != "" {
+		return false
+	}
+	return true
+}
+
+func (s *Service) persistRegistration(repo *repository.Repository, req RegisterRequest, user *model.User, verification *model.AuthVerification, verifiedCode *model.EmailVerificationCode, now time.Time, count int64, allowInitialAdmin bool) error {
+	if pending := req.wechatRegistration; pending != nil {
+		if count == 0 {
+			return kernel.Forbidden("请先创建本地管理员账号")
+		}
+		state, err := repo.ConsumeOAuthState(wechatRegistrationProvider, pending.StateHash)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return kernel.BadAuthRequest("微信注册已过期或已完成，请重新登录")
+		}
+		if err != nil {
+			return err
+		}
+		var profile wechatProfile
+		if state.ID != pending.ID || json.Unmarshal([]byte(state.ProfileJSON), &profile) != nil || profile.Subject == "" {
+			return kernel.BadAuthRequest("微信注册身份无效")
+		}
+		if err := persistRegisteredUser(repo, user, verification, verifiedCode, now, false); err != nil {
+			return err
+		}
+		return repo.CreateUserIdentity(&model.UserIdentity{ID: kernel.NewID(), UserID: user.ID, Provider: "wechat", Subject: profile.Subject, ProviderUsername: profile.Name, AvatarURL: profile.AvatarURL})
+	}
+	return persistRegisteredUser(repo, user, verification, verifiedCode, now, allowInitialAdmin)
+}
+
+func persistRegisteredUser(repo *repository.Repository, user *model.User, verification *model.AuthVerification, verifiedCode *model.EmailVerificationCode, now time.Time, allowInitialAdmin bool) error {
+	if verification != nil {
+		if verification.Email != "" {
+			user.EmailVerifiedAt = &now
+		}
+		if user.Phone != "" {
+			user.PhoneVerifiedAt = &now
+		}
+		if err := repo.CreateUserWithVerificationWithRole(user, verification.ID, allowInitialAdmin); err != nil {
+			if errors.Is(err, repository.ErrVerificationInvalid) {
+				return invalidVerification()
+			}
+			return err
+		}
+		return nil
+	}
+	if verifiedCode != nil {
+		user.EmailVerifiedAt = &now
+		return repo.CreateUserWithEmailVerificationWithRole(user, verifiedCode.ID, time.Now(), allowInitialAdmin)
+	}
+	return repo.CreateRegisteredUserWithRole(user, allowInitialAdmin)
 }
 
 // LoginRateLimitSubject uses the same account lookup as password authentication.
@@ -391,6 +431,8 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 	user, err := s.repo.UserByAccount(account)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// Keep unknown-account timing aligned with bcrypt verification.
+			_ = verifyPassword(req.Password, dummyPasswordHash)
 			if req.AutoRegister {
 				if err := s.accountNotRegistered(account); err != nil {
 					return nil, err
@@ -401,11 +443,16 @@ func (s *Service) Login(req LoginRequest) (result *AuthSessionResult, err error)
 		return nil, err
 	}
 	loginLogUser(event, user)
+	passwordHash := user.PasswordHash
+	if strings.TrimSpace(passwordHash) == "" {
+		passwordHash = dummyPasswordHash
+	}
+	passwordOK := verifyPassword(req.Password, passwordHash)
+	if strings.TrimSpace(user.PasswordHash) == "" || !passwordOK {
+		return nil, kernel.Unauthorized("用户名、邮箱或密码不正确")
+	}
 	if user.Status != model.UserStatusActive {
 		return nil, kernel.Forbidden("该账号已被禁用")
-	}
-	if !verifyPassword(req.Password, user.PasswordHash) {
-		return nil, kernel.Unauthorized("用户名、邮箱或密码不正确")
 	}
 	now := time.Now()
 	user.LastLoginAt = &now
@@ -593,8 +640,8 @@ func HashToken(token string) string {
 
 func RandomToken() string {
 	var b [32]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return kernel.NewID() + kernel.NewID()
+	if _, err := randomTokenRead(b[:]); err != nil {
+		panic(err)
 	}
 	return hex.EncodeToString(b[:])
 }
@@ -638,11 +685,15 @@ func ValidatePassword(value string) error {
 	if len([]rune(value)) < 8 {
 		return kernel.BadAuthRequest("密码至少 8 位")
 	}
+	if len([]byte(value)) > 72 {
+		return kernel.BadAuthRequest("密码的 UTF-8 长度不能超过 72 字节")
+	}
 	return nil
 }
 
 func ValidateEmail(value string) error {
-	if _, err := mail.ParseAddress(value); err != nil {
+	addr, err := mail.ParseAddress(value)
+	if err != nil || addr.Address != value {
 		return kernel.BadAuthRequest("邮箱格式不正确")
 	}
 	return nil

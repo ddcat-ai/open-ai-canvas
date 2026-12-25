@@ -150,36 +150,102 @@ func validateTargetTableNames(actual []string) error {
 	return nil
 }
 
+// migrationBatchSize 控制每次从源/目标读取的行数：大表按主键分页迁移，内存不随
+// 行数增长。测试可调小它来覆盖多页与游标边界。
+var migrationBatchSize = 1000
+
 func migrateTable[T any](name string) tableMigration {
 	return tableMigration{
 		name: name,
 		run: func(source *gorm.DB, target *gorm.DB, copyRows bool) (int, error) {
-			primaryKey, err := primaryKeyColumn[T](source)
+			fields, primaryKey, err := primaryKeySchema[T](source)
 			if err != nil {
 				return 0, err
 			}
-			var sourceRows []T
-			if err := source.Order(primaryKey).Find(&sourceRows).Error; err != nil {
-				return 0, err
-			}
-			if err := validateExplicitStringLengths(source, name, sourceRows); err != nil {
-				return 0, err
-			}
-			if copyRows && len(sourceRows) > 0 {
-				if err := target.CreateInBatches(&sourceRows, 100).Error; err != nil {
+			if copyRows {
+				if err := copyMigrationRows[T](source, target, name, primaryKey, fields); err != nil {
 					return 0, err
 				}
 			}
-
-			var targetRows []T
-			if err := target.Order(primaryKey).Find(&targetRows).Error; err != nil {
-				return 0, err
-			}
-			if !equivalent(reflect.ValueOf(sourceRows), reflect.ValueOf(targetRows)) {
-				return 0, errors.New("源数据与目标数据逐字段核对不一致")
-			}
-			return len(sourceRows), nil
+			return verifyMigrationRows[T](source, target, primaryKey, fields)
 		},
+	}
+}
+
+// readMigrationPage 按主键游标读取一批数据。复合主键用行值比较，避免 OFFSET
+// 分页在大表上的平方级成本。
+func readMigrationPage[T any](db *gorm.DB, primaryKey string, fields []*schema.Field, cursor []any, limit int) ([]T, []any, error) {
+	query := db.Order(primaryKey).Limit(limit)
+	if len(cursor) > 0 {
+		if len(cursor) == 1 {
+			query = query.Where(primaryKey+" > ?", cursor[0])
+		} else {
+			placeholders := make([]string, len(cursor))
+			for index := range placeholders {
+				placeholders[index] = "?"
+			}
+			query = query.Where("("+primaryKey+") > ("+strings.Join(placeholders, ", ")+")", cursor...)
+		}
+	}
+	var rows []T
+	if err := query.Find(&rows).Error; err != nil {
+		return nil, nil, err
+	}
+	if len(rows) == 0 {
+		return rows, nil, nil
+	}
+	last := reflect.ValueOf(rows[len(rows)-1])
+	next := make([]any, len(fields))
+	for index, field := range fields {
+		value, _ := field.ValueOf(context.Background(), last)
+		next[index] = value
+	}
+	return rows, next, nil
+}
+
+func copyMigrationRows[T any](source, target *gorm.DB, tableName, primaryKey string, fields []*schema.Field) error {
+	var cursor []any
+	for {
+		rows, next, err := readMigrationPage[T](source, primaryKey, fields, cursor, migrationBatchSize)
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		if err := validateExplicitStringLengths(source, tableName, rows); err != nil {
+			return err
+		}
+		if err := target.CreateInBatches(&rows, 100).Error; err != nil {
+			return err
+		}
+		if len(rows) < migrationBatchSize {
+			return nil
+		}
+		cursor = next
+	}
+}
+
+func verifyMigrationRows[T any](source, target *gorm.DB, primaryKey string, fields []*schema.Field) (int, error) {
+	total := 0
+	var cursor []any
+	for {
+		sourceRows, next, err := readMigrationPage[T](source, primaryKey, fields, cursor, migrationBatchSize)
+		if err != nil {
+			return 0, err
+		}
+		targetRows, _, err := readMigrationPage[T](target, primaryKey, fields, cursor, migrationBatchSize)
+		if err != nil {
+			return 0, err
+		}
+		if !equivalent(reflect.ValueOf(sourceRows), reflect.ValueOf(targetRows)) {
+			return 0, errors.New("源数据与目标数据逐字段核对不一致")
+		}
+		total += len(sourceRows)
+		if len(sourceRows) < migrationBatchSize {
+			return total, nil
+		}
+		cursor = next
 	}
 }
 
@@ -279,19 +345,20 @@ func primaryKeyValue(fields []*schema.Field, rowValue reflect.Value) string {
 	return strings.Join(parts, ",")
 }
 
-func primaryKeyColumn[T any](db *gorm.DB) (string, error) {
+func primaryKeySchema[T any](db *gorm.DB) ([]*schema.Field, string, error) {
 	statement := &gorm.Statement{DB: db}
 	if err := statement.Parse(new(T)); err != nil {
-		return "", err
+		return nil, "", err
 	}
 	if len(statement.Schema.PrimaryFields) == 0 {
-		return "", fmt.Errorf("表 %s 必须有主键", statement.Schema.Table)
+		return nil, "", fmt.Errorf("表 %s 必须有主键", statement.Schema.Table)
 	}
-	columns := make([]string, 0, len(statement.Schema.PrimaryFields))
-	for _, field := range statement.Schema.PrimaryFields {
+	fields := statement.Schema.PrimaryFields
+	columns := make([]string, 0, len(fields))
+	for _, field := range fields {
 		columns = append(columns, field.DBName)
 	}
-	return strings.Join(columns, ", "), nil
+	return fields, strings.Join(columns, ", "), nil
 }
 
 var timeType = reflect.TypeOf(time.Time{})

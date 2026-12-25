@@ -12,7 +12,7 @@ import (
 )
 
 func TestRegistrationAgreementFollowsBrandNameWhenUnset(t *testing.T) {
-	svc := New(repository.New(newAgreementTestDB(t)), brandHost{name: "星野"}, nil)
+	svc := New(repository.New(newAgreementTestDB(t)), testBrandHost{name: "星野"}, nil)
 
 	title, content := svc.RegistrationAgreement()
 	if title != "星野服务协议" {
@@ -33,7 +33,7 @@ func TestRegistrationAgreementFollowsBrandNameWhenUnset(t *testing.T) {
 
 func TestUpdateRegistrationSettingStoresAgreement(t *testing.T) {
 	db := newAgreementTestDB(t)
-	svc := New(repository.New(db), brandHost{name: "星野"}, nil)
+	svc := New(repository.New(db), testBrandHost{name: "星野"}, nil)
 	if err := db.Create(&model.User{ID: "admin", Username: "admin", Role: model.UserRoleAdmin, Status: model.UserStatusActive}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestUpdateRegistrationSettingStoresAgreement(t *testing.T) {
 
 func TestRegistrationToggleKeepsSavedAgreement(t *testing.T) {
 	db := newAgreementTestDB(t)
-	svc := New(repository.New(db), brandHost{name: "星野"}, nil)
+	svc := New(repository.New(db), testBrandHost{name: "星野"}, nil)
 	admin := &model.User{ID: "admin", Username: "admin", Role: model.UserRoleAdmin, Status: model.UserStatusActive}
 
 	if _, err := svc.UpdateRegistrationSetting(admin, RegistrationSettingRequest{Enabled: true, AgreementContent: strPtr("条款正文")}); err != nil {
@@ -110,7 +110,7 @@ func strPtr(value string) *string { return &value }
 // 配置损坏时不能再返回品牌名兜底标题：注册页会据此展示，与后台真实配置不符。
 func TestRegistrationAgreementDegradesWhenSettingUnreadable(t *testing.T) {
 	db := newAgreementTestDB(t)
-	svc := New(repository.New(db), brandHost{name: "星野"}, nil)
+	svc := New(repository.New(db), testBrandHost{name: "星野"}, nil)
 
 	if err := db.Create(&model.SystemSetting{Key: registrationSettingKey, ValueJSON: "{not-json"}).Error; err != nil {
 		t.Fatal(err)

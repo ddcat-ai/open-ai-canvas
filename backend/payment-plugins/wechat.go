@@ -30,7 +30,7 @@ type WeChatProvider struct {
 
 func NewWeChatProvider(client *http.Client, baseURL string) *WeChatProvider {
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultPluginHTTPClient()
 	}
 	return &WeChatProvider{client: client, baseURL: strings.TrimRight(baseURL, "/"), now: time.Now}
 }
@@ -324,6 +324,10 @@ func (p *WeChatProvider) verifyMessage(config Config, headers http.Header, body 
 }
 
 func decryptWeChatResource(apiV3Key, nonce, associatedData, ciphertext string) ([]byte, error) {
+	// Go 1.25 AES-GCM 对非 12 字节 nonce 会 panic，解密前必须先校验长度。
+	if len(nonce) != 12 {
+		return nil, errors.New("微信支付通知 nonce 无效")
+	}
 	block, err := aes.NewCipher([]byte(apiV3Key))
 	if err != nil {
 		return nil, fmt.Errorf("创建微信支付解密器：%w", err)

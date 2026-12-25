@@ -121,9 +121,13 @@ func (s *Service) UpdateEmailSetting(actor *model.User, req EmailSettingRequest)
 		return nil, err
 	}
 	stored := next
-	stored.Password, err = s.host.EncryptSecret(next.Password)
-	if err != nil {
-		return nil, err
+	if next.Password != "" {
+		stored.Password, err = s.host.EncryptSecret(next.Password)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		stored.Password = ""
 	}
 	encoded, err := json.Marshal(stored)
 	if err != nil {
@@ -189,14 +193,6 @@ func (s *Service) SendRegistrationEmailCode(req EmailCodeRequest) error {
 	if !setting.Enabled {
 		return kernel.Forbidden("平台尚未启用注册邮件，请联系管理员")
 	}
-	s.emailCodeMu.Lock()
-	defer s.emailCodeMu.Unlock()
-	if latest, err := s.repo.LatestEmailVerificationCode(email, registrationEmailPurpose); err == nil && time.Since(latest.CreatedAt) < time.Minute {
-		seconds := max(1, int((time.Until(latest.CreatedAt.Add(time.Minute))+time.Second-1)/time.Second))
-		return &EmailCodeCooldownError{Seconds: seconds}
-	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
-	}
 	code, err := randomNumericCode(6)
 	if err != nil {
 		return err
@@ -207,8 +203,26 @@ func (s *Service) SendRegistrationEmailCode(req EmailCodeRequest) error {
 	}
 	now := time.Now()
 	record := model.EmailVerificationCode{ID: kernel.NewID(), Email: email, CodeHash: codeHash, Purpose: registrationEmailPurpose, ExpiresAt: now.Add(registrationCodeTTL), CreatedAt: now}
-	if err := s.repo.Create(&record); err != nil {
+	cooldown := false
+	cooldownSeconds := 0
+	err = func() error {
+		s.emailCodeMu.Lock()
+		defer s.emailCodeMu.Unlock()
+		latest, latestErr := s.repo.LatestEmailVerificationCode(email, registrationEmailPurpose)
+		if latestErr == nil && time.Since(latest.CreatedAt) < time.Minute {
+			cooldown = true
+			cooldownSeconds = max(1, int((time.Until(latest.CreatedAt.Add(time.Minute))+time.Second-1)/time.Second))
+			return nil
+		} else if latestErr != nil && !errors.Is(latestErr, gorm.ErrRecordNotFound) {
+			return latestErr
+		}
+		return s.repo.Create(&record)
+	}()
+	if err != nil {
 		return err
+	}
+	if cooldown {
+		return &EmailCodeCooldownError{Seconds: cooldownSeconds}
 	}
 	setting = resolveEmailSender(setting, s.host.BrandName())
 	rendered, err := registrationEmail(setting.FromName, email, code)
@@ -437,8 +451,7 @@ func resolveEmailSender(value EmailSettingValue, brandName string) EmailSettingV
 	return value
 }
 
-// smtpSessionTimeout 限制一次投递的总时长；没有读写期限时，465 端口误配 STARTTLS 会一直等欢迎语，
-// 期间持有 emailCodeMu，后续所有验证码发送都会被卡住。
+// smtpSessionTimeout 限制一次投递的总时长；没有读写期限时，465 端口误配 STARTTLS 会一直等欢迎语。
 const smtpSessionTimeout = 45 * time.Second
 
 // OutgoingMail 是一封待发送的系统邮件；Text 必须完整可读，HTML 可为空。
@@ -531,8 +544,9 @@ func sendSMTPMail(setting EmailSettingValue, recipient string, mailItem Outgoing
 	if err := wc.Close(); err != nil {
 		return err
 	}
-	stage = "quit"
-	return client.Quit()
+	// DATA 已返回 250，服务器已接收邮件；QUIT 失败不代表投递失败。
+	_ = client.Quit()
+	return nil
 }
 
 // buildMIMEMessage 生成 multipart/alternative 邮件。Date 与 Message-ID 是 RFC 5322 必填头，
@@ -640,8 +654,18 @@ func (s *Service) appendEmailLog(entry *model.EmailLog) {
 	if s.repo == nil {
 		return
 	}
-	if err := s.repo.AppendEmailLog(entry); err != nil {
+	for attempt := 0; attempt < 4; attempt++ {
+		err := s.repo.AppendEmailLog(entry)
+		if err == nil {
+			return
+		}
+		message := strings.ToLower(err.Error())
+		if attempt < 3 && (strings.Contains(message, "locked") || strings.Contains(message, "busy")) {
+			time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
+			continue
+		}
 		slog.Warn("email log write failed", "purpose", entry.Purpose, "recipient", maskedEmail(entry.Recipient), "error", err)
+		return
 	}
 }
 

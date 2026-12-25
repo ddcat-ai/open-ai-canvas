@@ -79,6 +79,9 @@ func (s *Service) UserAssetSummaries(userID string) ([]UserDataSummary, error) {
 func (s *Service) UserAsset(userID string, id string) (json.RawMessage, error) {
 	asset, err := s.repo.AssetForUser(userID, id)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, kernel.WrapAppError(404, "素材不存在", err)
+		}
 		return nil, err
 	}
 	return ClientAssetPayload(*asset), nil
@@ -233,12 +236,22 @@ func (s *Service) UserCanvasProjectSummaries(userID string) ([]UserDataSummary, 
 }
 
 func (s *Service) UserCanvasProjectMetadata(userID string, id string) (*model.CanvasProject, error) {
-	return s.repo.CanvasProjectMetadataForUser(userID, id)
+	project, err := s.repo.CanvasProjectMetadataForUser(userID, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, kernel.WrapAppError(404, "画布不存在", err)
+		}
+		return nil, err
+	}
+	return project, nil
 }
 
 func (s *Service) UserCanvasProject(userID string, id string) (json.RawMessage, error) {
 	project, err := s.repo.CanvasProjectForUser(userID, id)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, kernel.WrapAppError(404, "画布不存在", err)
+		}
 		return nil, err
 	}
 	return canvasProjectPayload(*project)
