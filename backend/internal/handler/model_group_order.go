@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -9,29 +10,19 @@ import (
 )
 
 func registerModelGroupOrderRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.GET("/admin/model-group-order", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/model-group-order", withUser(svc, func(c *gin.Context, user *model.User) {
 		order, err := svc.ModelGroupOrder(user)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"order": order})
-	})
-	r.PUT("/admin/model-group-order", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.PUT("/admin/model-group-order", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
 		var request service.ModelGroupOrderRequest
 		if err := c.ShouldBindJSON(&request); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		order, err := svc.SaveModelGroupOrder(user, request)
@@ -40,5 +31,5 @@ func registerModelGroupOrderRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"order": order})
-	})
+	}))
 }

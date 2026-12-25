@@ -13,7 +13,6 @@ package handler
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 
@@ -23,6 +22,22 @@ import (
 )
 
 var errEmptyProjectID = errors.New("请选择要导入的项目")
+
+// officialAssetJSONBodyLimit 限制官方素材 JSON 请求体大小，避免鉴权前把超大请求体读入内存。
+const officialAssetJSONBodyLimit = 64 << 10
+
+func limitOfficialAssetBody(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, officialAssetJSONBodyLimit)
+}
+
+func failOfficialAssetJSON(c *gin.Context, err error) {
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		fail(c, http.StatusRequestEntityTooLarge, err)
+		return
+	}
+	fail(c, http.StatusBadRequest, err)
+}
 
 // RegisterOfficialAssetRoutes 注册官方素材库的全部路由。
 func RegisterOfficialAssetRoutes(r *gin.RouterGroup, svc *service.Service) {
@@ -41,27 +56,6 @@ func RegisterOfficialAssetRoutes(r *gin.RouterGroup, svc *service.Service) {
 	admin.PATCH("/:id/unpublish", unpublishOfficialAssetHandler(svc))
 	admin.PATCH("/:id/sort", sortOfficialAssetHandler(svc))
 	admin.DELETE("/:id", deleteOfficialAssetHandler(svc))
-}
-
-func copyOfficialCharacterHandler(svc *service.Service) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		var req service.CopyOfficialCharacterRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			failService(c, service.BadAuthRequest("请求格式无效"))
-			return
-		}
-		result, err := svc.CopyOfficialCharacter(user.ID, strings.TrimSpace(c.Param("id")), req)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		ok(c, result)
-	}
 }
 
 func listOfficialAssetsHandler(svc *service.Service) gin.HandlerFunc {
@@ -135,8 +129,9 @@ func importOfficialAssetToProjectHandler(svc *service.Service) gin.HandlerFunc {
 			return
 		}
 		var req importOfficialAssetToProjectRequest
+		limitOfficialAssetBody(c)
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failOfficialAssetJSON(c, err)
 			return
 		}
 		if strings.TrimSpace(req.ProjectID) == "" {
@@ -223,8 +218,9 @@ func createOfficialAssetHandler(svc *service.Service) gin.HandlerFunc {
 			return
 		}
 		var req service.CreateOfficialAssetRequest
+		limitOfficialAssetBody(c)
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failOfficialAssetJSON(c, err)
 			return
 		}
 		detail, err := svc.CreateOfficialAsset(user, req)
@@ -244,9 +240,10 @@ func updateOfficialAssetHandler(svc *service.Service) gin.HandlerFunc {
 			return
 		}
 		var req service.UpdateOfficialAssetRequest
-		body, err := io.ReadAll(c.Request.Body)
+		limitOfficialAssetBody(c)
+		body, err := c.GetRawData()
 		if err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failOfficialAssetJSON(c, err)
 			return
 		}
 		var raw map[string]json.RawMessage
@@ -285,8 +282,9 @@ func sortOfficialAssetHandler(svc *service.Service) gin.HandlerFunc {
 			return
 		}
 		var req sortOfficialAssetRequest
+		limitOfficialAssetBody(c)
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failOfficialAssetJSON(c, err)
 			return
 		}
 		if err := svc.UpdateOfficialAssetSortOrder(user, strings.TrimSpace(c.Param("id")), req.SortOrder); err != nil {

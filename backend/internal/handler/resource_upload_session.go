@@ -151,7 +151,7 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 			IdempotencyKey string `json:"idempotencyKey"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		if req.FileName == "" || len(req.FileName) > 255 {
