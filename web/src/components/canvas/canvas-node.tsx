@@ -64,7 +64,7 @@ type CanvasNodeProps = {
     isSelected: boolean;
     /** 拖拽变暗：非操作对象时变暗。 */
     isDimmed?: boolean;
-    /** 空白节点（无内容）：拖拽变暗与其他节点一致。 */
+    /** 空白节点（无内容）：常驻细描边；拖拽变暗与其他节点一致。 */
     isBlank?: boolean;
     mediaActive?: boolean;
     isRelated: boolean;

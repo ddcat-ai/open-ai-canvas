@@ -14557,6 +14557,18 @@
         opacity: 1;
     }
 
+    /* 空白节点常驻一圈很细很淡的描边，勾出轮廓即可，不抢眼；
+       选中框是 shell 的 outline（在描边外侧），两者共存不冲突。 */
+    .node-element[data-canvas-blank="true"]::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: var(--node-z-overlay);
+        border: 1px solid color-mix(in srgb, var(--foreground) 30%, transparent);
+        border-radius: var(--node-radius);
+        pointer-events: none;
+    }
+
     /* 拖参考图排序时，参考架内其他参考图同样变暗（节点层面不变暗）。 */
     .canvas-node-reference-chip::after {
         content: "";

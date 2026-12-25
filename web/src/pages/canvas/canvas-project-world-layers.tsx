@@ -178,7 +178,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
         props.selectedNodeIds,
     ]);
     // 空白节点（空图片/视频/文本等）：类型定义了素材口径但尚无已提交内容。
-    // 拖拽时与其他节点一致变暗。批量表 resourceKind 恒为 null 是「不是素材」
+    // 拖拽时与其他节点一致变暗，常驻细描边。批量表 resourceKind 恒为 null 是「不是素材」
     // 而非「没内容」，排除；配置/背板/脚本等无素材口径的类型也不算空白。
     const blankNodeIds = useMemo(() => {
         const ids = new Set<string>();
