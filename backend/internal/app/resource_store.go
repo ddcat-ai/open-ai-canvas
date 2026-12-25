@@ -397,7 +397,9 @@ func (s *Service) storeResourceWithWriter(userID string, kind string, fileName s
 		return nil, true, errors.Join(err, fmt.Errorf("清理已上传资源对象失败：%w", cleanupErr))
 	}
 	s.recordActivity(userID, "resource", 1)
-	s.maybeStartPlaybackTranscode(&resource)
+	if transcodeErr := s.maybeStartPlaybackTranscode(&resource); transcodeErr != nil {
+		log.Printf("start playback transcode failed: resource=%s error=%v", resource.ID, transcodeErr)
+	}
 	return &resource, true, nil
 }
 

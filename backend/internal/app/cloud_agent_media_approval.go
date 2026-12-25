@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -339,7 +340,7 @@ func validateCloudAgentResolvedMediaOptions(requested, resolvedInput map[string]
 			values, _ = raw.(map[string]any)
 		}
 		for name, value := range values {
-			if resolvedOptions[name] != value {
+			if !reflect.DeepEqual(resolvedOptions[name], value) {
 				return creationConflict("模型解析后的图片参数与审批内容不同")
 			}
 		}

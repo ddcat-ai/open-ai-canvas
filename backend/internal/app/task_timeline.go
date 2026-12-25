@@ -54,7 +54,11 @@ func (w *taskWorkerCoordinator) processTimelineTranscription(task *model.Task, c
 	if err := w.progress(task, "等待转写服务", 15); err != nil {
 		return err
 	}
-	wavPath, cleanup, err := prepareWhisperWav(ctx, reader, resource.MimeType)
+	ffmpegBinary, err := renderFfmpegBinary()
+	if err != nil {
+		return w.failTimelineTask(task, "转写失败", "音频预处理依赖未安装（需要 ffmpeg）")
+	}
+	wavPath, cleanup, err := prepareWhisperWav(ctx, reader, resource.MimeType, ffmpegBinary)
 	if cleanup != nil {
 		defer cleanup()
 	}
@@ -127,8 +131,8 @@ func isTranscribableMime(mime string) bool {
 
 // prepareWhisperWav 将媒体流经本地 ffmpeg 转为 whisper.cpp 期望的
 // 16k 单声道 PCM wav；返回临时文件路径与清理函数。
-func prepareWhisperWav(ctx context.Context, reader io.Reader, mime string) (string, func(), error) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
+func prepareWhisperWav(ctx context.Context, reader io.Reader, mime string, ffmpegBinary string) (string, func(), error) {
+	if strings.TrimSpace(ffmpegBinary) == "" {
 		return "", nil, fmt.Errorf("音频预处理依赖未安装（需要 ffmpeg）")
 	}
 	tmpDir, err := os.MkdirTemp("", "yingce-whisper-*")
@@ -152,7 +156,7 @@ func prepareWhisperWav(ctx context.Context, reader io.Reader, mime string) (stri
 		return "", nil, fmt.Errorf("关闭临时文件失败: %w", err)
 	}
 	wavPath := filepath.Join(tmpDir, "audio16k.wav")
-	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-y", "-i", inPath, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wavPath)
+	cmd := exec.CommandContext(ctx, ffmpegBinary, "-nostdin", "-y", "-i", inPath, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wavPath)
 	hideCommandWindow(cmd)
 	output, runErr := cmd.CombinedOutput()
 	if runErr != nil {

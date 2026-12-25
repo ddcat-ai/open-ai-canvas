@@ -411,8 +411,12 @@ func (s *Service) ResubmitOfficialAssetRecommendation(user *model.User, id, note
 	}
 	now := time.Now().UTC()
 	fields := map[string]any{"note": strings.TrimSpace(note), "snapshot_json": string(raw), "consent_version": consentVersion, "consent_at": now, "status": model.OfficialAssetRecommendationPending, "reviewer_id": "", "reviewer_note": "", "reviewed_at": nil, "official_asset_id": "", "updated_at": now}
-	if err := s.repo.UpdateOfficialAssetRecommendation(row.ID, fields); err != nil {
+	updated, err := s.repo.UpdateOfficialAssetRecommendationIfStatus(row.ID, []model.OfficialAssetRecommendationStatus{model.OfficialAssetRecommendationChangesRequested}, fields)
+	if err != nil {
 		return nil, err
+	}
+	if !updated {
+		return nil, creationConflict("该推荐状态已变化，请刷新后重试")
 	}
 	return s.repo.OfficialAssetRecommendationByID(row.ID)
 }
@@ -519,8 +523,14 @@ func (s *Service) ReviewOfficialAssetRecommendation(user *model.User, id, action
 			return nil, e
 		}
 		row.OfficialAssetID = oa.ID
-	} else if err = s.repo.UpdateOfficialAssetRecommendation(row.ID, fields); err != nil {
-		return nil, err
+	} else {
+		updated, updateErr := s.repo.UpdateOfficialAssetRecommendationIfStatus(row.ID, []model.OfficialAssetRecommendationStatus{model.OfficialAssetRecommendationPending, model.OfficialAssetRecommendationChangesRequested}, fields)
+		if updateErr != nil {
+			return nil, updateErr
+		}
+		if !updated {
+			return nil, creationConflict("该推荐状态已变化，请刷新后重试")
+		}
 	}
 	row.Status = status
 	row.ReviewerID = user.ID

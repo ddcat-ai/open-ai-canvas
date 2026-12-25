@@ -87,26 +87,21 @@ func executeProtocolCreateRequest(ctx context.Context, input canvasGenerationInp
 	return data, &protocol.Result{Text: text, Reasoning: stringField(parsed, "reasoning")}, nil
 }
 
+const claudeDefaultMaxOutputTokens = 4096
+
 func runLegacyTextTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
-	responseInput, err := textResponseInput(input)
-	if err != nil {
+	result, err := runResponsesTextTask(ctx, input)
+	if err == nil {
+		return result, nil
+	}
+	if !shouldFallbackTextToChat(err) {
 		return nil, err
 	}
-	body := map[string]interface{}{"model": input.Config.Model, "input": responseInput}
-	applyTextThinking(body, input, "responses")
-	applyTextOutputLimit(body, input.MaxOutputTokens, "max_output_tokens")
-	result, err := requestTextProvider(ctx, input.Config, "/responses", body, "responses", input.StreamText, input.OnTextDelta)
-	if err != nil {
-		if !shouldFallbackTextToChat(err) {
-			return nil, err
-		}
-		result, chatErr := runChatCompletionsTextTask(ctx, input)
-		if chatErr == nil {
-			return result, nil
-		}
-		return nil, fmt.Errorf("文本接口请求失败：Responses API %v；Chat Completions %v", err, chatErr)
+	chatResult, chatErr := runChatCompletionsTextTask(ctx, input)
+	if chatErr == nil {
+		return chatResult, nil
 	}
-	return providerTextTaskResult(result), nil
+	return nil, fmt.Errorf("文本接口请求失败：Responses API %v；Chat Completions %v", err, chatErr)
 }
 
 func runResponsesTextTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
@@ -146,19 +141,14 @@ func runChatCompletionsTextTask(ctx context.Context, input canvasGenerationInput
 }
 
 func runClaudeTextTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
-	if len(input.ReferenceVideos) > 0 {
-		return nil, errors.New("Claude API 当前不支持视频参考输入")
-	}
-	messages := make([]map[string]interface{}, 0, len(input.TextHistory)+1)
-	for _, message := range validatedTextHistory(input.TextHistory) {
-		messages = append(messages, message)
-	}
 	content, err := claudeTextContent(input)
 	if err != nil {
 		return nil, err
 	}
+	messages := make([]map[string]interface{}, 0, len(input.TextHistory)+1)
+	messages = append(messages, validatedTextHistory(input.TextHistory)...)
 	messages = append(messages, map[string]interface{}{"role": "user", "content": content})
-	maxTokens := 4096
+	maxTokens := claudeDefaultMaxOutputTokens
 	if input.MaxOutputTokens > 0 {
 		maxTokens = input.MaxOutputTokens
 	}
@@ -224,7 +214,7 @@ func claudeTextContent(input canvasGenerationInput) (interface{}, error) {
 			return nil, err
 		}
 		if strings.HasPrefix(value, "data:") {
-			mimeType, data, ok := splitDataURL(value)
+			mimeType, data, ok := parseBase64DataURL(value)
 			if !ok {
 				return nil, errors.New("Claude 参考图片 data URL 无效")
 			}
@@ -234,21 +224,6 @@ func claudeTextContent(input canvasGenerationInput) (interface{}, error) {
 		}
 	}
 	return content, nil
-}
-
-func splitDataURL(value string) (string, string, bool) {
-	if !strings.HasPrefix(value, "data:") {
-		return "", "", false
-	}
-	separator := strings.Index(value, ",")
-	if separator <= len("data:") {
-		return "", "", false
-	}
-	header := strings.TrimPrefix(value[:separator], "data:")
-	if !strings.HasSuffix(header, ";base64") {
-		return "", "", false
-	}
-	return strings.TrimSuffix(header, ";base64"), value[separator+1:], value[separator+1:] != ""
 }
 
 func textResponseInput(input canvasGenerationInput) (interface{}, error) {

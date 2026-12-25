@@ -21,7 +21,11 @@ import (
 	"gorm.io/gorm"
 )
 
-const CreditScale int64 = 1_000_000
+const (
+	CreditScale int64 = 1_000_000
+	// 与 repository.maxPaymentCreditBalance 一致，保证前端 JSON number 读取余额不丢精度。
+	maxCreditBalanceMicrocredits int64 = 9_007_199_254_740_991
+)
 
 type WalletSummary struct {
 	Account model.CreditAccount       `json:"account"`
@@ -181,6 +185,9 @@ func (s *Service) RedeemCredits(user *model.User, code string, redeemedIP string
 	if errors.Is(err, repository.ErrRedeemBatchAlreadyRedeemed) {
 		return nil, BadAuthRequest("该批次兑换码每个账号限兑换一次，你已兑换过")
 	}
+	if errors.Is(err, repository.ErrPaymentCreditOverflow) {
+		return nil, BadAuthRequest("积分余额已达安全上限，暂时无法兑换")
+	}
 	return account, err
 }
 
@@ -190,6 +197,9 @@ func (s *Service) AdminCreateRedeemBatch(actor *model.User, req CreateRedeemBatc
 	}
 	if req.AmountMicrocredits <= 0 {
 		return nil, BadAuthRequest("兑换码积分必须大于 0")
+	}
+	if req.AmountMicrocredits >= maxCreditBalanceMicrocredits {
+		return nil, BadAuthRequest("单个兑换码积分超出安全上限")
 	}
 	if req.Count <= 0 || req.Count > 5000 {
 		return nil, BadAuthRequest("单批兑换码数量需为 1-5000")
@@ -320,6 +330,9 @@ func (s *Service) AdminAdjustCredits(actor *model.User, userID string, req Admin
 	if req.AmountMicrocredits == 0 {
 		return nil, BadAuthRequest("调账积分不能为 0")
 	}
+	if req.AmountMicrocredits > maxCreditBalanceMicrocredits {
+		return nil, BadAuthRequest("调账积分超出安全上限")
+	}
 	note := strings.TrimSpace(req.Note)
 	if note == "" {
 		return nil, BadAuthRequest("请填写调账原因")
@@ -330,6 +343,9 @@ func (s *Service) AdminAdjustCredits(actor *model.User, userID string, req Admin
 	account, err := s.repo.AdjustCredits(userID, actor.ID, req.AmountMicrocredits, truncateRunes(note, 500))
 	if errors.Is(err, repository.ErrInsufficientCredits) {
 		return nil, BadAuthRequest("用户可用积分不足，不能执行本次扣减")
+	}
+	if errors.Is(err, repository.ErrPaymentCreditOverflow) {
+		return nil, BadAuthRequest("用户积分余额超出安全上限，无法增加积分")
 	}
 	if err != nil {
 		return nil, err
@@ -431,13 +447,28 @@ func (s *Service) resolveBillingOrder(actor *model.User, id string, action strin
 	if err != nil {
 		return nil, err
 	}
+	note = truncateRunes(note, 500)
+	auditEvent, err := newAdminAuditEvent(actor, "billing.resolve", "user", order.UserID, "人工核对用户计费订单", map[string]any{"billingOrderId": id, "action": action, "note": note})
+	if err != nil {
+		return nil, err
+	}
+	expectedStatus := model.BillingStatusSettled
+	if action == "refund" {
+		expectedStatus = model.BillingStatusRefunded
+	}
+	// 资金事务已提交但核对依据/审计收尾失败时，允许对同终态订单幂等补写收尾记录，
+	// 绝不因“当前订单不需要人工核对”永久丢失核对依据，也不重复执行资金变动。
+	if order.Status == expectedStatus {
+		return s.completeBillingResolution(order, expectedStatus, note, auditEvent)
+	}
 	if order.Status != model.BillingStatusUncertain && order.Status != model.BillingStatusRunning && order.Status != model.BillingStatusReserved {
 		return nil, BadAuthRequest("当前订单不需要人工核对")
 	}
 	switch action {
 	case "settle":
 		if order.BillingMode == "per_second" && order.Capability == "audio" {
-			if err := s.settleReviewedAudio(actor, order, truncateRunes(note, 500)); err != nil {
+			// 音频结算路径在仓储层已将资金、核对依据和审计放在同一事务内。
+			if err := s.settleReviewedAudio(actor, order, note); err != nil {
 				return nil, err
 			}
 			return s.repo.BillingOrder(id)
@@ -449,13 +480,34 @@ func (s *Service) resolveBillingOrder(actor *model.User, id string, action strin
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.RecordBillingResolution(id, actor.ID, truncateRunes(note, 500)); err != nil {
+	return s.completeBillingResolution(order, expectedStatus, note, auditEvent)
+}
+
+// completeBillingResolution 在同一事务内写入核对依据与管理员审计：要么一起提交，要么一起回滚。
+func (s *Service) completeBillingResolution(order *model.BillingOrder, expectedStatus model.BillingStatus, note string, audit *model.AdminAuditEvent) (*model.BillingOrder, error) {
+	err := s.repo.Transaction(func(txRepo *repository.Repository) error {
+		fresh, err := txRepo.BillingOrder(order.ID)
+		if err != nil {
+			return err
+		}
+		if fresh.Status != expectedStatus {
+			return repository.ErrBillingStateConflict
+		}
+		if fresh.ResolutionNote != "" {
+			if fresh.ResolutionNote == note && fresh.ResolvedBy == audit.ActorUserID {
+				return nil
+			}
+			return BadAuthRequest("该订单已记录核对依据，请刷新后查看")
+		}
+		if err := txRepo.RecordBillingResolution(order.ID, audit.ActorUserID, note); err != nil {
+			return err
+		}
+		return txRepo.AppendAdminAudit(audit)
+	})
+	if err != nil {
 		return nil, err
 	}
-	if err := s.appendAdminAudit(actor, "billing.resolve", "user", order.UserID, "人工核对用户计费订单", map[string]any{"billingOrderId": id, "action": action, "note": truncateRunes(note, 500)}); err != nil {
-		return nil, err
-	}
-	return s.repo.BillingOrder(id)
+	return s.repo.BillingOrder(order.ID)
 }
 
 func (s *Service) AdminDisableRedeemBatch(actor *model.User, batchID string) (int64, error) {
@@ -964,7 +1016,10 @@ func (s *Service) channelModelPriceTierForBilling(channelModel model.ChannelMode
 			tier := &channelModel.PriceTiers[index]
 			if tier.ID == priceTierID && tier.Enabled && tier.PriceConfigured {
 				if len(specs) > 0 && specs[0].ImageParameters != nil {
-					selector := model.DecodeSKUSelector(tier.SelectorJSON)
+					selector, err := model.DecodeSKUSelector(tier.SelectorJSON)
+					if err != nil {
+						return nil, err
+					}
 					if err := validateImageParameterPriceSelector(specs[0].ImageParameters, selector); err != nil {
 						return nil, err
 					}

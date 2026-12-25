@@ -383,7 +383,10 @@ func agentMemoryConflict(err error) error {
 }
 
 // AdminAgentMemoryDocuments 供管理员按用户查看记忆文件正文（只读，不替用户创建或修改）。
-func (s *Service) AdminAgentMemoryDocuments(userID string, limit int) ([]AgentMemoryDocumentAdminView, error) {
+func (s *Service) AdminAgentMemoryDocuments(actor *model.User, userID string, limit int) ([]AgentMemoryDocumentAdminView, error) {
+	if err := s.RequireAdmin(actor); err != nil {
+		return nil, err
+	}
 	rows, err := s.repo.AdminAgentMemoryDocuments(userID, limit)
 	if err != nil {
 		return nil, err

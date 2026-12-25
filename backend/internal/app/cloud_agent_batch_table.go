@@ -178,28 +178,16 @@ func validateCloudAgentBatchInputNodes(doc map[string]any, inputNodeIDs []string
 	return nil
 }
 
+var cloudAgentBatchTableAllowedActions = map[string]bool{
+	"append": true, "update": true, "remove": true, "set_operation": true, "set_concurrency": true,
+	"add_reference_column": true, "remove_reference_column": true, "set_global_prompt": true,
+}
+
 func prepareCloudAgentBatchTableEdit(repo *repository.Repository, userID, canvasID string, call cloudAgentCall) (*cloudAgentBatchTableMutationPlan, error) {
-	var args cloudAgentBatchTableEditArgs
-	if err := decodeCloudAgentJSONObject(call.Function.Arguments, &args); err != nil {
-		return nil, batchTableArgumentError()
-	}
-	if args.SnapshotHash == "" || args.NodeID == "" {
-		return nil, BadAuthRequest("编辑批量创作表需要最新快照和节点ID")
-	}
-	if err := validateCloudAgentID(args.NodeID, "批量创作表节点ID", 80); err != nil {
+	args, err := decodeCloudAgentBatchTableEditArgs(call)
+	if err != nil {
 		return nil, err
 	}
-	allowedActions := map[string]bool{"append": true, "update": true, "remove": true, "set_operation": true, "set_concurrency": true, "add_reference_column": true, "remove_reference_column": true, "set_global_prompt": true}
-	if !allowedActions[args.Action] {
-		return nil, BadAuthRequest("批量创作表操作无效")
-	}
-	if args.Action == "append" && args.RowID != "" {
-		return nil, BadAuthRequest("追加批量创作行不能指定已有 rowId")
-	}
-	if (args.Action == "update" || args.Action == "remove") && validateCloudAgentID(args.RowID, "批量创作行ID", 120) != nil {
-		return nil, BadAuthRequest("修改或删除必须使用最新读取结果中的真实 rowId")
-	}
-
 	canvas, err := repo.CanvasProjectForUser(userID, canvasID)
 	if err != nil {
 		return nil, err
@@ -220,127 +208,13 @@ func prepareCloudAgentBatchTableEdit(repo *repository.Repository, userID, canvas
 	if metadata["locked"] == true {
 		return nil, BadAuthRequest("不能修改锁定的批量创作表")
 	}
-	index := -1
-	for i, row := range rows {
-		if stringValue(row["id"]) == args.RowID {
-			index = i
-			break
-		}
-	}
+	index := cloudAgentBatchTableRowIndex(rows, args.RowID)
 	if (args.Action == "update" || args.Action == "remove") && index < 0 {
 		return nil, BadAuthRequest("批量创作行不存在，请先读取真实 rowId")
 	}
-
-	fields := []string{}
-	summaryVerb := "修改"
-	switch args.Action {
-	case "append", "update":
-		if args.Action == "update" && len(args.Patch) == 0 {
-			return nil, BadAuthRequest("修改批量创作行必须提供 patch")
-		}
-		patch, labels, err := validateCloudAgentBatchRowPatch(doc, args.Patch, len(columns))
-		if err != nil {
-			return nil, err
-		}
-		fields = labels
-		if args.Action == "append" {
-			if len(rows) >= maxCloudAgentBatchRows {
-				return nil, BadAuthRequest("单个批量创作表最多500行")
-			}
-			operation := stringValue(table["operation"])
-			prompt := cloudAgentTryOnBatchPrompt
-			if operation == "creative" {
-				prompt = cloudAgentCreativeBatchPrompt
-			}
-			inheritedInputNodeIDs := []any{}
-			if len(rows) > 0 {
-				inheritedInputNodeIDs = append(inheritedInputNodeIDs, cloudAgentBatchInputIDs(rows[len(rows)-1]["inputNodeIds"], len(columns))...)
-			}
-			row := map[string]any{"id": cloudAgentID(userID, fmt.Sprintf("batch-table:%s:%s:%d", args.NodeID, call.ID, len(rows)+1)), "enabled": true, "inputNodeIds": inheritedInputNodeIDs, "prompt": prompt}
-			for key, value := range patch {
-				row[key] = value
-			}
-			rows = append(rows, row)
-			summaryVerb = "追加一行到"
-			if len(fields) == 0 {
-				fields = []string{"任务行"}
-			}
-		} else {
-			for key, value := range patch {
-				rows[index][key] = value
-			}
-			summaryVerb = "修改"
-		}
-		table["rows"] = mapsAsAny(rows)
-	case "remove":
-		if len(args.Patch) != 0 || args.Operation != "" || args.Concurrency != 0 {
-			return nil, BadAuthRequest("删除批量创作行不接受其他修改参数")
-		}
-		rows = append(rows[:index], rows[index+1:]...)
-		table["rows"] = mapsAsAny(rows)
-		fields, summaryVerb = []string{"任务行"}, "删除一行自"
-	case "set_operation":
-		if args.Operation != "try_on" && args.Operation != "creative" {
-			return nil, BadAuthRequest("批量任务类型必须是 try_on 或 creative")
-		}
-		if args.RowID != "" || len(args.Patch) != 0 || args.Concurrency != 0 {
-			return nil, BadAuthRequest("设置批量任务类型不接受行级修改参数")
-		}
-		table["operation"] = args.Operation
-		fields = []string{"任务类型"}
-	case "set_concurrency":
-		if !cloudAgentBatchConcurrencyAllowed(args.Concurrency) {
-			return nil, BadAuthRequest("并发数必须是 1、5 或 10")
-		}
-		if args.RowID != "" || len(args.Patch) != 0 || args.Operation != "" {
-			return nil, BadAuthRequest("设置并发数不接受行级修改参数")
-		}
-		table["concurrency"] = float64(args.Concurrency)
-		fields = []string{"并发数"}
-	case "add_reference_column":
-		if len(columns) >= maxCloudAgentBatchReferences {
-			return nil, BadAuthRequest("批量创作表最多支持10组参考图")
-		}
-		if args.RowID != "" || len(args.Patch) != 0 || args.Operation != "" || args.Concurrency != 0 {
-			return nil, BadAuthRequest("新增参考图列不接受其他修改参数")
-		}
-		next := len(columns) + 1
-		columns = append(columns, map[string]any{"id": cloudAgentID(userID, fmt.Sprintf("batch-column:%s:%s:%d", args.NodeID, call.ID, next)), "label": fmt.Sprintf("参考图 %d", next)})
-		table["referenceColumns"] = mapsAsAny(columns)
-		fields = []string{"参考图列"}
-		summaryVerb = "新增参考图列到"
-	case "remove_reference_column":
-		if len(columns) <= 1 {
-			return nil, BadAuthRequest("批量创作表至少保留1组参考图")
-		}
-		if args.RowID != "" || len(args.Patch) != 0 || args.Operation != "" || args.Concurrency != 0 {
-			return nil, BadAuthRequest("减少参考图列不接受其他修改参数")
-		}
-		columns = columns[:len(columns)-1]
-		for index, column := range columns {
-			column["label"] = fmt.Sprintf("参考图 %d", index+1)
-		}
-		table["referenceColumns"] = mapsAsAny(columns)
-		for _, row := range rows {
-			row["inputNodeIds"] = cloudAgentBatchInputIDs(row["inputNodeIds"], len(columns))
-		}
-		table["rows"] = mapsAsAny(rows)
-		fields = []string{"参考图列"}
-		summaryVerb = "减少参考图列自"
-	case "set_global_prompt":
-		if utf8.RuneCountInString(args.GlobalPrompt) > maxCloudAgentBatchPromptRunes {
-			return nil, BadAuthRequest("全局提示词必须是不超过20000字的文本")
-		}
-		if args.RowID != "" || len(args.Patch) != 0 || args.Operation != "" || args.Concurrency != 0 {
-			return nil, BadAuthRequest("设置全局提示词不接受其他修改参数")
-		}
-		if strings.TrimSpace(args.GlobalPrompt) == "" {
-			delete(table, "globalPrompt")
-		} else {
-			table["globalPrompt"] = args.GlobalPrompt
-		}
-		fields = []string{"全局提示词"}
-		summaryVerb = "设置全局提示词到"
+	fields, summaryVerb, err := applyCloudAgentBatchTableAction(doc, args, call, userID, table, rows, columns, index)
+	if err != nil {
+		return nil, err
 	}
 	metadata["batchTable"] = table
 	title := cloudAgentApprovalNodeTitle(node, "批量创作表")
@@ -349,6 +223,175 @@ func prepareCloudAgentBatchTableEdit(repo *repository.Repository, userID, canvas
 		Items: []cloudAgentApprovalPreviewItem{{Operation: "edit_batch_table", NodeID: args.NodeID, NodeTitle: title, NodeType: "batch-table", NodeTypeLabel: "批量创作表", Fields: fields, Summary: fmt.Sprintf("%s批量创作表《%s》", summaryVerb, title)}},
 	}
 	return &cloudAgentBatchTableMutationPlan{Canvas: canvas, Document: doc, BeforeJSON: canvas.PayloadJSON, BeforeSnapshotHash: beforeHash, Preview: preview}, nil
+}
+
+func decodeCloudAgentBatchTableEditArgs(call cloudAgentCall) (cloudAgentBatchTableEditArgs, error) {
+	var args cloudAgentBatchTableEditArgs
+	if err := decodeCloudAgentJSONObject(call.Function.Arguments, &args); err != nil {
+		return args, batchTableArgumentError()
+	}
+	if args.SnapshotHash == "" || args.NodeID == "" {
+		return args, BadAuthRequest("编辑批量创作表需要最新快照和节点ID")
+	}
+	if err := validateCloudAgentID(args.NodeID, "批量创作表节点ID", 80); err != nil {
+		return args, err
+	}
+	if !cloudAgentBatchTableAllowedActions[args.Action] {
+		return args, BadAuthRequest("批量创作表操作无效")
+	}
+	if args.Action == "append" && args.RowID != "" {
+		return args, BadAuthRequest("追加批量创作行不能指定已有 rowId")
+	}
+	if (args.Action == "update" || args.Action == "remove") && validateCloudAgentID(args.RowID, "批量创作行ID", 120) != nil {
+		return args, BadAuthRequest("修改或删除必须使用最新读取结果中的真实 rowId")
+	}
+	return args, nil
+}
+
+func cloudAgentBatchTableRowIndex(rows []map[string]any, rowID string) int {
+	for i, row := range rows {
+		if stringValue(row["id"]) == rowID {
+			return i
+		}
+	}
+	return -1
+}
+
+func applyCloudAgentBatchTableAction(doc map[string]any, args cloudAgentBatchTableEditArgs, call cloudAgentCall, userID string, table map[string]any, rows, columns []map[string]any, index int) ([]string, string, error) {
+	switch args.Action {
+	case "append", "update":
+		return applyCloudAgentBatchTableRowAction(doc, args, call, userID, table, rows, columns, index)
+	case "remove":
+		return applyCloudAgentBatchTableRemoveRow(args, table, rows, index)
+	case "set_operation":
+		return applyCloudAgentBatchTableSetOperation(args, table)
+	case "set_concurrency":
+		return applyCloudAgentBatchTableSetConcurrency(args, table)
+	case "add_reference_column":
+		return applyCloudAgentBatchTableAddReferenceColumn(args, call, userID, table, columns)
+	case "remove_reference_column":
+		return applyCloudAgentBatchTableRemoveReferenceColumn(args, table, rows, columns)
+	case "set_global_prompt":
+		return applyCloudAgentBatchTableSetGlobalPrompt(args, table)
+	}
+	return nil, "", BadAuthRequest("批量创作表操作无效")
+}
+
+func applyCloudAgentBatchTableRowAction(doc map[string]any, args cloudAgentBatchTableEditArgs, call cloudAgentCall, userID string, table map[string]any, rows, columns []map[string]any, index int) ([]string, string, error) {
+	if args.Action == "update" && len(args.Patch) == 0 {
+		return nil, "", BadAuthRequest("修改批量创作行必须提供 patch")
+	}
+	patch, fields, err := validateCloudAgentBatchRowPatch(doc, args.Patch, len(columns))
+	if err != nil {
+		return nil, "", err
+	}
+	if args.Action == "append" {
+		if len(rows) >= maxCloudAgentBatchRows {
+			return nil, "", BadAuthRequest("单个批量创作表最多500行")
+		}
+		operation := stringValue(table["operation"])
+		prompt := cloudAgentTryOnBatchPrompt
+		if operation == "creative" {
+			prompt = cloudAgentCreativeBatchPrompt
+		}
+		inheritedInputNodeIDs := []any{}
+		if len(rows) > 0 {
+			inheritedInputNodeIDs = append(inheritedInputNodeIDs, cloudAgentBatchInputIDs(rows[len(rows)-1]["inputNodeIds"], len(columns))...)
+		}
+		row := map[string]any{"id": cloudAgentID(userID, fmt.Sprintf("batch-table:%s:%s:%d", args.NodeID, call.ID, len(rows)+1)), "enabled": true, "inputNodeIds": inheritedInputNodeIDs, "prompt": prompt}
+		for key, value := range patch {
+			row[key] = value
+		}
+		rows = append(rows, row)
+		table["rows"] = mapsAsAny(rows)
+		if len(fields) == 0 {
+			fields = []string{"任务行"}
+		}
+		return fields, "追加一行到", nil
+	}
+	for key, value := range patch {
+		rows[index][key] = value
+	}
+	table["rows"] = mapsAsAny(rows)
+	return fields, "修改", nil
+}
+
+func applyCloudAgentBatchTableRemoveRow(args cloudAgentBatchTableEditArgs, table map[string]any, rows []map[string]any, index int) ([]string, string, error) {
+	if len(args.Patch) != 0 || args.Operation != "" || args.Concurrency != 0 {
+		return nil, "", BadAuthRequest("删除批量创作行不接受其他修改参数")
+	}
+	rows = append(rows[:index], rows[index+1:]...)
+	table["rows"] = mapsAsAny(rows)
+	return []string{"任务行"}, "删除一行自", nil
+}
+
+func applyCloudAgentBatchTableSetOperation(args cloudAgentBatchTableEditArgs, table map[string]any) ([]string, string, error) {
+	if args.Operation != "try_on" && args.Operation != "creative" {
+		return nil, "", BadAuthRequest("批量任务类型必须是 try_on 或 creative")
+	}
+	if args.RowID != "" || len(args.Patch) != 0 || args.Concurrency != 0 {
+		return nil, "", BadAuthRequest("设置批量任务类型不接受行级修改参数")
+	}
+	table["operation"] = args.Operation
+	return []string{"任务类型"}, "修改", nil
+}
+
+func applyCloudAgentBatchTableSetConcurrency(args cloudAgentBatchTableEditArgs, table map[string]any) ([]string, string, error) {
+	if !cloudAgentBatchConcurrencyAllowed(args.Concurrency) {
+		return nil, "", BadAuthRequest("并发数必须是 1、5 或 10")
+	}
+	if args.RowID != "" || len(args.Patch) != 0 || args.Operation != "" {
+		return nil, "", BadAuthRequest("设置并发数不接受行级修改参数")
+	}
+	table["concurrency"] = float64(args.Concurrency)
+	return []string{"并发数"}, "修改", nil
+}
+
+func applyCloudAgentBatchTableAddReferenceColumn(args cloudAgentBatchTableEditArgs, call cloudAgentCall, userID string, table map[string]any, columns []map[string]any) ([]string, string, error) {
+	if len(columns) >= maxCloudAgentBatchReferences {
+		return nil, "", BadAuthRequest("批量创作表最多支持10组参考图")
+	}
+	if args.RowID != "" || len(args.Patch) != 0 || args.Operation != "" || args.Concurrency != 0 {
+		return nil, "", BadAuthRequest("新增参考图列不接受其他修改参数")
+	}
+	next := len(columns) + 1
+	columns = append(columns, map[string]any{"id": cloudAgentID(userID, fmt.Sprintf("batch-column:%s:%s:%d", args.NodeID, call.ID, next)), "label": fmt.Sprintf("参考图 %d", next)})
+	table["referenceColumns"] = mapsAsAny(columns)
+	return []string{"参考图列"}, "新增参考图列到", nil
+}
+
+func applyCloudAgentBatchTableRemoveReferenceColumn(args cloudAgentBatchTableEditArgs, table map[string]any, rows, columns []map[string]any) ([]string, string, error) {
+	if len(columns) <= 1 {
+		return nil, "", BadAuthRequest("批量创作表至少保留1组参考图")
+	}
+	if args.RowID != "" || len(args.Patch) != 0 || args.Operation != "" || args.Concurrency != 0 {
+		return nil, "", BadAuthRequest("减少参考图列不接受其他修改参数")
+	}
+	columns = columns[:len(columns)-1]
+	for index, column := range columns {
+		column["label"] = fmt.Sprintf("参考图 %d", index+1)
+	}
+	table["referenceColumns"] = mapsAsAny(columns)
+	for _, row := range rows {
+		row["inputNodeIds"] = cloudAgentBatchInputIDs(row["inputNodeIds"], len(columns))
+	}
+	table["rows"] = mapsAsAny(rows)
+	return []string{"参考图列"}, "减少参考图列自", nil
+}
+
+func applyCloudAgentBatchTableSetGlobalPrompt(args cloudAgentBatchTableEditArgs, table map[string]any) ([]string, string, error) {
+	if utf8.RuneCountInString(args.GlobalPrompt) > maxCloudAgentBatchPromptRunes {
+		return nil, "", BadAuthRequest("全局提示词必须是不超过20000字的文本")
+	}
+	if args.RowID != "" || len(args.Patch) != 0 || args.Operation != "" || args.Concurrency != 0 {
+		return nil, "", BadAuthRequest("设置全局提示词不接受其他修改参数")
+	}
+	if strings.TrimSpace(args.GlobalPrompt) == "" {
+		delete(table, "globalPrompt")
+	} else {
+		table["globalPrompt"] = args.GlobalPrompt
+	}
+	return []string{"全局提示词"}, "设置全局提示词到", nil
 }
 
 func validateCloudAgentBatchRowPatch(doc map[string]any, input map[string]any, maxInputs int) (map[string]any, []string, error) {

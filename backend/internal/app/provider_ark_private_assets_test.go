@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"yingce/backend/internal/model"
 )
@@ -262,5 +263,87 @@ func TestArkPrivateAssetUpstreamDetail(t *testing.T) {
 	emptyError := map[string]interface{}{"ResponseMetadata": map[string]interface{}{"Error": map[string]interface{}{}}}
 	if got := arkPrivateAssetUpstreamDetail(emptyError); got != "方舟素材库请求失败" {
 		t.Fatalf("empty upstream error detail = %q", got)
+	}
+}
+
+func TestResolveCertifiedArkAssetIDGuardsMissingInputs(t *testing.T) {
+	var nilService *Service
+	if id, err := nilService.resolveCertifiedArkAssetID("user", "resource", arkPrivateAssetSettingValue{}, time.Now()); id != "" || err != nil {
+		t.Fatalf("nil service = %q, %v", id, err)
+	}
+	service := &Service{}
+	for _, scenario := range []struct{ userID, resourceID string }{{"", "resource"}, {"user", ""}, {"", ""}} {
+		if id, err := service.resolveCertifiedArkAssetID(scenario.userID, scenario.resourceID, arkPrivateAssetSettingValue{}, time.Now()); id != "" || err != nil {
+			t.Fatalf("%v = %q, %v", scenario, id, err)
+		}
+	}
+}
+
+func TestCertifiedArkAssetIDFromPayload(t *testing.T) {
+	expected := arkAssetResourceKeyPrefix + "res-1"
+	for _, scenario := range []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"valid", `{"data":{"storageKey":"resource:res-1"},"arkAssetId":" asset-1 "}`, "asset-1"},
+		{"malformed", `{`, ""},
+		{"null", `null`, ""},
+		{"wrong storage key", `{"data":{"storageKey":"resource:res-2"},"arkAssetId":"asset-1"}`, ""},
+		{"missing stack key", `{"arkAssetId":"asset-1"}`, ""},
+		{"missing id prefix", `{"data":{"storageKey":"resource:res-1"},"arkAssetId":"ar-1"}`, ""},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			if got := certifiedArkAssetIDFromPayload(scenario.raw, expected); got != scenario.want {
+				t.Fatalf("certifiedArkAssetIDFromPayload() = %q, want %q", got, scenario.want)
+			}
+		})
+	}
+}
+
+func TestResolveCertifiedArkAssetIDPrefersActivePortraitAsset(t *testing.T) {
+	service, db, _, _ := creationTestService(t)
+	if err := db.Create(&model.ArkPortraitGroup{ID: "group-active", UserID: "user", Scope: "user", Kind: "real", Site: arkSiteVolcengine, Region: "cn-beijing", ProjectName: "project-test", GroupID: "ark-group"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.ArkPortraitAsset{ID: "portrait-active", UserID: "user", GroupID: "group-active", ResourceID: "res-active", ArkAssetID: "asset-active", Status: "active"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	setting := arkPrivateAssetSettingValue{
+		Site: arkSiteVolcengine, Region: "cn-beijing", ProjectName: "project-test", AccessKeyID: "ak", AccessKeySecret: "sk",
+	}
+	got, err := service.resolveCertifiedArkAssetID("user", "res-active", setting, time.Now())
+	if err != nil || got != "asset-active" {
+		t.Fatalf("resolveCertifiedArkAssetID() = %q, %v, want asset-active", got, err)
+	}
+}
+
+func TestResolveCertifiedArkAssetIDFallsBackToUserImagePayload(t *testing.T) {
+	service, db, _, _ := creationTestService(t)
+	payload := `{"data":{"storageKey":"resource:res-payload"},"arkAssetId":"asset-payload"}`
+	if err := db.Create(&model.Asset{ID: "asset-payload-row", UserID: "user", Kind: "image", Status: model.AssetVersionStatusConfirmed, PayloadJSON: payload}).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := service.resolveCertifiedArkAssetID("user", "res-payload", arkPrivateAssetSettingValue{}, time.Now())
+	if err != nil || got != "asset-payload" {
+		t.Fatalf("resolveCertifiedArkAssetID() = %q, %v, want asset-payload", got, err)
+	}
+}
+
+func TestResolveCertifiedArkAssetIDRejectsUnauthorizedPayloadAsset(t *testing.T) {
+	service, db, _, _ := creationTestService(t)
+	if err := db.Create(&model.ArkPortraitGroup{ID: "group-other", UserID: "other", Scope: "user", Kind: "real", ProjectName: "project-test", GroupID: "ark-group-other"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.ArkPortraitAsset{ID: "portrait-other", UserID: "other", GroupID: "group-other", ResourceID: "res-other", ArkAssetID: "asset-other", Status: "active"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"data":{"storageKey":"resource:res-other"},"arkAssetId":"asset-other"}`
+	if err := db.Create(&model.Asset{ID: "asset-other-row", UserID: "user", Kind: "image", Status: model.AssetVersionStatusConfirmed, PayloadJSON: payload}).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := service.resolveCertifiedArkAssetID("user", "res-other", arkPrivateAssetSettingValue{}, time.Now())
+	if got != "" || err == nil || !strings.Contains(err.Error(), "未授权") {
+		t.Fatalf("resolveCertifiedArkAssetID() = %q, %v, want unauthorized error", got, err)
 	}
 }

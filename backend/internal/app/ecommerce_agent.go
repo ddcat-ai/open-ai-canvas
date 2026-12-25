@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -17,6 +18,7 @@ import (
 
 	"gorm.io/gorm"
 	"yingce/backend/internal/ecommerceagent"
+	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
@@ -33,8 +35,37 @@ type EcommerceAgentCanvasView struct {
 type EcommerceAgentError struct{ Code, Message string }
 
 func (e *EcommerceAgentError) Error() string { return e.Message }
+
+func (e *EcommerceAgentError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	status := http.StatusBadRequest
+	switch e.Code {
+	case "INSUFFICIENT_CREDITS":
+		status = http.StatusPaymentRequired
+	case "UPSTREAM_ERROR":
+		status = http.StatusBadGateway
+	case "UNAVAILABLE":
+		status = http.StatusServiceUnavailable
+	}
+	return &kernel.AppError{
+		Status:  status,
+		Code:    status,
+		Reason:  kernel.ErrorReason(e.Code),
+		Message: e.Message,
+	}
+}
+
 func ecommerceErr(code, message string) error {
 	return &EcommerceAgentError{Code: code, Message: message}
+}
+
+func wrapEcommerceNotFound(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return kernel.WrapAppError(http.StatusNotFound, "项目或任务不存在", err)
+	}
+	return err
 }
 
 func validateEcommerceAgentRequest(req ecommerceagent.Request, generate bool) (ecommerceagent.Platform, error) {
@@ -441,80 +472,28 @@ func (s *Service) GenerateEcommerceAgent(ctx context.Context, userID string, req
 	} else {
 		key = newID()
 	}
-	if err := s.RequireFeature(FeatureEcommerce); err != nil {
-		return nil, err
-	}
-	if err := s.RequireFeature(FeatureImageWorkbench); err != nil {
-		return nil, err
-	}
-	p, err := validateEcommerceAgentRequest(req, true)
+	cfg, p, err := s.prepareEcommerceAgentRun(userID, req)
 	if err != nil {
 		return nil, err
-	}
-	cfg := ecommerceConfig()
-	if cfg.Mode == "live" {
-		// 容量已满时必须在预扣积分和调用上游前拒绝，避免扣费后无法回存
-		// 生成结果。幂等命中已在函数入口处理，不会因为容量变化阻断重放。
-		if err = s.requireEcommerceAgentStoredFileCapacity(userID); err != nil {
-			return nil, err
-		}
-	}
-	cfg, err = s.ecommerceConfiguredText(userID, cfg)
-	if err != nil {
-		return nil, err
-	}
-	if err = cfg.validate(); err != nil {
-		return nil, err
-	}
-	if cfg.Mode == "live" {
-		cfg, err = s.ecommerceLiveImageConfig(req, cfg)
-		if err != nil {
-			return nil, err
-		}
 	}
 	analysis, err := s.AnalyzeEcommerceAgent(ctx, userID, req)
 	if err != nil {
 		return nil, err
 	}
-	var selected *ecommerceagent.Recommendation
-	if req.SelectedRecommendationID != "" {
-		for i := range analysis.Recommendations {
-			if analysis.Recommendations[i].ID == req.SelectedRecommendationID {
-				selected = &analysis.Recommendations[i]
-				break
-			}
-		}
-		if selected == nil {
-			return nil, ecommerceErr("INVALID_INPUT", "设计方向已失效，请重新选择")
-		}
+	selected, err := ecommerceSelectedRecommendation(analysis.Recommendations, req.SelectedRecommendationID)
+	if err != nil {
+		return nil, err
 	}
 	pages := ecommerceagent.Plan(req.ImageCount, req.GenerateType, p, selected, analysis.Brief)
 	ecommerceagent.ApplyTextPreference(pages, req.NeedText, req.Language)
 	runID := newID()
-	projectID := req.ProjectID
-	var project *model.EcommerceProject
-	if projectID == "" {
-		projectID = newID()
-		project = &model.EcommerceProject{ID: projectID, UserID: userID, Name: analysis.Brief.Category, Status: "draft", DraftJSON: "{}", PlanJSON: "{}", Revision: 1}
-	}
+	projectID, project := ecommerceAgentProject(userID, req.ProjectID, analysis.Brief.Category)
 	order, unit, err := s.ecommerceAgentOrder(userID, runID, key, req, cfg, len(pages))
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Mode == "live" {
-		pricedModel, loadErr := s.repo.ChannelModel(order.ChannelModelID)
-		if loadErr != nil {
-			return nil, loadErr
-		}
-		for _, tier := range pricedModel.PriceTiers {
-			if tier.ID == order.PriceTierID && tier.ProviderModelKey != "" {
-				cfg.ImageModel = tier.ProviderModelKey
-				break
-			}
-		}
-		if cfg.ImageProvider != nil {
-			cfg.ImageProvider.Model = cfg.ImageModel
-		}
+	if err = s.applyEcommerceAgentOrderPricing(&cfg, order); err != nil {
+		return nil, err
 	}
 	run := &model.EcommerceAgentRun{ID: runID, UserID: userID, IdempotencyKey: key, ProjectID: projectID, BillingOrderID: order.ID, Status: "running", Mode: cfg.Mode, Platform: req.Platform, Language: req.Language, GenerateType: req.GenerateType, PageCount: len(pages), UnitMicrocredits: unit}
 	if err = s.repo.CreateEcommerceAgentRun(run, project, order); err != nil {
@@ -533,22 +512,7 @@ func (s *Service) GenerateEcommerceAgent(ctx context.Context, userID string, req
 	workCtx, cancel := context.WithTimeout(ctx, cfg.GenerateTimeout)
 	s.registerActiveTask(runID, cancel)
 	defer func() { cancel(); s.unregisterActiveTask(runID) }()
-	go func() {
-		ticker := time.NewTicker(500 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-workCtx.Done():
-				return
-			case <-ticker.C:
-				run, pollErr := s.repo.EcommerceAgentRun(userID, runID)
-				if pollErr == nil && run.CancelRequested {
-					cancel()
-					return
-				}
-			}
-		}
-	}()
+	go s.watchEcommerceAgentCancel(workCtx, userID, runID, cancel)
 	finished := false
 	defer func() {
 		if !finished {
@@ -570,27 +534,7 @@ func (s *Service) GenerateEcommerceAgent(ctx context.Context, userID string, req
 		return nil, err
 	}
 	copyResult := map[string]any{"oneLinePitch": analysis.Brief.Category, "sellingPoints": []any{}, "complianceNotes": []string{"仅使用已确认的商品事实；生成文案需人工核对"}}
-	if cfg.Mode == "live" {
-		var proposedCopy map[string]any
-		copyPrompt := ecommerceagent.BuildCopyPrompt(analysis.Brief, p, req.Language, req.UserSellingPoints)
-		if e := s.ecommerceChatJSON(workCtx, cfg, runID, ecommerceagent.SystemCopy, copyPrompt, nil, &proposedCopy); e == nil {
-			// Keep the model's proposed copy outside the published canvas until a
-			// seller verifies claims. The canvas only receives neutral headlines.
-			copyResult["proposedDraft"] = proposedCopy
-			copyResult["requiresReview"] = true
-		}
-		var proposed []ecommerceagent.Page
-		planPrompt := ecommerceagent.BuildPlannerPrompt(copyResult, pages, p, req.Language, analysis.Brief)
-		if e := s.ecommerceChatJSON(workCtx, cfg, runID, ecommerceagent.SystemPlanner, planPrompt, nil, &proposed); e == nil && len(proposed) == len(pages) {
-			for i := range pages {
-				candidate := proposed[i].ImagePrompt
-				if safeEcommerceImagePrompt(candidate, req) {
-					pages[i].ImagePrompt = candidate
-					pages[i].NegativePrompt = proposed[i].NegativePrompt
-				}
-			}
-		}
-	}
+	s.applyEcommerceAgentLivePlan(workCtx, cfg, runID, req, p, analysis, pages, copyResult)
 	answerParts := make([]string, 0, len(analysis.Recommendations))
 	for _, r := range analysis.Recommendations {
 		answerParts = append(answerParts, "<agent-option>"+r.Label+"</agent-option>")
@@ -598,8 +542,147 @@ func (s *Service) GenerateEcommerceAgent(ctx context.Context, userID string, req
 	if err = emit(ecommerceagent.Event{Event: "node_finished", Data: map[string]any{"step": map[string]string{"name": "plan_done", "label": "分镜完成"}, "outputs": map[string]any{"answer": strings.Join(answerParts, " "), "options": analysis.Recommendations}}}); err != nil {
 		return nil, err
 	}
+	pages, err = s.generateEcommerceAgentPages(workCtx, userID, runID, cfg, req, p, pages, selected, analysis, unit, emit)
+	if err != nil {
+		return nil, err
+	}
+	run, canvas, err := s.completeEcommerceAgentRun(userID, projectID, runID, pages, p, analysis.Brief, copyResult)
+	if err != nil {
+		return nil, err
+	}
+	finished = true
+	view, err = s.EcommerceAgentTask(userID, runID)
+	if err != nil {
+		return nil, err
+	}
+	if err = emit(ecommerceagent.Event{Event: "node_finished", Data: map[string]any{"outputs": map[string]any{"answer": "出图完成", "files": pages}, "posterCanvas": canvas, "brief": analysis.Brief, "copy": copyResult, "pages": pages, "credit": map[string]any{"charged": float64(run.UnitMicrocredits*int64(run.SuccessPages)) / float64(CreditScale)}, "projectId": projectID}}); err != nil {
+		return view, err
+	}
+	err = emit(ecommerceagent.Event{Event: "message", Data: map[string]any{"done": true}})
+	return view, err
+}
+
+func (s *Service) prepareEcommerceAgentRun(userID string, req ecommerceagent.Request) (ecommerceProviderConfig, ecommerceagent.Platform, error) {
+	if err := s.RequireFeature(FeatureEcommerce); err != nil {
+		return ecommerceProviderConfig{}, ecommerceagent.Platform{}, err
+	}
+	if err := s.RequireFeature(FeatureImageWorkbench); err != nil {
+		return ecommerceProviderConfig{}, ecommerceagent.Platform{}, err
+	}
+	p, err := validateEcommerceAgentRequest(req, true)
+	if err != nil {
+		return ecommerceProviderConfig{}, p, err
+	}
+	cfg := ecommerceConfig()
+	if cfg.Mode == "live" {
+		// 容量已满时必须在预扣积分和调用上游前拒绝，避免扣费后无法回存
+		// 生成结果。幂等命中已在函数入口处理，不会因为容量变化阻断重放。
+		if err = s.requireEcommerceAgentStoredFileCapacity(userID); err != nil {
+			return ecommerceProviderConfig{}, p, err
+		}
+	}
+	cfg, err = s.ecommerceConfiguredText(userID, cfg)
+	if err != nil {
+		return ecommerceProviderConfig{}, p, err
+	}
+	if err = cfg.validate(); err != nil {
+		return ecommerceProviderConfig{}, p, err
+	}
+	if cfg.Mode == "live" {
+		cfg, err = s.ecommerceLiveImageConfig(req, cfg)
+		if err != nil {
+			return ecommerceProviderConfig{}, p, err
+		}
+	}
+	return cfg, p, nil
+}
+
+func ecommerceSelectedRecommendation(recommendations []ecommerceagent.Recommendation, selectedID string) (*ecommerceagent.Recommendation, error) {
+	if selectedID == "" {
+		return nil, nil
+	}
+	for i := range recommendations {
+		if recommendations[i].ID == selectedID {
+			return &recommendations[i], nil
+		}
+	}
+	return nil, ecommerceErr("INVALID_INPUT", "设计方向已失效，请重新选择")
+}
+
+func ecommerceAgentProject(userID, projectID, category string) (string, *model.EcommerceProject) {
+	if projectID != "" {
+		return projectID, nil
+	}
+	projectID = newID()
+	return projectID, &model.EcommerceProject{ID: projectID, UserID: userID, Name: category, Status: "draft", DraftJSON: "{}", PlanJSON: "{}", Revision: 1}
+}
+
+func (s *Service) applyEcommerceAgentOrderPricing(cfg *ecommerceProviderConfig, order *model.BillingOrder) error {
+	if cfg.Mode != "live" {
+		return nil
+	}
+	pricedModel, err := s.repo.ChannelModel(order.ChannelModelID)
+	if err != nil {
+		return err
+	}
+	for _, tier := range pricedModel.PriceTiers {
+		if tier.ID == order.PriceTierID && tier.ProviderModelKey != "" {
+			cfg.ImageModel = tier.ProviderModelKey
+			break
+		}
+	}
+	if cfg.ImageProvider != nil {
+		cfg.ImageProvider.Model = cfg.ImageModel
+	}
+	return nil
+}
+
+func (s *Service) watchEcommerceAgentCancel(workCtx context.Context, userID, runID string, cancel context.CancelFunc) {
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-workCtx.Done():
+			return
+		case <-ticker.C:
+			run, pollErr := s.repo.EcommerceAgentRun(userID, runID)
+			if pollErr == nil && run.CancelRequested {
+				cancel()
+				return
+			}
+		}
+	}
+}
+
+func (s *Service) applyEcommerceAgentLivePlan(workCtx context.Context, cfg ecommerceProviderConfig, runID string, req ecommerceagent.Request, p ecommerceagent.Platform, analysis *ecommerceagent.Analysis, pages []ecommerceagent.Page, copyResult map[string]any) {
+	if cfg.Mode != "live" {
+		return
+	}
+	var proposedCopy map[string]any
+	copyPrompt := ecommerceagent.BuildCopyPrompt(analysis.Brief, p, req.Language, req.UserSellingPoints)
+	if e := s.ecommerceChatJSON(workCtx, cfg, runID, ecommerceagent.SystemCopy, copyPrompt, nil, &proposedCopy); e == nil {
+		// Keep the model's proposed copy outside the published canvas until a
+		// seller verifies claims. The canvas only receives neutral headlines.
+		copyResult["proposedDraft"] = proposedCopy
+		copyResult["requiresReview"] = true
+	}
+	var proposed []ecommerceagent.Page
+	planPrompt := ecommerceagent.BuildPlannerPrompt(copyResult, pages, p, req.Language, analysis.Brief)
+	if e := s.ecommerceChatJSON(workCtx, cfg, runID, ecommerceagent.SystemPlanner, planPrompt, nil, &proposed); e == nil && len(proposed) == len(pages) {
+		for i := range pages {
+			candidate := proposed[i].ImagePrompt
+			if safeEcommerceImagePrompt(candidate, req) {
+				pages[i].ImagePrompt = candidate
+				pages[i].NegativePrompt = proposed[i].NegativePrompt
+			}
+		}
+	}
+}
+
+func (s *Service) generateEcommerceAgentPages(workCtx context.Context, userID, runID string, cfg ecommerceProviderConfig, req ecommerceagent.Request, p ecommerceagent.Platform, pages []ecommerceagent.Page, selected *ecommerceagent.Recommendation, analysis *ecommerceagent.Analysis, unit int64, emit func(ecommerceagent.Event) error) ([]ecommerceagent.Page, error) {
 	var reference []byte
 	var mime string
+	var err error
 	if cfg.Mode == "live" {
 		_, reference, mime, err = s.ecommerceReference(userID, req.FileInfoList[0].URL)
 		if err != nil {
@@ -668,49 +751,49 @@ func (s *Service) GenerateEcommerceAgent(ctx context.Context, userID string, req
 		}
 	}
 	if workCtx.Err() != nil {
-		code := "CANCELLED"
-		if errors.Is(workCtx.Err(), context.DeadlineExceeded) {
-			code = "MODEL_TIMEOUT"
-		}
-		for i := range pages {
-			if persisted[i] {
-				continue
-			}
-			page := &pages[i]
-			page.Error = code
-			row := &model.EcommerceAgentPage{ID: newID(), RunID: runID, Index: page.Index, Role: page.Role, Title: page.Title, Headline: page.Headline, Status: "failed", Error: code, Ratio: page.AspectRatio, NeedText: page.NeedText}
-			if saveErr := s.repo.SaveEcommerceAgentPage(userID, row); saveErr != nil {
-				return nil, saveErr
-			}
-		}
-		if errors.Is(workCtx.Err(), context.DeadlineExceeded) {
-			return nil, ecommerceErr("MODEL_TIMEOUT", "出图超时")
-		}
-		return nil, ecommerceErr("CANCELLED", "任务已取消")
+		return nil, s.failEcommerceAgentInterruptedPages(userID, runID, pages, persisted, workCtx.Err())
 	}
+	return pages, nil
+}
+
+func (s *Service) failEcommerceAgentInterruptedPages(userID, runID string, pages []ecommerceagent.Page, persisted []bool, ctxErr error) error {
+	code := "CANCELLED"
+	if errors.Is(ctxErr, context.DeadlineExceeded) {
+		code = "MODEL_TIMEOUT"
+	}
+	for i := range pages {
+		if persisted[i] {
+			continue
+		}
+		page := &pages[i]
+		page.Error = code
+		row := &model.EcommerceAgentPage{ID: newID(), RunID: runID, Index: page.Index, Role: page.Role, Title: page.Title, Headline: page.Headline, Status: "failed", Error: code, Ratio: page.AspectRatio, NeedText: page.NeedText}
+		if saveErr := s.repo.SaveEcommerceAgentPage(userID, row); saveErr != nil {
+			return saveErr
+		}
+	}
+	if errors.Is(ctxErr, context.DeadlineExceeded) {
+		return ecommerceErr("MODEL_TIMEOUT", "出图超时")
+	}
+	return ecommerceErr("CANCELLED", "任务已取消")
+}
+
+func (s *Service) completeEcommerceAgentRun(userID, projectID, runID string, pages []ecommerceagent.Page, p ecommerceagent.Platform, brief ecommerceagent.Brief, copyResult map[string]any) (*model.EcommerceAgentRun, *ecommerceagent.PosterCanvas, error) {
 	canvas := ecommerceagent.BuildCanvas(pages, p)
-	briefJSON, _ := json.Marshal(analysis.Brief)
+	briefJSON, _ := json.Marshal(brief)
 	copyJSON, _ := json.Marshal(copyResult)
 	canvasJSON, _ := json.Marshal(canvas)
-	if err = s.repo.SaveEcommerceAgentResult(userID, runID, string(briefJSON), string(copyJSON), string(canvasJSON)); err != nil {
-		return nil, err
+	if err := s.repo.SaveEcommerceAgentResult(userID, runID, string(briefJSON), string(copyJSON), string(canvasJSON)); err != nil {
+		return nil, nil, err
 	}
-	if _, err = s.repo.SaveEcommerceAgentCanvas(userID, projectID, string(canvasJSON)); err != nil {
-		return nil, err
+	if _, err := s.repo.SaveEcommerceAgentCanvas(userID, projectID, string(canvasJSON)); err != nil {
+		return nil, nil, err
 	}
-	if run, err = s.repo.FinishEcommerceAgentRun(userID, runID, "completed", ""); err != nil {
-		return nil, err
-	}
-	finished = true
-	view, err = s.EcommerceAgentTask(userID, runID)
+	run, err := s.repo.FinishEcommerceAgentRun(userID, runID, "completed", "")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err = emit(ecommerceagent.Event{Event: "node_finished", Data: map[string]any{"outputs": map[string]any{"answer": "出图完成", "files": pages}, "posterCanvas": canvas, "brief": analysis.Brief, "copy": copyResult, "pages": pages, "credit": map[string]any{"charged": float64(run.UnitMicrocredits*int64(run.SuccessPages)) / float64(CreditScale)}, "projectId": projectID}}); err != nil {
-		return view, err
-	}
-	err = emit(ecommerceagent.Event{Event: "message", Data: map[string]any{"done": true}})
-	return view, err
+	return run, &canvas, nil
 }
 
 func safeEcommerceImagePrompt(candidate string, req ecommerceagent.Request) bool {
@@ -749,7 +832,7 @@ func (s *Service) replayEcommerceAgent(userID string, run *model.EcommerceAgentR
 func (s *Service) EcommerceAgentTask(userID, runID string) (*EcommerceAgentTaskView, error) {
 	run, err := s.repo.EcommerceAgentRun(userID, runID)
 	if err != nil {
-		return nil, err
+		return nil, wrapEcommerceNotFound(err)
 	}
 	pages, err := s.repo.EcommerceAgentPages(userID, runID)
 	if err != nil {
@@ -768,14 +851,14 @@ func (s *Service) EcommerceAgentTask(userID, runID string) (*EcommerceAgentTaskV
 func (s *Service) LatestEcommerceAgentProjectTask(userID, projectID string) (*EcommerceAgentTaskView, error) {
 	run, err := s.repo.LatestEcommerceAgentRunByProject(userID, projectID)
 	if err != nil {
-		return nil, err
+		return nil, wrapEcommerceNotFound(err)
 	}
 	return s.EcommerceAgentTask(userID, run.ID)
 }
 func (s *Service) CancelEcommerceAgent(userID, runID string) (*EcommerceAgentTaskView, error) {
 	run, err := s.repo.EcommerceAgentRun(userID, runID)
 	if err != nil {
-		return nil, err
+		return nil, wrapEcommerceNotFound(err)
 	}
 	if run.Status == "running" {
 		if err := s.repo.RequestEcommerceAgentCancel(userID, runID); err != nil {
@@ -799,12 +882,16 @@ func (s *Service) SaveEcommerceAgentCanvas(userID, projectID string, canvas ecom
 	if len(encoded) > 2<<20 {
 		return nil, ecommerceErr("INVALID_INPUT", "画布超过 2 MB")
 	}
-	return s.repo.SaveEcommerceAgentCanvas(userID, projectID, string(encoded))
+	version, err := s.repo.SaveEcommerceAgentCanvas(userID, projectID, string(encoded))
+	if err != nil {
+		return nil, wrapEcommerceNotFound(err)
+	}
+	return version, nil
 }
 func (s *Service) EcommerceAgentCanvas(userID, projectID string) (*EcommerceAgentCanvasView, error) {
 	versions, err := s.repo.EcommerceAgentCanvas(userID, projectID)
 	if err != nil {
-		return nil, err
+		return nil, wrapEcommerceNotFound(err)
 	}
 	view := &EcommerceAgentCanvasView{Versions: versions}
 	if len(versions) > 0 {

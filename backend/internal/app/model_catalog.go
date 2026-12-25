@@ -252,15 +252,19 @@ func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelMod
 		if !tier.Enabled || !tier.PriceConfigured || !ValidatePriceTierPrice(&tier, cm.Capability, cm.Protocol) {
 			continue
 		}
+		selector, selectorErr := model.DecodeSKUSelector(tier.SelectorJSON)
+		if selectorErr != nil {
+			return PublicChannelModel{}, fmt.Errorf("解析渠道模型 %s 价格档 %s 选择器：%w", cm.ID, tier.ID, selectorErr)
+		}
 		if normalized != nil && normalized.Image != nil && normalized.Image.Parameters != nil {
-			if validateImageParameterPriceSelector(normalized.Image.Parameters, model.DecodeSKUSelector(tier.SelectorJSON)) != nil {
+			if validateImageParameterPriceSelector(normalized.Image.Parameters, selector) != nil {
 				continue
 			}
 		}
 		publicTiers = append(publicTiers, PublicChannelModelPriceTier{
 			ImagePricing:                     tier.ImagePricing,
 			ID:                               tier.ID,
-			Selector:                         model.DecodeSKUSelector(tier.SelectorJSON),
+			Selector:                         selector,
 			Resolution:                       tier.Resolution,
 			VideoSeconds:                     tier.VideoSeconds,
 			BillingMode:                      tier.BillingMode,
@@ -303,7 +307,7 @@ func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelMod
 	return PublicChannelModel{
 		ID:               cm.ID,
 		ModelKey:         cm.ModelKey,
-		ChannelLabel:     firstNonEmpty(cm.ChannelLabel, cm.ProviderModelKey, cm.ModelKey),
+		ChannelLabel:     firstNonEmpty(cm.ChannelLabel, cm.ModelKey),
 		Tags:             cm.Tags,
 		Description:      cm.Description,
 		DisplayName:      cm.DisplayName,

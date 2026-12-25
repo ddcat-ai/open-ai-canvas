@@ -306,9 +306,27 @@ func (s DramaSettings) normalized() DramaSettings {
 	return s
 }
 
-func parseDramaSettings(raw string) DramaSettings {
+// parseDramaSettingsStrict 与 parseDramaSettings 使用同一套默认值与归一化，但把 JSON 解析失败返回给调用方。
+// 调度与计费路径读取已存设置时须用它：损坏的设置不能按零值归一成自动生图，要跳过本轮并告警。
+func parseDramaSettingsStrict(raw string) (DramaSettings, error) {
 	var settings DramaSettings
-	_ = json.Unmarshal([]byte(raw), &settings)
+	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+		return DramaSettings{}, err
+	}
+	return defaultDramaSettings(settings), nil
+}
+
+func parseDramaSettings(raw string) DramaSettings {
+	settings, err := parseDramaSettingsStrict(raw)
+	if err != nil {
+		// 已存设置读不出来时不能按零值归一成自动生图（会绕过手动放行直接计费）；
+		// 保守地按未放行处理，调用方应改用 parseDramaSettingsStrict 跳过本轮并告警。
+		return defaultDramaSettings(DramaSettings{MediaMode: DramaMediaManual})
+	}
+	return settings
+}
+
+func defaultDramaSettings(settings DramaSettings) DramaSettings {
 	if settings.SoundMode == "" {
 		settings.SoundMode = production.SoundAsWritten
 	}
@@ -415,8 +433,9 @@ type AddDramaEpisodeRequest struct {
 
 // UpdateDramaChapterRequest 修改原文；已写好的剧本不会自动重写，需要用户点重新改编。
 type UpdateDramaChapterRequest struct {
-	Title *string `json:"title"`
-	Text  *string `json:"text"`
+	Title             *string    `json:"title"`
+	Text              *string    `json:"text"`
+	ExpectedUpdatedAt *time.Time `json:"expectedUpdatedAt,omitempty"`
 }
 
 type UpdateDramaEpisodeRequest struct {

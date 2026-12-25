@@ -371,7 +371,9 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 	committed = true
 	if existing != nil {
 		s.recordActivity(task.UserID, "resource", 1)
-		s.maybeStartPlaybackTranscode(resource)
+		if transcodeErr := s.maybeStartPlaybackTranscode(resource); transcodeErr != nil {
+			slog.Warn("start playback transcode failed", "resource_id", resource.ID, "error", transcodeErr)
+		}
 	}
 	return resource, fallbackCause, nil
 }

@@ -26,6 +26,8 @@ import (
 	"yingce/backend/internal/sms"
 	"yingce/backend/internal/tools"
 	"yingce/backend/internal/workbench"
+
+	"gorm.io/gorm"
 )
 
 type Service struct {
@@ -222,7 +224,7 @@ func (s *Service) StartWorker() {
 	s.startFeishuFeedbackWorker()
 	s.startDatabaseBackupWorker()
 	s.startBridgeWorker(ctx)
-	go s.syncAgentSessionLimit()
+	s.runWorkerTask(s.syncAgentSessionLimit)
 	s.runWorkerLoop(func(ctx context.Context) {
 		ticker := time.NewTicker(3 * time.Second)
 		defer ticker.Stop()
@@ -322,6 +324,9 @@ func (s *Service) TasksWithOptions(userID string, options TaskListOptions) ([]Ta
 func (s *Service) Task(userID string, id string) (*model.Task, error) {
 	task, err := s.repo.TaskForUser(userID, id)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, kernel.WrapAppError(404, "任务不存在", err)
+		}
 		return nil, err
 	}
 	s.hydrateTaskProviderRequestID(task)
@@ -461,38 +466,8 @@ func (s *Service) cancelActiveTask(id string) {
 	}
 }
 
-func nodeOp(id string, nodeType string, title string, x int, y int, workflowKind string, content string) map[string]any {
-	return nodeOpWithMetadata(id, nodeType, title, x, y, map[string]any{"content": content, "workflowKind": workflowKind, "status": "idle"})
-}
-
-func nodeOpWithMetadata(id string, nodeType string, title string, x int, y int, metadata map[string]any) map[string]any {
-	return map[string]any{
-		"type":     "add_node",
-		"id":       id,
-		"nodeType": nodeType,
-		"title":    title,
-		"position": map[string]int{"x": x, "y": y},
-		"metadata": metadata,
-	}
-}
-
-func connectOp(from string, to string) map[string]any {
-	return map[string]any{"type": "connect_nodes", "fromNodeId": from, "toNodeId": to}
-}
-
 func ptr[T any](value T) *T {
 	return kernel.Ptr(value)
-}
-
-func shortTitle(value string, max int) string {
-	title := strings.TrimSpace(value)
-	if title == "" {
-		title = "影视分镜"
-	}
-	if len([]rune(title)) > max {
-		return string([]rune(title)[:max]) + "..."
-	}
-	return title
 }
 
 func defaultString(value string, fallback string) string {

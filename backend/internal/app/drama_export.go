@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
 	"image/jpeg"
 	_ "image/png"
 	"io"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"yingce/backend/internal/imagelimit"
 	"yingce/backend/internal/jianying"
 	"yingce/backend/internal/model"
 
@@ -289,7 +289,7 @@ func (s *Service) dramaDraftCover(userID string, resourceID string) []byte {
 		return nil
 	}
 	defer body.Close()
-	decoded, _, err := image.Decode(io.LimitReader(body, dramaCoverMaxBytes))
+	decoded, _, err := imagelimit.DecodeLimited(body, dramaCoverMaxBytes, imagelimit.MaxPixels)
 	if err != nil {
 		return nil
 	}

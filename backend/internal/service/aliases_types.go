@@ -15,6 +15,7 @@ type (
 	SaveEcommerceProjectRequest            = app.SaveEcommerceProjectRequest
 	EcommerceCreativeDirectionsRequest     = app.EcommerceCreativeDirectionsRequest
 	EcommerceStyleChoice                   = app.EcommerceStyleChoice
+	EcommerceAgentError                    = app.EcommerceAgentError
 	EcommerceAgentSetting                  = app.EcommerceAgentSetting
 	EcommerceOrchestrationSetting          = app.EcommerceOrchestrationSetting
 	EcommerceCreativeDirection             = app.EcommerceCreativeDirection

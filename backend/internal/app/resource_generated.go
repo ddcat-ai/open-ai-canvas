@@ -147,11 +147,10 @@ func inlineMediaValue(item map[string]interface{}) string {
 }
 
 func (s *Service) decodeDataURL(value string) (string, []byte, error) {
-	header, encoded, ok := strings.Cut(value, ",")
-	if !ok || !strings.HasPrefix(header, "data:") || !strings.HasSuffix(strings.ToLower(header), ";base64") {
+	mimeType, encoded, ok := parseBase64DataURL(value)
+	if !ok {
 		return "", nil, fmt.Errorf("%w：格式无效", errInvalidGeneratedDataURL)
 	}
-	mimeType := strings.TrimSuffix(strings.TrimPrefix(header, "data:"), ";base64")
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		return "", nil, fmt.Errorf("%w：base64 解码失败：%v", errInvalidGeneratedDataURL, err)
@@ -232,23 +231,6 @@ func downloadRemoteResource(rawURL string, maxBytes int64) (remoteResourcePayloa
 		fileName = "resource." + extensionFromMimeType(mimeType)
 	}
 	return remoteResourcePayload{url: parsed.String(), endpoint: parsed.Host, fileName: fileName, mimeType: mimeType, data: data}, nil
-}
-
-func openRemoteResource(rawURL string) (io.ReadCloser, error) {
-	parsed, err := validateRemoteResourceURL(rawURL)
-	if err != nil {
-		return nil, err
-	}
-	client := OutboundHTTPClient(90 * time.Second)
-	resp, err := client.Get(parsed.String())
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		defer resp.Body.Close()
-		return nil, fmt.Errorf("远程资源读取失败：%s", resp.Status)
-	}
-	return resp.Body, nil
 }
 
 func validateRemoteResourceURL(rawURL string) (*url.URL, error) {
