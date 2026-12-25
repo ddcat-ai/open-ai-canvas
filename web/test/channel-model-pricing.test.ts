@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { formatModelMarkup, previewModelRepricing, modelRepriceRows, modelRepricePayload, parseSaleInput, saleInputValue } from "../src/pages/admin/components/channel-model-pricing";
-import type { ChannelModel } from "../src/services/api/wallet";
+import { ChannelModel } from "../src/services/api/admin-channels";
 
 const item = {
     id: "m",
@@ -142,7 +142,7 @@ test("reject invalid rates, incomplete costs, invalid amounts and overflow", () 
 
 test("manager preserves cross-page selection and API uses one atomic request", async () => {
     const source = await Bun.file(new URL("../src/pages/admin/components/channel-model-manager.tsx", import.meta.url)).text();
-    const api = await Bun.file(new URL("../src/services/api/wallet.ts", import.meta.url)).text();
+    const api = await Bun.file(new URL("../src/services/api/admin-pricing.ts", import.meta.url)).text();
     expect(source).toContain("preserveSelectedRowKeys: true");
     expect(source).toContain("items.filter((item) => selectedModelIds.includes(item.id))");
     expect(source).toContain("统一调价");

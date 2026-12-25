@@ -68,7 +68,7 @@ describe("注册服务协议", () => {
 
     test("公开认证设置暴露协议字段，管理接口可回传协议正文", () => {
         const auth = read("services/api/auth.ts");
-        const wallet = read("services/api/wallet.ts");
+        const wallet = read("services/api/admin-settings.ts");
         const panel = read("pages/admin/components/access-settings-panel.tsx");
 
         expect(auth).toContain("agreementTitle?: string;");

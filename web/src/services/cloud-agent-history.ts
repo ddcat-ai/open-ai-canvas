@@ -1,4 +1,12 @@
 import { applyAgentEvent } from "@/lib/canvas/cloud-agent-events";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function recordValue(value: unknown): Record<string, unknown> {
+    return isRecord(value) ? value : {};
+}
 import type { CloudAgentChatMessage } from "@/components/canvas/canvas-cloud-agent-chat-ui";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { ApiError } from "@/services/api/request";
@@ -199,9 +207,9 @@ export function mergeCloudAgentConversation(local: CloudAgentConversation, remot
         const cached = byId.get(message.id) || (submittedId ? byId.get(submittedId) : undefined);
         if (!cached) return message;
         consumed.add(cached.id);
-        const localDetail = cached.detail as { navigation?: unknown; callId?: unknown } | undefined;
-        const remoteDetail = message.detail as { callId?: unknown } | undefined;
-        if (message.role === "tool" && cached.title === message.title && typeof localDetail?.navigation === "string" && remoteDetail?.callId && remoteDetail.callId === localDetail.callId)
+        const localDetail = recordValue(cached.detail);
+        const remoteDetail = recordValue(message.detail);
+        if (message.role === "tool" && cached.title === message.title && typeof localDetail.navigation === "string" && remoteDetail.callId && remoteDetail.callId === localDetail.callId)
             return { ...message, detail: { ...remoteDetail, navigation: localDetail.navigation } };
         return message.role === "user" ? { ...message, ...cached, id: message.id } : { ...cached, ...message };
     });

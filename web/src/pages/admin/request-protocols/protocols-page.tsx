@@ -9,7 +9,7 @@ import { AdminModal } from "../ui/overlays";
 import { ProtocolUpstreamTag } from "@/components/protocol-upstream-tag";
 import { protocolUpstreamKind, protocolUpstreamLabels } from "@/lib/plugins/protocol-upstream";
 import { listRequestProtocols, type RequestProtocol, type RequestProtocolRelease } from "@/services/api/request-protocols";
-import { listAdminAllChannelModels, updateAdminAllChannelModels, type AdminChannelModelListItem } from "@/services/api/wallet";
+import { listAdminAllChannelModels, updateAdminAllChannelModels, type AdminChannelModelListItem } from "@/services/api/admin-channels";
 import { assertBatchModelSelectionCurrent } from "../components/channel-model-batch-edit";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { useUserStore } from "@/stores/use-user-store";

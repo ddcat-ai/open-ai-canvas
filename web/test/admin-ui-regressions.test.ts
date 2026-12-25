@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ApiCallLog } from "../src/services/api/auth";
+import { ApiCallLog } from "../src/services/api/admin-api-logs";
 import { moduleGroupSource } from "./helpers/module-group-source";
 
 function compactSource(source: string) {
@@ -79,7 +79,7 @@ test("model editor presents protocols in a searchable inline radio browser inste
 test("channel model fetch requires explicit selection before import", async () => {
     const [componentSource, apiSource, adminCssSource] = await Promise.all([
         Bun.file(new URL("../src/pages/admin/components/channel-model-manager.tsx", import.meta.url)).text(),
-        Bun.file(new URL("../src/services/api/wallet.ts", import.meta.url)).text(),
+        Bun.file(new URL("../src/services/api/admin-channels.ts", import.meta.url)).text(),
         Bun.file(new URL("../src/styles/admin-ui.css", import.meta.url)).text(),
     ]);
     const component = compactSource(componentSource);
@@ -106,7 +106,7 @@ test("channel model fetch requires explicit selection before import", async () =
 });
 
 test("channel model manager supports bounded atomic batch deletion", async () => {
-    const [componentSource, apiSource] = await Promise.all([Bun.file(new URL("../src/pages/admin/components/channel-model-manager.tsx", import.meta.url)).text(), Bun.file(new URL("../src/services/api/wallet.ts", import.meta.url)).text()]);
+    const [componentSource, apiSource] = await Promise.all([Bun.file(new URL("../src/pages/admin/components/channel-model-manager.tsx", import.meta.url)).text(), Bun.file(new URL("../src/services/api/admin-channels.ts", import.meta.url)).text()]);
     const component = compactSource(componentSource);
 
     expect(apiSource).toContain("http.post<{ deleted: number }>(`/admin/channels/${encodeURIComponent(channelId)}/models/batch-delete`, { modelIds })");

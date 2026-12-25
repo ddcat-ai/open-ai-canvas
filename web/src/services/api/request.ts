@@ -116,8 +116,9 @@ function isRetryableStatus(status?: number) {
 
 function retryAfterMilliseconds(headers: unknown) {
     if (!headers || typeof headers !== "object") return undefined;
-    const headerBag = headers as { get?: (name: string) => unknown; [key: string]: unknown };
-    const rawValue = headerBag.get?.("retry-after") ?? headerBag["retry-after"] ?? headerBag["Retry-After"];
+    const getter = Reflect.get(headers, "get");
+    const getterValue = typeof getter === "function" ? getter.call(headers, "retry-after") : undefined;
+    const rawValue = getterValue ?? Reflect.get(headers, "retry-after") ?? Reflect.get(headers, "Retry-After");
     const value = Array.isArray(rawValue) ? rawValue[0] : rawValue;
     if (value === undefined || value === null) return undefined;
     const text = String(value).trim();
@@ -193,6 +194,40 @@ export const http = {
         }
     },
 };
+
+/**
+ * 二进制附件下载的唯一调用入口：复用会话绑定和 aborted 掩码，失败时优先读取 JSON 信封里的 msg。
+ */
+export async function rawBlobRequest(url: string, options: { signal?: AbortSignal; fallbackMessage?: string } = {}): Promise<Blob> {
+    try {
+        const response = await sendWithSession<Blob>({ method: "get", url, responseType: "blob", signal: options.signal });
+        return response.data;
+    } catch (error) {
+        const response = errorResponse(error);
+        const data = response?.data;
+        if (data instanceof Blob) {
+            let message = options.fallbackMessage;
+            try {
+                const body: unknown = JSON.parse(await data.text());
+                if (body && typeof body === "object" && "msg" in body && typeof body.msg === "string" && body.msg) message = body.msg;
+            } catch {
+                // 二进制失败响应不保证是 JSON，保留兜底文案。
+            }
+            throw new ApiError(message || translate("errors.requestFailed"), { status: response?.status, cause: error });
+        }
+        throw unwrapTransportError(error);
+    }
+}
+
+function errorResponse(error: unknown): { status?: number; data?: unknown } | undefined {
+    if (!error || typeof error !== "object" || !("response" in error)) return undefined;
+    const response = error.response;
+    if (!response || typeof response !== "object") return undefined;
+    return {
+        status: "status" in response && typeof response.status === "number" ? response.status : undefined,
+        data: "data" in response ? response.data : undefined,
+    };
+}
 
 export function compactApiParams(params: ApiParams) {
     return Object.fromEntries(Object.entries(params).filter(([, value]) => value !== "" && value !== undefined && (!Array.isArray(value) || value.length > 0))) as ApiParams;

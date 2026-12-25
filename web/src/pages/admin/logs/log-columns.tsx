@@ -10,7 +10,7 @@ import { mediaDeliverySummary, operationLabelByValue } from "@/lib/generation-ta
 import { AdminStatusBadge } from "@/pages/admin/components/admin-ui";
 import { IconButton } from "@/pages/admin/ui/controls";
 import { AdminRecordCell, AdminRecordTime } from "@/pages/admin/ui/record";
-import type { ApiCallLog } from "@/services/api/auth";
+import { ApiCallLog } from "@/services/api/admin-api-logs";
 import { capabilityText, logBillingLabel, logStatus, requestKindText, videoRecoveryAvailable, type LogView } from "./log-view";
 
 type LogColumn = ColumnType<ApiCallLog> & { width: number };

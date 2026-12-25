@@ -9,13 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PromptCodeEditor } from "@/components/prompt/prompt-code-editor";
-import {
-    listUserPromptPreferences,
-    resetUserPromptCustomization,
-    updateUserPromptCustomization,
-    type UserPromptCustomization,
-    type UserPromptPreference,
-} from "@/services/api/auth";
+import { listUserPromptPreferences, resetUserPromptCustomization, updateUserPromptCustomization, type UserPromptCustomization, type UserPromptPreference } from "@/services/api/admin-prompts";
 
 type CustomizationMode = UserPromptCustomization["mode"];
 
@@ -56,7 +50,9 @@ export function PromptPreferencesPane() {
         }
     };
 
-    useEffect(() => { void reload(); }, []);
+    useEffect(() => {
+        void reload();
+    }, []);
 
     const selected = useMemo(() => preferences.find((item) => item.definition.operation === selectedOperation), [preferences, selectedOperation]);
     const savedMode = selected?.customization?.mode || "inherit";
@@ -73,7 +69,9 @@ export function PromptPreferencesPane() {
         setRewriteContent(customization?.mode === "rewrite" ? customization.content : preference?.template?.content || "");
     };
 
-    useEffect(() => { restoreDraft(selected); }, [selected]);
+    useEffect(() => {
+        restoreDraft(selected);
+    }, [selected]);
 
     useEffect(() => {
         if (!dirty) return undefined;
@@ -140,8 +138,12 @@ export function PromptPreferencesPane() {
     if (loadError && preferences.length === 0) {
         return (
             <div className="flex flex-col items-center justify-center gap-3 py-16">
-                <Callout tone="error" title={t("account.settings.prompts.loadFailedTitle")}>{loadError}</Callout>
-                <Button icon={<RotateCcw className="size-4" />} onClick={() => void reload()}>{t("common.retry")}</Button>
+                <Callout tone="error" title={t("account.settings.prompts.loadFailedTitle")}>
+                    {loadError}
+                </Callout>
+                <Button icon={<RotateCcw className="size-4" />} onClick={() => void reload()}>
+                    {t("common.retry")}
+                </Button>
             </div>
         );
     }
@@ -156,22 +158,31 @@ export function PromptPreferencesPane() {
             <header className="shrink-0 pb-4">
                 <div className="flex flex-wrap items-end justify-between gap-4">
                     <div className="min-w-0 flex-1">
-                         <label className="mb-2 block text-xs font-medium text-foreground/55">{t("account.settings.prompts.template")}</label>
+                        <label className="mb-2 block text-xs font-medium text-foreground/55">{t("account.settings.prompts.template")}</label>
                         <Select
-                             ariaLabel={t("account.settings.prompts.template")}
+                            ariaLabel={t("account.settings.prompts.template")}
                             className="w-full max-w-md"
                             value={selectedOperation}
                             onChange={selectOperation}
                             options={preferences.map((item) => ({
                                 value: item.definition.operation,
-                                label: item.customization && item.customization.mode !== "inherit" ? t("account.settings.prompts.optionCustomized", { category: item.definition.category, label: item.definition.label }) : `${item.definition.category} · ${item.definition.label}`,
+                                label:
+                                    item.customization && item.customization.mode !== "inherit"
+                                        ? t("account.settings.prompts.optionCustomized", { category: item.definition.category, label: item.definition.label })
+                                        : `${item.definition.category} · ${item.definition.label}`,
                             }))}
                         />
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-2">
-                        <Button icon={<Undo2 className="size-4" />} disabled={!dirty || saving} onClick={() => restoreDraft()}>{t("account.settings.prompts.revert")}</Button>
-                        <Button icon={<RotateCcw className="size-4" />} disabled={!selected.customization || saving} onClick={reset}>{t("account.settings.prompts.reset")}</Button>
-                        <Button type="primary" icon={<Save className="size-4" />} loading={saving} disabled={!dirty} onClick={() => void save()}>{t("account.settings.prompts.save")}</Button>
+                        <Button icon={<Undo2 className="size-4" />} disabled={!dirty || saving} onClick={() => restoreDraft()}>
+                            {t("account.settings.prompts.revert")}
+                        </Button>
+                        <Button icon={<RotateCcw className="size-4" />} disabled={!selected.customization || saving} onClick={reset}>
+                            {t("account.settings.prompts.reset")}
+                        </Button>
+                        <Button type="primary" icon={<Save className="size-4" />} loading={saving} disabled={!dirty} onClick={() => void save()}>
+                            {t("account.settings.prompts.save")}
+                        </Button>
                     </div>
                 </div>
 
@@ -185,11 +196,15 @@ export function PromptPreferencesPane() {
                         </div>
                         <p className="mt-1 text-xs leading-5 text-foreground/55">{selected.definition.description}</p>
                     </div>
-<SegmentedControl value={mode} options={modeOptions} onChange={(value) => setMode(value as CustomizationMode)} />
+                    <SegmentedControl value={mode} options={modeOptions} onChange={(value) => setMode(value as CustomizationMode)} />
                 </div>
             </header>
 
-            {selected.outdated ? <Callout className="mt-4" tone="warning" title={t("account.settings.prompts.outdatedTitle")}>{t("account.settings.prompts.outdated")}</Callout> : null}
+            {selected.outdated ? (
+                <Callout className="mt-4" tone="warning" title={t("account.settings.prompts.outdatedTitle")}>
+                    {t("account.settings.prompts.outdated")}
+                </Callout>
+            ) : null}
 
             <div className="grid min-h-0 flex-1 gap-4 pt-4 lg:grid-cols-3">
                 <section className="flex min-h-0 flex-col lg:col-span-2">
@@ -200,14 +215,7 @@ export function PromptPreferencesPane() {
                         </p>
                     </div>
                     {mode === "append" ? (
-                        <Input.TextArea
-                            className="min-h-96 resize-none"
-                            value={appendContent}
-                            maxLength={12000}
-                            showCount
-                            placeholder={t("account.settings.prompts.appendPlaceholder")}
-                            onChange={(event) => setAppendContent(event.target.value)}
-                        />
+                        <Input.TextArea className="min-h-96 resize-none" value={appendContent} maxLength={12000} showCount placeholder={t("account.settings.prompts.appendPlaceholder")} onChange={(event) => setAppendContent(event.target.value)} />
                     ) : (
                         <div className="min-h-96 flex-1 overflow-hidden rounded-md bg-surface-active">
                             <PromptCodeEditor
@@ -232,12 +240,31 @@ export function PromptPreferencesPane() {
                             {
                                 key: "contract",
                                 label: t("account.settings.prompts.contract"),
-                                children: <div><div className="mb-3 flex items-center gap-2 text-xs font-medium"><ShieldCheck className="size-4" />{t("account.settings.prompts.serverReadOnly")}</div><pre className="thin-scrollbar max-h-96 overflow-auto whitespace-pre-wrap text-xs leading-6 text-foreground/65">{selected.definition.outputContract}</pre></div>,
+                                children: (
+                                    <div>
+                                        <div className="mb-3 flex items-center gap-2 text-xs font-medium">
+                                            <ShieldCheck className="size-4" />
+                                            {t("account.settings.prompts.serverReadOnly")}
+                                        </div>
+                                        <pre className="thin-scrollbar max-h-96 overflow-auto whitespace-pre-wrap text-xs leading-6 text-foreground/65">{selected.definition.outputContract}</pre>
+                                    </div>
+                                ),
                             },
                             {
                                 key: "preview",
                                 label: t("account.settings.prompts.preview"),
-                                children: <div className="space-y-5 text-xs leading-6"><section><div className="mb-2 font-medium text-foreground/80">{t("account.settings.prompts.creative")}</div><pre className="thin-scrollbar max-h-64 overflow-auto whitespace-pre-wrap text-foreground/65">{previewCreative || t("account.settings.prompts.notFilled")}</pre></section><section><div className="mb-2 font-medium text-foreground/80">{t("account.settings.prompts.runtimeTitle")}</div><p className="text-foreground/55">{t("account.settings.prompts.runtime")}</p></section></div>,
+                                children: (
+                                    <div className="space-y-5 text-xs leading-6">
+                                        <section>
+                                            <div className="mb-2 font-medium text-foreground/80">{t("account.settings.prompts.creative")}</div>
+                                            <pre className="thin-scrollbar max-h-64 overflow-auto whitespace-pre-wrap text-foreground/65">{previewCreative || t("account.settings.prompts.notFilled")}</pre>
+                                        </section>
+                                        <section>
+                                            <div className="mb-2 font-medium text-foreground/80">{t("account.settings.prompts.runtimeTitle")}</div>
+                                            <p className="text-foreground/55">{t("account.settings.prompts.runtime")}</p>
+                                        </section>
+                                    </div>
+                                ),
                             },
                         ]}
                     />

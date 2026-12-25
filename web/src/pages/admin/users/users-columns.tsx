@@ -4,7 +4,7 @@ import { Coins, Eye, Pencil, Power } from "lucide-react";
 import { formatCredits } from "@/constant/credits";
 import { IdentityProviderBadge } from "@/components/layout/identity-provider-badge";
 import { AdminRowActions, AdminStatusBadge } from "../components/admin-ui";
-import type { AdminUser } from "@/services/api/auth";
+import { AdminUser } from "@/services/api/admin-users";
 import { UserGroupBadge } from "@/components/layout/user-group-badge";
 import { userGroupCode, type UserGroup } from "@/services/api/user-groups";
 import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
