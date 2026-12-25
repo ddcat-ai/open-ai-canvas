@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -20,11 +21,14 @@ import (
 )
 
 func RegisterBridgeRoutes(r *gin.RouterGroup, svc *service.Service) {
-	// SKILL.md is public read-only documentation with dynamic site origin; contains no secrets.
+	// SKILL.md and multi-file skill bundle are public read-only docs with dynamic site origin; contain no secrets.
 	r.GET("/bridge/download/skill.md", func(c *gin.Context) {
 		md := service.BridgeSkillMarkdown(requestPublicOrigin(c))
 		c.Header("Content-Disposition", `inline; filename="SKILL.md"`)
 		c.Data(http.StatusOK, "text/markdown; charset=utf-8", []byte(md))
+	})
+	r.GET("/bridge/download/skill-bundle.json", func(c *gin.Context) {
+		ok(c, service.BridgeSkillBundle(requestPublicOrigin(c)))
 	})
 
 	// Release manifest is readable by signed-in users viewing /bridge onboarding.
@@ -436,114 +440,257 @@ func RegisterBridgeRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 	})
 
-	// Bidirectional MCP proxy routes for `yingce-bridge mcp` (Codex / Claude Code / Cursor -> Online Yingce).
-	mcpGroup := r.Group("/bridge/v1/mcp")
-	r.GET("/bridge/v1/whoami", func(c *gin.Context) {
-		dev, err := svc.AuthenticateBridgeDevice(extractBearerToken(c.GetHeader("Authorization")))
-		if err != nil {
-			failService(c, err)
-			return
+	// Unified Device API (/bridge/v1/*) + legacy /bridge/v1/mcp/* aliases for CLI, Desktop, and stdio MCP.
+	withBridgeDevice := func(fn func(*gin.Context, *model.BridgeDevice)) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			dev, err := svc.AuthenticateBridgeDevice(extractBearerToken(c.GetHeader("Authorization")))
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			fn(c, dev)
 		}
+	}
+	v1 := r.Group("/bridge/v1")
+	v1.GET("/whoami", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
 		info, err := svc.GetBridgeDeviceWhoAmI(dev)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, info)
-	})
-	r.POST("/bridge/v1/unpair", func(c *gin.Context) {
-		dev, err := svc.AuthenticateBridgeDevice(extractBearerToken(c.GetHeader("Authorization")))
+	}))
+	v1.GET("/wallet/balance", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		bal, err := svc.GetBridgeWalletBalance(dev)
 		if err != nil {
 			failService(c, err)
 			return
 		}
+		ok(c, bal)
+	}))
+	v1.POST("/unpair", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
 		if err := svc.RevokeBridgeDevice(dev.UserID, dev.ID); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"revoked": true, "deviceId": dev.ID})
-	})
-	mcpGroup.GET("/canvases", func(c *gin.Context) {
-		dev, err := svc.AuthenticateBridgeDevice(extractBearerToken(c.GetHeader("Authorization")))
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+
+	// Canvases (shared by /bridge/v1/canvases and /bridge/v1/mcp/canvases)
+	registerCanvasRoutes := func(g *gin.RouterGroup) {
+		g.GET("/canvases", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+			limit, err := parseLimitQuery(c, 20, 50)
+			if err != nil {
+				fail(c, http.StatusBadRequest, err)
+				return
+			}
+			page, _ := strconv.Atoi(c.Query("page"))
+			res, err := svc.BridgeListCanvasesWithQuery(dev, page, limit, c.Query("search"))
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			ok(c, res)
+		}))
+		g.POST("/canvases", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
+			var req service.BridgeCreateCanvasRequest
+			if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+				failBind(c, err)
+				return
+			}
+			item, err := svc.BridgeCreateCanvas(dev, req)
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			ok(c, item)
+		}))
+		g.GET("/canvases/:id", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+			item, err := svc.BridgeGetCanvasWithOptions(dev, c.Param("id"), service.BridgeGetCanvasOptions{
+				Mode:   c.Query("mode"),
+				NodeID: c.Query("nodeId"),
+			})
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			ok(c, item)
+		}))
+		g.POST("/canvases/:id/ops", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 512<<10)
+			var req service.BridgeMCPCanvasOpRequest
+			if err := c.ShouldBindJSON(&req); err != nil {
+				failBind(c, err)
+				return
+			}
+			item, err := svc.BridgeMCPApplyCanvasOps(dev, c.Param("id"), req)
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			ok(c, item)
+		}))
+		g.GET("/assets", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+			limit, err := parseLimitQuery(c, 20, 50)
+			if err != nil {
+				fail(c, http.StatusBadRequest, err)
+				return
+			}
+			items, err := svc.BridgeMCPListAssets(dev, limit)
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			ok(c, gin.H{"assets": items})
+		}))
+		g.GET("/tasks/:id", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+			item, err := svc.BridgeMCPGetTask(dev, c.Param("id"))
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			ok(c, item)
+		}))
+	}
+	registerCanvasRoutes(v1)
+	registerCanvasRoutes(v1.Group("/mcp"))
+
+	// Short-drama projects
+	v1.GET("/dramas", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
 		limit, err := parseLimitQuery(c, 20, 50)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		items, err := svc.BridgeMCPListCanvases(dev, limit)
+		page, _ := strconv.Atoi(c.Query("page"))
+		res, err := svc.BridgeListDramas(dev, c.Query("status"), page, limit)
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		ok(c, gin.H{"canvases": items})
-	})
-	mcpGroup.GET("/canvases/:id", func(c *gin.Context) {
-		dev, err := svc.AuthenticateBridgeDevice(extractBearerToken(c.GetHeader("Authorization")))
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		item, err := svc.BridgeMCPGetCanvas(dev, c.Param("id"))
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		ok(c, item)
-	})
-	mcpGroup.POST("/canvases/:id/ops", func(c *gin.Context) {
-		dev, err := svc.AuthenticateBridgeDevice(extractBearerToken(c.GetHeader("Authorization")))
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
-		var req service.BridgeMCPCanvasOpRequest
+		ok(c, res)
+	}))
+	v1.POST("/dramas", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+		var req service.CreateDramaRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			failBind(c, err)
 			return
 		}
-		item, err := svc.BridgeMCPApplyCanvasOps(dev, c.Param("id"), req)
+		res, err := svc.BridgeCreateDrama(dev, req)
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		ok(c, item)
-	})
-	mcpGroup.GET("/assets", func(c *gin.Context) {
-		dev, err := svc.AuthenticateBridgeDevice(extractBearerToken(c.GetHeader("Authorization")))
+		ok(c, res)
+	}))
+	v1.GET("/dramas/:id", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		res, err := svc.BridgeGetDrama(dev, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		limit, err := parseLimitQuery(c, 20, 50)
+		ok(c, res)
+	}))
+	v1.GET("/dramas/:id/episodes/:epId", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		res, err := svc.BridgeGetDramaEpisode(dev, c.Param("id"), c.Param("epId"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, res)
+	}))
+	v1.GET("/dramas/:id/casts", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		res, err := svc.BridgeListDramaCasts(dev, c.Param("id"), c.Query("kind"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, res)
+	}))
+	v1.POST("/dramas/:id/actions", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+		var req service.BridgeDramaActionRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			failBind(c, err)
+			return
+		}
+		res, err := svc.BridgeDramaAction(dev, c.Param("id"), req)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, res)
+	}))
+
+	// Resources (list, detail, download, multipart upload)
+	v1.GET("/resources", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		limit, err := parseLimitQuery(c, 30, 100)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		items, err := svc.BridgeMCPListAssets(dev, limit)
+		res, err := svc.BridgeListResources(dev, c.Query("kind"), limit)
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		ok(c, gin.H{"assets": items})
-	})
-	mcpGroup.GET("/tasks/:id", func(c *gin.Context) {
-		dev, err := svc.AuthenticateBridgeDevice(extractBearerToken(c.GetHeader("Authorization")))
+		ok(c, res)
+	}))
+	v1.GET("/resources/:id", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		res, err := svc.BridgeGetResource(dev, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		item, err := svc.BridgeMCPGetTask(dev, c.Param("id"))
+		ok(c, res)
+	}))
+	v1.GET("/resources/:id/download", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		row, stream, err := svc.BridgeOpenResource(dev, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		ok(c, item)
-	})
+		defer stream.Close()
+		name := strings.ReplaceAll(strings.TrimSpace(path.Base(strings.TrimSpace(row.ObjectKey))), `"`, "")
+		if name == "" || name == "." || name == "/" {
+			name = row.ID
+		}
+		c.Header("Content-Disposition", `attachment; filename="`+name+`"`)
+		c.DataFromReader(http.StatusOK, row.Size, row.MimeType, stream, nil)
+	}))
+	v1.POST("/resources/upload", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		header, err := c.FormFile("file")
+		if err != nil {
+			failBind(c, err)
+			return
+		}
+		res, err := svc.BridgeUploadResource(dev, header, c.PostForm("kind"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, res)
+	}))
+
+	// Dynamic model catalog & schema exploration
+	v1.GET("/models", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		res, err := svc.BridgeListModels(dev, c.Query("capability"), c.Query("search"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, res)
+	}))
+	v1.GET("/models/:id/schema", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		res, err := svc.BridgeGetModelSchema(dev, c.Param("id"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, res)
+	}))
 }
 
 func extractBearerToken(header string) string {
