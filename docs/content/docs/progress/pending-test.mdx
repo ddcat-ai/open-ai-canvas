@@ -5,6 +5,14 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 
 # 待测试
 
+## yingce-bridge v2.1 全能 CLI、桌面客户端增强与模块化 Agent Skill Pack
+
+- 已实现（后端 Device API v1 与 Skill Bundle）：在 `/api/bridge/v1/*` 补齐账号与积分余额（`GET /whoami`、`GET /wallet/balance`）、画布创建/搜索/分级读取与单节点精准拉取（`GET/POST /canvases`、`GET /canvases/:id?mode=summary|full&nodeId=`）、节点增删改连线与自动无重叠排版（`POST /canvases/:id/ops` 支持 `resourceId`/`afterNodeId`/`connectFrom`/`metadata`）、短剧全流程（列表/详情/分集/定妆/创建/启停重试）、媒体资源列表/元数据/下载/multipart 上传、模型能力动态探索与实时 Schema，以及公开多文件技能包端点 `GET /api/bridge/download/skill-bundle.json`（保留 `/bridge/v1/mcp/*` 向后兼容）。
+- 已实现（Go 客户端 `cloudapi`、全量 CLI、本地 MCP 同步与 Skill 安装器）：新增统一 `cloudapi` 客户端（内置 Ed25519 签名 401 自动无感刷新旋转 Token 与 `context.json` 默认画布/短剧上下文）；CLI 全面覆盖 `account whoami|balance`、`logout`、`context`、`canvas list|create|use|get|node|connect|batch`、`drama list|get|use|episodes|episode|casts|create|start|pause|retry`、`resource list|get|download|upload`、`asset list`、`model list|schema`、`task get --wait`、`skill install|status`、`mcp-config --install`，支持全局 `--json`、`-q` 与结构化退出码（0/1/2/3/4/5），安装脚本同时安装短别名 `yc`；本地 stdio MCP（`yingce-bridge mcp`）扩展至 18 个工具与 CLI 100% 能力对齐。
+- 已实现（Tauri 桌面客户端 `yingce-bridge-desktop`）：新增 IPC 端点（`/cloud/overview` 30 秒缓存、`/agent-setup/status`、`/agent-setup/install-cli`、`/agent-setup/install-skill`、`/agent-setup/install-mcp`、`/agent-setup/test-cloud`、`/open-url` 白名单跳转，零密钥暴露给 WebView）；总览页新增账号积分余额 KPI 与云端最近画布/短剧速览（支持浏览器打开与一键复制 `yc use` 命令）；升级「Agent 与 CLI 接入」页，提供 CLI/`yc` 一键安装到 PATH、云端连通测试、本机 Claude Code / Codex CLI / Cursor / OpenClaw / Antigravity 自动检测及一键武装 Skill Pack 与 MCP，完整保留本地 MCP 工具管理。
+- [ ] 本地联调：绑定本地或线上影策后端后，实测 `yc account whoami`、`yc account balance`、`yc canvas create --title 测试 --use`、`yc canvas node add --type image --upload <本地图> --auto-layout`、`yc drama list` 与 401 Token 自动刷新。
+- [ ] 桌面客户端实机验收：启动 `yingce-bridge-desktop`，核对总览页积分余额、最近画布/短剧速览卡片及浏览器跳转，测试「Agent 与 CLI 接入」页的一键安装 PATH、安装 Skill Pack 与写入 MCP 配置。
+
 ## 短剧流水线稳定性、导入体验与成片质量升级（P0 / P1 / P2）
 
 - 已实现（P0 后端稳定性与自愈）：修复 `applyBible` 与 `applyCastExtract` 解析失败返回未分类错误导致的调度死锁；文本结构化步骤（作品圣经、分集规划、剧本分镜、新设定补全、技能选章）默认下发原生 `response_format: json_object`（不支持的通道自动 400 回退）并提高输出 token 上限；新增通用 `ExtractAndRepairJSON` 确定性修复（剥离 `<think>`、多代码块识别、注释/尾逗号/未转义换行/缺逗号/截断抢救）+ 轻量 AI JSON 格式修复 + 带错反馈与关思考自动重写（`CastExtract` 与 `SkillReading` 支持优雅降级）；文本任务接入 429/5xx/超时退避自动重试；建立 `formatDramaUserError` 创作者话术翻译层，主界面待处理与暂停原因不再暴露开发态报错（原始日志仍保留在任务详情）。

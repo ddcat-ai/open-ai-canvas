@@ -41,7 +41,7 @@
 ### 部署、总览与进度
 - [Docker 部署](content/docs/overview/docker.mdx)：默认服务器官方 Release + `docker-compose.deploy.yml` + Host Updater 方案
 - [在线更新与安全回退](content/docs/backend/system-update.mdx)：受管部署条件、备份、迁移与回退
-- [功能清单](content/docs/overview/features.mdx) · [工作台](content/docs/overview/workbench.mdx) · [快速开始](content/docs/overview/quick-start.mdx)
+- [功能清单](content/docs/overview/features.mdx) · [工作台](content/docs/overview/workbench.mdx) · [快速开始](content/docs/overview/quick-start.mdx) · [本地连接与 CLI / Agent 接入](content/docs/overview/bridge-cli.mdx)
 - [待办](content/docs/progress/todo.mdx) · [待测试](content/docs/progress/pending-test.mdx)（长日志按需检索，不整篇载入上下文）
 
 ---
