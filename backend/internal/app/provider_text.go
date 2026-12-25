@@ -56,6 +56,7 @@ func executeProtocolCreateRequest(ctx context.Context, input canvasGenerationInp
 		return nil, nil, errors.New("声明式文本请求体必须是 JSON 对象")
 	}
 	applyTextThinking(body, input, wire)
+	applyTextResponseFormat(body, input, wire)
 	spec.Body = body
 	if !input.StreamText {
 		data, err := executeProtocolRequest(ctx, input.Config, spec)
@@ -87,7 +88,7 @@ func executeProtocolCreateRequest(ctx context.Context, input canvasGenerationInp
 	return data, &protocol.Result{Text: text, Reasoning: stringField(parsed, "reasoning")}, nil
 }
 
-const claudeDefaultMaxOutputTokens = 4096
+const claudeDefaultMaxOutputTokens = 8192
 
 func runLegacyTextTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
 	result, err := runResponsesTextTask(ctx, input)
@@ -111,8 +112,13 @@ func runResponsesTextTask(ctx context.Context, input canvasGenerationInput) (map
 	}
 	body := map[string]interface{}{"model": input.Config.Model, "input": responseInput}
 	applyTextThinking(body, input, "responses")
+	applyTextResponseFormat(body, input, "responses")
 	applyTextOutputLimit(body, input.MaxOutputTokens, "max_output_tokens")
 	result, err := requestTextProvider(ctx, input.Config, "/responses", body, "responses", input.StreamText, input.OnTextDelta)
+	if err != nil && shouldRetryWithoutResponseFormat(err, input) {
+		delete(body, "text")
+		result, err = requestTextProvider(ctx, input.Config, "/responses", body, "responses", input.StreamText, input.OnTextDelta)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -132,8 +138,13 @@ func runChatCompletionsTextTask(ctx context.Context, input canvasGenerationInput
 	messages = append(messages, map[string]interface{}{"role": "user", "content": userContent})
 	body := map[string]interface{}{"model": input.Config.Model, "messages": messages}
 	applyTextThinking(body, input, "chat-completion")
+	applyTextResponseFormat(body, input, "chat-completion")
 	applyTextOutputLimit(body, input.MaxOutputTokens, "max_tokens")
 	result, err := requestTextProvider(ctx, input.Config, "/chat/completions", body, "chat-completion", input.StreamText, input.OnTextDelta)
+	if err != nil && shouldRetryWithoutResponseFormat(err, input) {
+		delete(body, "response_format")
+		result, err = requestTextProvider(ctx, input.Config, "/chat/completions", body, "chat-completion", input.StreamText, input.OnTextDelta)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -197,6 +208,35 @@ func applyTextOutputLimit(body map[string]interface{}, limit int, field string) 
 	if limit > 0 {
 		body[field] = limit
 	}
+}
+
+func applyTextResponseFormat(body map[string]interface{}, input canvasGenerationInput, wire string) {
+	if strings.TrimSpace(input.TextOptions.ResponseFormat) != "json_object" {
+		return
+	}
+	// 部分中转或模型在启用思考模式与 json_object 同时传入时会冲突，或仅在支持的协议下传。
+	switch wire {
+	case protocol.TextWireChatCompletion:
+		if _, exists := body["response_format"]; !exists {
+			body["response_format"] = map[string]interface{}{"type": "json_object"}
+		}
+	case "responses":
+		if _, exists := body["text"]; !exists {
+			body["text"] = map[string]interface{}{"format": map[string]interface{}{"type": "json_object"}}
+		}
+	}
+}
+
+func shouldRetryWithoutResponseFormat(err error, input canvasGenerationInput) bool {
+	if strings.TrimSpace(input.TextOptions.ResponseFormat) != "json_object" {
+		return false
+	}
+	var httpErr providerHTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusBadRequest {
+		return false
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "response_format") || strings.Contains(lower, "json_object") || strings.Contains(lower, "text.format") || strings.Contains(lower, "structured")
 }
 
 func claudeTextContent(input canvasGenerationInput) (interface{}, error) {

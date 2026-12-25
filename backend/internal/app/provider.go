@@ -52,6 +52,8 @@ type canvasTextOptions struct {
 	// 画布 Agent 的每一步都带上限：不设时上游按"剩余上下文"放行，思考模型可以把单步
 	// 拖到几分钟（实测 output_tokens 正好吃满可用预算、正文与工具调用皆空）；0 表示不限制。
 	MaxOutputTokens int `json:"maxOutputTokens,omitempty"`
+	// ResponseFormat 声明期望的结构化输出模式（例如 "json_object"）；不支持该参数的通道自动回退。
+	ResponseFormat string `json:"responseFormat,omitempty"`
 }
 
 type agentToolRequests struct {
@@ -229,11 +231,18 @@ func (s *Service) prepareCanvasGenerationRuntime(ctx context.Context, userID str
 	}
 	ctx = withProtocolRegistry(ctx, config.registry)
 	ctx = s.withGenerationSnapshot(ctx, userID, *input)
-	if input.Mode == "text" && input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Text != nil {
-		// The same capability contract drives provider output limits, billing
-		// estimates and Agent context budgeting. Never silently fall back to a
-		// transport-specific fixed token count when the model declares one.
-		input.MaxOutputTokens = input.Config.CapabilityConfig.Text.MaxOutputTokens
+	if input.Mode == "text" {
+		if input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Text != nil {
+			// The same capability contract drives provider output limits, billing
+			// estimates and Agent context budgeting. Never silently fall back to a
+			// transport-specific fixed token count when the model declares one.
+			input.MaxOutputTokens = input.Config.CapabilityConfig.Text.MaxOutputTokens
+		}
+		if requested := input.TextOptions.MaxOutputTokens; requested > 0 {
+			if input.MaxOutputTokens <= 0 || requested < input.MaxOutputTokens {
+				input.MaxOutputTokens = requested
+			}
+		}
 	}
 	return ctx, nil
 }

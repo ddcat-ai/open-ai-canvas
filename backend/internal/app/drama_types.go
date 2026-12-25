@@ -203,9 +203,33 @@ type DramaSettings struct {
 	// VideoContinuity 是剧情段视频的衔接方式，见 DramaContinuityTailFrame / DramaContinuityParallel。
 	VideoContinuity string `json:"videoContinuity"`
 	// VideoResolution 是剧情段视频的分辨率档位（取自视频模型声明的分辨率，如 720p、1080p）；空串按模型默认。
-	VideoResolution string `json:"videoResolution,omitempty"`
-	SoundMode       string `json:"soundMode,omitempty"`
-	WorldNotes      string `json:"worldNotes,omitempty"`
+	VideoResolution      string              `json:"videoResolution,omitempty"`
+	SoundMode            string              `json:"soundMode,omitempty"`
+	WorldNotes           string              `json:"worldNotes,omitempty"`
+	AutoFallbackModel    bool                `json:"autoFallbackModel,omitempty"`
+	AutoSafeRewrite      bool                `json:"autoSafeRewrite,omitempty"`
+	StrictCastReferences bool                `json:"strictCastReferences,omitempty"`
+	KeyframeFirst        bool                `json:"keyframeFirst,omitempty"`
+	FallbackModels       DramaFallbackModels `json:"fallbackModels,omitempty"`
+}
+
+// DramaFallbackModels 是按能力指定的显式备用模型；为空时在 AutoFallbackModel 开启下按健康目录自动挑选。
+type DramaFallbackModels struct {
+	Text  DramaModelChoice `json:"text,omitempty"`
+	Image DramaModelChoice `json:"image,omitempty"`
+	Video DramaModelChoice `json:"video,omitempty"`
+}
+
+func (f DramaFallbackModels) forCapability(capability string) DramaModelChoice {
+	switch capability {
+	case "text":
+		return f.Text
+	case "image":
+		return f.Image
+	case "video":
+		return f.Video
+	}
+	return DramaModelChoice{}
 }
 
 // 剧情段视频衔接方式：tail_frame 第 2 段起用上一段视频的最后一帧做首帧，同集各段按顺序生成；

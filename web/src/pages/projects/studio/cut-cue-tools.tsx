@@ -2,26 +2,31 @@ import { useRef, useState } from "react";
 import { Button, Input, InputNumber, Select } from "antd";
 import { Download, Plus, Trash2, Upload } from "lucide-react";
 import { cutSrt, editedCueTrack, importCutSrt } from "@/lib/drama/cut-captions";
-import { cutTimecode, type CutCue } from "@/lib/drama/episode-cut";
+import { CUT_CAPTION_STYLE_OPTIONS } from "@/lib/drama/cut-caption";
+import { cutTimecode, type CutCaptionStyle, type CutCue } from "@/lib/drama/episode-cut";
 import { downloadCutFile } from "@/services/drama-cut-media";
 
 export function CutCueTools({
     cues,
+    captionStyle,
     target,
     duration,
     position,
     disabled,
     filename,
     onChange,
+    onStyleChange,
     onSelect,
 }: {
     cues: CutCue[];
+    captionStyle?: CutCaptionStyle;
     target: { id?: string; startMs: number };
     duration: number;
     position: number;
     disabled: boolean;
     filename: string;
     onChange: (cues: CutCue[]) => void;
+    onStyleChange: (style: CutCaptionStyle) => void;
     onSelect: (time: number, id?: string) => void;
 }) {
     const input = useRef<HTMLInputElement>(null);
@@ -58,6 +63,10 @@ export function CutCueTools({
     }
     return (
         <div className="cut-fields cut-cue-tools thin-scrollbar">
+            <label>
+                字幕风格预设
+                <Select size="small" aria-label="字幕风格预设" value={captionStyle ?? "classic"} disabled={busy} options={CUT_CAPTION_STYLE_OPTIONS} onChange={onStyleChange} />
+            </label>
             <div className="cut-actions">
                 <Button size="small" icon={<Upload />} loading={importing} disabled={busy} onClick={() => input.current?.click()}>
                     导入 SRT

@@ -67,15 +67,18 @@ func (r *dramaRun) queueDramaSkillWriter(job *model.DramaJob, reading *dramaSkil
 }
 
 type dramaWritingMethod struct {
-	choice        DramaModelChoice
-	ref           *DramaSkillRef
-	skill         *production.WritingSkill
-	step          string
-	label         string
-	focus         string
-	writerPayload string
-	slot          string
-	selection     bool
+	choice           DramaModelChoice
+	ref              *DramaSkillRef
+	skill            *production.WritingSkill
+	step             string
+	label            string
+	focus            string
+	writerPayload    string
+	slot             string
+	selection        bool
+	jsonOutput       bool
+	maxOutputTokens  int
+	forceThinkingOff bool
 }
 
 func (r *dramaRun) writingMethod(choice DramaModelChoice, ref *DramaSkillRef, step, label string, profile *dramaVideoProfile, reading *dramaSkillReading) (dramaWritingMethod, error) {
@@ -114,7 +117,15 @@ func (r *dramaRun) readSkillSelection(reading *dramaSkillReading) (*production.W
 		Sections []int `json:"sections"`
 	}
 	if err != nil || json.Unmarshal([]byte(raw), &result) != nil || len(result.Sections) == 0 {
-		return nil, errors.New("技能选章任务未返回有效的章节编号，请重试或直接选择对应的技能子文件")
+		// 模型在选章步骤未返回合法 JSON 时，自动降级为取技能前序核心章节，不因选章格式波动阻塞整步写作。
+		if len(reading.Index) == 0 {
+			return nil, errors.New("技能选章任务未返回有效的章节编号，请重试或直接选择对应的技能子文件")
+		}
+		fallbackCount := min(len(reading.Index), 3)
+		result.Sections = make([]int, fallbackCount)
+		for i := 0; i < fallbackCount; i++ {
+			result.Sections[i] = i + 1
+		}
 	}
 	files, err := r.s.skillDomain().OpenWritingSkill(r.project.UserID, reading.Ref.SkillID, reading.VersionID)
 	if err != nil {
@@ -154,7 +165,13 @@ func (r *dramaRun) createWritingTask(job *model.DramaJob, method dramaWritingMet
 	if method.writerPayload != "" {
 		job.PayloadJSON = method.writerPayload
 	}
-	return r.createTaskWith(job, method.choice, "text", "text", prompt, r.textInput(job, system, method.step))
+	var input map[string]any
+	if method.jsonOutput {
+		input = r.textInputJSON(job, system, method.step, method.maxOutputTokens, method.forceThinkingOff)
+	} else {
+		input = r.textInputWithOptions(job, system, method.step, "", method.maxOutputTokens, method.forceThinkingOff)
+	}
+	return r.createTaskWith(job, method.choice, "text", "text", prompt, input)
 }
 
 func (r *dramaRun) createSkillReadingTask(job *model.DramaJob, method dramaWritingMethod, room, inputBudget int) (*model.Task, error) {
@@ -170,7 +187,7 @@ func (r *dramaRun) createSkillReadingTask(job *model.DramaJob, method dramaWriti
 	if err := setDramaJobSkillReading(job, state); err != nil {
 		return nil, err
 	}
-	task, err := r.createTaskWith(job, method.choice, "text", "text", planning, r.textInput(job, dramaSkillReaderSystem, method.step))
+	task, err := r.createTaskWith(job, method.choice, "text", "text", planning, r.textInputJSON(job, dramaSkillReaderSystem, method.step, 2048, true))
 	if err != nil {
 		job.PayloadJSON = previous
 	}

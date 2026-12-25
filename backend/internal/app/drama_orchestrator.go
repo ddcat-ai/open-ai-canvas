@@ -33,6 +33,7 @@ const (
 	dramaBudgetPauseReason      = "已达到预算上限，提高预算后可继续"
 	dramaCreditsReason          = "积分不足，充值后点击继续制作"
 	dramaPromptAutoRewriteLimit = 1
+	dramaJSONAutoRewriteLimit   = 2
 	dramaAttemptAutoRewrite     = "auto_rewrite"
 )
 
@@ -345,11 +346,13 @@ func (r *dramaRun) syncRunningJob(job *model.DramaJob) error {
 	}
 	switch task.Status {
 	case model.TaskStatusSucceeded:
+		r.recordDramaTaskHealth(job, true)
 		return r.applyCompletedJob(job, task)
 	case model.TaskStatusFailed, model.TaskStatusCancelled:
 		// 任务状态可能已被保存阶段标为失败，但结果仍已登记了媒体资源。
 		// 先应用这个原任务，避免把已付费且可用的结果重新提交给模型。
 		if resourceID, resourceErr := dramaTaskResource(task); resourceErr == nil && resourceID != "" {
+			r.recordDramaTaskHealth(job, true)
 			return r.applyCompletedJob(job, task)
 		}
 		// 上游已出结果、仅本地下载/保存失败：若仍有自动重试额度则重新排队恢复，
@@ -364,10 +367,17 @@ func (r *dramaRun) syncRunningJob(job *model.DramaJob) error {
 			}
 			return nil
 		}
+		if task.Status == model.TaskStatusFailed {
+			r.recordDramaTaskHealth(job, false)
+		}
 		if err := r.settleTaskAttempt(job, task, firstNonEmpty(task.Error, "生成失败")); err != nil {
 			return err
 		}
-		if handled, err := r.scheduleMediaRetry(job, task); err != nil || handled {
+		// 若安全合规润色或关键帧图片前置任务本身失败，回退为常规媒体重提或失败，不卡死状态。
+		if handled, err := r.recoverMediaPrepFailure(job, task); err != nil || handled {
+			return err
+		}
+		if handled, err := r.scheduleJobRetry(job, task); err != nil || handled {
 			return err
 		}
 		return r.failJob(job, firstNonEmpty(task.Error, "生成失败"))
@@ -383,6 +393,9 @@ func (r *dramaRun) applyCompletedJob(job *model.DramaJob, task *model.Task) erro
 		return r.failJob(job, "读取作业写作技能失败："+err.Error())
 	} else if reading != nil {
 		return r.queueDramaSkillWriter(job, reading, task.ID)
+	}
+	if handled, err := r.advanceMediaPrepTask(job, task); err != nil || handled {
+		return err
 	}
 	if applyErr := r.applyJob(job, task); applyErr != nil {
 		var deferred *dramaSyncDeferred
@@ -459,10 +472,11 @@ type dramaJobContinued struct{ taskID string }
 
 func (e *dramaJobContinued) Error() string { return "作业继续运行：" + e.taskID }
 
-// dramaTextOutputIssue 表示文本模型已经返回结果，但分镜或段提示词需要重新生成。
-// 可恢复的这类错误只允许自动重写一次，额度、权限和模型能力错误仍进入待处理。
+// dramaTextOutputIssue 表示文本模型已经返回结果，但结构化解析、分镜或段提示词需要修复或重新生成。
 type dramaTextOutputIssue struct {
 	message           string
+	rawText           string
+	jsonMalformed     bool
 	condenseExhausted bool
 	timingConflict    bool
 }
@@ -470,9 +484,25 @@ type dramaTextOutputIssue struct {
 func (e *dramaTextOutputIssue) Error() string { return e.message }
 
 func (r *dramaRun) resolveInvalidTextOutput(job *model.DramaJob, issue *dramaTextOutputIssue) error {
+	// 第一阶段自愈：若原输出含有效文本但 JSON 格式受损，先在同作业内走一次轻量 AI JSON 格式化修复，不浪费已生成剧情。
+	if continued, err := r.repairInvalidJSONOutput(job, issue); err == nil && continued != nil {
+		previousTaskID := job.TaskID
+		job.TaskID, job.CostMicrocredits = continued.taskID, 0
+		return r.s.repo.BindDramaJobTask(job, model.DramaJobRunning, previousTaskID)
+	}
+
+	switch job.Kind {
+	case model.DramaJobBible, model.DramaJobCastExtract:
+		return r.resolveInvalidBibleOrExtract(job, issue)
+	case model.DramaJobPlan:
+		return r.resolveInvalidPlan(job, issue)
+	}
+
 	var payload dramaRevisionPayload
-	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
-		return err
+	if strings.TrimSpace(job.PayloadJSON) != "" {
+		if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+			return err
+		}
 	}
 	next := *job
 	retainScript := job.Kind == model.DramaJobScript && (payload.TimingFailed || issue.timingConflict)
@@ -486,9 +516,23 @@ func (r *dramaRun) resolveInvalidTextOutput(job *model.DramaJob, issue *dramaTex
 	} else {
 		next.TaskID = ""
 	}
-	if !retainScript && job.Attempt < dramaPromptAutoRewriteLimit && !issue.condenseExhausted {
+	rewriteLimit := dramaPromptAutoRewriteLimit
+	if job.Kind == model.DramaJobScript && issue.jsonMalformed {
+		rewriteLimit = dramaJSONAutoRewriteLimit
+	}
+	if !retainScript && job.Attempt < rewriteLimit && !issue.condenseExhausted {
 		next.Status, next.Error, next.StartedAt, next.FinishedAt = model.DramaJobQueued, "", nil, nil
 		next.Attempt++
+		payload.JSONRepaired = 0
+		if next.Attempt >= 1 {
+			payload.ForceThinkingOff = true
+			if r.settings.AutoFallbackModel || !r.settings.FallbackModels.Text.Empty() {
+				payload.UseFallbackModel = true
+			}
+		}
+		if encoded, err := json.Marshal(payload); err == nil {
+			next.PayloadJSON = string(encoded)
+		}
 		recordDramaAttempt(&next, "", dramaAttemptAutoRewrite, issue.message, 0)
 	} else {
 		now := time.Now()
@@ -523,6 +567,190 @@ func (r *dramaRun) resolveInvalidTextOutput(job *model.DramaJob, issue *dramaTex
 	}
 	*job = next
 	return nil
+}
+
+func (r *dramaRun) resolveInvalidBibleOrExtract(job *model.DramaJob, issue *dramaTextOutputIssue) error {
+	var payload dramaTextHealPayload
+	if strings.TrimSpace(job.PayloadJSON) != "" {
+		_ = json.Unmarshal([]byte(job.PayloadJSON), &payload)
+	}
+	if job.Attempt < dramaJSONAutoRewriteLimit {
+		next := *job
+		next.Status, next.TaskID, next.Error, next.StartedAt, next.FinishedAt = model.DramaJobQueued, "", "", nil, nil
+		next.Attempt++
+		payload.InvalidOutput = truncateRunes(issue.message, 400)
+		payload.JSONRepaired = 0
+		payload.ForceThinkingOff = true
+		if r.settings.AutoFallbackModel || !r.settings.FallbackModels.Text.Empty() {
+			payload.UseFallbackModel = true
+		}
+		if encoded, err := json.Marshal(payload); err == nil {
+			next.PayloadJSON = string(encoded)
+		}
+		recordDramaAttempt(&next, "", dramaAttemptAutoRewrite, issue.message, 0)
+		if err := r.s.repo.BindDramaJobTask(&next, job.Status, job.TaskID); err != nil {
+			if errors.Is(err, repository.ErrDramaJobChanged) {
+				return nil
+			}
+			return &dramaSyncDeferred{err: err}
+		}
+		*job = next
+		return nil
+	}
+	// 后出现新设定补全（CastExtract）耗尽自愈时优雅降级放行，避免阻塞整集段提示词与出片。
+	if job.Kind == model.DramaJobCastExtract {
+		now := time.Now()
+		next := *job
+		next.Status, next.FinishedAt, next.Error = model.DramaJobSucceeded, &now, ""
+		recordDramaAttempt(&next, "", "degraded", "新设定外观自动补全未通过，已跳过并继续本集制作", 0)
+		if err := r.s.repo.BindDramaJobTask(&next, job.Status, job.TaskID); err != nil && !errors.Is(err, repository.ErrDramaJobChanged) {
+			return &dramaSyncDeferred{err: err}
+		}
+		*job = next
+		return nil
+	}
+	return r.failJob(job, issue.message)
+}
+
+func (r *dramaRun) resolveInvalidPlan(job *model.DramaJob, issue *dramaTextOutputIssue) error {
+	var payload dramaPlanPayload
+	if strings.TrimSpace(job.PayloadJSON) != "" {
+		_ = json.Unmarshal([]byte(job.PayloadJSON), &payload)
+	}
+	payload.InvalidOutput = truncateRunes(issue.message, 400)
+	if job.Attempt < dramaJSONAutoRewriteLimit {
+		next := *job
+		next.Status, next.TaskID, next.Error, next.StartedAt, next.FinishedAt = model.DramaJobQueued, "", "", nil, nil
+		next.Attempt++
+		payload.JSONRepaired = 0
+		payload.ForceThinkingOff = true
+		if r.settings.AutoFallbackModel || !r.settings.FallbackModels.Text.Empty() {
+			payload.UseFallbackModel = true
+		}
+		if encoded, err := json.Marshal(payload); err == nil {
+			next.PayloadJSON = string(encoded)
+		}
+		recordDramaAttempt(&next, "", dramaAttemptAutoRewrite, issue.message, 0)
+		if err := r.s.repo.BindDramaJobTask(&next, job.Status, job.TaskID); err != nil {
+			if errors.Is(err, repository.ErrDramaJobChanged) {
+				return nil
+			}
+			return &dramaSyncDeferred{err: err}
+		}
+		*job = next
+		return nil
+	}
+	if encoded, err := json.Marshal(payload); err == nil {
+		job.PayloadJSON = string(encoded)
+	}
+	return r.failJob(job, "分集规划未通过，请核对原文后重试分集："+payload.InvalidOutput)
+}
+
+func (r *dramaRun) recordDramaTaskHealth(job *model.DramaJob, success bool) {
+	switch job.Kind {
+	case model.DramaJobBible, model.DramaJobCastExtract:
+		globalDramaModelHealth.record("text", r.settings.Models.textFor(DramaStepBible), success)
+	case model.DramaJobPlan:
+		globalDramaModelHealth.record("text", r.settings.Models.textFor(DramaStepPlan), success)
+	case model.DramaJobScript:
+		globalDramaModelHealth.record("text", r.settings.Models.textFor(DramaStepScript), success)
+	case model.DramaJobSegmentPrompt:
+		globalDramaModelHealth.record("text", r.settings.Models.textFor(DramaStepPrompt), success)
+	case model.DramaJobCastImage:
+		globalDramaModelHealth.record("image", r.settings.Models.Image, success)
+	case model.DramaJobSegmentVideo:
+		globalDramaModelHealth.record("video", r.settings.Models.Video, success)
+	}
+}
+
+// advanceMediaPrepTask 处理媒体作业前置子任务（合规润色文本任务 / 关键帧起幅图片任务）完成后的回流。
+func (r *dramaRun) advanceMediaPrepTask(job *model.DramaJob, task *model.Task) (bool, error) {
+	if (job.Kind != model.DramaJobCastImage && job.Kind != model.DramaJobSegmentVideo) || strings.TrimSpace(job.PayloadJSON) == "" {
+		return false, nil
+	}
+	var payload dramaRevisionPayload
+	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+		return false, nil
+	}
+	if payload.SafeRewriting {
+		text, err := dramaTaskText(task)
+		if err != nil {
+			return true, r.failJob(job, "画面描述触发安全规范，自动合规润色未成功，请手动调整后重试")
+		}
+		payload.SafeRewriting = false
+		payload.SafeRewritePrompt = production.CleanWrittenPrompt(text)
+		return true, r.requeueMediaAfterPrep(job, payload)
+	}
+	if payload.KeyframePending && job.Kind == model.DramaJobSegmentVideo {
+		id, err := dramaTaskResource(task)
+		if err != nil || id == "" {
+			payload.KeyframePending = false
+			// 关键帧生成异常时不阻塞视频，回退常规参考图生视频。
+			return true, r.requeueMediaAfterPrep(job, payload)
+		}
+		if _, err := r.outputResource(id, "image"); err != nil {
+			payload.KeyframePending = false
+			return true, r.requeueMediaAfterPrep(job, payload)
+		}
+		payload.KeyframePending = false
+		payload.KeyframeResourceID = id
+		return true, r.requeueMediaAfterPrep(job, payload)
+	}
+	return false, nil
+}
+
+func (r *dramaRun) requeueMediaAfterPrep(job *model.DramaJob, payload dramaRevisionPayload) error {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	next := *job
+	next.PayloadJSON = string(encoded)
+	next.Status, next.TaskID, next.Error = model.DramaJobQueued, "", ""
+	err = r.s.repo.Transaction(func(tx *repository.Repository) error {
+		if job.Kind == model.DramaJobSegmentVideo {
+			if _, err := tx.UpdateDramaSegmentRevision(job.ShotID, payload.Revision, map[string]any{"video_status": model.DramaMediaQueued}); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.UpdateDramaCastRevision(job.CastID, payload.Revision, map[string]any{"image_status": model.DramaMediaQueued}); err != nil {
+				return err
+			}
+		}
+		return tx.BindDramaJobTask(&next, model.DramaJobRunning, job.TaskID)
+	})
+	if errors.Is(err, repository.ErrDramaJobChanged) {
+		return nil
+	}
+	if err != nil {
+		return &dramaSyncDeferred{err: err}
+	}
+	*job = next
+	return nil
+}
+
+func (r *dramaRun) recoverMediaPrepFailure(job *model.DramaJob, task *model.Task) (bool, error) {
+	if (job.Kind != model.DramaJobCastImage && job.Kind != model.DramaJobSegmentVideo) || strings.TrimSpace(job.PayloadJSON) == "" {
+		return false, nil
+	}
+	var payload dramaRevisionPayload
+	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+		return false, nil
+	}
+	if payload.KeyframePending && job.Kind == model.DramaJobSegmentVideo {
+		// 关键帧先行图片失败时优雅降级回退常规参考图生视频，不阻断整段出片。
+		payload.KeyframePending = false
+		recordDramaAttempt(job, "", "keyframe_fallback", "关键帧生成失败，已自动回退常规参考图生视频", 0)
+		return true, r.requeueMediaAfterPrep(job, payload)
+	}
+	if payload.SafeRewriting {
+		payload.SafeRewriting = false
+		if encoded, err := json.Marshal(payload); err == nil {
+			job.PayloadJSON = string(encoded)
+		}
+		return true, r.failJob(job, "画面描述触发模型安全规范，请手动微调描述后重试")
+	}
+	return false, nil
 }
 
 // taskCost 是任务实际扣费：已结算记实收（不含差额退回），已退回记 0。
@@ -664,9 +892,12 @@ func (r *dramaRun) enqueue(kind, episodeID, shotID, castID string, priority int,
 }
 
 type dramaPlanPayload struct {
-	Start         int    `json:"start"`
-	End           int    `json:"end"`
-	InvalidOutput string `json:"invalidOutput,omitempty"`
+	Start            int    `json:"start"`
+	End              int    `json:"end"`
+	InvalidOutput    string `json:"invalidOutput,omitempty"`
+	JSONRepaired     int    `json:"jsonRepaired,omitempty"`
+	ForceThinkingOff bool   `json:"forceThinkingOff,omitempty"`
+	UseFallbackModel bool   `json:"useFallbackModel,omitempty"`
 }
 
 // plan 根据业务对象的当前状态推导需要的工作；它是幂等的，重复执行只会跳过已排队项。
@@ -1262,11 +1493,11 @@ func dramaTaskText(task *model.Task) (string, error) {
 func (r *dramaRun) applyBible(task *model.Task) error {
 	text, err := dramaTaskText(task)
 	if err != nil {
-		return err
+		return &dramaTextOutputIssue{message: err.Error(), rawText: text}
 	}
 	bible, err := production.ParseBible(text)
 	if err != nil {
-		return fmt.Errorf("作品圣经解析失败：%w", err)
+		return &dramaTextOutputIssue{message: "作品圣经解析失败：" + err.Error(), rawText: text, jsonMalformed: true}
 	}
 	existing, err := r.s.repo.DramaCasts(r.project.ID)
 	if err != nil {
@@ -1400,7 +1631,12 @@ func (r *dramaRun) applyPlan(job *model.DramaJob, task *model.Task) error {
 			return encodeErr
 		}
 		job.PayloadJSON = string(encoded)
-		return &dramaResultIssue{message: "分集规划未通过，请核对原文后重试分集：" + payload.InvalidOutput}
+		// 语义级的跨集取材窗口冲突（sourceWindows）保留原行为供核对原文后显式重试；
+		// 模型返回非 JSON 或空文本等格式抽风则进入自动修复/重写，不直接暂停整剧。
+		if strings.Contains(err.Error(), "sourceWindows") {
+			return &dramaResultIssue{message: "分集规划未通过，请核对原文后重试分集：" + payload.InvalidOutput}
+		}
+		return &dramaTextOutputIssue{message: err.Error(), rawText: text, jsonMalformed: errors.Is(err, production.ErrNoJSON)}
 	}
 	next, err := r.s.repo.MaxDramaEpisodeNumber(r.project.ID)
 	if err != nil {
@@ -1483,11 +1719,11 @@ func (r *dramaRun) applyScript(job *model.DramaJob, task *model.Task) error {
 	}
 	text, err := dramaTaskText(task)
 	if err != nil {
-		return &dramaResultIssue{message: err.Error() + "，请查看原任务或重新改编本集"}
+		return &dramaTextOutputIssue{message: err.Error(), rawText: text}
 	}
 	parsed, err := production.ParseScriptWithDiagnostics(text)
 	if err != nil {
-		return &dramaResultIssue{message: "分镜脚本解析失败：" + err.Error() + "，请查看原任务或重新改编本集"}
+		return &dramaTextOutputIssue{message: "分镜脚本解析失败：" + err.Error(), rawText: text, jsonMalformed: true}
 	}
 	episode.NovelDialogueMode = payload.NovelDialogueMode
 	if episode.NovelDialogueMode == production.NovelDialogueAdapted {
@@ -2002,9 +2238,18 @@ func (r *dramaRun) applyCastImage(job *model.DramaJob, task *model.Task) error {
 		return nil
 	}
 	// 有的模型会无视尺寸参数出方图：画幅明显不符时不设为当前参考图（否则会带进每个剧情段），
-	// 结果保留在版本记录里，设定标记失败并写明实际尺寸。
+	// 若开启了自动切换备用模型且尚未切换过，先尝试换用支持目标画幅的备用图片模型重出一次；
+	// 否则保留在版本记录里，设定标记失败并写明实际尺寸。
 	ratio := r.castImageRatio(cast.Kind)
 	if dramaImageRatioMismatch(resource.Width, resource.Height, ratio) {
+		if !payload.UseFallbackModel && (r.settings.AutoFallbackModel || !r.settings.FallbackModels.Image.Empty()) {
+			primary := r.settings.Models.imageFor(cast.Kind)
+			if _, switched := r.resolveDramaFallbackModel("image", primary, true); switched {
+				payload.UseFallbackModel = true
+				recordDramaAttempt(job, "", "auto_fallback_model", fmt.Sprintf("图片模型返回 %d×%d 与 %s 不符，已自动切换备用模型重绘", resource.Width, resource.Height, ratio), 0)
+				return r.requeueMediaAfterPrep(job, payload)
+			}
+		}
 		return &dramaResultIssue{message: fmt.Sprintf("图片模型返回了 %d×%d（%s）的参考图，与要求的 %s 不符；结果已保留在版本记录中，请换用支持 %s 的图片模型后重新生成", resource.Width, resource.Height, dramaRatioLabel(fmt.Sprintf("%dx%d", resource.Width, resource.Height)), ratio, ratio)}
 	}
 	_, err = r.s.repo.UpdateDramaCastImage(r.project.ID, job.CastID, payload.Revision, []string{model.DramaMediaRunning, model.DramaMediaQueued}, map[string]any{"image_resource_id": resource.ID, "image_status": model.DramaMediaReady, "image_version": gorm.Expr("image_version + 1")})
@@ -2409,9 +2654,28 @@ func (r *dramaRun) castImageRatio(kind string) string {
 // 中转站前的网关（如 Cloudflare 约 100 秒无响应）会先断开并报 524；流式边写边回，连接一直有数据。
 // 结果仍在流结束后整段写入任务结果，模型声明不支持流式时由执行层改走非流式。
 func (r *dramaRun) textInput(job *model.DramaJob, systemPrompt string, step string) map[string]any {
+	return r.textInputWithOptions(job, systemPrompt, step, "", 0, false)
+}
+
+func (r *dramaRun) textInputJSON(job *model.DramaJob, systemPrompt string, step string, maxOutputTokens int, forceThinkingOff bool) map[string]any {
+	return r.textInputWithOptions(job, systemPrompt, step, "json_object", maxOutputTokens, forceThinkingOff)
+}
+
+func (r *dramaRun) textInputWithOptions(job *model.DramaJob, systemPrompt string, step string, responseFormat string, maxOutputTokens int, forceThinkingOff bool) map[string]any {
+	level := r.settings.TextThinking.levelFor(step)
+	if forceThinkingOff {
+		level = "off"
+	}
+	textOptions := map[string]any{"stream": true, "thinkingLevel": level}
+	if responseFormat != "" {
+		textOptions["responseFormat"] = responseFormat
+	}
+	if maxOutputTokens > 0 {
+		textOptions["maxOutputTokens"] = maxOutputTokens
+	}
 	return map[string]any{
 		"config":      map[string]any{"systemPrompt": systemPrompt},
-		"textOptions": map[string]any{"stream": true, "thinkingLevel": r.settings.TextThinking.levelFor(step)},
+		"textOptions": textOptions,
 		"metadata":    r.metadata(job),
 	}
 }
@@ -2443,14 +2707,28 @@ func (r *dramaRun) submitBible(job *model.DramaJob, reading *dramaSkillReading) 
 	if err != nil {
 		return nil, false, err
 	}
-	method, err := r.writingMethod(r.settings.Models.textFor(DramaStepBible), r.settings.BibleSkill, DramaStepBible, "资产提取", nil, reading)
+	var payload dramaTextHealPayload
+	if strings.TrimSpace(job.PayloadJSON) != "" {
+		_ = json.Unmarshal([]byte(job.PayloadJSON), &payload)
+	}
+	choice := r.settings.Models.textFor(DramaStepBible)
+	if fallback, switched := r.resolveDramaFallbackModel("text", choice, payload.UseFallbackModel); switched {
+		choice = fallback
+	}
+	method, err := r.writingMethod(choice, r.settings.BibleSkill, DramaStepBible, "资产提取", nil, reading)
 	if err != nil {
 		return nil, false, dramaReject(err)
 	}
+	method.jsonOutput = true
+	method.maxOutputTokens = 16384
+	method.forceThinkingOff = payload.ForceThinkingOff
 	if len(chapters) > 0 {
 		method.focus = fmt.Sprintf("从《%s》到《%s》共 %d 章提取角色、造型、道具与场景。作品画风《%s》。", chapters[0].Title, chapters[len(chapters)-1].Title, len(chapters), r.settings.StyleName)
 	}
 	prompt := production.BiblePrompt(r.project.Name, r.settings.Settings, chapters, dramaBibleSampleRunes, method.promptSkill())
+	if payload.InvalidOutput != "" {
+		prompt += "\n【上次输出未通过校验，请纠正】\n" + payload.InvalidOutput + "\n请严格输出一个合法、完整的 JSON 对象，不附带额外说明。"
+	}
 	if notes := strings.TrimSpace(r.settings.WorldNotes); notes != "" {
 		prompt = "【作者指定的作品世界锚卡】\n" + notes + "\n本卡优先于画风和推测。\n" + prompt
 	}
@@ -2533,10 +2811,17 @@ func (r *dramaRun) submitPlan(job *model.DramaJob, reading *dramaSkillReading) (
 	if last, err := r.s.repo.LastDramaEpisode(r.project.ID); err == nil && last != nil {
 		previous = last.Cliffhanger
 	}
-	method, err := r.writingMethod(r.settings.Models.textFor(DramaStepPlan), r.settings.PlanSkill, DramaStepPlan, "分集规划", nil, reading)
+	planChoice := r.settings.Models.textFor(DramaStepPlan)
+	if fallback, switched := r.resolveDramaFallbackModel("text", planChoice, payload.UseFallbackModel); switched {
+		planChoice = fallback
+	}
+	method, err := r.writingMethod(planChoice, r.settings.PlanSkill, DramaStepPlan, "分集规划", nil, reading)
 	if err != nil {
 		return nil, false, dramaReject(err)
 	}
+	method.jsonOutput = true
+	method.maxOutputTokens = 8192
+	method.forceThinkingOff = payload.ForceThinkingOff
 	prompt := production.PlanPrompt(r.project.Name, r.settings.Settings, r.bibleSummary(), chapters[payload.Start:payload.End], next+1, previous, method.promptSkill())
 	method.focus = fmt.Sprintf("为第 %d 至 %d 章规划分集，下一集编号 %d，目标单集 %d 秒。上集悬念：%s", payload.Start+1, payload.End, next+1, r.settings.EpisodeSeconds, dramaSkillExcerpt(previous))
 	if payload.InvalidOutput != "" {
@@ -2599,10 +2884,18 @@ func (r *dramaRun) submitScript(job *model.DramaJob, reading *dramaSkillReading)
 	if err != nil {
 		return nil, false, dramaReject(err)
 	}
+	if payload.Rewrite == nil {
+		if fallback, switched := r.resolveDramaFallbackModel("text", modelChoice, payload.UseFallbackModel); switched {
+			modelChoice = fallback
+		}
+	}
 	method, err := r.writingMethod(modelChoice, skillRef, DramaStepScript, "分镜拆分", &profile, reading)
 	if err != nil {
 		return nil, false, dramaReject(err)
 	}
+	method.jsonOutput = true
+	method.maxOutputTokens = 16384
+	method.forceThinkingOff = payload.ForceThinkingOff
 	method.focus = fmt.Sprintf("第 %d 集《%s》，目标 %d 秒，素材 %s，小说对白模式 %s，镜头节奏 %s、运镜动感 %d/10。%s", episode.Number, episode.Title, r.settings.EpisodeSeconds, episode.SourceFormat, payload.NovelDialogueMode, r.settings.Storyboard.Pacing, r.settings.Storyboard.CameraMotion, dramaSkillExcerpt(episode.Synopsis))
 	chapterNumbers := make([]int, 0, len(chapters))
 	for _, chapter := range chapters {
@@ -2643,16 +2936,22 @@ func (r *dramaRun) submitCastImage(job *model.DramaJob) (*model.Task, bool, erro
 	if cast.Locked || cast.ImageStatus == model.DramaMediaReady || cast.ImageStatus == model.DramaMediaFailed {
 		return nil, true, nil
 	}
-	if job.AutoRetry > 0 {
-		var submitted dramaRevisionPayload
-		if err := json.Unmarshal([]byte(job.PayloadJSON), &submitted); err != nil {
-			return nil, false, dramaReject(err)
-		}
-		if submitted.Revision != cast.Revision {
+	var queuedPayload dramaRevisionPayload
+	if job.PayloadJSON != "" {
+		if err := json.Unmarshal([]byte(job.PayloadJSON), &queuedPayload); err != nil {
+			if job.AutoRetry > 0 {
+				return nil, false, dramaReject(err)
+			}
+		} else if job.AutoRetry > 0 && queuedPayload.Revision != cast.Revision {
 			return nil, true, nil
 		}
 	}
-	job.PayloadJSON = encodeDramaRevision(cast.Revision)
+	queuedPayload.Revision = cast.Revision
+	if encoded, encErr := json.Marshal(queuedPayload); encErr == nil {
+		job.PayloadJSON = string(encoded)
+	} else {
+		job.PayloadJSON = encodeDramaRevision(cast.Revision)
+	}
 	if !dramaCastHasImageBrief(*cast) {
 		// 没有外貌或外形描述时不凭名字和画风编造参考图，等补全后再生成。
 		if cast.ImageStatus == model.DramaMediaQueued {
@@ -2679,11 +2978,18 @@ func (r *dramaRun) submitCastImage(job *model.DramaJob) (*model.Task, bool, erro
 		operation = "image_to_image"
 	}
 	prompt := buildDramaCastImagePrompt(r.settings, r.meta, *cast)
+	if strings.TrimSpace(queuedPayload.SafeRewritePrompt) != "" {
+		prompt = queuedPayload.SafeRewritePrompt
+	}
 	// 资产参考图统一横版 16:9，与作品画幅无关：场景要容纳完整空间，道具要留足展示余量。
 	// 角色按参考图方案的画幅（内置方案均为 16:9，自定义方案可改）。画幅通过尺寸参数约束，
 	// 不只靠提示词；模型给不出接近的尺寸时直接失败并说明原因，不退回模型默认的方图。
 	ratio := r.castImageRatio(cast.Kind)
-	request := r.imageRequest(cast.Kind)
+	imageChoice := r.settings.Models.imageFor(cast.Kind)
+	if fallback, switched := r.resolveDramaFallbackModel("image", imageChoice, queuedPayload.UseFallbackModel); switched {
+		imageChoice = fallback
+	}
+	request := r.s.dramaImageRequestFor(imageChoice, ratio, r.settings.Assets.ResolutionFor(cast.Kind))
 	if request.Issue != "" {
 		return nil, false, dramaReject(errors.New(request.Issue))
 	}
@@ -2702,7 +3008,7 @@ func (r *dramaRun) submitCastImage(job *model.DramaJob) (*model.Task, bool, erro
 		}
 		input["referenceImages"] = []any{ref}
 	}
-	task, err := r.createTaskWith(job, r.settings.Models.imageFor(cast.Kind), "image", operation, prompt, input)
+	task, err := r.createTaskWith(job, imageChoice, "image", operation, prompt, input)
 	return task, false, err
 }
 

@@ -523,7 +523,7 @@ func (s *Service) DramaSummary(userID string, projectID string) (DramaSummary, e
 		summary.Inbox = append([]DramaInboxItem{{ID: "media-ready", Kind: "media_ready", Severity: "info", Title: itoa(episodeScan.awaiting) + " 集有视频待生成", Detail: "确认剧情、分镜与角色设定后，可以先生成提示词已就绪的段"}}, summary.Inbox...)
 	}
 	if productionRow.PauseReason != "" {
-		summary.Inbox = append([]DramaInboxItem{{ID: "production", Kind: "paused", Severity: "warning", Title: "制作已暂停", Detail: productionRow.PauseReason}}, summary.Inbox...)
+		summary.Inbox = append([]DramaInboxItem{{ID: "production", Kind: "paused", Severity: "warning", Title: "制作已暂停", Detail: formatDramaUserError(productionRow.PauseReason, "paused")}}, summary.Inbox...)
 	}
 	castItems, castRetries, err := s.castInbox(project.ID, casts)
 	if err != nil {
@@ -595,7 +595,7 @@ func dramaEpisodeInboxItems(episode model.DramaEpisode, stat repository.DramaSeg
 		items = append(items, DramaInboxItem{ID: "review:" + episode.ID, Kind: "review", Severity: "info", Title: "第 " + itoa(episode.Number) + " 集视频提示词待审阅", Detail: "确认剧情段提示词后继续生成视频", EpisodeID: episode.ID})
 	}
 	if episode.Error != "" {
-		items = append(items, DramaInboxItem{ID: "episode:" + episode.ID, Kind: "episode_error", Severity: "error", Title: "第 " + itoa(episode.Number) + " 集：" + episode.Title, Detail: episode.Error, EpisodeID: episode.ID})
+		items = append(items, DramaInboxItem{ID: "episode:" + episode.ID, Kind: "episode_error", Severity: "error", Title: "第 " + itoa(episode.Number) + " 集：" + episode.Title, Detail: formatDramaUserError(episode.Error, "episode_error"), EpisodeID: episode.ID})
 	}
 	return items
 }
@@ -615,7 +615,7 @@ func (s *Service) castInbox(projectID string, casts []model.DramaCast) ([]DramaI
 			}
 		}
 		retries++
-		items = append(items, DramaInboxItem{ID: "cast:" + cast.ID, Kind: "cast_failed", Severity: "error", Title: cast.Name, Detail: firstNonEmpty(truncateRunes(castErrors[cast.ID], 240), "参考图生成失败"), CastID: cast.ID, CastKind: cast.Kind})
+		items = append(items, DramaInboxItem{ID: "cast:" + cast.ID, Kind: "cast_failed", Severity: "error", Title: cast.Name, Detail: formatDramaUserError(firstNonEmpty(truncateRunes(castErrors[cast.ID], 240), "参考图生成失败"), "cast_failed"), CastID: cast.ID, CastKind: cast.Kind})
 	}
 	return items, retries, nil
 }
@@ -641,7 +641,7 @@ func (s *Service) segmentInbox(projectID string, episodes []model.DramaEpisode, 
 			media = "prompt"
 			reason = segment.PromptError
 		}
-		items = append(items, DramaInboxItem{ID: "segment:" + segment.ID, Kind: "segment_failed", Severity: "error", Title: fmt.Sprintf("第 %d 集 · 第 %d 段", numberByEpisode[segment.EpisodeID], segment.SegmentIndex+1), Detail: reason, EpisodeID: segment.EpisodeID, EpisodeNumber: numberByEpisode[segment.EpisodeID], SegmentIndex: segment.SegmentIndex, Media: media})
+		items = append(items, DramaInboxItem{ID: "segment:" + segment.ID, Kind: "segment_failed", Severity: "error", Title: fmt.Sprintf("第 %d 集 · 第 %d 段", numberByEpisode[segment.EpisodeID], segment.SegmentIndex+1), Detail: formatDramaUserError(reason, media), EpisodeID: segment.EpisodeID, EpisodeNumber: numberByEpisode[segment.EpisodeID], SegmentIndex: segment.SegmentIndex, Media: media})
 	}
 	return items, len(failedSegments), nil
 }

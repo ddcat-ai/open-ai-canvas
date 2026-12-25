@@ -1262,3 +1262,50 @@
         gap: var(--space-2);
     }
 }
+
+/* 竖屏短剧平台安全区参考线（仅预览提示，不导出进 MP4） */
+.cut-safe-zone {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.78);
+    letter-spacing: 0.02em;
+}
+.cut-safe-zone-top {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 11%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 4px;
+    background: rgba(239, 68, 68, 0.14);
+    border-bottom: 1px dashed rgba(255, 255, 255, 0.45);
+}
+.cut-safe-zone-right {
+    position: absolute;
+    right: 0;
+    top: 44%;
+    bottom: 18%;
+    width: 15%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    writing-mode: vertical-rl;
+    background: rgba(239, 68, 68, 0.16);
+    border-left: 1px dashed rgba(255, 255, 255, 0.45);
+    border-top: 1px dashed rgba(255, 255, 255, 0.45);
+}
+.cut-safe-zone-bottom {
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 18%;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 5px;
+    background: rgba(239, 68, 68, 0.18);
+    border-top: 1px dashed rgba(255, 255, 255, 0.5);
+}

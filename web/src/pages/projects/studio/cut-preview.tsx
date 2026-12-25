@@ -12,6 +12,7 @@ import {
     sourceAt,
     type CutAsset,
     type CutAudioLayer,
+    type CutCaptionStyle,
     type CutClip,
     type CutFraming,
     type CutMusic,
@@ -56,6 +57,8 @@ export function CutPreview({
     nextClip,
     framing,
     caption,
+    captionStyle,
+    safeZone,
     storageKey,
     ratio,
     position,
@@ -76,6 +79,8 @@ export function CutPreview({
     nextClip?: CutClip;
     framing: CutFraming;
     caption: string;
+    captionStyle?: CutCaptionStyle;
+    safeZone?: boolean;
     storageKey: string;
     ratio: string;
     position: number;
@@ -116,8 +121,8 @@ export function CutPreview({
     const insetVisible = !!overlay && insetOffset >= 0 && insetOffset < overlay.durationMs;
     const insetPosition = overlay && overlayPosition(overlay);
     useEffect(() => {
-        if (canvas.current) paintCutCaption(canvas.current, caption);
-    }, [caption, width, height]);
+        if (canvas.current) paintCutCaption(canvas.current, caption, captionStyle);
+    }, [caption, captionStyle, width, height]);
     useEffect(() => {
         const element = video.current;
         if (!element || !clip || !videoSrc.url) return;
@@ -242,6 +247,13 @@ export function CutPreview({
                     />
                 )}
                 {caption && <canvas ref={canvas} width={width} height={height} aria-label={caption} />}
+                {safeZone && height > width && (
+                    <div className="cut-safe-zone" aria-hidden>
+                        <span className="cut-safe-zone-top">顶部状态栏区</span>
+                        <span className="cut-safe-zone-right">互动栏</span>
+                        <span className="cut-safe-zone-bottom">底部标题与进度区（字幕请避开）</span>
+                    </div>
+                )}
             </div>
             {mixUrl ? (
                 <CutAudioMonitor url={mixUrl} duration={timelineDuration} offset={position} volume={1} playing={playing} video={video} onError={onError} />
