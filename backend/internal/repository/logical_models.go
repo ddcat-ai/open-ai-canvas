@@ -531,7 +531,3 @@ func (r *Repository) requireActiveLogicalModelForTask(tx *gorm.DB, task *model.T
 	}
 	return nil
 }
-
-func (r *Repository) DeleteLogicalModelRoute(id string) error {
-	return r.db.Model(&model.LogicalModelRoute{}).Where("id = ?", id).Updates(map[string]any{"enabled": false, "weight": 0, "updated_at": time.Now()}).Error
-}

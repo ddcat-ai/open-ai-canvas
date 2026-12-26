@@ -9,7 +9,7 @@ import { dramaKeys } from "@/lib/drama/drama-query-keys";
 import { useLocation, useNavigate } from "react-router";
 import { applyAgentPageControl, prepareBrowserFormApproval, type AgentPageControlApplyResult, type PreparedAgentFormAction } from "@/lib/agent-page-controls";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { EyeOff, FileText, ImagePlus, MoveDiagonal2, X } from "lucide-react";
+import { EyeOff, FileText, ImagePlus, MoveDiagonal2 } from "lucide-react";
 import { DEFAULT_CANVAS_APPEARANCE } from "@/lib/canvas/agent-appearance";
 import { canvasNodeMentionToken } from "@/lib/canvas/canvas-resource-references";
 import { observeCanvasGestureActive } from "@/lib/canvas/canvas-live-viewport";
@@ -44,12 +44,16 @@ import { agentSubmissionErrorTitle } from "@/lib/canvas/agent-error-presentation
 import { ApiError } from "@/services/api/request";
 import { CanvasSyncPendingError, waitForCanvasSync } from "@/lib/canvas/sync-recovery";
 import {
+    agentEventCallId,
+    agentEventResult,
+    agentEventToolName,
     cancelAgentRun,
     deleteAgentConversation,
     getAgentCapabilities,
     getAgentProfile,
     getAgentRun,
     createAgentRun,
+    isAgentEvent,
     decideAgentApproval,
     sendAgentInterjection,
     sendAgentPageObservation,
@@ -59,13 +63,13 @@ import {
     undoAgentCanvasRun,
     updateAgentProfile,
     type AgentPermissionMode,
+    type AgentEvent,
     type AgentProfileScope,
     type AgentProfileView,
     type AgentRun,
 } from "@/services/api/agent";
 import { agentApprovalMatchesSettings, agentApprovalTargetGenerating } from "@/lib/canvas/agent-media-approval";
 import { appendAgentPromptPrefill, resolveAgentPromptPrefill } from "@/lib/canvas/agent-prompt-prefill";
-import type { CanvasNodeData } from "@/types/canvas";
 import type { AgentMediaSettings } from "@/services/api/agent";
 import { addSkill, listAddedSkills, listSkillLibraryCategories, listSkills, listSkillPresets, setSkillAgentMode, type Skill, type SkillAgentMode, type SkillCategory, type SkillLibraryCategory, type SkillPreset } from "@/services/api/skills";
 import { SkillRecommendationsModal } from "@/components/skills/skill-recommendations-modal";
@@ -86,6 +90,7 @@ import {
     type CloudAgentMessagePresentation,
 } from "@/services/cloud-agent-conversations";
 import { clearCloudAgentOutbox, loadCloudAgentOutbox, saveCloudAgentOutbox } from "@/services/cloud-agent-outbox";
+import { clearAgentOutboxKeepingInFlight, hydrateAgentOutbox } from "@/lib/canvas/agent-outbox-store";
 import {
     AGENT_DOUBLE_ESCAPE_MS,
     AGENT_FOCUS_NODE_LIMIT,
@@ -110,7 +115,6 @@ import {
     rebindAgentOutboxItem,
     reconcileAgentOutbox,
     removeAgentOutboxItem,
-    restoreAgentOutbox,
     resumeAgentOutbox,
     updateAgentOutboxItem,
     type AgentOutbox,
@@ -197,6 +201,29 @@ function agentPageActivityDescriptor(tool: string) {
 
 function finishPageActivityAfterVisible(id: string, status: "success" | "failed") {
     window.setTimeout(() => useGlobalAgentStore.getState().finishPageActivity(id, status), PAGE_ACTIVITY_MIN_DURATION);
+}
+
+function applyAgentPageActivity(event: AgentEvent, runId: string, eventTool: string, eventCallId: string) {
+    const activityDescriptor = agentPageActivityDescriptor(eventTool);
+    if (!activityDescriptor) return;
+    const activityId = `${runId}:${eventCallId}`;
+    const store = useGlobalAgentStore.getState();
+    if (event.type === "approval_requested" || event.type === "page_observation_requested" || event.type === "page_observation_retry") {
+        store.beginPageActivity({ id: activityId, ...activityDescriptor });
+    } else if (event.type === "page_observation") {
+        store.finishPageActivity(activityId, "success");
+    } else if (event.type === "tool_failed") {
+        store.beginPageActivity({ id: activityId, ...activityDescriptor });
+        store.finishPageActivity(activityId, "failed");
+    } else if (event.type === "tool_completed" && activityDescriptor.kind !== "navigation") {
+        store.beginPageActivity({ id: activityId, ...activityDescriptor });
+        const waitsForBrowserObservation = eventTool === "workspace_page_control" || eventTool === "workspace_form_action";
+        if (activityDescriptor.kind === "reading" || !waitsForBrowserObservation) finishPageActivityAfterVisible(activityId, "success");
+    }
+    if (isAgentEvent(event, "approval_decided") && event.payload.decision === "reject") {
+        const currentActivity = store.pageActivity;
+        if (currentActivity?.id.startsWith(`${runId}:`)) store.finishPageActivity(currentActivity.id, "failed");
+    }
 }
 
 function waitForPageNavigation(route: string, onReached: () => void, onTimeout: () => void) {
@@ -300,6 +327,9 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     // 异步流程读写都走 outboxStoreRef，避免拿到旧闭包里的队列。
     const [outboxStore, setOutboxStore] = useState<{ conversationId: string; outbox: AgentOutbox } | null>(null);
     const outboxStoreRef = useRef(outboxStore);
+    // 本机队列读取失败：不能当空队列写回。保留待入队条目在内存里，等用户「重新读取」。
+    const [outboxUnreadable, setOutboxUnreadable] = useState<{ conversationId: string; message: string } | null>(null);
+    const [outboxReadEpoch, setOutboxReadEpoch] = useState(0);
     // 队列还没读出时到达的「发送到 Agent」，读出后按顺序补进队列。
     const pendingEnqueueRef = useRef<{ conversationId: string; item: AgentOutboxItem }[]>([]);
     const [outboxEdit, setOutboxEdit] = useState<{ itemId: string; stash: string } | null>(null);
@@ -507,6 +537,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         };
     }, [runCanvasId]);
     const skillPageRequestRef = useRef(false);
+    const skillLoadMoreControllerRef = useRef<AbortController | null>(null);
     const approvalRequestRef = useRef<string | null>(null);
     const pendingSubmission = useRef<CloudAgentPendingSubmission | null>(null);
     const submissionRequestRef = useRef(false);
@@ -626,18 +657,18 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         }));
     }, [installedSkills, createdSkills, scenePresets, canUseSkills]);
 
-    const applyScenePreset = useCallback(
-        async (preset: SkillPreset) => {
+    // 预设与单个技能共用的挂载流程：补装缺失技能、确认安装结果、写回已装列表；任何失败都不谎称已挂载。
+    const mountSkillsToConversation = useCallback(
+        async (options: { skillIds: string[]; applyingId: string; confirmError: string; errorId: string; failureTitle: string; onMounted: (installed: Skill[], missingCount: number) => void }) => {
             if (!hasSkillLibraryAccess() || running || busy || presetApplyingRef.current || !historyHydrated || !pendingHydrated) return;
             const scope = conversationScope;
             const account = getActiveUserScope();
             const token = createClientUUID();
             const isCurrent = () => presetApplyingRef.current === token && currentScope.current === scope && getActiveUserScope() === account;
-            const missing = preset.skillIds.filter((id) => !installedSkillIds.has(id));
+            const missing = options.skillIds.filter((id) => !installedSkillIds.has(id));
             presetApplyingRef.current = token;
-            setPresetApplyingId(preset.presetId);
+            setPresetApplyingId(options.applyingId);
             try {
-                // 安装是持久写操作；任何失败都不能谎称整个配方已挂载。
                 for (const id of missing) {
                     if (!isCurrent()) return;
                     await addSkill(id);
@@ -645,20 +676,13 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 }
                 const refreshed = await listAddedSkills();
                 if (!isCurrent()) return;
-                if (preset.skillIds.some((id) => !refreshed.skills.some((skill) => skill.skillId === id && skill.isAdded))) {
-                    throw new Error("技能库未确认全部预设技能已安装，请刷新后重试");
+                if (options.skillIds.some((id) => !refreshed.skills.some((skill) => skill.skillId === id && skill.isAdded))) {
+                    throw new Error(options.confirmError);
                 }
                 setSkills(refreshed.skills);
-                setSelectedSkillIds(preset.skillIds);
-                setMessages((current) =>
-                    appendUniqueMessage(current, {
-                        id: `preset-${preset.presetId}-${Date.now()}`,
-                        role: "system",
-                        text: `已按「${preset.name}」挂上 ${preset.skillIds.length} 个技能${missing.length ? `（新装 ${missing.length} 个）` : ""}。${preset.rationale}`,
-                    }),
-                );
+                options.onMounted(refreshed.skills, missing.length);
             } catch (cause) {
-                if (isCurrent()) setMessages((current) => appendAgentError(current, `preset-${preset.presetId}`, cause, `「${preset.name}」挂载失败（已安装的技能仍在技能库中）`));
+                if (isCurrent()) setMessages((current) => appendAgentError(current, options.errorId, cause, options.failureTitle));
             } finally {
                 if (presetApplyingRef.current === token) {
                     presetApplyingRef.current = null;
@@ -669,45 +693,51 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         [busy, conversationScope, historyHydrated, installedSkillIds, pendingHydrated, running],
     );
 
+    const applyScenePreset = useCallback(
+        async (preset: SkillPreset) => {
+            await mountSkillsToConversation({
+                skillIds: preset.skillIds,
+                applyingId: preset.presetId,
+                confirmError: "技能库未确认全部预设技能已安装，请刷新后重试",
+                errorId: `preset-${preset.presetId}`,
+                failureTitle: `「${preset.name}」挂载失败（已安装的技能仍在技能库中）`,
+                onMounted: (_installed, missingCount) => {
+                    setSelectedSkillIds(preset.skillIds);
+                    setMessages((current) =>
+                        appendUniqueMessage(current, {
+                            id: `preset-${preset.presetId}-${Date.now()}`,
+                            role: "system",
+                            text: `已按「${preset.name}」挂上 ${preset.skillIds.length} 个技能${missingCount ? `（新装 ${missingCount} 个）` : ""}。${preset.rationale}`,
+                        }),
+                    );
+                },
+            });
+        },
+        [mountSkillsToConversation],
+    );
+
     // 单个技能（含用户自建）挂载到本会话；未装的先补装，已挂的不重复追加。
     const applySingleSkill = useCallback(
         async (skill: Skill) => {
-            if (!hasSkillLibraryAccess() || running || busy || presetApplyingRef.current || !historyHydrated || !pendingHydrated) return;
-            const scope = conversationScope;
-            const account = getActiveUserScope();
-            const token = createClientUUID();
-            const isCurrent = () => presetApplyingRef.current === token && currentScope.current === scope && getActiveUserScope() === account;
-            presetApplyingRef.current = token;
-            setPresetApplyingId(skill.skillId);
-            try {
-                if (!installedSkillIds.has(skill.skillId)) {
-                    await addSkill(skill.skillId);
-                    if (!isCurrent()) return;
-                }
-                const refreshed = await listAddedSkills();
-                if (!isCurrent()) return;
-                if (!refreshed.skills.some((item) => item.skillId === skill.skillId && item.isAdded)) {
-                    throw new Error("技能库未确认该技能已安装，请刷新后重试");
-                }
-                setSkills(refreshed.skills);
-                setSelectedSkillIds((current) => (current.includes(skill.skillId) ? current : [...current, skill.skillId]));
-                setMessages((current) =>
-                    appendUniqueMessage(current, {
-                        id: `skill-${skill.skillId}-${Date.now()}`,
-                        role: "system",
-                        text: `已把「${skill.skillName}」挂到本会话。用哪张卡交给 Agent 按任务检索。`,
-                    }),
-                );
-            } catch (cause) {
-                if (isCurrent()) setMessages((current) => appendAgentError(current, `skill-${skill.skillId}`, cause, `「${skill.skillName}」挂载失败`));
-            } finally {
-                if (presetApplyingRef.current === token) {
-                    presetApplyingRef.current = null;
-                    setPresetApplyingId("");
-                }
-            }
+            await mountSkillsToConversation({
+                skillIds: [skill.skillId],
+                applyingId: skill.skillId,
+                confirmError: "技能库未确认该技能已安装，请刷新后重试",
+                errorId: `skill-${skill.skillId}`,
+                failureTitle: `「${skill.skillName}」挂载失败`,
+                onMounted: () => {
+                    setSelectedSkillIds((current) => (current.includes(skill.skillId) ? current : [...current, skill.skillId]));
+                    setMessages((current) =>
+                        appendUniqueMessage(current, {
+                            id: `skill-${skill.skillId}-${Date.now()}`,
+                            role: "system",
+                            text: `已把「${skill.skillName}」挂到本会话。用哪张卡交给 Agent 按任务检索。`,
+                        }),
+                    );
+                },
+            });
         },
-        [busy, conversationScope, historyHydrated, installedSkillIds, pendingHydrated, running],
+        [mountSkillsToConversation],
     );
     const status = run?.status || "idle";
     const statusLabel =
@@ -846,15 +876,19 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     useEffect(() => {
         if (!browsingSkills) return;
         let active = true;
+        const controller = new AbortController();
         setSkillsLoading(true);
-        void listSkills({
-            scope: "public",
-            ...curationQuery(curationState.curation, platformCategory),
-            search: debouncedSkillSearch || undefined,
-            tag: skillsOpen && skillTag !== "all" ? skillTag : undefined,
-            pageSize: 20,
-            sort: "popular",
-        })
+        void listSkills(
+            {
+                scope: "public",
+                ...curationQuery(curationState.curation, platformCategory),
+                search: debouncedSkillSearch || undefined,
+                tag: skillsOpen && skillTag !== "all" ? skillTag : undefined,
+                pageSize: 20,
+                sort: "popular",
+            },
+            controller.signal,
+        )
             .then((result) => {
                 if (active) {
                     setMarketSkills(result.skills);
@@ -863,14 +897,18 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                     setSkillCategories(result.categories);
                 }
             })
-            .catch(() => {
-                if (active) setMarketSkills([]);
+            .catch((cause) => {
+                if (active && !controller.signal.aborted) setMarketSkills([]);
             })
             .finally(() => {
                 if (active) setSkillsLoading(false);
             });
         return () => {
             active = false;
+            controller.abort();
+            // 切换筛选或离开技能市场时，进行中的分页请求也要作废。
+            skillLoadMoreControllerRef.current?.abort();
+            skillLoadMoreControllerRef.current = null;
         };
     }, [browsingSkills, skillsOpen, debouncedSkillSearch, skillTag, curationState.curation, platformCategory, userId]);
 
@@ -895,22 +933,31 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         if (skillsLoading || skillPageRequestRef.current || !skillHasMore || skillSearch.trim() !== debouncedSkillSearch) return;
         skillPageRequestRef.current = true;
         setSkillsLoading(true);
+        const controller = new AbortController();
+        skillLoadMoreControllerRef.current?.abort();
+        skillLoadMoreControllerRef.current = controller;
         try {
-            const result = await listSkills({
-                scope: "public",
-                ...curationQuery(curationState.curation, platformCategory),
-                search: debouncedSkillSearch || undefined,
-                tag: skillsOpen && skillTag !== "all" ? skillTag : undefined,
-                page: skillPage + 1,
-                pageSize: 20,
-                sort: "popular",
-            });
-            if (requestKey !== skillBrowseKeyRef.current) return;
+            const result = await listSkills(
+                {
+                    scope: "public",
+                    ...curationQuery(curationState.curation, platformCategory),
+                    search: debouncedSkillSearch || undefined,
+                    tag: skillsOpen && skillTag !== "all" ? skillTag : undefined,
+                    page: skillPage + 1,
+                    pageSize: 20,
+                    sort: "popular",
+                },
+                controller.signal,
+            );
+            if (controller.signal.aborted || requestKey !== skillBrowseKeyRef.current) return;
             setMarketSkills((current) => [...current, ...result.skills.filter((skill) => !current.some((item) => item.skillId === skill.skillId))]);
             setSkillCategories(result.categories);
             setSkillPage(result.page);
             setSkillHasMore(result.hasMore);
+        } catch {
+            if (!controller.signal.aborted) void appMessage.error("加载更多技能失败，请重试");
         } finally {
+            if (skillLoadMoreControllerRef.current === controller) skillLoadMoreControllerRef.current = null;
             skillPageRequestRef.current = false;
             if (requestKey === skillBrowseKeyRef.current) setSkillsLoading(false);
         }
@@ -946,6 +993,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         // 队列按账号隔离：换账号时丢掉内存里的旧队列，重新从新账号的本机存储读。
         outboxStoreRef.current = null;
         setOutboxStore(null);
+        setOutboxUnreadable(null);
         setOutboxEdit(null);
         setForceDispatchId(null);
         pendingEnqueueRef.current = [];
@@ -1193,33 +1241,35 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         };
     }, []);
 
-    // 读出当前对话的本机队列。读出的非空队列处于暂停（刷新不自动发起计费）；读失败时提示，不当成空队列静默吞掉。
+    // 读出当前对话的本机队列。读出的非空队列处于暂停（刷新不自动发起计费）；读失败时提示，
+    // 不建立可写的空队列，也不写回存储（否则会覆盖原记录）。
     useEffect(() => {
         if (!historyHydrated || !userId || hydratedAccount.current !== `${userId}:${accountScope}`) return;
         const conversationId = activeConversationId;
         if (outboxStoreRef.current?.conversationId === conversationId) return;
         let active = true;
-        void loadCloudAgentOutbox(conversationId, accountScope)
-            .then((stored) => restoreAgentOutbox(stored))
-            .catch((cause) => {
-                if (active && accountIsCurrent()) void appMessage.error(`本机排队记录无法读取，其中的消息不能恢复：${cause instanceof Error ? cause.message : String(cause)}`);
-                return EMPTY_AGENT_OUTBOX;
-            })
-            .then((restored) => {
-                if (!active || !accountIsCurrent() || currentScope.current !== conversationId) return;
-                let next = restored;
-                const waiting = pendingEnqueueRef.current;
-                pendingEnqueueRef.current = waiting.filter((entry) => entry.conversationId !== conversationId);
-                for (const entry of waiting) if (entry.conversationId === conversationId) next = enqueueAgentOutboxItem(next, entry.item, { ignoreLimit: true });
-                const store = { conversationId, outbox: next };
-                outboxStoreRef.current = store;
-                setOutboxStore(store);
-                if (next !== restored) void saveCloudAgentOutbox(conversationId, next, accountScope).catch(() => undefined);
-            });
+        void hydrateAgentOutbox({
+            conversationId,
+            getPending: () => pendingEnqueueRef.current,
+            load: () => loadCloudAgentOutbox(conversationId, accountScope),
+            save: (outbox) => saveCloudAgentOutbox(conversationId, outbox, accountScope),
+        }).then((result) => {
+            if (!active || !accountIsCurrent() || currentScope.current !== conversationId) return;
+            if (result.status === "unreadable") {
+                setOutboxUnreadable({ conversationId, message: result.message });
+                void appMessage.error(`本机排队记录无法读取，其中的消息不能恢复：${result.message}`);
+                return;
+            }
+            pendingEnqueueRef.current = result.pending;
+            setOutboxUnreadable((current) => (current?.conversationId === conversationId ? null : current));
+            const store = { conversationId, outbox: result.outbox };
+            outboxStoreRef.current = store;
+            setOutboxStore(store);
+        });
         return () => {
             active = false;
         };
-    }, [activeConversationId, historyHydrated, userId, accountScope]);
+    }, [activeConversationId, historyHydrated, userId, accountScope, outboxReadEpoch]);
 
     // 已离开队列的条目从队列移除：插话已被服务端接收、已作为新一轮提交，或待确认提交正持有它（刷新后的重复项）。
     const sentOutboxMessageIds = useMemo(() => {
@@ -1265,39 +1315,16 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 setContextUsage((current) => reduceAgentContextUsage(current, event));
                 applyAgentEvent(event, setMessages, setRun, setApproval);
                 canvasSyncRef.current?.receive(event);
-                const eventTool = typeof event.payload?.toolName === "string" ? event.payload.toolName : "";
-                const eventCallId = typeof event.payload?.callId === "string" ? event.payload.callId : event.eventId;
-                const activityDescriptor = agentPageActivityDescriptor(eventTool);
-                const activityId = `${run.id}:${eventCallId}`;
-                if (activityDescriptor && event.type === "approval_requested") {
-                    useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
-                } else if (activityDescriptor && event.type === "page_observation_requested") {
-                    useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
-                } else if (activityDescriptor && event.type === "page_observation_retry") {
-                    useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
-                } else if (activityDescriptor && event.type === "page_observation") {
-                    useGlobalAgentStore.getState().finishPageActivity(activityId, "success");
-                } else if (activityDescriptor && event.type === "tool_failed") {
-                    useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
-                    useGlobalAgentStore.getState().finishPageActivity(activityId, "failed");
-                } else if (activityDescriptor && event.type === "tool_completed" && activityDescriptor.kind !== "navigation") {
-                    useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
-                    const waitsForBrowserObservation = eventTool === "workspace_page_control" || eventTool === "workspace_form_action";
-                    if (activityDescriptor.kind === "reading" || !waitsForBrowserObservation) {
-                        finishPageActivityAfterVisible(activityId, "success");
-                    }
-                }
-                if (event.type === "approval_decided" && event.payload?.decision === "reject") {
-                    const currentActivity = useGlobalAgentStore.getState().pageActivity;
-                    if (currentActivity?.id.startsWith(`${run.id}:`)) useGlobalAgentStore.getState().finishPageActivity(currentActivity.id, "failed");
-                }
+                const eventTool = agentEventToolName(event);
+                const eventCallId = agentEventCallId(event) || event.eventId;
+                applyAgentPageActivity(event, run.id, eventTool, eventCallId);
                 // 采用到短剧改的是短剧数据而不是画布：刷新短剧侧栏、过期标记与制作台缓存。
                 if (event.type === "tool_completed" || event.type === "page_observation_retry") {
-                    const tool = event.payload?.toolName;
+                    const tool = eventTool;
                     if (event.type === "tool_completed" && tool === "drama_adopt_canvas_media") void appQueryClient.invalidateQueries({ queryKey: ["drama"] });
                     if (event.type === "tool_completed" && run.pageContext?.kind === "drama" && typeof tool === "string" && DRAMA_MUTATION_TOOLS.has(tool)) {
-                        const result = event.payload?.result as { episodeId?: unknown } | undefined;
-                        invalidateDramaQueriesAfterAgentMutation(run.pageContext.projectId, typeof result?.episodeId === "string" ? result.episodeId : run.pageContext.episodeId);
+                        const result = agentEventResult(event);
+                        invalidateDramaQueriesAfterAgentMutation(run.pageContext.projectId, typeof result.episodeId === "string" ? result.episodeId : run.pageContext.episodeId);
                     }
                     if (event.type === "tool_completed" && tool === "workspace_canvas_create") void appQueryClient.invalidateQueries({ queryKey: ["canvas-library"] });
                     if (event.type === "tool_completed" && tool === "drama_project_create") void appQueryClient.invalidateQueries({ queryKey: ["dramas"] });
@@ -1305,7 +1332,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                         void appQueryClient.invalidateQueries({ queryKey: ["drama-models"] });
                         window.dispatchEvent(new Event(AGENT_CHANNELS_CHANGED));
                     }
-                    const destination = (event.payload?.result as { destination?: unknown } | undefined)?.destination;
+                    const destination = agentEventResult(event).destination;
                     const submitted = submittedPageRun.current;
                     const ownsCurrentRun = submitted?.runId === run.id || cloudRunTransitionRef.current === run.id;
                     if (
@@ -1322,17 +1349,17 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                         const onOriginalPage = user?.status === "active" && currentLocation.current.epoch === (submitted?.epoch ?? currentLocation.current.epoch) && sameAgentRequestTarget(run, currentAgentTarget());
                         const onAgentNavigationPage = agentNavigationTarget.current?.runId === run.id && `${window.location.pathname}${window.location.search}${window.location.hash}` === agentNavigationTarget.current.route;
                         const replayingPageObservation = event.type === "page_observation_retry";
-                        const control = (event.payload.result as { control?: { action?: unknown } } | undefined)?.control;
-                        const action = control?.action;
+                        const controlResult = agentEventResult(event);
+                        const control = typeof controlResult.control === "object" && controlResult.control !== null && "action" in controlResult.control ? controlResult.control.action : undefined;
+                        const action = control;
                         const safeReplayControl = replayingPageObservation && tool === "workspace_page_control" && (action === "inspect" || action === "locate" || action === "search");
                         const canUseCurrentPage = Boolean(route) || onOriginalPage || onAgentNavigationPage || safeReplayControl;
                         const recordNavigation = (navigation: string) => {
                             if (!accountIsCurrent() || currentScope.current !== conversationScope) return;
-                            setMessages((items) => items.map((item) => (item.id === event.eventId ? { ...item, detail: { ...(item.detail as object), navigation } } : item)));
+                            setMessages((items) => items.map((item) => (item.id === event.eventId ? { ...item, detail: { ...(typeof item.detail === "object" && item.detail !== null ? item.detail : {}), navigation } } : item)));
                         };
-                        const needsBrowserReceipt = true;
                         const reportPageObservation = (observation: { action: "inspect" | "locate" | "search" | "invoke" | "form" | "navigate"; message: string; controls?: Array<{ label: string; type: string; executable: boolean }> }) => {
-                            const callId = typeof event.payload.callId === "string" ? event.payload.callId : "";
+                            const callId = agentEventCallId(event) || "";
                             if (!callId) return;
                             const key = `${run.id}:${callId}`;
                             if (pageObservationInFlight.current.has(key)) return;
@@ -1347,19 +1374,18 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                         if (!canUseCurrentPage) {
                             if (tool === "workspace_form_action") reportPageObservation({ action: "form", message: "页面或账号已切换，已跳过操作" });
                             else if (tool === "workspace_page_control" && (action === "inspect" || action === "locate" || action === "search" || action === "invoke")) reportPageObservation({ action, message: "页面或账号已切换，已跳过操作" });
-                            else if (needsBrowserReceipt && (tool === "workspace_open" || tool === "workspace_canvas_create" || tool === "drama_open_view")) reportPageObservation({ action: "navigate", message: "页面或账号已切换，未完成跳转" });
+                            else if (tool === "workspace_open" || tool === "workspace_canvas_create" || tool === "drama_open_view") reportPageObservation({ action: "navigate", message: "页面或账号已切换，未完成跳转" });
                             recordNavigation("页面或账号已切换，已跳过操作");
                         } else if (tool === "workspace_form_action") {
-                            useGlobalAgentStore.getState().beginPageActivity({ id: `${run.id}:${event.payload.callId || event.eventId}`, kind: "control", label: "处理页面" });
+                            useGlobalAgentStore.getState().beginPageActivity({ id: `${run.id}:${agentEventCallId(event) || event.eventId}`, kind: "control", label: "处理页面" });
                             const prepared = approvedBrowserAction.current;
                             approvedBrowserAction.current = null;
-                            const message = prepared?.runId === run.id && prepared.callId === event.payload.callId ? prepared.execute() : "本标签页未确认此控件，已跳过操作";
+                            const message = prepared?.runId === run.id && prepared.callId === agentEventCallId(event) ? prepared.execute() : "本标签页未确认此控件，已跳过操作";
                             recordNavigation(message);
-                            useGlobalAgentStore.getState().finishPageActivity(`${run.id}:${event.payload.callId || event.eventId}`, message.includes("已跳过") || message.includes("失败") ? "failed" : "success");
+                            useGlobalAgentStore.getState().finishPageActivity(`${run.id}:${agentEventCallId(event) || event.eventId}`, message.includes("已跳过") || message.includes("失败") ? "failed" : "success");
                             reportPageObservation({ action: "form", message });
                         } else if (tool === "workspace_page_control") {
-                            const controlResult = event.payload.result as { cacheReplay?: boolean; control?: unknown } | undefined;
-                            const activityId = `${run.id}:${event.payload.callId || event.eventId}`;
+                            const activityId = `${run.id}:${agentEventCallId(event) || event.eventId}`;
                             if (controlResult?.cacheReplay) {
                                 recordNavigation("已复用上一次页面请求，未重复触发");
                                 useGlobalAgentStore.getState().finishPageActivity(activityId, "success");
@@ -1376,7 +1402,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                 if (!applied.observation) useGlobalAgentStore.getState().finishPageActivity(activityId, applied.message.includes("跳过") || applied.message.includes("失败") ? "failed" : "success");
                             }
                         } else if (route) {
-                            const activityId = `${run.id}:${event.payload.callId || event.eventId}`;
+                            const activityId = `${run.id}:${agentEventCallId(event) || event.eventId}`;
                             useGlobalAgentStore.getState().beginPageActivity({ id: activityId, kind: "navigation", label: tool === "drama_project_create" ? "创建短剧" : "打开页面", target: route });
                             agentNavigationTarget.current = { runId: run.id, route };
                             if (submittedPageRun.current?.runId === run.id) submittedPageRun.current.epoch = -1;
@@ -1386,23 +1412,23 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                     route,
                                     () => {
                                         recordNavigation("已到达");
-                                        if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "已到达目标页面" });
+                                        reportPageObservation({ action: "navigate", message: "已到达目标页面" });
                                         useGlobalAgentStore.getState().finishPageActivity(activityId, "success");
                                     },
                                     () => {
                                         recordNavigation("页面没有完成跳转");
-                                        if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "页面没有完成跳转，请在当前页面重新发起" });
+                                        reportPageObservation({ action: "navigate", message: "页面没有完成跳转，请在当前页面重新发起" });
                                         useGlobalAgentStore.getState().finishPageActivity(activityId, "failed");
                                     },
                                 );
                             } catch {
                                 recordNavigation("跳转失败");
-                                if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "页面跳转失败，请在当前页面重新发起" });
+                                reportPageObservation({ action: "navigate", message: "页面跳转失败，请在当前页面重新发起" });
                                 useGlobalAgentStore.getState().finishPageActivity(activityId, "failed");
                             }
                         } else if (tool === "workspace_open" || tool === "workspace_canvas_create" || tool === "drama_open_view" || tool === "drama_project_create") {
                             recordNavigation("当前页面或权限已变化，未完成跳转");
-                            if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "当前页面或权限已变化，未完成跳转" });
+                            reportPageObservation({ action: "navigate", message: "当前页面或权限已变化，未完成跳转" });
                         } else recordNavigation("当前页面或权限已变化，已跳过操作");
                     }
                 }
@@ -1506,6 +1532,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         const store = outboxStoreRef.current;
         if (!store || store.conversationId !== conversationId) {
             pendingEnqueueRef.current = [...pendingEnqueueRef.current, { conversationId, item }];
+            if (outboxUnreadable?.conversationId === conversationId) void appMessage.warning("本机排队记录无法读取，这条消息先暂存在内存中；点「重新读取」后再写入本机");
             return true;
         }
         const next = updateOutbox(conversationId, (current) => enqueueAgentOutboxItem(current, item, options));
@@ -1552,8 +1579,9 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 break;
             } catch (cause) {
                 failure = cause;
-                const reason = (cause as { reason?: string }).reason;
-                const retryable = reason === "agent_run_state_busy" || (reason !== "agent_interjection_run_finished" && (cause as { retryable?: boolean }).retryable === true);
+                const apiCause = cause instanceof ApiError ? cause : null;
+                const reason = apiCause?.reason;
+                const retryable = reason === "agent_run_state_busy" || (reason !== "agent_interjection_run_finished" && apiCause?.retryable === true);
                 if (attempt >= 2 || !retryable) break;
                 await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
                 if (!accountIsCurrent() || currentScope.current !== scope) return false;
@@ -1567,14 +1595,15 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         }
         // 没被确认接收：撤掉「发送中」气泡。事件流若已回显，气泡已变为「等待送达」会保留，队列项由对账移除。
         setMessages((current) => current.filter((entry) => !(entry.id === messageId && entry.interjection === "sending")));
-        const reason = (failure as { reason?: string }).reason;
-        const status = (failure as { status?: number }).status;
+        const apiFailure = failure instanceof ApiError ? failure : null;
+        const reason = apiFailure?.reason;
+        const status = apiFailure?.status;
         if (reason === "agent_interjection_run_finished") {
             const next = updateOutbox(scope, (current) => updateAgentOutboxItem(current, item.id, { status: "queued", error: undefined }));
             void appMessage.info(next?.paused ? "本轮已经结束，这条留在队首，继续发送后作为下一轮" : "本轮刚结束，这条留在队首，会作为下一轮发送");
             return false;
         }
-        const ambiguous = status === undefined || status >= 500 || (failure as { retryable?: boolean }).retryable === true;
+        const ambiguous = status === undefined || status >= 500 || apiFailure?.retryable === true;
         const detail = ambiguous ? "插话结果未确认；如果它出现在对话里，会自动从队列移出" : `插话没有成功：${failure instanceof Error ? failure.message : String(failure)}`;
         updateOutbox(scope, (current) => updateAgentOutboxItem(current, item.id, { status: "queued", error: detail }));
         return false;
@@ -1617,10 +1646,11 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             setPrompt(outboxEdit.stash);
             setOutboxEdit(null);
         }
-        updateOutbox(conversationScope, (current) => {
-            const inFlight = current.items.filter((entry) => entry.status === "interjecting" || entry.status === "dispatching");
-            return inFlight.length ? { version: 1, items: inFlight } : EMPTY_AGENT_OUTBOX;
-        });
+        updateOutbox(conversationScope, clearAgentOutboxKeepingInFlight);
+    };
+    const retryOutboxRead = () => {
+        setOutboxUnreadable(null);
+        setOutboxReadEpoch((value) => value + 1);
     };
     // 队列项主按钮：运行中插进当前轮；空闲时立即发送（离开了入队时的画布则改在此页面发送；Agent 提问时作为回答）。
     const runOutboxPrimary = (item: AgentOutboxItem, action: AgentOutboxPrimaryAction) => {
@@ -1663,7 +1693,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             if (original.trim()) enqueueOutboxItem(outboxItemFromDraft(original), { atHead: true, ignoreLimit: true });
         } catch (cause) {
             if (!accountIsCurrent() || currentScope.current !== scope) return;
-            if ((cause as { reason?: string }).reason === "agent_interjection_already_delivered") {
+            if (cause instanceof ApiError && cause.reason === "agent_interjection_already_delivered") {
                 setMessages((current) => current.map((item) => (item.id === messageId && (item.interjection === "sent" || item.interjection === "sending") ? { ...item, interjection: "delivered" as const } : item)));
                 void appMessage.info("这句已经送到 Agent，不能再撤回");
                 return;
@@ -1870,8 +1900,9 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 return "skipped";
             }
             if (canvasId) canvasEditLeases.agentRejected(canvasId, cause);
-            const status = (cause as { status?: number }).status;
-            const reason = (cause as { reason?: string }).reason;
+            const apiCause = cause instanceof ApiError ? cause : null;
+            const status = apiCause?.status;
+            const reason = apiCause?.reason;
             // These admission responses explicitly rejected the write.
             // stale_parent is checked after same-key replay, so even an
             // original retry has now been confirmed unaccepted. Other
@@ -2006,8 +2037,10 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             setUndoStates((current) => ({ ...current, [key]: { status: "done" } }));
             setMessages((current) =>
                 current.map((item) => {
-                    const detail = item.detail as { runId?: string; callId?: string } | undefined;
-                    return detail?.runId === target.runId && detail.callId === target.stepId ? { ...item, detail: { ...detail, undoStatus: "undone" } } : item;
+                    const detail = item.detail && typeof item.detail === "object" ? item.detail : undefined;
+                    const detailRunId = detail && "runId" in detail ? detail.runId : undefined;
+                    const detailCallId = detail && "callId" in detail ? detail.callId : undefined;
+                    return detail && detailRunId === target.runId && detailCallId === target.stepId ? { ...item, detail: { ...detail, undoStatus: "undone" } } : item;
                 }),
             );
             try {
@@ -2143,7 +2176,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                     return;
                 }
                 const decided = snapshot.run.events?.some(
-                    (event) => event.type === "approval_decided" && event.payload.approvalId === approvalId && event.payload.decision === decision && (!mediaSettings || agentApprovalMatchesSettings(event.payload.arguments, mediaSettings)),
+                    (event) => isAgentEvent(event, "approval_decided") && event.payload.approvalId === approvalId && event.payload.decision === decision && (!mediaSettings || agentApprovalMatchesSettings(event.payload.arguments, mediaSettings)),
                 );
                 if (decided) {
                     setApproval((current) => (current?.approvalId === approvalId ? null : current));
@@ -2193,8 +2226,9 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         return cloudMissing || (!running && !pendingSubmission.current);
     };
 
-    const newConversation = () => {
-        if (!canSwitchConversation()) return;
+    // 以给定列表为底新建空白对话，返回新的 active id 与列表，供删除当前对话后同步落盘。
+    const startNewConversation = (baseConversations: CloudAgentConversation[]) => {
+        if (!canSwitchConversation()) return null;
         if (selectedModel) setModel(selectedModel);
         else setRestoredModel(null);
         const id = nanoid();
@@ -2229,7 +2263,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         // Persist the blank conversation immediately. Otherwise the active id
         // can point at no conversation after a reload, losing the inherited
         // skill selection before the first message is sent.
-        setConversations((current) => [
+        const nextConversations: CloudAgentConversation[] = [
             {
                 id,
                 title: "新对话",
@@ -2243,9 +2277,15 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 createdAt: now,
                 updatedAt: now,
             },
-            ...current.filter((conversation) => conversation.messages.length > 0 || conversation.run || conversation.draft?.trim()),
-        ]);
+            ...baseConversations.filter((conversation) => conversation.messages.length > 0 || conversation.run || conversation.draft?.trim()),
+        ];
+        setConversations(nextConversations);
         setView("chat");
+        return { id, conversations: nextConversations };
+    };
+
+    const newConversation = () => {
+        startNewConversation(conversations);
     };
 
     const restoreConversation = (conversation: CloudAgentConversation) => {
@@ -2345,11 +2385,12 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         }
         const next = conversations.filter((item) => item.id !== id);
         setConversations(next);
-        if (id === activeConversationId) newConversation();
+        // 删除当前对话时以删除后的列表为底新建空白对话，保存必须带上它，不能用删除前的快照覆盖。
+        const created = id === activeConversationId ? startNewConversation(next) : null;
         await Promise.allSettled([clearCloudAgentPendingSubmission(id, accountScope), clearCloudAgentOutbox(id, accountScope)]);
         cancelConversationAutosave();
         try {
-            await saveCloudAgentConversations(id === activeConversationId ? null : activeConversationId, next, accountScope);
+            await saveCloudAgentConversations(created ? created.id : id === activeConversationId ? null : activeConversationId, created ? created.conversations : next, accountScope);
         } catch (cause) {
             if (accountIsCurrent()) setCloudHistoryError(cause instanceof Error ? cause.message : "对话历史保存失败");
         }
@@ -3122,6 +3163,14 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                     {modelRestoreError ? (
                                         <div className="px-5 py-2 text-xs" role="status" style={{ color: theme.node.muted }}>
                                             {modelRestoreError}
+                                        </div>
+                                    ) : null}
+                                    {outboxUnreadable?.conversationId === activeConversationId ? (
+                                        <div role="alert" className="flex items-center justify-between gap-2 px-5 py-2 text-xs" style={{ color: "var(--status-warning)" }}>
+                                            <span>本机排队记录无法读取（{outboxUnreadable.message}），新消息先暂存在内存中，重新读取前不会写回本机记录。</span>
+                                            <Button size="small" onClick={retryOutboxRead}>
+                                                重新读取
+                                            </Button>
                                         </div>
                                     ) : null}
                                     <AgentChatComposer

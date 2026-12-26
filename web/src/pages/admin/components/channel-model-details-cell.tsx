@@ -1,6 +1,6 @@
 import { ModelTags } from "@/components/model-tags";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
-import type { ChannelModel } from "@/services/api/wallet";
+import { ChannelModel } from "@/services/api/admin-channels";
 
 export function ChannelModelDetailsCell({ description, tags = [] }: Pick<ChannelModel, "description" | "tags">) {
     if (!description && !tags.length) return <span className="text-foreground/45">—</span>;

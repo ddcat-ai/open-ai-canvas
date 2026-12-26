@@ -2,7 +2,7 @@
  * Loaded after admin-ui.css so these rules win over per-page leftovers. */
 
 [data-admin-root] {
-    background: var(--admin-canvas);
+    background: var(--admin-sidebar);
     color: var(--admin-text);
 }
 
@@ -14,7 +14,18 @@
 
 [data-admin-root] .admin-shell {
     position: relative;
-    background: var(--admin-canvas);
+    background: var(--admin-sidebar);
+}
+
+/* shadcn/ui dashboard-01 Inset Stage: 哑光外框 + 圆角内嵌白底工作面板 */
+@media (min-width: 1024px) {
+    [data-admin-root] .admin-inset-stage {
+        margin: 8px 8px 8px 0;
+        border: 1px solid var(--admin-border);
+        border-radius: 12px;
+        background: var(--admin-surface);
+        box-shadow: 0 1px 3px rgba(9, 9, 11, 0.04);
+    }
 }
 
 [data-admin-root] .admin-sidebar {
@@ -32,11 +43,12 @@
 }
 
 [data-admin-root] .admin-sidebar-identity {
-    /* 暂时隐藏品牌和版本区，让侧栏导航从顶部开始。 */
-    display: none;
-    min-height: 54px;
+    display: flex;
+    height: 52px;
+    min-height: 52px;
     align-items: center;
-    padding: 8px 8px 0;
+    padding: 8px 10px 4px;
+    border-bottom: 0;
 }
 
 [data-admin-root] .admin-sidebar-identity > span {
@@ -47,17 +59,22 @@
 [data-admin-root] .admin-sidebar-brand-button {
     display: flex;
     min-width: 0;
-    min-height: 38px;
+    min-height: 34px;
     width: 100%;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     gap: 8px;
-    padding: 0 8px;
+    padding: 0 6px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--admin-radius);
     background: transparent;
     color: inherit;
     transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-admin-root] .admin-sidebar-brand-button.is-collapsed {
+    justify-content: center;
+    padding: 0;
 }
 
 [data-admin-root] .admin-sidebar-brand-button:hover,
@@ -66,8 +83,8 @@
 }
 
 [data-admin-root] .admin-sidebar-brand-mark {
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     border-radius: var(--admin-radius);
     box-shadow: none !important;
 }
@@ -76,99 +93,42 @@
     color: var(--admin-text);
     font-size: 13px;
     font-weight: 600;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
     line-height: 16px;
 }
 
 [data-admin-root] .admin-sidebar-brand-version {
     color: var(--admin-text-muted);
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 500;
     line-height: 14px;
 }
 
 [data-admin-root] .admin-sidebar-nav {
-    padding: 8px 8px 16px;
+    padding: 4px 10px 12px;
+}
+
+[data-admin-root] .admin-sidebar-section-label {
+    padding: 6px 8px 4px;
+    color: var(--admin-text-muted);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
 }
 
 [data-admin-root] .admin-nav-group + .admin-nav-group {
-    margin-top: 16px;
-}
-
-/* 展开态侧栏：分组为可折叠的一级，入口为二级；分组之间靠标题行分隔，不再额外留白。 */
-[data-admin-root] .admin-sidebar-nav.is-tree .admin-nav-group + .admin-nav-group {
-    margin-top: 4px;
-}
-
-[data-admin-root] .admin-nav-group-toggle {
-    display: flex;
-    width: 100%;
-    min-height: 28px;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--admin-text-muted);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    cursor: pointer;
-    transition:
-        color var(--admin-motion),
-        background-color var(--admin-motion);
-}
-
-[data-admin-root] .admin-nav-group-toggle:hover {
-    background: var(--admin-nav-hover);
-    color: var(--admin-text-secondary);
-}
-
-[data-admin-root] .admin-nav-group.is-current .admin-nav-group-toggle {
-    color: var(--admin-text-secondary);
-}
-
-[data-admin-root] .admin-nav-group-toggle:focus-visible {
-    outline: 2px solid var(--admin-focus);
-    outline-offset: 1px;
-}
-
-[data-admin-root] .admin-nav-group-chevron {
-    flex: 0 0 auto;
-    transition: transform var(--admin-motion);
-}
-
-[data-admin-root] .admin-nav-group-chevron.is-collapsed {
-    transform: rotate(-90deg);
-}
-
-[data-admin-root] .admin-sidebar-nav.is-tree .admin-nav-group-items {
-    margin-top: 2px;
-    margin-bottom: 4px;
-}
-
-[data-admin-root] .admin-page-location-section.is-link:hover {
-    text-decoration: underline;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    [data-admin-root] .admin-nav-group-chevron,
-    [data-admin-root] .admin-nav-group-toggle {
-        transition: none;
-    }
+    margin-top: 10px;
 }
 
 [data-admin-root] .admin-nav-group-label,
 [data-admin-root] .admin-nav-group-label span {
     display: block;
-    margin: 0 0 8px;
-    padding: 0 8px;
+    margin: 0 0 3px;
+    padding: 0 10px;
     color: var(--admin-text-muted) !important;
     font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
+    font-weight: 500;
+    letter-spacing: 0.01em;
     line-height: 16px;
     text-transform: none;
 }
@@ -203,15 +163,15 @@
 [data-admin-root] .admin-nav-link {
     position: relative;
     display: flex;
-    min-height: 34px;
+    min-height: 29px;
     align-items: center;
     gap: 8px;
-    padding: 0 12px;
+    padding: 0 10px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--admin-radius);
     color: var(--admin-text-secondary);
-    font-size: 13px;
-    font-weight: 500;
+    font-size: 12.5px;
+    font-weight: 450;
     line-height: 16px;
     text-decoration: none;
     transition:
@@ -273,11 +233,16 @@
 }
 
 [data-admin-root] .admin-nav-link svg {
-    width: 16px;
-    height: 16px;
+    width: 15px;
+    height: 15px;
     flex: 0 0 auto;
-    color: currentColor;
+    color: var(--admin-text-muted);
     stroke-width: 1.75;
+}
+
+[data-admin-root] .admin-nav-link:hover svg,
+[data-admin-root] .admin-nav-link.is-active svg {
+    color: currentColor;
 }
 
 [data-admin-root] .admin-sidebar.is-collapsed .admin-nav-link svg {
@@ -297,8 +262,8 @@
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    padding: 8px 12px 12px;
-    border-top: 0;
+    padding: 8px 10px;
+    border-top: 1px solid var(--admin-border);
     background: var(--admin-sidebar);
 }
 
@@ -345,45 +310,271 @@
     flex: 0 0 48px;
 }
 
-[data-admin-root] .admin-page-root,
-[data-admin-root] .admin-page-root > div {
+[data-admin-root] .admin-page-root {
+    display: flex;
+    flex-direction: column;
     height: 100%;
     min-height: 0;
-    background: var(--admin-canvas);
+    overflow: hidden;
+    background: var(--admin-surface);
 }
 
-[data-admin-root] .admin-page-frame {
+/* 单层 48px shadcn SiteHeader（消除双重页头与重复页面标题） */
+[data-admin-root] .admin-page-root > .admin-page-header {
+    flex: 0 0 var(--admin-topbar-h) !important;
+    height: var(--admin-topbar-h) !important;
+    min-height: var(--admin-topbar-h) !important;
+    margin: 0 !important;
+    padding: 0 20px !important;
+    border-bottom: 1px solid var(--admin-border) !important;
+    background: var(--admin-surface);
+    gap: 12px !important;
+}
+
+[data-admin-root] .admin-header-dot {
+    width: 3px;
+    height: 3px;
+    flex: none;
+    border-radius: 999px;
+    background: var(--admin-text-placeholder);
+}
+
+[data-admin-root] .admin-topbar-divider {
+    width: 1px;
+    height: 15px;
+    flex: none;
+    margin: 0 4px;
+    background: var(--admin-border);
+}
+
+[data-admin-root] .admin-hub-tabs-bar {
     display: flex;
+    height: 38px;
+    min-height: 38px;
+    align-items: stretch;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--admin-border);
+    background: var(--admin-surface);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+[data-admin-root] .admin-hub-tabs-bar::-webkit-scrollbar {
+    display: none;
+}
+
+[data-admin-root] .admin-hub-tabs-bar .admin-underline-tabs {
     height: 100%;
+    gap: 22px;
+}
+
+[data-admin-root] .admin-hub-tabs-bar .admin-underline-tab {
+    height: 100%;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+[data-admin-root] .admin-page-location-section.is-link:hover {
+    text-decoration: underline;
+}
+
+/* shadcn/ui 紧凑型更多筛选浮层与存储资源单行过滤条 */
+[data-admin-root] .admin-filter-popover-trigger.ant-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding-inline: 10px !important;
+    border-style: dashed !important;
+    color: var(--admin-text-secondary) !important;
+}
+
+[data-admin-root] .admin-filter-popover-trigger.is-active.ant-btn {
+    border-style: solid !important;
+    border-color: var(--admin-border-strong) !important;
+    color: var(--admin-text) !important;
+}
+
+[data-admin-root] .admin-filter-count-badge {
+    display: inline-flex;
+    min-width: 18px;
+    height: 18px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--admin-surface-2);
+    color: var(--admin-text);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-filter-popover-root .ant-popover-inner {
+    padding: 12px !important;
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius-lg) !important;
+    background: var(--admin-surface) !important;
+    box-shadow: var(--admin-shadow-overlay) !important;
+}
+
+.admin-filter-popover-panel {
+    width: 312px;
+    max-width: calc(100vw - 32px);
+}
+
+.admin-filter-popover-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--admin-border);
+    color: var(--admin-text);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.admin-filter-popover-reset {
+    appearance: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--admin-text-muted);
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.admin-filter-popover-reset:hover {
+    color: var(--admin-text);
+}
+
+.admin-filter-popover-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.admin-filter-popover-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.admin-filter-popover-label {
+    color: var(--admin-text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.admin-filter-popover-control > *,
+.admin-filter-popover-control .ant-picker,
+.admin-filter-popover-control .ant-select,
+.admin-filter-popover-control button[role="combobox"] {
+    width: 100% !important;
+}
+
+[data-admin-root] .admin-storage-resource-filters {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    width: auto !important;
+}
+
+[data-admin-root] .admin-storage-resource-filters > .app-list-search {
+    width: 210px !important;
+    flex: 0 1 210px !important;
+}
+
+[data-admin-root] .admin-storage-resource-filters > .w-64 {
+    width: 196px !important;
+    flex: 0 1 196px !important;
+}
+
+[data-admin-root] .admin-storage-resource-filters > .w-32 {
+    width: 118px !important;
+}
+
+[data-admin-root] .admin-storage-resource-filters > .w-36 {
+    width: 128px !important;
+}
+
+[data-admin-root] .admin-page-root > .admin-page-frame {
+    display: flex;
+    flex: 1 1 0%;
+    height: auto;
     min-height: 0;
     flex-direction: column;
+    overflow: hidden;
     padding: 16px 20px 16px;
+    background: var(--admin-surface);
 }
 
-[data-admin-root] .admin-page-frame-scrollable {
-    overflow: auto;
-    /* 滚动容器的顶部内边距会留在吸顶栏上方，让正文从缝隙穿过；首屏留白交给随内容滚走的标题。 */
-    padding-top: 0;
+[data-admin-root] .admin-page-root > .admin-page-frame.admin-page-frame-scrollable,
+[data-admin-root] .admin-page-root.admin-page-root-scrollable > .admin-page-frame {
+    flex: 1 1 0%;
+    height: auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 20px 24px;
+    background: var(--admin-surface);
+}
+
+/* shadcn/ui 表单控件与搜索框统一：6px 圆角 + 32px 高度 + 白底 1px 清晰边框 */
+[data-admin-root] .ant-input,
+[data-admin-root] .ant-input-affix-wrapper,
+[data-admin-root] .list-search-field,
+[data-admin-root] .ant-select-selector,
+[data-admin-root] .ant-picker,
+[data-admin-root] .ant-input-number,
+[data-admin-root] .ant-input-number-input-wrap {
+    border-radius: var(--admin-radius) !important;
+    background: var(--admin-surface) !important;
+    border-color: var(--admin-border) !important;
+}
+
+[data-admin-root] .list-search-field {
+    height: var(--admin-control-h) !important;
+    min-height: var(--admin-control-h) !important;
+}
+
+[data-admin-root] .ant-btn {
+    border-radius: var(--admin-radius) !important;
+}
+
+[data-admin-root] .ant-input-affix-wrapper .ant-input,
+[data-admin-root] .ant-input-number .ant-input-number-input,
+[data-admin-root] .ant-picker input {
+    background: transparent !important;
+}
+
+[data-admin-root] .ant-input:hover,
+[data-admin-root] .ant-input-affix-wrapper:hover,
+[data-admin-root] .ant-select:hover .ant-select-selector,
+[data-admin-root] .ant-picker:hover,
+[data-admin-root] .ant-input-number:hover {
+    border-color: var(--admin-border-strong) !important;
 }
 
 [data-admin-root] .admin-page-header {
-    min-height: 48px;
+    min-height: 44px;
     gap: 12px !important;
-    margin-bottom: 12px;
+    margin-bottom: 14px;
     padding-bottom: 0;
     border-bottom: 0;
 }
 
 [data-admin-root] .admin-page-frame-scrollable > .admin-page-header {
-    min-height: calc(48px + var(--space-4));
-    padding-top: var(--space-4);
+    min-height: calc(44px + 16px);
+    padding-top: 16px;
 }
 
 [data-admin-root] .admin-density-toggle {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    height: var(--admin-control-h);
+    gap: 6px;
+    height: 30px;
+    min-height: 30px;
     padding: 0 8px;
     border: 0;
     border-radius: var(--admin-radius);
@@ -403,17 +594,19 @@
 }
 
 [data-admin-root] .admin-page-location {
-    display: flex;
+    display: flex !important;
+    flex-direction: row !important;
     min-width: 0;
-    align-items: baseline;
-    gap: 8px;
+    align-items: center !important;
+    gap: 6px !important;
 }
 
 [data-admin-root] .admin-page-location-section {
     color: var(--admin-text-muted);
-    font-size: 12px;
-    font-weight: 500;
+    font-size: 13px;
+    font-weight: 450;
     text-decoration: none;
+    white-space: nowrap;
 }
 
 [data-admin-root] a.admin-page-location-section:hover {
@@ -421,19 +614,24 @@
 }
 
 [data-admin-root] .admin-page-location-separator {
+    display: inline-flex !important;
     color: var(--admin-text-placeholder);
+    font-size: 13px;
 }
 
 [data-admin-root] .admin-page-title {
+    margin: 0;
     color: var(--admin-text);
-    font-size: 16px;
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    line-height: 24px;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.01em;
+    line-height: 20px !important;
 }
 
 [data-admin-root] .admin-page-description {
-    margin: 4px 0 0;
+    margin: 0 !important;
+    align-items: center;
+    gap: 6px;
     color: var(--admin-text-muted);
     font-size: 12px;
     line-height: 18px;
@@ -443,14 +641,15 @@
     display: none;
 }
 
+/* 后台页面桌面与移动端统一收口至顶栏图标入口，禁止右下角悬浮立绘遮挡表格操作列 */
+.admin-overlays .canvas-agent-launcher,
+.admin-overlays .canvas-agent-launcher-toggle {
+    display: none !important;
+}
+
 @media (max-width: 767px) {
     [data-admin-root] .admin-mobile-agent-entry {
         display: inline-flex;
-    }
-
-    .admin-overlays .canvas-agent-launcher,
-    .admin-overlays .canvas-agent-launcher-toggle {
-        display: none;
     }
 }
 
@@ -461,13 +660,15 @@
 [data-admin-root] .admin-icon-button,
 [data-admin-root] .admin-page-theme-toggle {
     display: grid;
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
+    min-height: 30px;
     place-items: center;
     border: 0;
     border-radius: var(--admin-radius);
     background: transparent;
     color: var(--admin-text-secondary);
+    cursor: pointer;
 }
 
 [data-admin-root] .admin-icon-button:hover,
@@ -530,38 +731,89 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    margin: 0 0 8px;
+    gap: 8px 12px;
+    margin: 0 0 12px;
     padding: 0;
 }
 
-[data-admin-root] .admin-list-toolbar-main,
-[data-admin-root] .admin-list-toolbar-actions {
+[data-admin-root] .admin-list-toolbar-main {
     display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+}
+
+[data-admin-root] .admin-list-toolbar-actions {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+[data-admin-root] .admin-list-toolbar-main .app-list-search {
+    min-width: 180px;
+    width: 240px !important;
+    max-width: 280px !important;
+    flex: 0 1 240px !important;
 }
 
 [data-admin-root] .admin-list-toolbar-filters {
     display: none;
+    flex: 0 1 auto;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    width: auto !important;
+    padding-top: 0 !important;
 }
 
 [data-admin-root] .admin-list-toolbar-filters.is-open {
-    display: flex;
+    display: inline-flex;
 }
 
-/* 工具栏里的按钮、搜索框和选择器等高同圆角；圆角与全站按钮规范同为 8px（docs/ui-design-system.md §3.0）。 */
+/* 统一工具栏内全部控件（搜索框、AntD Select、自定义 Radix/Base Select、按钮）为 shadcn 32px / 6px 圆角白底规范 */
 [data-admin-root] .admin-list-toolbar .ant-input-affix-wrapper,
 [data-admin-root] .admin-list-toolbar .ant-select-selector,
 [data-admin-root] .admin-list-toolbar .ant-btn,
+[data-admin-root] .admin-list-toolbar button[role="combobox"],
 [data-admin-root] .admin-page-actions .ant-btn {
     height: var(--admin-control-h) !important;
     min-height: var(--admin-control-h) !important;
-    border-radius: var(--admin-radius-lg) !important;
+    border-radius: var(--admin-radius) !important;
+}
+
+[data-admin-root] .admin-list-toolbar button[role="combobox"] {
+    background: var(--admin-surface) !important;
+    border: 1px solid var(--admin-border) !important;
+    color: var(--admin-text) !important;
+    font-size: 13px !important;
+    padding-inline: 10px !important;
+    box-shadow: none !important;
+}
+
+[data-admin-root] .admin-list-toolbar button[role="combobox"]:hover {
+    border-color: var(--admin-border-strong) !important;
+}
+
+/* 后台所有复用前台 app-unified-select--pill 的筛选下拉框统一收口为 shadcn 6px 矩形白底规范 */
+[data-admin-root] .app-unified-select.app-unified-select--pill,
+[data-admin-root] .app-unified-select.app-unified-select--pill .ant-select-selector {
+    height: var(--admin-control-h) !important;
+    min-height: var(--admin-control-h) !important;
+    border-radius: var(--admin-radius) !important;
+    background: var(--admin-surface) !important;
+    border-color: var(--admin-border) !important;
+    box-shadow: none !important;
+}
+
+[data-admin-root] .app-unified-select.app-unified-select--pill:hover,
+[data-admin-root] .app-unified-select.app-unified-select--pill:hover .ant-select-selector,
+[data-admin-root] .app-unified-select.app-unified-select--pill.ant-select-focused,
+[data-admin-root] .app-unified-select.app-unified-select--pill.ant-select-focused .ant-select-selector {
+    border-color: var(--admin-border-strong) !important;
 }
 
 [data-admin-root] .admin-filter-chip {
@@ -583,10 +835,10 @@
     flex: 1;
     flex-direction: column;
     overflow: hidden;
-    border: 0;
+    border: 1px solid var(--admin-border);
     border-radius: var(--admin-radius-lg);
     background: var(--admin-surface);
-    box-shadow: none;
+    box-shadow: var(--admin-card-shadow);
 }
 
 [data-admin-root] .admin-table-surface,
@@ -706,20 +958,25 @@
     display: inline-flex;
     height: 22px;
     align-items: center;
-    gap: var(--space-1);
-    padding-inline: var(--space-2);
-    border: var(--stroke-1) solid color-mix(in srgb, currentColor 32%, transparent);
-    border-radius: var(--r-full);
+    gap: 5px;
+    padding-inline: 8px;
+    border: 1px solid color-mix(in srgb, currentColor 24%, var(--admin-border));
+    border-radius: var(--admin-radius);
     background: color-mix(in srgb, currentColor 7%, var(--admin-surface));
     color: var(--admin-text-secondary);
-    font-size: var(--fs-label);
+    font-size: 11.5px;
     font-weight: 500;
     line-height: 1;
     white-space: nowrap;
 }
 
 :is([data-admin-root], .admin-record-drawer) .admin-status-badge::before {
-    content: none;
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.85;
 }
 
 :is([data-admin-root], .admin-record-drawer) .admin-status-badge.is-success {
@@ -956,49 +1213,173 @@
 
 [data-admin-root] .admin-stat-tile {
     min-height: 76px;
-    padding: 12px 16px;
-    border: 0;
+    padding: 14px 16px;
+    border: 1px solid var(--admin-border);
     border-radius: var(--admin-radius-lg);
     background: var(--admin-surface);
-    box-shadow: none;
+    box-shadow: var(--admin-card-shadow);
 }
 
 [data-admin-root] .admin-stat-tile-label {
     color: var(--admin-text-muted);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
 }
 
 [data-admin-root] .admin-stat-tile-value {
-    margin-top: 8px;
+    margin-top: 6px;
     color: var(--admin-text);
     font-size: 22px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.03em;
+    letter-spacing: -0.025em;
     line-height: 28px;
 }
 
 [data-admin-root] .admin-stat-tile-detail {
-    margin-top: 8px;
+    margin-top: 6px;
     color: var(--admin-text-muted);
     font-size: 12px;
+}
+
+/* shadcn/ui 分段标签页条（用于同页多视图切换，替代页头散落按钮） */
+[data-admin-root] .admin-sub-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius-lg);
+    background: var(--admin-surface-2);
+    width: fit-content;
+}
+
+[data-admin-root] .admin-sub-tab {
+    appearance: none;
+    display: inline-flex;
+    height: 28px;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--admin-radius);
+    background: transparent;
+    color: var(--admin-text-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+        background-color var(--admin-motion),
+        color var(--admin-motion),
+        border-color var(--admin-motion);
+}
+
+[data-admin-root] .admin-sub-tab:hover:not(.is-active) {
+    color: var(--admin-text);
+}
+
+[data-admin-root] .admin-sub-tab.is-active {
+    background: var(--admin-surface);
+    border-color: var(--admin-border);
+    color: var(--admin-text);
+    font-weight: 600;
+    box-shadow: var(--admin-card-shadow);
+}
+
+[data-admin-root] .admin-sub-tab-count {
+    display: inline-flex;
+    min-width: 18px;
+    height: 16px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--admin-surface-2);
+    color: var(--admin-text-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* shadcn/ui 下划线次级标签（避免两排胶囊标签上下叠压） */
+[data-admin-root] .admin-underline-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 20px;
+}
+
+[data-admin-root] .admin-underline-tab {
+    position: relative;
+    appearance: none;
+    display: inline-flex;
+    height: 36px;
+    align-items: center;
+    gap: 6px;
+    padding: 0 2px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--admin-text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+        color var(--admin-motion),
+        border-color var(--admin-motion);
+}
+
+[data-admin-root] .admin-underline-tab:hover:not(.is-active) {
+    color: var(--admin-text);
+}
+
+[data-admin-root] .admin-underline-tab.is-active {
+    color: var(--admin-text);
+    font-weight: 600;
+    border-bottom-color: var(--admin-accent);
+}
+
+/* 运行总览 KPI 4×2 对称 Bento 网格 + 清晰 shadcn 卡片边框 */
+[data-admin-root] .admin-analytics-health-grid {
+    gap: 12px !important;
+    background: transparent !important;
+}
+
+@media (min-width: 1200px) {
+    [data-admin-root] .admin-analytics-health-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    }
+}
+
+[data-admin-root] .admin-analytics-health-card,
+[data-admin-root] .admin-analytics-trend-section,
+[data-admin-root] .admin-analytics-attention,
+[data-admin-root] .admin-analytics-analysis-section {
+    border: 1px solid var(--admin-border) !important;
+    border-radius: var(--admin-radius-lg) !important;
+    background: var(--admin-surface) !important;
+    box-shadow: var(--admin-card-shadow) !important;
+}
+
+[data-admin-root] .admin-analytics-health-card {
+    padding: 14px 16px !important;
+}
+
+[data-admin-root] .admin-analytics-health-card-value {
+    font-size: clamp(20px, 1.5vw, 24px) !important;
 }
 
 [data-admin-root] .admin-settings-stack {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 12px;
 }
 
 [data-admin-root] .admin-settings-section {
     overflow: hidden;
-    border: 0;
+    border: 1px solid var(--admin-border);
     border-radius: var(--admin-radius-lg);
     background: var(--admin-surface);
-    box-shadow: none;
+    box-shadow: var(--admin-card-shadow);
 }
 
 [data-admin-root] .admin-settings-section-summary,
@@ -1012,8 +1393,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 12px 16px;
-    border-bottom: 0;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--admin-divider);
 }
 
 [data-admin-root] .admin-settings-section-summary h2 {
@@ -1097,10 +1478,10 @@
 
 [data-admin-root] .admin-feature-domain {
     overflow: hidden;
-    border: 0;
+    border: 1px solid var(--admin-border);
     border-radius: var(--admin-radius-lg);
     background: var(--admin-surface);
-    box-shadow: none;
+    box-shadow: var(--admin-card-shadow);
 }
 
 [data-admin-root] .admin-feature-domain-header {
@@ -1108,7 +1489,7 @@
     align-items: center;
     gap: 8px;
     padding: 12px 16px;
-    border-bottom: 0;
+    border-bottom: 1px solid var(--admin-divider);
     background: var(--admin-surface-2);
 }
 
@@ -1286,8 +1667,44 @@
 
 [data-admin-root] .admin-row-actions {
     display: inline-flex;
+    align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: 2px;
+    white-space: nowrap;
+}
+
+[data-admin-root] .admin-row-action.ant-btn {
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 7px !important;
+    border: 1px solid transparent !important;
+    border-radius: var(--admin-radius) !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--admin-text-secondary) !important;
+    font-size: 12px !important;
+    font-weight: 500;
+}
+
+[data-admin-root] .admin-row-action.ant-btn:hover:not(:disabled),
+[data-admin-root] .admin-row-action.ant-btn.ant-dropdown-open {
+    border-color: var(--admin-border) !important;
+    background: var(--admin-surface-2) !important;
+    color: var(--admin-text) !important;
+}
+
+[data-admin-root] .admin-row-action-danger.ant-btn {
+    color: var(--admin-status-error) !important;
+}
+
+[data-admin-root] .admin-row-action-danger.ant-btn:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--admin-status-error) 28%, transparent) !important;
+    background: color-mix(in srgb, var(--admin-status-error) 8%, transparent) !important;
+    color: var(--admin-status-error) !important;
+}
+
+[data-admin-root] .admin-table-surface .ant-table-cell-fix-right-first {
+    box-shadow: -1px 0 0 var(--admin-border);
 }
 
 [data-admin-root] .admin-unauthorized {

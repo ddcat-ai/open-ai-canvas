@@ -159,12 +159,9 @@ func resolveAgentResourcePlaceholders(input canvasGenerationInput, hydrate bool)
 	return input, nil
 }
 func splitCreationDataURL(value string) (string, string, bool) {
-	if !strings.HasPrefix(value, "data:") {
+	mimeType, payload, ok := parseBase64DataURL(value)
+	if !ok || !strings.HasPrefix(mimeType, "image/") {
 		return "", "", false
 	}
-	parts := strings.SplitN(strings.TrimPrefix(value, "data:"), ";base64,", 2)
-	if len(parts) != 2 || !strings.HasPrefix(parts[0], "image/") {
-		return "", "", false
-	}
-	return parts[0], parts[1], true
+	return mimeType, payload, true
 }

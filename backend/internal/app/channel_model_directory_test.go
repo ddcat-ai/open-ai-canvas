@@ -29,7 +29,7 @@ func TestChannelModelDirectoryDefaultsAndCustomNames(t *testing.T) {
 		t.Fatalf("default group = %q", saved.DisplayName)
 	}
 	public, err := svc.sanitizeChannelModel(saved)
-	if err != nil || public.ChannelLabel != "upstream" {
+	if err != nil || public.ChannelLabel != "product" {
 		t.Fatalf("default second-level label = %q, %v", public.ChannelLabel, err)
 	}
 	request.DisplayName, request.ChannelLabel = "product", "自定义渠道"
@@ -48,7 +48,7 @@ func TestChannelModelDirectoryDefaultsAndCustomNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	public, err = svc.sanitizeChannelModel(saved)
-	if err != nil || public.ChannelLabel != request.ProviderModelKey || saved.ChannelLabel != "" {
+	if err != nil || public.ChannelLabel != request.ModelKey || saved.ChannelLabel != "" {
 		t.Fatalf("long default label = %q, %v", public.ChannelLabel, err)
 	}
 }

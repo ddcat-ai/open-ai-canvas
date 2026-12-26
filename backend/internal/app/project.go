@@ -671,7 +671,13 @@ func (s *Service) ensureTaskProjectActive(userID string, canvasOrProjectID strin
 	project, err := s.repo.ProjectForUser(userID, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
+			// 电商任务的 projectId 是电商项目 ID，走独立项目表；其余未知 ID 不得放行。
+			if _, ecommerceErr := s.repo.EcommerceProject(userID, id); ecommerceErr == nil {
+				return nil
+			} else if !errors.Is(ecommerceErr, gorm.ErrRecordNotFound) {
+				return ecommerceErr
+			}
+			return NotFound("任务所属画布或项目不存在")
 		}
 		return err
 	}

@@ -223,19 +223,6 @@ func validateCloudAgentStoryboardHandle(node map[string]any, handleID, side stri
 	return cloudAgentFieldError(field, "not_found", field+" 引用的 rowId 不存在，请先用 canvas_read_storyboard 读取最新真实行 ID，不要用镜头编号代替")
 }
 
-func cloudAgentInputKindLabel(kind string) string {
-	switch kind {
-	case "image":
-		return "图片"
-	case "video":
-		return "视频"
-	case "audio":
-		return "音频"
-	default:
-		return "文本"
-	}
-}
-
 func creationMaps(value any) []map[string]any {
 	result := []map[string]any{}
 	switch items := value.(type) {

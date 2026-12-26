@@ -2,7 +2,7 @@ import { App } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { listAdminUsers, type AdminUser } from "@/services/api/auth";
+import { listAdminUsers, type AdminUser } from "@/services/api/admin-users";
 
 /**
  * 管理端「按用户筛选」下拉的远程搜索：已选用户不在新结果里时保留在首位，过期请求不覆盖新结果。

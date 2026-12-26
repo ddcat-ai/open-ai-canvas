@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { VerificationFields } from "@/components/auth/verification-fields";
 import { CaptchaCancelledError, useAuthCaptcha } from "@/components/auth/use-auth-captcha";
-import { clearReferralCode, readReferralCode, type AuthView } from "@/lib/auth-entry";
+import { REFERRAL_CODE_LENGTH, clearReferralCode, formatReferralCodeInput, isValidReferralCode, readReferralCode, type AuthView } from "@/lib/auth-entry";
 import { getAuthSession, invalidateAuthSessionCache, linuxDOLoginURL, login, oidcLoginURL, register, type AuthSettings } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
 import { wechatLoginURL } from "@/services/api/wechat";
@@ -49,8 +49,10 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const [agreementAccepted, setAgreementAccepted] = useState(false);
     const [agreementOpen, setAgreementOpen] = useState(false);
     const [retryCountdown, setRetryCountdown] = useState(0);
-    // 推广码由登录路由从 ?ref= 写入会话缓存；弹窗与独立页面都从这里读取。
-    const [referralCode] = useState(readReferralCode);
+    // 推广码由登录路由从 ?ref= 写入会话缓存；仅在注册步骤读取并允许用户编辑或清空。
+    const [referralCode, setReferralCode] = useState(() => readReferralCode());
+    const normalizedReferralCode = formatReferralCodeInput(referralCode);
+    const referralCodeInvalid = Boolean(normalizedReferralCode && !isValidReferralCode(normalizedReferralCode));
     const agreement = useAuthAgreement(settings);
 
     // 验证码登录排在密码登录之前；配置读取失败时只保留密码登录。
@@ -149,7 +151,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     ...contact,
                     password,
                     acceptedTerms: agreementAccepted,
-                    ...(referralCode ? { referralCode } : {}),
+                    ...(normalizedReferralCode ? { referralCode: normalizedReferralCode } : {}),
                     ...proof,
                 }),
             );
@@ -314,6 +316,25 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                                     />
                                 ) : null}
                                 {registerMethod ? <VerificationFields key={registerMethod} purpose="register" method={registerMethod} value={registerVerification} onChange={setRegisterVerification} disabled={submitting} captcha={captcha} /> : null}
+                                <div className="flex flex-col gap-1">
+                                    <Input
+                                        size="large"
+                                        allowClear
+                                        value={referralCode}
+                                        maxLength={REFERRAL_CODE_LENGTH}
+                                        onChange={(event) => setReferralCode(formatReferralCodeInput(event.target.value))}
+                                        aria-label={t("auth.register.referralCode")}
+                                        placeholder={t("auth.register.referralCodePlaceholder")}
+                                        autoComplete="off"
+                                        disabled={submitting}
+                                        status={referralCodeInvalid ? "warning" : undefined}
+                                    />
+                                    {referralCodeInvalid ? (
+                                        <span className="auth-turnstile-status" role="note">
+                                            {t("auth.register.referralCodeInvalidHint")}
+                                        </span>
+                                    ) : null}
+                                </div>
                             </>
                         ) : null}
                     </>

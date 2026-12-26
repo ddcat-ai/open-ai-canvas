@@ -118,6 +118,19 @@ func (r *Repository) UpdateOfficialAssetRecommendation(id string, fields map[str
 	return r.db.Model(&model.OfficialAssetRecommendation{}).Where("id = ?", id).Updates(fields).Error
 }
 
+// UpdateOfficialAssetRecommendationIfStatus 仅在当前状态属于 from 时写入，避免并发审核/重新提交互相覆盖。
+// from 应传入调用方读取时观察到的确切状态（而非宽泛集合），否则先重提为 pending 后旧的审核动作仍会命中。
+// CAS 未命中（状态已被其他事务改变）返回 (false, nil)。
+func (r *Repository) UpdateOfficialAssetRecommendationIfStatus(id string, from []model.OfficialAssetRecommendationStatus, fields map[string]any) (bool, error) {
+	if len(from) == 0 {
+		return false, nil
+	}
+	result := r.db.Model(&model.OfficialAssetRecommendation{}).
+		Where("id = ? AND status IN ?", id, from).
+		Updates(fields)
+	return result.RowsAffected == 1, result.Error
+}
+
 func (r *Repository) ApproveOfficialAssetRecommendation(id string, official *model.OfficialAsset, fields map[string]any) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(official).Error; err != nil {

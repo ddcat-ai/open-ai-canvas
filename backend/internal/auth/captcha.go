@@ -13,6 +13,7 @@ import (
 
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/outbound"
 
 	"gorm.io/gorm"
 )
@@ -125,11 +126,19 @@ func (s *Service) UpdateCaptchaSetting(actor *model.User, req CaptchaSettingRequ
 		return nil, kernel.BadAuthRequest("启用极验前请输入验证 ID 和验证密钥")
 	}
 	stored := next
-	if stored.SecretKey, err = s.host.EncryptSecret(next.SecretKey); err != nil {
-		return nil, err
+	if next.SecretKey != "" {
+		if stored.SecretKey, err = s.host.EncryptSecret(next.SecretKey); err != nil {
+			return nil, err
+		}
+	} else {
+		stored.SecretKey = ""
 	}
-	if stored.CaptchaKey, err = s.host.EncryptSecret(next.CaptchaKey); err != nil {
-		return nil, err
+	if next.CaptchaKey != "" {
+		if stored.CaptchaKey, err = s.host.EncryptSecret(next.CaptchaKey); err != nil {
+			return nil, err
+		}
+	} else {
+		stored.CaptchaKey = ""
 	}
 	encoded, err := json.Marshal(stored)
 	if err != nil {
@@ -248,7 +257,7 @@ func postCaptchaVerification(ctx context.Context, client *http.Client, endpoint 
 		return captchaUnavailable(err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	configured := http.Client{Timeout: captchaVerifyTimeout}
+	configured := *outbound.OutboundHTTPClient(captchaVerifyTimeout)
 	if client != nil {
 		configured = *client
 	}

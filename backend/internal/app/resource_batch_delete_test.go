@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -61,6 +62,16 @@ func TestPurgeAssetsBatchSharedResourcesAndHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// D4：任务/画布仍引用时必须拒绝；解除实时引用后批量彻底删除才继续，画布历史索引由事务清理。
+	if err := svc.PurgeUserAssets("user-1", []string{"first", " second ", "first"}); err == nil || !strings.Contains(err.Error(), "引用") {
+		t.Fatalf("referenced purge err = %v, want rejection", err)
+	}
+	if err := db.Model(&model.Task{}).Where("id = ?", "batch-task").Update("input_json", "{}").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.CanvasProject{}).Where("id = ?", "batch-canvas").Update("payload_json", "{}").Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := svc.PurgeUserAssets("user-1", []string{"first", " second ", "first"}); err != nil {
 		t.Fatal(err)
 	}

@@ -42,6 +42,7 @@ export async function requestAudioGeneration(config: AiConfig, prompt: string, o
         await assertAudioBlob(blob);
         return blob.type.startsWith("audio/") ? blob : new Blob([blob], { type: audioMimeType(format) });
     } catch (error) {
+        throwIfAborted(error);
         throw new Error(readAxiosError(error, "音频生成失败"));
     }
 }
@@ -69,6 +70,7 @@ async function requestMiniMaxSpeech(config: AiConfig, model: string, text: strin
         for (let index = 0; index < bytes.length; index += 1) bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
         return new Blob([bytes], { type: audioMimeType(format) });
     } catch (error) {
+        throwIfAborted(error);
         throw new Error(readAxiosError(error, "MiniMax 语音合成失败"));
     }
 }
@@ -105,6 +107,7 @@ async function requestEvoLinkAudio(config: AiConfig, model: string, prompt: stri
         }
         throw new Error(`EvoLink 音频生成超时（任务 ${taskId}）`);
     } catch (error) {
+        throwIfAborted(error);
         throw new Error(readAxiosError(error, "EvoLink 音频生成失败"));
     }
 }
@@ -254,7 +257,12 @@ async function assertAudioBlob(blob: Blob) {
     throw new Error(payload.msg || "音频响应只返回了 JSON，缺少音频文件");
 }
 
+function throwIfAborted(error: unknown): void {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    // Axios 取消请求时抛出 CanceledError（code: ERR_CANCELED）；业务模块不直接依赖 axios，按错误码识别。
+    if (typeof error === "object" && error !== null && (error as { code?: unknown }).code === "ERR_CANCELED") throw new DOMException("请求已取消", "AbortError");
+}
+
 function readAxiosError(error: unknown, fallback: string) {
-    if (error instanceof DOMException && error.name === "AbortError") return "请求已取消";
     return error instanceof Error ? error.message : fallback;
 }

@@ -7,33 +7,42 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync"
 	"time"
 
 	"yingce/bridge/internal/adapters"
+	"yingce/bridge/internal/cloudapi"
 	"yingce/bridge/internal/gate"
 	"yingce/bridge/internal/identity"
 	"yingce/bridge/internal/ledger"
 	"yingce/bridge/internal/protocol"
 	"yingce/bridge/internal/runners/mcphost"
 	"yingce/bridge/internal/runners/probe"
+	"yingce/bridge/internal/skillinstall"
 	"yingce/bridge/internal/transport"
 )
 
 // Server exposes a strictly typed local control surface for yingce-bridge-desktop (Tauri 2).
 // It emits zero CORS headers so browser tabs on arbitrary origins cannot interact with it.
 type Server struct {
-	store     *identity.Store
-	ledger    *ledger.Ledger
-	gate      *gate.Gate
-	transport *transport.Client
-	secret    string
-	onPair    func(serverOrigin string) (map[string]any, error)
+	store        *identity.Store
+	ledger       *ledger.Ledger
+	gate         *gate.Gate
+	transport    *transport.Client
+	cloud        *cloudapi.Client
+	secret       string
+	onPair       func(serverOrigin string) (map[string]any, error)
+	cloudMu      sync.Mutex
+	cloudCache   map[string]any
+	cloudCacheAt time.Time
 }
 
 func NewServer(store *identity.Store, l *ledger.Ledger, g *gate.Gate, tr *transport.Client, secret string, onPair func(string) (map[string]any, error)) *Server {
-	return &Server{store: store, ledger: l, gate: g, transport: tr, secret: secret, onPair: onPair}
+	return &Server{store: store, ledger: l, gate: g, transport: tr, cloud: cloudapi.New(store), secret: secret, onPair: onPair}
 }
 
 type Handshake struct {
@@ -330,5 +339,175 @@ func (s *Server) routes() http.Handler {
 		}
 		_ = json.NewEncoder(w).Encode(probe.DetectWithHome(r.Context(), s.store.Dir(), ks))
 	}))
+	mux.HandleFunc("GET /cloud/overview", auth(func(w http.ResponseWriter, r *http.Request) {
+		force := r.URL.Query().Get("force") == "1"
+		s.cloudMu.Lock()
+		if !force && s.cloudCache != nil && time.Since(s.cloudCacheAt) < 30*time.Second {
+			cached := s.cloudCache
+			s.cloudMu.Unlock()
+			_ = json.NewEncoder(w).Encode(cached)
+			return
+		}
+		s.cloudMu.Unlock()
+
+		res := s.fetchCloudOverview(r.Context())
+		if ok, _ := res["connected"].(bool); ok {
+			s.cloudMu.Lock()
+			s.cloudCache = res
+			s.cloudCacheAt = time.Now()
+			s.cloudMu.Unlock()
+		}
+		_ = json.NewEncoder(w).Encode(res)
+	}))
+	mux.HandleFunc("GET /agent-setup/status", auth(func(w http.ResponseWriter, r *http.Request) {
+		agents, _ := skillinstall.DetectAgents("")
+		cli := skillinstall.CheckCLIPath()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"cli":           cli,
+			"agents":        agents,
+			"bundleVersion": skillinstall.BundleVersion,
+		})
+	}))
+	mux.HandleFunc("POST /agent-setup/install-cli", auth(func(w http.ResponseWriter, r *http.Request) {
+		st, err := skillinstall.InstallCLIPath()
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "cli": st})
+	}))
+	mux.HandleFunc("POST /agent-setup/install-skill", auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Target string `json:"target"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(req.Target) == "" {
+			req.Target = "all"
+		}
+		installed, err := skillinstall.InstallSkillPack(r.Context(), s.store, "", req.Target, "")
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "installed": installed})
+	}))
+	mux.HandleFunc("POST /agent-setup/install-mcp", auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Target string `json:"target"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		cfgPath, err := skillinstall.InstallMCPConfig("", req.Target, "")
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "configPath": cfgPath})
+	}))
+	mux.HandleFunc("POST /agent-setup/test-cloud", auth(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		var whoami map[string]any
+		err := s.cloud.DoJSON(r.Context(), http.MethodGet, "/whoami", nil, &whoami)
+		latencyMs := time.Since(start).Milliseconds()
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "latencyMs": latencyMs, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "latencyMs": latencyMs, "whoami": whoami})
+	}))
+	mux.HandleFunc("POST /open-url", auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			URL string `json:"url"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		target := strings.TrimSpace(req.URL)
+		binding, err := s.store.LoadBinding()
+		if err != nil || binding == nil || binding.ServerOrigin == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "未绑定影策站点"})
+			return
+		}
+		origin := strings.TrimRight(binding.ServerOrigin, "/")
+		if !strings.HasPrefix(target, origin+"/") && target != origin {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "仅允许打开当前已绑定的影策站点链接"})
+			return
+		}
+		openSystemBrowser(target)
+		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+	}))
 	return mux
+}
+
+func (s *Server) fetchCloudOverview(ctx context.Context) map[string]any {
+	binding, err := s.store.LoadBinding()
+	if err != nil || binding == nil || binding.DeviceID == "" {
+		return map[string]any{"connected": false, "reason": "unpaired"}
+	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	var whoami map[string]any
+	if err := s.cloud.DoJSON(cctx, http.MethodGet, "/whoami", nil, &whoami); err != nil {
+		return map[string]any{
+			"connected":    false,
+			"serverOrigin": binding.ServerOrigin,
+			"error":        err.Error(),
+		}
+	}
+
+	var canvasRes struct {
+		Canvases []map[string]any `json:"canvases"`
+		Total    int64            `json:"total"`
+	}
+	_ = s.cloud.DoJSON(cctx, http.MethodGet, "/canvases?limit=5", nil, &canvasRes)
+
+	var dramaRes struct {
+		Items []map[string]any `json:"items"`
+		List  []map[string]any `json:"list"`
+		Total int64            `json:"total"`
+	}
+	_ = s.cloud.DoJSON(cctx, http.MethodGet, "/dramas?limit=4", nil, &dramaRes)
+	dramas := dramaRes.Items
+	if len(dramas) == 0 {
+		dramas = dramaRes.List
+	}
+
+	return map[string]any{
+		"connected":    true,
+		"serverOrigin": binding.ServerOrigin,
+		"whoami":       whoami,
+		"wallet":       whoami["wallet"],
+		"canvases":     canvasRes.Canvases,
+		"canvasTotal":  canvasRes.Total,
+		"dramas":       dramas,
+		"dramaTotal":   dramaRes.Total,
+		"context":      cloudapi.LoadContext(s.store.Dir()),
+		"fetchedAt":    time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func openSystemBrowser(target string) {
+	switch runtime.GOOS {
+	case "darwin":
+		_ = exec.Command("open", target).Start()
+	case "windows":
+		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", target).Start()
+	default:
+		_ = exec.Command("xdg-open", target).Start()
+	}
 }

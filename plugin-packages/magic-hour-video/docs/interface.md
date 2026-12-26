@@ -270,6 +270,36 @@ API Key 在 https://magichour.ai/developer 创建，接口文档见 https://docs
           },
           {
             "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$sortByOrder": {
+                          "$ref": "request.images"
+                        }
+                      },
+                      "as": "media",
+                      "where": {
+                        "$in": [
+                          {
+                            "$ref": "media.role"
+                          },
+                          [
+                            "last_frame"
+                          ]
+                        ]
+                      }
+                    }
+                  }
+                },
+                1
+              ]
+            },
+            "message": "Magic Hour Video 只支持一张尾帧图片"
+          },
+          {
+            "assert": {
               "$or": [
                 {
                   "$gt": [

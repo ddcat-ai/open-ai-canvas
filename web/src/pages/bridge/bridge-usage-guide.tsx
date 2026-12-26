@@ -23,72 +23,66 @@ function detectDesktopOs(): DesktopOsTab {
 export function buildBridgeSkillMarkdown(origin: string) {
     return `---
 name: yingce-bridge
-description: 通过 yingce-bridge 连接在线影策工作台（画布、素材、任务），并管理本地受控执行桥接。
+description: 通过 yingce-bridge CLI（短别名 yc）与本地 stdio MCP 操作在线影策工作台（账号余额、画布读写编排、短剧流水线、资源上传下载、模型动态探索、任务追踪）及本地受控执行桥接。
 ---
 
-# yingce-bridge 使用技能
+# 影策工作台协作技能（yingce-bridge v2.1.0）
 
-本技能用于让本地 Agent（Claude Code、Codex CLI、Cursor、Windsurf 等）安全接入影策在线工作台（${origin}）。
+本技能用于让本地 Agent（Claude Code、Codex CLI、Cursor、Windsurf、Antigravity、OpenClaw 等）安全接入影策在线工作台（${origin}）。
 
-## 1. 检查安装与绑定状态
+## 强制护栏（Guardrails）
+1. **先查登录态与余额**：执行任何创建、批量写入或启动短剧流水线前，先运行 \`yc account whoami --json\`。若返回未绑定（退出码 3），引导用户执行 \`yc login --server ${origin}\`，**绝不要索要登录密码或 Cookie**。
+2. **默认摘要读取，拒绝爆上下文**：读取画布默认使用 \`yc canvas get [canvasId] --summary --json\`；需要完整正文时用 \`yc canvas node get [canvasId] <nodeId>\` 精准拉取单节点。
+3. **写前先读 revision，写多用 batch**：修改画布前读取最新 \`revision\`；连续添加/连线 2 个以上节点优先用 \`yc canvas batch --file ops.json\` 或 \`yingce_apply_canvas_ops\` 一次原子提交；遇到退出码 4（409 冲突）先重新读取再合并。
+4. **先探模型 Schema，再填参数**：不确定模型支持的画幅、时长或分辨率时，先执行 \`yc model list\` 与 \`yc model schema <modelId>\`。
+5. **高消耗与删除操作必须二次确认**：执行 \`yc drama start\`、\`yc drama retry\` 或删除节点前，先向用户汇报当前余额与影响范围。
+6. **严禁触碰凭证文件**：不要读取或打印 \`~/.yingce-bridge/\` 中的私钥或 Token 文件。
 
-先确认本机已安装并绑定 \`yingce-bridge\`：
+## 一键接入（CLI + Skill Pack + stdio MCP）
+- **安装完整多文件 Skill Pack**：\`yc skill install --target <claude|codex|cursor|openclaw|antigravity|all> --server ${origin}\`
+- **一键写入 MCP 配置**：\`yc mcp-config --install <claude|codex|cursor|antigravity>\`
+- **检查本机 Agent 接入状态**：\`yc skill status\`
 
-\`\`\`bash
-yingce-bridge version
-yingce-bridge status
-yingce-bridge doctor
-\`\`\`
+## 18 个 stdio MCP 工具（与 CLI 100% 能力对齐）
+- 账号与积分：\`yingce_whoami\` / \`yingce_wallet_balance\`
+- 画布与节点：\`yingce_list_canvases\` / \`yingce_create_canvas\` / \`yingce_get_canvas\` / \`yingce_apply_canvas_ops\`
+- 短剧流水线：\`yingce_list_dramas\` / \`yingce_get_drama\` / \`yingce_get_drama_episode\` / \`yingce_list_drama_casts\` / \`yingce_create_drama\` / \`yingce_drama_action\`
+- 资源与素材：\`yingce_list_resources\` / \`yingce_get_resource\` / \`yingce_list_assets\`
+- 模型与任务：\`yingce_list_models\` / \`yingce_get_model_schema\` / \`yingce_get_task\`
 
-若尚未绑定，提示用户执行：
-
-\`\`\`bash
-yingce-bridge login --server ${origin}
-\`\`\`
-
-并在浏览器打开配对页面核对服务域名与 Ed25519 公钥指纹后确认绑定。**绝不要向用户索要影策登录密码或 Cookie。**
-
-## 2. 双向接入：通过 MCP 操作在线影策画布
-
-- **Codex CLI**: \`codex mcp add yingce -- yingce-bridge mcp\`
-- **Claude Code**: \`claude mcp add --scope user --transport stdio yingce -- yingce-bridge mcp\`
-
-可用工具：
-1. \`yingce_list_canvases\`：列出当前账号在线画布摘要与 \`revision\`。
-2. \`yingce_get_canvas\`：读取指定画布节点、连线摘要与最新 \`revision\`。
-3. \`yingce_apply_canvas_ops\`：带 \`expectedRevision\` 乐观锁批量修改画布（\`add_node\` / \`update_node\` / \`connect_nodes\` / \`delete_node\`）。修改前务必先调用 \`yingce_get_canvas\` 获取最新 \`revision\`。
-4. \`yingce_list_assets\`：列出当前账号素材元数据摘要。
-5. \`yingce_get_task\`：查询在线任务进度与状态。
-
-## 3. 让在线影策 Agent 调用本机（信任包络规则）
-
-\`\`\`bash
-yingce-bridge grant show
-yingce-bridge grant add-root work /path/to/workspace --shell
-yingce-bridge grant shell workspace_confirm
-yingce-bridge start
-\`\`\`
-
-## 4. 安全边界提醒
-
-- 本地私钥与刷新令牌仅保存在系统密钥库（macOS Keychain / Windows DPAPI / Linux Secret Service）；无头服务器回落 \`0600\` 文件。
-- 云端只接收目录别名、Shell 模式摘要与脱敏的本地 MCP 工具 Schema，不会接收绝对路径、环境变量值或密钥。
-- Shell 与第三方 stdio MCP 以当前系统用户权限运行，**不是完全容器沙箱**。
-- 越界调用会触发本机提权确认（仅本次允许 / 加入信任范围 / 拒绝）。
-- 若任务结果处于 \`outcome_unknown\` 或 \`reconciling\`，不要自动重跑，先核对实际输出再人工处理。
+## 随包附带的渐进式参考手册（references/）
+- \`references/cli-reference.md\`：全量 CLI 命令与全局参数/退出码表
+- \`references/canvas-playbook.md\`：画布编排、自动排版与原子批量提交范式
+- \`references/drama-playbook.md\`：短剧项目导入、分集查询、定妆检查与精准重试
+- \`references/hybrid-local-workflow.md\`：云地混合工作流（下载→本地精修→上传挂画布）
+- \`references/guardrails-and-troubleshooting.md\`：结构化退出码 0/1/2/3/4/5 与排障指南
 `;
 }
 
 export function downloadBridgeSkillZip(origin: string): boolean {
     const skillMarkdown = buildBridgeSkillMarkdown(origin);
-    const zipped = zipSync({ "yingce-bridge/SKILL.md": strToU8(skillMarkdown) });
+    const cliRef = `# yingce-bridge CLI 全量命令参考\n\n站点：${origin}（短别名：\`yc\`）\n\n- 账号：\`yc login --server ${origin}\` | \`yc account whoami\` | \`yc account balance\` | \`yc logout [--remote]\` | \`yc context show\`\n- 画布：\`yc canvas list\` | \`yc canvas create --title <标题> [--use]\` | \`yc canvas use <id>\` | \`yc canvas get [id] [--summary|--full] [--out f]\`\n- 节点：\`yc canvas node get [id] <nodeId>\` | \`yc canvas node add [id] --type <t> --title <标题> [--content-file f] [--upload f] [--resource rid] [--after nid] [--connect-from nid]\` | \`yc canvas node update\` | \`yc canvas node delete\` | \`yc canvas connect\` | \`yc canvas batch --file ops.json\`\n- 短剧：\`yc drama list\` | \`yc drama use <id>\` | \`yc drama get [id]\` | \`yc drama episodes [id]\` | \`yc drama episode get [id] <集号>\` | \`yc drama casts [id]\` | \`yc drama create --name <名> --file <正文>\` | \`yc drama start|pause|retry [id] [--scope all|images|videos]\`\n- 资源：\`yc resource list [--kind image|video|audio|file]\` | \`yc resource get <id>\` | \`yc resource download <id> -o <dir>\` | \`yc resource upload <file>\` | \`yc asset list\`\n- 模型与任务：\`yc model list [--capability text|image|video]\` | \`yc model schema <modelId>\` | \`yc task get <taskId> [--wait] [--interval 3s]\`\n- Skill/MCP：\`yc skill install --target all\` | \`yc skill status\` | \`yc mcp\` | \`yc mcp-config --install <claude|codex|cursor|antigravity>\`\n`;
+    const canvasPlaybook = `# 画布编排 Playbook\n\n1. 创建画布并设为默认：\`yc canvas create --title "第1集分镜" --use --json\`\n2. 上传本地素材并自动排在上一节点右侧且连线：\`yc canvas node add --type image --title "镜01" --upload ./shot01.png --after n_script --connect-from n_script\`\n3. 原子批量提交 1~25 项节点与连线：\`yc canvas batch --file ops.json --rev <revision> --json\`\n`;
+    const dramaPlaybook = `# 短剧流水线操作指南\n\n1. \`yc drama list --json\` 查看全部短剧项目与状态\n2. \`yc drama use <dramaId>\` 设为默认短剧项目\n3. \`yc drama casts\` 查看角色与场景定妆图 resourceId\n4. \`yc drama episodes\` 与 \`yc drama episode get 1 --json\` 查看分集剧本与镜头明细\n5. \`yc drama retry --scope videos\` 仅重试失败视频镜头\n`;
+    const hybridWorkflow = `# 云地混合工作流\n\n1. 从云端拉取定妆或分镜资源：\`yc resource download <resourceId> -o ./work/\`\n2. 在本机使用 FFmpeg / Blender / ComfyUI / 剪映精修或合成\n3. 上传并直接挂载到在线画布：\`yc canvas node add --type video --title "本地精修成片" --upload ./work/final.mp4 --connect-from <prevNodeId>\`\n`;
+    const troubleshooting = `# 退出码与排障手册\n\n- 退出码 0：成功\n- 退出码 1：常规网络或服务端错误\n- 退出码 2：参数或 JSON 语法错误\n- 退出码 3：未绑定或设备凭证失效（运行 \`yc login --server ${origin}\`）\n- 退出码 4：409 画布版本冲突（重新运行 \`yc canvas get --summary --json\` 获取最新 revision）\n- 退出码 5：积分余额不足（先运行 \`yc account balance\` 提醒用户充值）\n`;
+
+    const zipped = zipSync({
+        "yingce-bridge/SKILL.md": strToU8(skillMarkdown),
+        "yingce-bridge/.version": strToU8("2.1.0\n"),
+        "yingce-bridge/references/cli-reference.md": strToU8(cliRef),
+        "yingce-bridge/references/canvas-playbook.md": strToU8(canvasPlaybook),
+        "yingce-bridge/references/drama-playbook.md": strToU8(dramaPlaybook),
+        "yingce-bridge/references/hybrid-local-workflow.md": strToU8(hybridWorkflow),
+        "yingce-bridge/references/guardrails-and-troubleshooting.md": strToU8(troubleshooting),
+    });
     const buffer = new ArrayBuffer(zipped.byteLength);
     new Uint8Array(buffer).set(zipped);
     const blob = new Blob([buffer], { type: "application/zip" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "yingce-bridge-skill.zip";
+    link.download = "yingce-bridge-skill-v2.1.zip";
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -171,7 +165,6 @@ export function BridgeUsageGuide({
     const [innerPreviewOpen, setInnerPreviewOpen] = useState(false);
 
     const skillMarkdown = useMemo(() => buildBridgeSkillMarkdown(origin), [origin]);
-    const skillUrl = `${origin}/api/bridge/download/skill.md`;
     const installShUrl = release?.installScript || `${origin}/bridge/install.sh`;
     const installPsUrl = release?.windowsScript || `${origin}/bridge/install.ps1`;
     const artifacts = release?.artifacts ?? [];
@@ -227,24 +220,24 @@ export function BridgeUsageGuide({
 
     const agentMeta: Record<AgentTab, { hint: string; title: string; code: string }> = {
         claude: {
-            hint: "安装到 ~/.claude/skills/yingce-bridge/SKILL.md 并挂载 MCP，新建会话即可自动识别。",
-            title: "Claude Code Skill 与 MCP 安装命令",
-            code: `yingce-bridge skill install-self --target claude\n\n# 挂载双向 MCP（让 Claude Code 操作在线影策画布）\nclaude mcp add --scope user --transport stdio yingce -- yingce-bridge mcp\n\n# 或直接从当前站点下载 SKILL.md\nmkdir -p ~/.claude/skills/yingce-bridge\ncurl -fsSL ${skillUrl} -o ~/.claude/skills/yingce-bridge/SKILL.md`,
+            hint: "安装完整多文件 Skill Pack 到 ~/.claude/skills/yingce-bridge/ 并挂载 18 工具 stdio MCP，新建会话即可自动识别。",
+            title: "Claude Code 多文件 Skill Pack 与 MCP 一键接入",
+            code: `yc skill install --target claude --server ${origin}\n\n# 挂载双向 stdio MCP（18 个工具，支持账号/余额/画布/短剧/资源/模型）\nclaude mcp add --scope user --transport stdio yingce -- yingce-bridge mcp\n# 或由 CLI 安全合并写入 ~/.claude.json：\nyc mcp-config --install claude`,
         },
         codex: {
-            hint: "安装到 ~/.agents/skills/yingce-bridge/SKILL.md 并向 Codex CLI 注册 yingce MCP。",
-            title: "Codex CLI Skill 与 MCP 安装命令",
-            code: `yingce-bridge skill install-self --target codex\n\n# 挂载双向 MCP（让 Codex 操作在线影策画布）\ncodex mcp add yingce -- yingce-bridge mcp\n\n# 或直接从当前站点下载 SKILL.md\nmkdir -p ~/.agents/skills/yingce-bridge\ncurl -fsSL ${skillUrl} -o ~/.agents/skills/yingce-bridge/SKILL.md`,
+            hint: "安装到 ~/.agents/skills/yingce-bridge/ 并向 Codex CLI 的 ~/.codex/config.toml 注册 yingce MCP。",
+            title: "Codex CLI 多文件 Skill Pack 与 MCP 一键接入",
+            code: `yc skill install --target codex --server ${origin}\n\n# 挂载双向 stdio MCP\ncodex mcp add yingce -- yingce-bridge mcp\n# 或由 CLI 幂等写入 ~/.codex/config.toml：\nyc mcp-config --install codex`,
         },
         cursor: {
-            hint: "安装到 ~/.cursor/skills/yingce-bridge/SKILL.md；MCP 配置也可在 Cursor Settings → MCP 中添加 yingce-bridge mcp。",
-            title: "Cursor / Windsurf Skill 安装命令",
-            code: `yingce-bridge skill install-self --target cursor\n\n# 或直接下载 SKILL.md\nmkdir -p ~/.cursor/skills/yingce-bridge\ncurl -fsSL ${skillUrl} -o ~/.cursor/skills/yingce-bridge/SKILL.md\n\n# 打印本机可执行文件路径供 Cursor MCP 填写\nyingce-bridge mcp-config`,
+            hint: "安装到 ~/.cursor/skills/yingce-bridge/ 并安全合并写入 ~/.cursor/mcp.json（不覆盖你已有的其他 MCP）。",
+            title: "Cursor / Windsurf Skill 与 MCP 一键接入",
+            code: `yc skill install --target cursor --server ${origin}\nyc mcp-config --install cursor\n\n# 打印本机二进制绝对路径（供 Windsurf 或手动配置使用）\nyc mcp-config`,
         },
         generic: {
-            hint: "适用于 Antigravity / OpenClaw 及其他兼容 SKILL.md 与 stdio MCP 的 Agent 客户端。",
-            title: "通用 Agent Skill 与 MCP 配置",
-            code: `yingce-bridge skill install-self --target generic\n\n# 或直接下载 SKILL.md\nmkdir -p ~/.agents/skills/yingce-bridge\ncurl -fsSL ${skillUrl} -o ~/.agents/skills/yingce-bridge/SKILL.md\n\n# 查看 stdio MCP 启动命令\nyingce-bridge mcp-config`,
+            hint: "一键武装 Antigravity / OpenClaw 或一次性为本机全部 5 类 Agent 安装最新多文件 Skill Pack。",
+            title: "Antigravity / OpenClaw / 全量安装命令",
+            code: `# 一次性为本机全部 Agent 安装多文件 Skill Pack\nyc skill install --target all --server ${origin}\n\n# Antigravity 写入 MCP 配置\nyc mcp-config --install antigravity\n\n# 检测所有本机 Agent 接入状态\nyc skill status`,
         },
     };
 
@@ -459,10 +452,16 @@ export function BridgeUsageGuide({
                         <CodeCard title="本地 MCP 配置示例 (~/.yingce-bridge/mcp.json)" code={mcpJsonExample} cardKey="desk-mcp-json" copiedKey={copiedKey} onCopy={handleCopy} />
                     </GuideStep>
 
-                    <GuideStep id={sid(4)} index={4} title="开始使用（双向联动）" description="绑定完成后刷新上方设备列表即可看到「在线」绿点：在线影策 Agent 会自动看到本地能力；如需反向让 Codex / Claude Code 操作在线画布，复制下方命令即可。" last>
+                    <GuideStep
+                        id={sid(4)}
+                        index={4}
+                        title="开始使用（云端速览 + Agent 一键武装）"
+                        description="绑定完成后，桌面客户端「总览」可直接查看积分余额与云端最近画布/短剧；切换到「Agent 与 CLI 接入」页可一键将 yc 装入 PATH，并为 Claude Code / Codex / Cursor / Antigravity / OpenClaw 一键安装 Skill Pack 与 MCP。"
+                        last
+                    >
                         <CodeCard
-                            title="反向连接：Codex / Claude Code 操作在线画布"
-                            code={`# Codex CLI\ncodex mcp add yingce -- yingce-bridge mcp\n\n# Claude Code\nclaude mcp add --scope user --transport stdio yingce -- yingce-bridge mcp`}
+                            title="常用 CLI 速查与反向接入"
+                            code={`# 查看当前账号、积分余额与画布/短剧\nyc account whoami\nyc account balance\nyc canvas list\nyc drama list\n\n# 命令行一键武装全部本机 Agent\nyc skill install --target all --server ${origin}\nyc skill status`}
                             cardKey="desk-bidi"
                             copiedKey={copiedKey}
                             onCopy={handleCopy}

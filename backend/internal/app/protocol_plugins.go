@@ -1208,10 +1208,6 @@ func writePluginFile(path string, data []byte) error {
 	return os.Rename(temporaryPath, path)
 }
 
-func pluginSource(metadata protocol.Metadata) string {
-	return "uploaded"
-}
-
 func pluginHash(data []byte) string {
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:])

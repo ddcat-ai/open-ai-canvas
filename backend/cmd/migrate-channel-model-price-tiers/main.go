@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"yingce/backend/internal/database"
+	"yingce/backend/internal/migrationguard"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 	"yingce/backend/internal/service"
@@ -35,6 +36,21 @@ type familyPlan struct {
 	legacyChannelModelIDs []string
 	alreadySynced         bool
 	creatingLogical       bool
+}
+
+// needsLogicalBinding 表示前台模型还没有指向本次规范化的系统模型。canonical
+// 系统模型存在并不等于前台模型已经绑定，旧版本正是因此跳过了绑定后删掉了旧 SKU。
+func (p familyPlan) needsLogicalBinding() bool {
+	if p.creatingLogical {
+		return true
+	}
+	return strings.TrimSpace(p.logicalModel.SourceChannelModelID) != p.channelModel.ID
+}
+
+// planAlreadyNormalized 只有在系统模型、前台绑定和旧 SKU 清理都已完成时才允许
+// 跳过，否则重跑会留下悬空路由。
+func planAlreadyNormalized(plan familyPlan) bool {
+	return plan.alreadySynced && !plan.needsLogicalBinding() && len(plan.legacyLogicalModelIDs) == 0 && len(plan.legacyChannelModelIDs) == 0
 }
 
 func main() {
@@ -69,42 +85,81 @@ func main() {
 		log.Print("dry-run 完成；确认后使用 --apply 写入。旧 SKU 会从配置目录删除，历史任务与账务快照不会改写")
 		return
 	}
-	actor, err := migrationAdmin(db)
+	actor, err := migrationguard.MigrationAdmin(db)
 	if err != nil {
 		log.Fatal(err)
 	}
-	svc := service.New(repo, os.Getenv("CANVAS_BACKEND_DATA_DIR"))
-	for _, plan := range plans {
-		// 已规范化且没有遗留 SKU 的家族只参与 dry-run 报告，不能在每次迁移时重发 revision，
-		// 否则会无意义地改动已经稳定的前台能力和路由快照。
-		if plan.alreadySynced && !plan.creatingLogical && len(plan.legacyLogicalModelIDs) == 0 && len(plan.legacyChannelModelIDs) == 0 {
-			log.Printf("跳过已规范化模型家族 %s", plan.logicalModel.Code)
-			continue
-		}
-		if !plan.alreadySynced {
-			if err := repo.SaveChannelModelWithPriceTiers(&plan.channelModel, plan.priceTiers); err != nil {
-				log.Fatalf("保存 %s 价格档失败：%v", plan.logicalModel.Code, err)
+	if err := applyPlans(db, os.Getenv("CANVAS_BACKEND_DATA_DIR"), actor, plans); err != nil {
+		log.Fatal(err)
+	}
+	log.Print("迁移完成：新任务将按系统模型规格价格档结算；旧 SKU 已从配置目录删除，历史任务与账务快照保持不变")
+}
+
+// applyPlans 在一个事务里完成价格档保存、前台模型绑定与旧 SKU 清理。三者原本各自
+// 提交，任何一步失败都会留下半迁移状态；现在任一步失败都会整体回滚，重跑可从同一
+// 检查点继续。事务内的 service 必须绑定 tx 上的 repository，否则写入会落到事务外。
+func applyPlans(db *gorm.DB, dataDir string, actor *model.User, plans []familyPlan) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		txRepo := repository.New(tx)
+		txSvc := service.New(txRepo, dataDir)
+		for _, plan := range plans {
+			// 已规范化且没有遗留 SKU 的家族只参与 dry-run 报告，不能在每次迁移时重发 revision，
+			// 否则会无意义地改动已经稳定的前台能力和路由快照。
+			if planAlreadyNormalized(plan) {
+				log.Printf("跳过已规范化模型家族 %s", plan.logicalModel.Code)
+				continue
+			}
+			if err := applyFamilyPlan(tx, txRepo, txSvc, actor, plan); err != nil {
+				return err
 			}
 		}
+		return nil
+	})
+}
+
+func applyFamilyPlan(tx *gorm.DB, repo *repository.Repository, svc *service.Service, actor *model.User, plan familyPlan) error {
+	if !plan.alreadySynced {
+		if err := repo.SaveChannelModelWithPriceTiers(&plan.channelModel, plan.priceTiers); err != nil {
+			return fmt.Errorf("保存 %s 价格档失败：%w", plan.logicalModel.Code, err)
+		}
+		saved, err := repo.ChannelModel(plan.channelModel.ID)
+		if err != nil {
+			return fmt.Errorf("校验 %s 的系统模型：%w", plan.logicalModel.Code, err)
+		}
+		if len(saved.PriceTiers) != len(plan.priceTiers) {
+			return fmt.Errorf("系统模型 %s 保存后价格档数量为 %d，期望 %d", plan.channelModel.ID, len(saved.PriceTiers), len(plan.priceTiers))
+		}
+	}
+	if plan.needsLogicalBinding() || !plan.alreadySynced {
 		logicalModelID := plan.logicalModel.ID
 		if plan.creatingLogical {
 			logicalModelID = ""
 		}
-		if !plan.alreadySynced || plan.creatingLogical {
-			if _, err := svc.SaveAdminLogicalModel(actor, logicalModelID, service.LogicalModelRequest{
-				Code: plan.logicalModel.Code, Name: plan.logicalModel.Name, Icon: plan.logicalModel.Icon, Description: plan.logicalModel.Description,
-				Capability: plan.channelModel.Capability, Enabled: plan.logicalModel.Enabled, SortOrder: plan.logicalModel.SortOrder,
-				LegacyModelIDs: append(decodeLegacyModelIDs(plan.logicalModel.LegacyModelIDsJSON), plan.legacyLogicalModelIDs...), SourceChannelModelID: plan.channelModel.ID,
-			}); err != nil {
-				log.Fatalf("同步前台模型 %s 失败：%v", plan.logicalModel.Code, err)
-			}
+		legacyIDs, err := migrationguard.DecodeLegacyModelIDs(plan.logicalModel.LegacyModelIDsJSON)
+		if err != nil {
+			return fmt.Errorf("解析 %s 的旧前台模型 ID：%w", plan.logicalModel.Code, err)
 		}
-		if err := deleteLegacySKURecords(db, plan); err != nil {
-			log.Fatalf("删除 %s 的旧 SKU 失败：%v", plan.logicalModel.Code, err)
+		saved, err := svc.SaveAdminLogicalModel(actor, logicalModelID, service.LogicalModelRequest{
+			Code: plan.logicalModel.Code, Name: plan.logicalModel.Name, Icon: plan.logicalModel.Icon, Description: plan.logicalModel.Description,
+			Capability: plan.channelModel.Capability, Enabled: plan.logicalModel.Enabled, SortOrder: plan.logicalModel.SortOrder,
+			LegacyModelIDs: append(legacyIDs, plan.legacyLogicalModelIDs...), SourceChannelModelID: plan.channelModel.ID,
+		})
+		if err != nil {
+			return fmt.Errorf("同步前台模型 %s 失败：%w", plan.logicalModel.Code, err)
 		}
-		log.Printf("已同步 %s 到系统模型 %s", plan.logicalModel.Code, plan.channelModel.ModelKey)
+		bound, err := repo.LogicalModel(saved.ID)
+		if err != nil {
+			return fmt.Errorf("校验 %s 的前台模型绑定：%w", plan.logicalModel.Code, err)
+		}
+		if bound.SourceChannelModelID != plan.channelModel.ID {
+			return fmt.Errorf("前台模型 %s 未绑定到系统模型 %s（当前绑定 %q）", plan.logicalModel.Code, plan.channelModel.ID, bound.SourceChannelModelID)
+		}
 	}
-	log.Print("迁移完成：新任务将按系统模型规格价格档结算；旧 SKU 已从配置目录删除，历史任务与账务快照保持不变")
+	if err := deleteLegacySKURecords(tx, plan); err != nil {
+		return fmt.Errorf("删除 %s 的旧 SKU 失败：%w", plan.logicalModel.Code, err)
+	}
+	log.Printf("已同步 %s 到系统模型 %s", plan.logicalModel.Code, plan.channelModel.ModelKey)
+	return nil
 }
 
 func buildPlans(repo *repository.Repository) ([]familyPlan, error) {
@@ -155,6 +210,11 @@ func buildPlans(repo *repository.Repository) ([]familyPlan, error) {
 	}
 	if imagePlan != nil {
 		plans = append(plans, *imagePlan)
+	}
+	for index := range plans {
+		if _, err := migrationguard.DecodeLegacyModelIDs(plans[index].logicalModel.LegacyModelIDsJSON); err != nil {
+			return nil, fmt.Errorf("解析前台模型 %s 的旧 ID 映射：%w", plans[index].logicalModel.Code, err)
+		}
 	}
 	return plans, nil
 }
@@ -314,10 +374,12 @@ func deleteLegacySKURecords(db *gorm.DB, plan familyPlan) error {
 			}
 		}
 		var activeLogicalTasks int64
-		if len(plan.legacyLogicalModelIDs) > 0 {
-			if err := tx.Model(&model.Task{}).Where("logical_model_id IN ? AND status IN ?", plan.legacyLogicalModelIDs, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning}).Count(&activeLogicalTasks).Error; err != nil {
+		if err := migrationguard.EnsureNoActiveTasks(tx, plan.legacyLogicalModelIDs); err != nil {
+			var activeErr *migrationguard.ActiveTasksError
+			if !errors.As(err, &activeErr) {
 				return err
 			}
+			activeLogicalTasks = activeErr.Count()
 		}
 		active := activeChannelTasks + activeLogicalTasks
 		if active > 0 {
@@ -365,7 +427,10 @@ func deleteLegacySKURecords(db *gorm.DB, plan familyPlan) error {
 			if err != nil {
 				return err
 			}
-			retiredKeys := decodeRetiredModelKeys(channel.RetiredModelsJSON)
+			retiredKeys, err := decodeRetiredModelKeys(channel.RetiredModelsJSON)
+			if err != nil {
+				return fmt.Errorf("解析渠道 %s 的退役模型列表：%w", channelID, err)
+			}
 			for _, legacy := range legacyModels {
 				if legacy.ChannelID == channelID {
 					retiredKeys[channelModelCatalogKey(legacy.ModelKey)] = legacy.ModelKey
@@ -507,16 +572,22 @@ func channelModelCatalogKey(value string) string {
 	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(value), "models/"))
 }
 
-func decodeRetiredModelKeys(raw string) map[string]string {
+func decodeRetiredModelKeys(raw string) (map[string]string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return map[string]string{}, nil
+	}
 	var values []string
-	_ = json.Unmarshal([]byte(raw), &values)
+	if err := json.Unmarshal([]byte(raw), &values); err != nil {
+		return nil, err
+	}
 	result := make(map[string]string, len(values))
 	for _, value := range values {
 		if key := channelModelCatalogKey(value); key != "" {
 			result[key] = value
 		}
 	}
-	return result
+	return result, nil
 }
 
 func mergedVideoCapabilityConfig(items []model.ChannelModel) (string, error) {
@@ -631,20 +702,6 @@ func applyPriceSummary(channelModel *model.ChannelModel, tiers []model.ChannelMo
 			break
 		}
 	}
-}
-
-func migrationAdmin(db *gorm.DB) (*model.User, error) {
-	var actor model.User
-	if err := db.Where("role = ?", model.UserRoleAdmin).Order("created_at asc").First(&actor).Error; err != nil {
-		return nil, fmt.Errorf("需要现有管理员作为迁移审计主体：%w", err)
-	}
-	return &actor, nil
-}
-
-func decodeLegacyModelIDs(raw string) []string {
-	var ids []string
-	_ = json.Unmarshal([]byte(raw), &ids)
-	return ids
 }
 
 func firstNonEmpty(values ...string) string {

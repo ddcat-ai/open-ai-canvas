@@ -22,6 +22,11 @@ func (r *Repository) AdjustCredits(userID string, actorUserID string, amount int
 		accountQuery := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID)
 		if amount < 0 {
 			accountQuery = accountQuery.Where("available_microcredits + ? >= 0", amount)
+		} else if amount > 0 {
+			if amount > maxPaymentCreditBalance {
+				return ErrPaymentCreditOverflow
+			}
+			accountQuery = accountQuery.Where("available_microcredits <= ?", maxPaymentCreditBalance-amount)
 		}
 		updated := accountQuery.
 			Updates(map[string]any{
@@ -33,6 +38,9 @@ func (r *Repository) AdjustCredits(userID string, actorUserID string, amount int
 			return updated.Error
 		}
 		if updated.RowsAffected != 1 {
+			if amount > 0 {
+				return ErrPaymentCreditOverflow
+			}
 			return ErrInsufficientCredits
 		}
 		if err := tx.First(&account, "user_id = ?", userID).Error; err != nil {
@@ -201,12 +209,21 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			generalDelta = 0
 			note = "兑换码充值（仅限视频）"
 		}
-		if err := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID).Updates(map[string]any{
-			balanceColumn: gorm.Expr(balanceColumn+" + ?", code.AmountMicrocredits),
-			"version":     gorm.Expr("version + 1"),
-			"updated_at":  now,
-		}).Error; err != nil {
-			return err
+		if code.AmountMicrocredits <= 0 || code.AmountMicrocredits > maxPaymentCreditBalance {
+			return ErrPaymentCreditOverflow
+		}
+		balanceUpdated := tx.Model(&model.CreditAccount{}).
+			Where("user_id = ? AND "+balanceColumn+" <= ?", userID, maxPaymentCreditBalance-code.AmountMicrocredits).
+			Updates(map[string]any{
+				balanceColumn: gorm.Expr(balanceColumn+" + ?", code.AmountMicrocredits),
+				"version":     gorm.Expr("version + 1"),
+				"updated_at":  now,
+			})
+		if balanceUpdated.Error != nil {
+			return balanceUpdated.Error
+		}
+		if balanceUpdated.RowsAffected != 1 {
+			return ErrPaymentCreditOverflow
 		}
 		if err := tx.First(&account, "user_id = ?", userID).Error; err != nil {
 			return err

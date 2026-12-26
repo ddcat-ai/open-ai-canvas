@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChannelModelRepriceTable } from "../src/pages/admin/components/channel-model-reprice-dialog";
 import { modelRepricePayload, modelRepriceRows, previewModelRepricing } from "../src/pages/admin/components/channel-model-pricing";
-import type { ChannelModel } from "../src/services/api/wallet";
+import { ChannelModel } from "../src/services/api/admin-channels";
 
 const model = {
     id: "image",

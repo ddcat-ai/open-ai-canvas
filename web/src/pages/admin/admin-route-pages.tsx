@@ -6,7 +6,7 @@ import { useAdminContext } from "./admin-context";
 import { AdminPageFrame } from "./components/admin-shell";
 import { readAnnouncementPendingReview } from "./components/admin-announcement-safety";
 import { BillingAutoRefundToggle } from "./components/billing-auto-refund-toggle";
-import { AdminSegmented } from "./ui/controls";
+import { AdminViewTabs } from "./components/admin-ui";
 
 const AnalyticsPanel = lazy(() => import("./components/analytics-panel"));
 const AdminAnnouncementsPanel = lazy(() => import("./components/admin-announcements-panel"));
@@ -142,11 +142,9 @@ export function StorageResourcesPage() {
 export function AgentLessonsPage() {
     const [view, setView] = useState<"documents" | "lessons">("documents");
     return (
-        <AdminPageFrame
-            title="Agent 记忆"
-            description="按用户只读查看记忆文件；编辑、撤销和确认由用户本人处理"
-            actions={
-                <AdminSegmented<"documents" | "lessons">
+        <AdminPageFrame title="Agent 记忆" description="按用户只读查看记忆文件；编辑、撤销和确认由用户本人处理" scroll>
+            <div className="mb-3 flex items-center justify-between gap-3">
+                <AdminViewTabs<"documents" | "lessons">
                     ariaLabel="记忆视图"
                     value={view}
                     onChange={setView}
@@ -155,9 +153,7 @@ export function AgentLessonsPage() {
                         { value: "lessons", label: "旧版经验" },
                     ]}
                 />
-            }
-            scroll
-        >
+            </div>
             {view === "documents" ? <AgentMemoryDocumentsPanel /> : <AgentLessonsPanel />}
         </AdminPageFrame>
     );

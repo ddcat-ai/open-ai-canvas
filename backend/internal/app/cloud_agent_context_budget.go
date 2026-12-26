@@ -164,8 +164,5 @@ func formatTokenCount(value int) string {
 	if value < 1_000 {
 		return strconv.Itoa(value)
 	}
-	if value%1_000 == 0 {
-		return strconv.Itoa(value/1_000) + "K"
-	}
 	return strconv.Itoa(value/1_000) + "K"
 }

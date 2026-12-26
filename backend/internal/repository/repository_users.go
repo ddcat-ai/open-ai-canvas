@@ -67,11 +67,6 @@ func (r *Repository) Users() ([]model.User, error) {
 func (r *Repository) TotalCreditBalance() (int64, error) {
 	var total int64
 	err := r.db.Model(&model.CreditAccount{}).Select("COALESCE(SUM(available_microcredits), 0)").Scan(&total).Error
-	// Some analytics fixtures predate the wallet table; the balance card is a
-	// read-only enhancement and must not make the existing overview unavailable.
-	if err != nil && (strings.Contains(err.Error(), "no such table") || strings.Contains(strings.ToLower(err.Error()), "does not exist")) {
-		return 0, nil
-	}
 	return total, err
 }
 
@@ -157,21 +152,21 @@ func (r *Repository) DeleteEmailVerificationCode(id string) error {
 }
 
 func (r *Repository) CreateUserWithEmailVerification(user *model.User, verificationCodeID string, usedAt time.Time) error {
+	return r.CreateUserWithEmailVerificationWithRole(user, verificationCodeID, usedAt, false)
+}
+
+func (r *Repository) CreateUserWithEmailVerificationWithRole(user *model.User, verificationCodeID string, usedAt time.Time, allowInitialAdmin bool) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockRegistrationEmail(tx, user.Email); err != nil {
-			return err
-		}
-		if err := New(tx).CheckEmailAvailable(user.Email, ""); err != nil {
-			return err
-		}
-		result := tx.Model(&model.EmailVerificationCode{}).Where("id = ? AND used_at IS NULL AND expires_at > ?", verificationCodeID, usedAt).Update("used_at", usedAt)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return errors.New("邮箱验证码已失效，请重新获取")
-		}
-		return tx.Create(user).Error
+		return createRegisteredUserTx(tx, user, allowInitialAdmin, func(tx *gorm.DB) error {
+			result := tx.Model(&model.EmailVerificationCode{}).Where("id = ? AND used_at IS NULL AND expires_at > ?", verificationCodeID, usedAt).Update("used_at", usedAt)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return errors.New("邮箱验证码已失效，请重新获取")
+			}
+			return nil
+		})
 	})
 }
 

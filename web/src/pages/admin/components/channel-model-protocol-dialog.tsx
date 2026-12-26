@@ -5,7 +5,7 @@ import { Select } from "@/components/ui/base/select";
 import type { ModelProtocolDefinition } from "@/lib/model-protocols";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { useUserStore } from "@/stores/use-user-store";
-import { updateAdminAllChannelModelsProtocolGroups, updateAdminChannelModelsProtocolGroups, type ChannelModel } from "@/services/api/wallet";
+import { updateAdminAllChannelModelsProtocolGroups, updateAdminChannelModelsProtocolGroups, type ChannelModel } from "@/services/api/admin-channels";
 import { assertBatchModelSelectionCurrent } from "./channel-model-batch-edit";
 import { channelModelProtocolGroups, channelModelProtocolGroupUpdates, type ProtocolGroupSelection } from "./channel-model-protocol-groups";
 

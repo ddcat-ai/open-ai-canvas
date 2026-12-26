@@ -39,7 +39,7 @@ func registerEmailRoutes(r *gin.RouterGroup, svc *service.Service) {
 			Recipient string `json:"recipient"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		if !enforceRateLimit(c, "email-test:"+actor.ID, 10, 10*time.Minute) {

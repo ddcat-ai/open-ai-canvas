@@ -26,7 +26,7 @@ const { createRoot } = await import("react-dom/client");
 const { App } = await import("antd");
 const { I18nextProvider } = await import("react-i18next");
 const { i18n } = await import("../../src/i18n");
-const { PersonalAvatarDialog } = await import("../../src/pages/settings/personal-avatar-dialog");
+const { PersonalAvatarDialog } = await import("../../src/components/settings/personal-avatar-dialog");
 const { apiClient } = await import("../../src/services/api/request");
 afterAll(() => {
     dom.happyDOM.abort();

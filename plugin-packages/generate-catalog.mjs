@@ -961,6 +961,7 @@ const magicHourResponse = (kind) => asyncResponse(kind, {
 });
 const magicHourHeaders = { headers: { "Idempotency-Key": ref("request.extra.idempotencyKey") } };
 const magicHourFrames = mediaWithRoles("request.images", ["first_frame", ""]);
+const magicHourTailFrames = mediaWithRoles("request.images", ["last_frame"]);
 const magicHourHasFrame = gt(len(magicHourFrames), 0);
 const magicHourHasImages = gt(len(ref("request.images")), 0);
 
@@ -973,7 +974,8 @@ add({
     { assert: eq(len(filter(ref("request.images"), "media", { $not: { $in: [ref("media.role"), ["first_frame", "last_frame", ""]] } })), 0), message: "Magic Hour Video 当前 profile 只支持首帧和尾帧，不支持角色参考图" },
     { assert: and(eq(len(ref("request.videos")), 0), eq(len(ref("request.audios")), 0)), message: "Magic Hour Video 当前 profile 不支持参考视频和参考音频" },
     { assert: lte(len(magicHourFrames), 1), message: "Magic Hour Video 只支持一张首帧图片" },
-    { assert: { $or: [magicHourHasFrame, eq(len(mediaWithRoles("request.images", ["last_frame"])), 0)] }, message: "Magic Hour Video 使用尾帧时必须同时提供首帧" }
+    { assert: lte(len(magicHourTailFrames), 1), message: "Magic Hour Video 只支持一张尾帧图片" },
+    { assert: { $or: [magicHourHasFrame, eq(len(magicHourTailFrames), 0)] }, message: "Magic Hour Video 使用尾帧时必须同时提供首帧" }
   ],
   create: jsonCreate("/v1/text-to-video", {
     $merge: [{

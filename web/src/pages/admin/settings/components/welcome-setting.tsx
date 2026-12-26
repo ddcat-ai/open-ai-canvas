@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { App, Button } from "antd";
 import { Switch } from "@/pages/admin/ui/controls";
-import { getAdminFeatureAvailability, updateAdminFeatureAvailability } from "@/services/api/auth";
+import { getAdminFeatureAvailability, updateAdminFeatureAvailability } from "@/services/api/admin-settings";
 import { useUserStore } from "@/stores/use-user-store";
 
 export function WelcomeSetting() {

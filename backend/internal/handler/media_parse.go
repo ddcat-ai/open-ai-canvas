@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"net/http"
 	"strconv"
 
 	"yingce/backend/internal/service"
@@ -20,9 +19,8 @@ func registerMediaParseRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, result)
 	})
 	bind := func(c *gin.Context, dest any, limit int64) bool {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
-		if err := decodeWorkbenchJSON(c, dest); err != nil {
-			fail(c, 400, err)
+		if err := decodeStrictJSON(c, dest, limit); err != nil {
+			failBind(c, err)
 			return false
 		}
 		return true

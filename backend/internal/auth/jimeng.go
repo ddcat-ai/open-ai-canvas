@@ -295,6 +295,9 @@ func (s *Service) ImportJimeng(userID, canvasProjectID, projectID string) (*Jime
 	if err != nil {
 		return nil, err
 	}
+	if len(draft.Nodes) > jimengMaxNodes {
+		return nil, kernel.BadAuthRequest(fmt.Sprintf("即梦画布节点过多（最多支持 %d 个）", jimengMaxNodes))
+	}
 	resources, err := fetchJimengResources(projectID, jimengDraftResourceIDs(draft.Nodes))
 	if err != nil {
 		return nil, err

@@ -31,25 +31,24 @@ func (r *Repository) StorageLocationsByIDs(ids []string) ([]model.StorageLocatio
 	return locations, err
 }
 
-// BindUntrackedResourceStorages 只批量修复已证明属于同一平台位置的空绑定，逐行条件固定原物理身份。
+// BindUntrackedResourceStorages 只修复已证明属于同一平台位置的空绑定，逐行条件固定原物理身份。
 func (r *Repository) BindUntrackedResourceStorages(resources []model.Resource, locationID string) error {
 	if locationID == "" {
 		return ErrResourceObjectStorageUnknown
 	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		for start := 0; start < len(resources); start += 200 {
-			batch := resources[start:min(start+200, len(resources))]
-			conditions, args := []string{}, []any{}
-			for _, row := range batch {
-				conditions = append(conditions, "(id = ? AND user_id = ? AND provider = ? AND endpoint = ? AND bucket = ? AND object_key = ? AND status = ? AND COALESCE(storage_setting_id, '') = '' AND COALESCE(object_id, '') = '')")
-				args = append(args, row.ID, row.UserID, row.Provider, row.Endpoint, row.Bucket, row.ObjectKey, model.ResourceStatusReady)
-			}
-			updated := tx.Model(&model.Resource{}).Where(strings.Join(conditions, " OR "), args...).Update("storage_setting_id", locationID)
+		// 逐行执行条件更新：RowsAffected 为 0 的那一行才是真正未匹配的资源，
+		// 错误因此可以精确归因，不会像批次共用一条语句时那样固定报批次首行。
+		for _, row := range resources {
+			updated := tx.Model(&model.Resource{}).
+				Where("id = ? AND user_id = ? AND provider = ? AND endpoint = ? AND bucket = ? AND object_key = ? AND status = ? AND COALESCE(storage_setting_id, '') = '' AND COALESCE(object_id, '') = ''",
+					row.ID, row.UserID, row.Provider, row.Endpoint, row.Bucket, row.ObjectKey, row.Status).
+				Update("storage_setting_id", locationID)
 			if updated.Error != nil {
 				return updated.Error
 			}
-			if updated.RowsAffected != int64(len(batch)) {
-				return &ResourceTransferError{batch[0].ID, ErrResourceObjectUnavailable}
+			if updated.RowsAffected != 1 {
+				return &ResourceTransferError{ResourceID: row.ID, Cause: ErrResourceObjectUnavailable}
 			}
 		}
 		return nil

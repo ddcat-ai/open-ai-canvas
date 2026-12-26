@@ -3,6 +3,7 @@ package repository
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -660,8 +661,11 @@ func (r *Repository) UpdateUserAssetPayload(userID string, assetID string, mutat
 			return err
 		}
 		var payload map[string]any
-		if err := json.Unmarshal([]byte(asset.PayloadJSON), &payload); err != nil || payload == nil {
-			return nil
+		if err := json.Unmarshal([]byte(asset.PayloadJSON), &payload); err != nil {
+			return fmt.Errorf("解析素材 payload 失败: %w", err)
+		}
+		if payload == nil {
+			return fmt.Errorf("解析素材 payload 失败: payload 不是对象")
 		}
 		ok, err := mutate(&asset, payload)
 		if err != nil || !ok {

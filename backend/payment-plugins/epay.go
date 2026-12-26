@@ -10,12 +10,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"yingce/backend/internal/outbound"
 )
 
 const (
@@ -29,9 +32,17 @@ type EpayProvider struct {
 	now    func() time.Time
 }
 
+// epayAllowHTTPGatewayForTest is an unexported test-only hook so package tests can
+// point at httptest HTTP servers. Production binaries never set it.
+var epayAllowHTTPGatewayForTest bool
+
+func defaultPluginHTTPClient() *http.Client {
+	return outbound.OutboundHTTPClient(25 * time.Second)
+}
+
 func NewEpayProvider(client *http.Client) *EpayProvider {
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultPluginHTTPClient()
 	}
 	return &EpayProvider{client: client, now: time.Now}
 }
@@ -309,7 +320,7 @@ func (p *EpayProvider) VerifyNotification(_ context.Context, config Config, _ ht
 		if signType != "" && signType != "MD5" {
 			return Notification{}, errors.New("易支付异步通知签名类型无效")
 		}
-		// 定时安全比较，且只吃字符串（挡掉 sign 传数组/缺失）；与其它支付插件一致
+		// 恒定时间比较防时序侧信道，并拒绝空值或非字符串签名。
 		if !epaySafetyEquals(values["sign"], epayMD5Sign(values, config["key"])) {
 			return Notification{}, errors.New("易支付异步通知 MD5 签名无效")
 		}
@@ -416,10 +427,36 @@ func epayGateway(config Config) (string, error) {
 		return "", errors.New("易支付配置缺少支付网关 gateway")
 	}
 	parsed, err := url.Parse(gateway)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", errors.New("易支付网关必须是有效的 HTTP(S) 根地址")
+	allowHTTP := epayAllowHTTPGatewayForTest
+	if err != nil || (parsed.Scheme != "https" && !(allowHTTP && parsed.Scheme == "http")) || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", errors.New("易支付网关必须是有效的 HTTPS 根地址")
+	}
+	if err := validatePluginGatewayHost(parsed, allowHTTP); err != nil {
+		return "", err
 	}
 	return strings.TrimRight(gateway, "/"), nil
+}
+
+// validatePluginGatewayHost rejects loopback/private/link-local literals and
+// localhost names unless explicitly allowlisted or allowed by a package test hook.
+// DNS-resolved private addresses are still blocked by outbound transport on dial.
+func validatePluginGatewayHost(parsed *url.URL, allowPrivate bool) error {
+	if parsed == nil || parsed.Hostname() == "" {
+		return errors.New("支付网关地址无效")
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if allowPrivate || outbound.AllowedPrivateUpstreamHost(host) {
+		return nil
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return errors.New("支付网关不允许使用本机或内网地址")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalMulticast() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() {
+			return errors.New("支付网关不允许使用本机、私网或链路本地地址")
+		}
+	}
+	return nil
 }
 
 func epayVersion(config Config) string {

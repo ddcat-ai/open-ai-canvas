@@ -207,7 +207,7 @@ func RegisterDiscoverCanvasRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req service.AdminCreateDiscoverCanvasRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		item, err := svc.AdminCreateDiscoverCanvas(user, req)
@@ -235,7 +235,7 @@ func RegisterDiscoverCanvasRoutes(r *gin.RouterGroup, svc *service.Service) {
 			RefreshSnapshot bool      `json:"refreshSnapshot"`
 		}
 		if err := c.ShouldBindJSON(&body); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		req := service.AdminUpdateDiscoverCanvasRequest{

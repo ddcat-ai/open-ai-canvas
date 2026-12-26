@@ -1,0 +1,543 @@
+---
+title: 本地连接与 CLI / Agent 接入（yingce-bridge）
+description: yingce-bridge v2.1 全能 CLI（短别名 yc）、18 个 stdio MCP 工具、6 大主流 AI Agent 对接指南与全量命令参数参考
+---
+
+# 本地连接与 CLI / Agent 接入（yingce-bridge v2.1）
+
+`yingce-bridge`（短别名 `yc`）是影策的轻量桌面客户端与命令行工具，支持两类双向协同：
+
+1. **本地 AI Agent / 脚本 → 在线影策工作台**：通过 `yc` CLI、多文件 Skill Pack 与 18 个 stdio MCP 工具查询账号与积分余额、创建和编排画布节点、操控短剧生产流水线、上传下载媒体资源以及动态查询模型 Schema。
+2. **在线影策 Agent → 本地电脑**：通过主动 WSS 长连接，在本地划定的信任范围内调用本机剪映草稿、ComfyUI、本地知识库（RAG）、本地 MCP 与受控 Shell，路径与密钥绝不上传云端。
+
+> **网页内交互式文档**：登录影策后访问 `/bridge` 可直接在线切换不同 Agent 查看自动填入当前站点域名的复制命令，并支持按分类与关键词实时搜索全部 CLI 参数。
+
+---
+
+## 一、快速安装与账号绑定
+
+### 1. 安装 CLI（自动安装短别名 `yc` 并校验 SHA256）
+
+```bash
+# macOS / Linux
+curl -fsSL https://github.com/ddcat-ai/open-ai-canvas/releases/download/bridge-v2.1.0/install.sh | sh
+
+# 验证安装
+yc --version
+```
+
+Windows PowerShell：
+
+```powershell
+irm https://github.com/ddcat-ai/open-ai-canvas/releases/download/bridge-v2.1.0/install.ps1 | iex
+```
+
+使用 **影策 Bridge 桌面客户端** 时，也可直接在「**Agent 与 CLI 接入**」页点击 **「一键安装到 PATH」** 自动创建 `yingce-bridge` 与 `yc` 软链接/命令入口。
+
+### 2. 登录绑定（零密码、Ed25519 设备密钥）
+
+```bash
+# 常规绑定（自动拉起浏览器确认配对码与设备指纹）
+yc login --server https://your-yingce-domain --name "主力工作站"
+
+# 无头 Linux / SSH 远程机（不拉起浏览器）
+yc login --server https://your-yingce-domain --no-browser
+
+# 验证账号与积分余额
+yc account whoami
+yc account balance
+```
+
+设备私钥与 Token 仅保存在系统密钥库（macOS Keychain / Windows DPAPI / Linux Secret Service，无头服务器回落 `0600` 权限文件）。`accessToken` 过期后，CLI 与 MCP 会自动使用 Ed25519 私钥签名完成无感旋转续期。
+
+---
+
+## 二、不同 AI Agent 对接指南
+
+所有本地 AI Agent 共用同一套本机绑定凭证。支持 **多文件 Skill Pack**（`SKILL.md` + 5 份按需加载的 `references/*.md`）与 **18 个 stdio MCP 工具** 两种互补方式：
+
+| Agent | Skill Pack 安装目录 | MCP 配置文件位置 | 推荐接入命令 |
+| --- | --- | --- | --- |
+| **Claude Code** | `~/.claude/skills/yingce-bridge/` | `~/.claude.json` (`mcpServers.yingce`) | `yc skill install --target claude && yc mcp-config --install claude` |
+| **Codex CLI** | `~/.agents/skills/yingce-bridge/` | `~/.codex/config.toml` (`[mcp_servers.yingce]`) | `yc skill install --target codex && yc mcp-config --install codex` |
+| **Cursor** | `~/.cursor/skills/yingce-bridge/` | `~/.cursor/mcp.json` (`mcpServers.yingce`) | `yc skill install --target cursor && yc mcp-config --install cursor` |
+| **Antigravity** | `~/.gemini/antigravity/skills/yingce-bridge/` | `~/.gemini/antigravity/mcp_config.json` | `yc skill install --target antigravity && yc mcp-config --install antigravity` |
+| **Windsurf** | `~/.agents/skills/yingce-bridge/` | `~/.codeium/windsurf/mcp_config.json` | `yc skill install --target codex` + 手动写入 `mcp_config.json` |
+| **OpenClaw / 通用 Agent** | `~/.openclaw/skills/yingce-bridge/` | 无需配置（CLI-First `--json` 模式） | `yc skill install --target openclaw`（或 `--target all`） |
+
+> 桌面端用户可以直接在 **影策 Bridge 桌面端 → Agent 与 CLI 接入** 页面点击对应 Agent 的「安装 Skill」与「配置 MCP」按钮，无需手改文件。
+
+### 1. Claude Code
+
+```bash
+yc skill install --target claude --server https://your-yingce-domain
+
+# 方式 A：官方命令注册
+claude mcp add --scope user --transport stdio yingce -- yingce-bridge mcp
+
+# 方式 B：由 CLI 安全合并写入 ~/.claude.json（保留原有服务）
+yc mcp-config --install claude
+```
+
+手动配置 `~/.claude.json` 参考：
+
+```json
+{
+  "mcpServers": {
+    "yingce": {
+      "command": "yingce-bridge",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+### 2. Codex CLI
+
+```bash
+yc skill install --target codex --server https://your-yingce-domain
+
+# 方式 A：官方命令注册
+codex mcp add yingce -- yingce-bridge mcp
+
+# 方式 B：自动幂等更新 ~/.codex/config.toml
+yc mcp-config --install codex
+```
+
+手动配置 `~/.codex/config.toml` 参考：
+
+```toml
+[mcp_servers.yingce]
+command = "yingce-bridge"
+args = ["mcp"]
+```
+
+### 3. Cursor
+
+```bash
+yc skill install --target cursor --server https://your-yingce-domain
+yc mcp-config --install cursor
+```
+
+> macOS GUI 启动的 Cursor 有时不继承 `~/.local/bin` 的 `PATH`，`yc mcp-config --install cursor` 会自动写入当前二进制的绝对路径；修改后在 **Cursor Settings → Tools & MCP** 点击刷新即可。
+
+### 4. Antigravity
+
+```bash
+yc skill install --target antigravity --server https://your-yingce-domain
+yc mcp-config --install antigravity
+```
+
+### 5. Windsurf
+
+```bash
+yc skill install --target codex --server https://your-yingce-domain
+yc mcp-config
+```
+
+将打印出的二进制路径写入 `~/.codeium/windsurf/mcp_config.json`：
+
+```json
+{
+  "mcpServers": {
+    "yingce": {
+      "command": "/Users/你的用户名/.local/bin/yingce-bridge",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+### 6. OpenClaw 与自研 Agent（CLI-First）
+
+```bash
+# 安装到 OpenClaw，或一次性安装全部 5 类 Agent
+yc skill install --target all --server https://your-yingce-domain
+
+# 检查全部本机 Agent 的 Skill 版本与 MCP 状态
+yc skill status
+```
+
+也可直接拉取公开 JSON 技能包：`GET https://your-yingce-domain/api/bridge/download/skill-bundle.json`。
+
+### 7. `yingce-bridge mcp` 暴露的 18 个 stdio MCP 工具
+
+| 工具名 | 模块 | 参数与类型 | 说明 |
+| --- | --- | --- | --- |
+| `yingce_whoami` | 账号 | 无 | 当前账号信息、设备信息、余额摘要与功能开关 |
+| `yingce_wallet_balance` | 账号 | 无 | 可用积分与冻结积分余额 |
+| `yingce_list_canvases` | 画布 | `search?: string, page?: int, limit?: int` | 列出在线画布摘要 |
+| `yingce_create_canvas` | 画布 | `title: string, description?: string` | 新建在线画布 |
+| `yingce_get_canvas` | 画布 | `canvasId: string, mode?: 'summary'\|'full', nodeId?: string` | 摘要/全量/单节点精准读取 |
+| `yingce_apply_canvas_ops` | 画布 | `canvasId: string, expectedRevision?: int, ops: Op[]` | 原子批量增删改节点与连线（1~25 项） |
+| `yingce_list_dramas` | 短剧 | `status?: string, page?: int, limit?: int` | 列出短剧项目与制作进度 |
+| `yingce_get_drama` | 短剧 | `dramaId: string` | 获取短剧详情与分集状态汇总 |
+| `yingce_get_drama_episode` | 短剧 | `dramaId: string, episodeRef: string` | 读取单集剧本、剧情段与分镜镜头（支持集号如 `'1'`） |
+| `yingce_list_drama_casts` | 短剧 | `dramaId: string` | 列出角色、场景、道具定妆与参考图 `resourceId` |
+| `yingce_create_drama` | 短剧 | `name: string, sourceText: string, inputFormat?: string, stylePrompt?: string, autoStart?: bool` | 导入文本创建短剧项目草稿 |
+| `yingce_drama_action` | 短剧 | `dramaId: string, action: 'start'\|'pause'\|'retry', scope?: 'all'\|'images'\|'videos'` | 启停短剧流水线或按范围重试失败项 |
+| `yingce_list_resources` | 资源 | `kind?: 'image'\|'video'\|'audio'\|'file', limit?: int` | 列出云端媒体资源 |
+| `yingce_get_resource` | 资源 | `resourceId: string` | 获取单资源元数据（尺寸/时长/MIME） |
+| `yingce_list_assets` | 素材 | `limit?: int` | 列出账号素材库元数据摘要 |
+| `yingce_list_models` | 模型 | `capability?: 'text'\|'image'\|'video', search?: string` | 动态检索当前账号可用模型 |
+| `yingce_get_model_schema` | 模型 | `modelId: string` | 查询模型实时参数约束 Schema |
+| `yingce_get_task` | 任务 | `taskId: string` | 查询异步任务状态、阶段与进度 |
+
+---
+
+## 三、CLI 全局约定（选项、退出码与工作上下文）
+
+### 全局选项（可放在命令行任意位置）
+
+| 参数 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--json` | `boolean` | `false` | 输出结构化 JSON（失败时输出 `{"error": "...", "exitCode": N}`），推荐供脚本和 Agent 解析 |
+| `-q, --quiet` | `boolean` | `false` | 静默输出，仅打印核心 ID / 数值 / 状态，适合 `CID=$(yc canvas create --title "新画布" -q)` |
+
+### 结构化退出码
+
+| 退出码 | 含义 | 处理建议 |
+| --- | --- | --- |
+| `0` | 成功 | 正常解析 stdout |
+| `1` | 常规运行错误 | 检查网络、路径或服务端提示 |
+| `2` | 参数或 JSON 语法错误 | 检查必填参数、枚举值或 `ops.json` 格式 |
+| `3` | 未绑定或设备凭证失效 | 执行 `yc login --server <影策域名>` 重新绑定 |
+| `4` | 409 画布版本冲突 | 重新运行 `yc canvas get --summary --json` 获取最新 `revision` 后合并再写 |
+| `5` | 积分余额不足 | 运行 `yc account balance` 并提示用户充值 |
+
+### 工作上下文优先级
+
+涉及 `[canvasId]` 或 `[dramaId]` 的命令均支持省略 ID，解析顺序为：**命令行显式传参 > 环境变量（`YINGCE_CANVAS_ID` / `YINGCE_DRAMA_ID`） > `~/.yingce-bridge/context.json`**（由 `yc canvas use` / `yc drama use` 持久化）。
+
+---
+
+## 四、CLI 全量命令参考手册
+
+### 1. 账号、认证与上下文
+
+#### `yc login`
+绑定当前电脑与影策账号。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `--server` | `url` | **必填** | 影策站点地址（`http://` 或 `https://` 开头） |
+| `--name` | `string` | 默认主机名 | 设备在网页端的显示名称 |
+| `--no-browser` | `boolean` | 默认 `false` | 不自动拉起浏览器（适合 SSH / 无头 Linux） |
+
+```bash
+yc login --server https://your-yingce-domain --name "Studio Mac"
+yc login --server https://your-yingce-domain --no-browser
+```
+
+#### `yc account whoami`（别名 `yc whoami`）
+查询当前绑定账号信息、角色、设备信息、积分余额摘要与站点功能开关。
+
+```bash
+yc account whoami
+yc account whoami --json
+yc whoami -q
+```
+
+#### `yc account balance`（别名 `yc balance`）
+查询当前可用积分、冻结积分与计费开关状态。
+
+```bash
+yc account balance
+yc account balance --json
+BAL=$(yc balance -q)
+```
+
+#### `yc logout`
+清除本机绑定与系统密钥库凭证。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `--remote` | `boolean` | 默认 `false` | 同时向云端吊销当前设备授权 |
+
+```bash
+yc logout
+yc logout --remote --json
+```
+
+#### `yc context show` / `yc status` / `yc doctor` / `yc version`
+查看默认画布与短剧上下文、本地绑定与信任摘要、本机硬件/软件探测结果及 CLI 版本。
+
+```bash
+yc context show --json
+yc status --json
+yc doctor
+yc version --json
+```
+
+---
+
+### 2. 画布与节点编排
+
+#### `yc canvas list`（别名 `yc canvas ls`）
+分页列出当前账号下的在线画布摘要。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `--search` | `string` | 可选 | 按画布标题关键词搜索 |
+| `--page` | `int` | 默认 `1` | 页码 |
+| `--limit` | `int` | 默认 `20` | 返回数量上限（最大 `50`） |
+
+```bash
+yc canvas list
+yc canvas list --search "第1集" --limit 10 --json
+yc canvas list -q
+```
+
+#### `yc canvas create`（别名 `yc canvas new`）
+新建空白在线画布。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `--title` | `string` | **必填** | 画布标题（也可作为第 1 个位置参数） |
+| `--desc` | `string` | 可选 | 画布说明 |
+| `--use` | `boolean` | 默认 `false` | 创建后自动设为默认画布 |
+
+```bash
+yc canvas create --title "第1集分镜板" --desc "分镜草图" --use
+CID=$(yc canvas create --title "自动化画布" --use -q)
+```
+
+#### `yc canvas use <canvasId>`
+切换当前默认画布（持久化到 `~/.yingce-bridge/context.json`）。
+
+```bash
+yc canvas use canvas_01abc...
+```
+
+#### `yc canvas get [canvasId]`
+读取画布节点、连线与当前 `revision`。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `[canvasId]` | `string` | 默认上下文 | 目标画布 ID |
+| `--summary` | `boolean` | 默认 `true` | 摘要模式（截断长正文，最省上下文） |
+| `--full` | `boolean` | 默认 `false` | 全量模式（返回完整未截断节点与连线） |
+| `--out` | `path` | 可选 | 将 JSON 导出写入指定文件 |
+
+```bash
+yc canvas get --summary --json
+yc canvas get canvas_01abc --full --out ./canvas-backup.json
+```
+
+#### `yc canvas node get [canvasId] <nodeId>`
+精准读取单个节点的完整未截断正文、绑定 `resourceId` 与元数据。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `[canvasId]` | `string` | 默认上下文 | 传 1 个位置参数时默认使用上下文画布 |
+| `<nodeId>` | `string` | **必填** | 目标节点 ID |
+
+```bash
+yc canvas node get n_script --json
+yc canvas node get n_script -q
+yc canvas node get canvas_01abc n_shot_01
+```
+
+#### `yc canvas node add [canvasId]`
+向画布添加新节点，支持本地文件正文、一键上传媒体并挂载、自动无重叠排版与自动连线。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `[canvasId]` | `string` | 默认上下文 | 目标画布 ID |
+| `--type` | `enum` | 默认 `text` | 节点类型：`text` \| `image` \| `video` \| `audio` \| `note` |
+| `--title` | `string` | 可选 | 节点标题 |
+| `--id` | `string` | 可选 | 自定义节点 ID（省略自动生成） |
+| `--content` | `string` | 可选 | 节点正文（传 `-` 从 stdin 读取） |
+| `--content-file` | `path` | 可选 | 从本地文件读取正文（最多 32000 字，传 `-` 读 stdin） |
+| `--resource` | `string` | 可选 | 绑定已有云端 `resourceId` |
+| `--upload` | `path` | 可选 | 自动上传本地媒体文件并直接挂载到新节点 |
+| `--after` | `string` | 可选 | 自动排版到指定 `nodeId` 右侧 |
+| `--connect-from` | `string` | 可选 | 创建后自动建立一条从该节点指向新节点的连线 |
+| `--auto-layout` | `boolean` | 未传 x/y 时默认开启 | 强制自动计算不重叠位置 |
+| `--x` / `--y` | `float` | 可选 | 显式坐标位置 |
+| `--rev` | `int64` | 默认 `0` | 乐观锁 `expectedRevision` |
+
+```bash
+yc canvas node add --type text --id n_ep1 --title "第1集剧本" --content-file ./ep1.md
+yc canvas node add --type image --title "镜01起幅" --upload ./shot01.png --after n_ep1 --connect-from n_ep1
+echo "暴雨夜霓虹质感" | yc canvas node add --type note --title "氛围参考" --content -
+```
+
+#### `yc canvas node update [canvasId] <nodeId>`
+增量更新已有节点的标题、正文或坐标。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `[canvasId]` | `string` | 默认上下文 | 目标画布 ID |
+| `<nodeId>` | `string` | **必填** | 目标节点 ID |
+| `--title` | `string` | 可选 | 新标题 |
+| `--content` / `--content-file` | `string` / `path` | 可选 | 新正文或本地正文文件 |
+| `--x` / `--y` | `float` | 可选 | 新坐标 |
+| `--rev` | `int64` | 默认 `0` | 期望 `revision` |
+
+```bash
+yc canvas node update n_ep1 --title "第1集剧本（终稿）" --content-file ./ep1-final.md
+```
+
+#### `yc canvas node delete [canvasId] <nodeId>`（别名 `rm`）
+删除画布中的指定节点。
+
+```bash
+yc canvas node delete n_old_draft --rev 5
+```
+
+#### `yc canvas connect [canvasId]`
+在两个已有节点之间建立有向连线。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `--from` | `string` | **必填** | 源节点 ID |
+| `--to` | `string` | **必填** | 目标节点 ID |
+| `--rev` | `int64` | 默认 `0` | 期望 `revision` |
+
+```bash
+yc canvas connect --from n_ep1 --to n_shot_01
+```
+
+#### `yc canvas batch [canvasId]`
+一次原子提交 1~25 项画布操作（`add_node` / `update_node` / `connect_nodes` / `delete_node`）。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `[canvasId]` | `string` | 默认上下文 | 目标画布 ID |
+| `--file` | `path` | **必填** | JSON 文件路径（支持 `{"expectedRevision", "ops"}` 或裸数组，传 `-` 读 stdin） |
+| `--rev` | `int64` | 默认 `0` | 覆盖 JSON 中的 `expectedRevision` |
+
+```bash
+yc canvas batch --file ./storyboard-ops.json --rev 3 --json
+```
+
+---
+
+### 3. 短剧制作流水线
+
+#### `yc drama list`（别名 `ls`）
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `--status` | `string` | 可选 | 按状态过滤 |
+| `--page` | `int` | 默认 `1` | 页码 |
+| `--limit` | `int` | 默认 `20` | 数量上限（最大 `50`） |
+
+```bash
+yc drama list
+yc drama list --status running --json
+```
+
+#### `yc drama use <dramaId>` / `yc drama get [dramaId]`
+切换默认短剧上下文，或查看项目详情与分集状态汇总。
+
+```bash
+yc drama use drama_01xyz
+yc drama get --json
+```
+
+#### `yc drama episodes [dramaId]` / `yc drama episode get [dramaId] <episodeId|集号>`
+列出全部分集，或精准读取单集剧本、剧情段与全部分镜镜头（支持直接传 1-based 集号）。
+
+```bash
+yc drama episodes
+yc drama episode get 1 --json
+yc drama episode get drama_01xyz ep_01abc
+```
+
+#### `yc drama casts [dramaId]`
+列出角色、场景与道具定妆档案及参考图 `resourceId`。
+
+```bash
+yc drama casts --json
+```
+
+#### `yc drama create`
+导入小说/剧本/分镜创建短剧项目草稿。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `--name` | `string` | **必填** | 短剧项目名称 |
+| `--file` | `path` | 与 `--text` 二选一 | 本地正文文件（传 `-` 读 stdin） |
+| `--text` | `string` | 与 `--file` 二选一 | 直接传入正文 |
+| `--format` | `enum` | 默认 `novel` | `novel` \| `script` \| `storyboard` |
+| `--style` | `string` | 可选 | 画面风格提示词 |
+| `--start` | `boolean` | 默认 `false` | 创建后立即启动流水线（消耗积分） |
+| `--use` | `boolean` | 默认 `false` | 创建后设为默认短剧项目 |
+
+```bash
+yc drama create --name "暴雨夜退婚" --file ./novel.txt --format novel --use
+```
+
+#### `yc drama start|pause|retry [dramaId]`
+启动、暂停短剧流水线，或精准重试失败项。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `[dramaId]` | `string` | 默认上下文 | 目标短剧项目 ID |
+| `--scope` | `enum` | 默认 `all` | 仅 `retry` 支持：`all` \| `images` \| `videos` |
+
+```bash
+yc drama start
+yc drama pause drama_01xyz
+yc drama retry --scope videos --json
+```
+
+---
+
+### 4. 资源与素材
+
+| 命令 | 参数与类型 | 示例 |
+| --- | --- | --- |
+| `yc resource list`（`ls`） | `--kind enum(image\|video\|audio\|file)`，`--limit int=20` | `yc resource list --kind video --json` |
+| `yc resource get <resourceId>` | `<resourceId> string`（必填） | `yc resource get res_01abc --json` |
+| `yc resource download <resourceId>`（`dl`） | `<resourceId> string`（必填），`-o/--out path=.` | `yc resource download res_01abc -o ./work/` |
+| `yc resource upload <localFile>`（`up`） | `<localFile> path`（必填），`--kind enum` | `RID=$(yc resource upload ./final.mp4 -q)` |
+| `yc asset list`（`ls`） | `--limit int=20` | `yc asset list --limit 20` |
+
+---
+
+### 5. 模型探索与任务追踪
+
+#### `yc model list`（别名 `ls`）与 `yc model schema <modelId>`
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `--capability` | `enum` | 可选 | `text` \| `image` \| `video` |
+| `--search` | `string` | 可选 | 按模型 ID 或名称搜索 |
+| `<modelId>` | `string` | `schema` 必填 | 查询该模型实时画幅、时长、分辨率与参考图限制 |
+
+```bash
+yc model list --capability video --json
+yc model schema doubao-seedance-1-0-pro
+```
+
+#### `yc task get <taskId>`
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `<taskId>` | `string` | **必填** | 在线生成任务 ID |
+| `--wait` | `boolean` | 默认 `false` | 阻塞轮询直到任务进入终态（进度输出到 stderr，不污染 stdout JSON） |
+| `--interval` | `duration` | 默认 `3s` | 轮询间隔（最低 `1s`） |
+| `--timeout` | `duration` | 默认 `10m` | 最长等待时间 |
+
+```bash
+yc task get task_01abc --wait --interval 5s --timeout 15m --json
+```
+
+---
+
+### 6. Skill、MCP 与本地信任守护
+
+| 命令 | 参数与类型 | 示例 |
+| --- | --- | --- |
+| `yc skill install`（`install-self`） | `--target enum(claude\|codex\|cursor\|openclaw\|antigravity\|all)=all`，`--server url` | `yc skill install --target all` |
+| `yc skill status` | 全局 `--json` | `yc skill status --json` |
+| `yc mcp` | 无（stdio MCP 服务器） | `yingce-bridge mcp` |
+| `yc mcp-config` | `--install enum(claude\|codex\|cursor\|antigravity)` | `yc mcp-config --install cursor` |
+| `yc grant show` | 无 | `yc grant show` |
+| `yc grant add-root <alias> <path>` | `<alias> string`，`<path> path`，`--shell bool` | `yc grant add-root work ~/Movies/yingce --shell` |
+| `yc grant shell <mode>` | `<mode> enum(off\|workspace_confirm\|trusted_presets)` | `yc grant shell workspace_confirm` |
+| `yc start` / `yc desktop-serve` | 无 | `yc start` |
+| `yc update` | `--base-url url`（必填） | `yc update --base-url https://...` |

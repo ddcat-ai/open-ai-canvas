@@ -39,7 +39,7 @@ func RegisterSiteMetadataRoutes(r *gin.Engine, svc *service.Service) {
 		}
 		body, err := buildSitemap(requestOrigin(c), paths)
 		if err != nil {
-			fail(c, http.StatusInternalServerError, err)
+			failInternal(c, http.StatusInternalServerError, err)
 			return
 		}
 		c.Header("Cache-Control", "public, max-age=600")
