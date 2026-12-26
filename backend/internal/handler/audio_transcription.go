@@ -36,7 +36,7 @@ func RegisterAudioTranscriptionRoutes(r *gin.RouterGroup, svc *service.Service) 
 			failService(c, err)
 			return
 		}
-		// 免费基础输入接口通过按用户限流与 20 MB 体积上限控制上游负载与成本。
+		// 通过按用户限流与 20 MB 体积上限控制上游负载；是否扣积分由后台渠道模型价格档决定（0 积分免费，>0 按次或按秒计费）。
 		if !enforceRateLimit(c, "audio-transcriptions:"+user.ID, 20, time.Minute) {
 			return
 		}

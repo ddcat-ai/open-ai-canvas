@@ -8,16 +8,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 const (
@@ -46,29 +49,35 @@ type AudioTranscriptionResult struct {
 	Model    string  `json:"model,omitempty"`
 }
 
-// AudioTranscriptionStatusResult 表示当前实例是否已启用服务端语音转文字模型。
+// AudioTranscriptionStatusResult 表示当前用户所属分组下是否已启用服务端语音转文字模型。
 // 不返回渠道名、地址或模型内部标识，避免向普通用户泄漏系统渠道配置。
 type AudioTranscriptionStatusResult struct {
 	Available bool `json:"available"`
 }
 
 type sttUpstreamTarget struct {
-	ChannelID string
-	BaseURL   string
-	APIKey    string
-	ProxyURL  string
-	Headers   []OutboundHeader
-	Model     string
+	ChannelID    string
+	BaseURL      string
+	APIKey       string
+	ProxyURL     string
+	Headers      []OutboundHeader
+	Model        string
+	ChannelModel model.ChannelModel
+	PriceTier    model.ChannelModelPriceTier
 }
 
-// AudioTranscriptionStatus 查询当前实例是否配置并启用了服务端语音转文字模型。
+// AudioTranscriptionStatus 查询当前用户是否可使用已启用的服务端语音转文字模型。
 func (s *Service) AudioTranscriptionStatus(actor *model.User) (*AudioTranscriptionStatusResult, error) {
 	if actor == nil || strings.TrimSpace(actor.ID) == "" {
 		return nil, Unauthorized("请先登录")
 	}
-	target, err := s.resolveActiveSTTChannelModel()
+	access, err := s.userGroupAccess(actor.ID)
 	if err != nil {
-		// 未配置属于正常状态，返回 available=false 供前端回退浏览器 Web Speech；
+		return nil, err
+	}
+	target, err := s.resolveActiveSTTChannelModel(access)
+	if err != nil {
+		// 未配置或当前分组无可用渠道属于正常状态，返回 available=false 供前端回退浏览器 Web Speech；
 		// 其他仓储或解密异常仍向上返回，避免静默掩盖服务端故障。
 		var appErr *AppError
 		if errors.As(err, &appErr) && appErr.Status == http.StatusServiceUnavailable {
@@ -79,8 +88,9 @@ func (s *Service) AudioTranscriptionStatus(actor *model.User) (*AudioTranscripti
 	return &AudioTranscriptionStatusResult{Available: target != nil}, nil
 }
 
-// TranscribeAudio 将已登录用户上传的短语音转写为文本（基础输入能力，不扣积分）。
-// 渠道与模型从后台已启用的 openai-audio-transcriptions 系统渠道模型自动解析。
+// TranscribeAudio 将已登录用户上传的语音转写为文本。
+// 计费严格按后台对应渠道模型的价格档执行：单价为 0 时免费不扣积分；配置为按次（fixed_request）或按秒（per_second）
+// 且单价大于 0 时，先校验并预留积分，转写成功后按实际规则结算，失败则自动退回预留积分。
 func (s *Service) TranscribeAudio(ctx context.Context, actor *model.User, req AudioTranscriptionRequest) (*AudioTranscriptionResult, error) {
 	if actor == nil || strings.TrimSpace(actor.ID) == "" {
 		return nil, Unauthorized("请先登录")
@@ -92,20 +102,152 @@ func (s *Service) TranscribeAudio(ctx context.Context, actor *model.User, req Au
 		return nil, BadAuthRequest("音频文件过大，请控制在 20 MB 以内")
 	}
 
-	target, err := s.resolveActiveSTTChannelModel()
+	access, err := s.userGroupAccess(actor.ID)
+	if err != nil {
+		return nil, err
+	}
+	target, err := s.resolveActiveSTTChannelModel(access)
 	if err != nil {
 		return nil, err
 	}
 
+	pricing, prices, err := s.groupTierPrices(access, &target.ChannelModel, &target.PriceTier, target.ChannelModel.ModelKey)
+	if err != nil {
+		return nil, err
+	}
+
+	var billingOrder *model.BillingOrder
+	var measuredDurationMs int64
+	switch target.PriceTier.BillingMode {
+	case "fixed_request", "per_second":
+	default:
+		return nil, BadAuthRequest("语音转文字模型当前计费方式暂不支持，请使用按次或按秒计费")
+	}
+
+	if prices.Unit > 0 {
+		quantity := int64(1)
+		if target.PriceTier.BillingMode == "per_second" {
+			measuredDurationMs, err = measureAudioBytesDurationMs(req.Data)
+			if err != nil {
+				return nil, err
+			}
+			quantity = (measuredDurationMs + 999) / 1000
+		}
+		amount, err := creditAmount(prices.Unit, quantity, pricing.MultiplierBPS)
+		if err != nil {
+			return nil, err
+		}
+		if amount > 0 {
+			order := &model.BillingOrder{
+				ID:                         newID(),
+				UserID:                     actor.ID,
+				IdempotencyKey:             "stt:" + actor.ID + ":" + newID(),
+				ChannelID:                  target.ChannelID,
+				ChannelModelID:             target.ChannelModel.ID,
+				PriceTierID:                target.PriceTier.ID,
+				PriceTierVersion:           target.PriceTier.PriceVersion,
+				PriceSelectorJSON:          target.PriceTier.SelectorJSON,
+				Model:                      target.ChannelModel.ModelKey,
+				Capability:                 "audio",
+				Scene:                      "voice_transcription",
+				BillingMode:                target.PriceTier.BillingMode,
+				PriceVersion:               target.ChannelModel.PriceVersion,
+				UnitPriceMicrocredits:      prices.Unit,
+				MultiplierBasisPoints:      pricing.MultiplierBPS,
+				Quantity:                   quantity,
+				AmountMicrocredits:         amount,
+				ReservedAmountMicrocredits: amount,
+				UserGroup:                  pricing.GroupCode,
+				PriceCurrency:              pricing.Currency,
+				CurrencyRateMicrocredits:   pricing.RateMicrocredits,
+				Status:                     model.BillingStatusReserved,
+			}
+			if err := s.repo.ReserveBillingOrder(order); err != nil {
+				if errors.Is(err, repository.ErrInsufficientCredits) {
+					return nil, WrapAppError(http.StatusPaymentRequired, "积分不足，请先充值", err)
+				}
+				return nil, err
+			}
+			billingOrder = order
+		}
+	}
+
 	audioBytes, filename, mimeType := normalizeAudioForTranscription(ctx, req.Data, req.Filename, req.ContentType)
-	return s.callUpstreamAudioTranscription(ctx, target, audioBytes, filename, mimeType, strings.TrimSpace(req.Language), strings.TrimSpace(req.Prompt))
+	result, err := s.callUpstreamAudioTranscription(ctx, target, audioBytes, filename, mimeType, strings.TrimSpace(req.Language), strings.TrimSpace(req.Prompt))
+	if err != nil {
+		if billingOrder != nil {
+			if refundErr := s.repo.RefundBillingOrder(billingOrder.ID, "语音转文字失败，退回预留积分"); refundErr != nil {
+				log.Printf("audio transcription refund failed: order_id=%s err=%v", billingOrder.ID, refundErr)
+			}
+		}
+		return nil, err
+	}
+
+	if billingOrder != nil {
+		var settleErr error
+		if billingOrder.BillingMode == "per_second" {
+			settleErr = s.repo.SettleBillingOrderWithAudioDuration(billingOrder.ID, "", measuredDurationMs)
+		} else {
+			settleErr = s.repo.SettleBillingOrder(billingOrder.ID, "")
+		}
+		if settleErr != nil {
+			log.Printf("audio transcription settle failed: order_id=%s err=%v", billingOrder.ID, settleErr)
+			_ = s.taskBilling().MarkBillingUncertain(billingOrder.ID, "语音转文字已完成，但积分结算失败，待核对")
+		}
+	}
+	return result, nil
 }
 
 func isAudioTranscriptionProtocol(protocol model.ChannelInterfaceType) bool {
 	return strings.EqualFold(strings.TrimSpace(string(protocol)), AudioTranscriptionProtocolID)
 }
 
-func (s *Service) resolveActiveSTTChannelModel() (*sttUpstreamTarget, error) {
+func selectSTTPriceTier(cm *model.ChannelModel) (model.ChannelModelPriceTier, bool) {
+	if cm == nil {
+		return model.ChannelModelPriceTier{}, false
+	}
+	if len(cm.PriceTiers) > 0 {
+		var fallback *model.ChannelModelPriceTier
+		for index := range cm.PriceTiers {
+			tier := &cm.PriceTiers[index]
+			if !tier.Enabled || !tier.PriceConfigured || !ValidatePriceTierPrice(tier, cm.Capability, cm.Protocol) {
+				continue
+			}
+			if tier.BillingMode != "fixed_request" && tier.BillingMode != "per_second" {
+				continue
+			}
+			key := strings.TrimSpace(tier.SelectorKey)
+			if key == "" || key == "{}" {
+				return *tier, true
+			}
+			if fallback == nil {
+				fallback = tier
+			}
+		}
+		if fallback != nil {
+			return *fallback, true
+		}
+		return model.ChannelModelPriceTier{}, false
+	}
+	if !cm.PriceConfigured || !ValidateChannelModelPrice(cm.BillingMode, cm.Capability, cm.Protocol, cm.UnitPriceMicrocredits, cm.InputTokenPriceMicrocredits, cm.OutputTokenPriceMicrocredits, cm.CachedTokenPriceMicrocredits, cm.CacheWriteTokenPriceMicrocredits) {
+		return model.ChannelModelPriceTier{}, false
+	}
+	if cm.BillingMode != "fixed_request" && cm.BillingMode != "per_second" {
+		return model.ChannelModelPriceTier{}, false
+	}
+	return model.ChannelModelPriceTier{
+		ChannelModelID:        cm.ID,
+		SelectorKey:           "{}",
+		SelectorJSON:          "{}",
+		BillingMode:           cm.BillingMode,
+		UnitPriceMicrocredits: cm.UnitPriceMicrocredits,
+		PriceConfigured:       true,
+		Enabled:               true,
+		PriceVersion:          cm.PriceVersion,
+	}, true
+}
+
+func (s *Service) resolveActiveSTTChannelModel(access *userGroupAccess) (*sttUpstreamTarget, error) {
 	channels, err := s.repo.SystemChannels(true)
 	if err != nil {
 		return nil, err
@@ -114,12 +256,19 @@ func (s *Service) resolveActiveSTTChannelModel() (*sttUpstreamTarget, error) {
 		if !channel.Enabled {
 			continue
 		}
+		if access != nil && !access.allowsChannel(channel.ID) {
+			continue
+		}
 		models, err := s.repo.ChannelModels(channel.ID, false)
 		if err != nil {
 			return nil, err
 		}
 		for _, cm := range models {
 			if !cm.Enabled || !isAudioTranscriptionProtocol(cm.Protocol) {
+				continue
+			}
+			tier, hasValidTier := selectSTTPriceTier(&cm)
+			if !hasValidTier {
 				continue
 			}
 			chCopy := channel
@@ -144,16 +293,84 @@ func (s *Service) resolveActiveSTTChannelModel() (*sttUpstreamTarget, error) {
 				continue
 			}
 			return &sttUpstreamTarget{
-				ChannelID: chCopy.ID,
-				BaseURL:   baseURL,
-				APIKey:    apiKey,
-				ProxyURL:  proxyURL,
-				Headers:   headers,
-				Model:     upstreamModel,
+				ChannelID:    chCopy.ID,
+				BaseURL:      baseURL,
+				APIKey:       apiKey,
+				ProxyURL:     proxyURL,
+				Headers:      headers,
+				Model:        upstreamModel,
+				ChannelModel: cm,
+				PriceTier:    tier,
 			}, nil
 		}
 	}
-	return nil, WrapAppError(http.StatusServiceUnavailable, "语音转文字服务暂未配置，请联系管理员在后台启用语音转文字模型", nil)
+	return nil, WrapAppError(http.StatusServiceUnavailable, "语音转文字服务暂未配置，请联系管理员在后台启用并配置语音转文字模型定价", nil)
+}
+
+// measureAudioBytesDurationMs 核实待转写音频的实际时长（毫秒），供按秒计费预留与结算使用。
+// 优先复用 ffmpeg 实际解码帧计量；仅在缺少 ffmpeg 且输入为标准 PCM WAV 时按 RIFF 头部回退计算。
+func measureAudioBytesDurationMs(raw []byte) (int64, error) {
+	if len(raw) == 0 {
+		return 0, BadAuthRequest("上传的音频内容为空")
+	}
+	tmp, err := os.CreateTemp("", "yingce-stt-measure-*")
+	if err != nil {
+		return 0, err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(raw); err != nil {
+		_ = tmp.Close()
+		return 0, err
+	}
+	if err := tmp.Close(); err != nil {
+		return 0, err
+	}
+	ms, err := measureAudioFile(tmpPath)
+	if err == nil && ms > 0 {
+		return ms, nil
+	}
+	if wavMs, ok := pcmWAVDurationMs(raw); ok {
+		return wavMs, nil
+	}
+	return 0, err
+}
+
+func pcmWAVDurationMs(raw []byte) (int64, bool) {
+	if len(raw) < 44 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
+		return 0, false
+	}
+	var byteRate uint32
+	var dataSize uint32
+	offset := 12
+	for offset+8 <= len(raw) {
+		chunkID := string(raw[offset : offset+4])
+		chunkSize := binary.LittleEndian.Uint32(raw[offset+4 : offset+8])
+		dataStart := offset + 8
+		if dataStart+int(chunkSize) > len(raw) {
+			break
+		}
+		if chunkID == "fmt " && chunkSize >= 16 {
+			audioFormat := binary.LittleEndian.Uint16(raw[dataStart : dataStart+2])
+			if audioFormat == 1 {
+				byteRate = binary.LittleEndian.Uint32(raw[dataStart+8 : dataStart+12])
+			}
+		} else if chunkID == "data" {
+			dataSize = chunkSize
+		}
+		offset = dataStart + int(chunkSize)
+		if chunkSize%2 == 1 {
+			offset++
+		}
+	}
+	if byteRate == 0 || dataSize == 0 {
+		return 0, false
+	}
+	ms := (int64(dataSize)*1000 + int64(byteRate) - 1) / int64(byteRate)
+	if ms <= 0 {
+		return 0, false
+	}
+	return ms, true
 }
 
 func (s *Service) callUpstreamAudioTranscription(
@@ -393,11 +610,14 @@ func sanitizeTranscriptionFilename(filename string, mimeType string) string {
 
 // buildSilentWAVProbe 生成 0.3 秒 16kHz 单声道静音 WAV，供管理端「测试模型」验证 STT 上游连通性。
 func buildSilentWAVProbe() []byte {
+	return buildSilentWAVWithDurationMs(300)
+}
+
+func buildSilentWAVWithDurationMs(durationMs int) []byte {
 	const (
 		sampleRate    = 16000
 		numChannels   = 1
 		bitsPerSample = 16
-		durationMs    = 300
 	)
 	numSamples := sampleRate * durationMs / 1000
 	dataSize := uint32(numSamples * numChannels * (bitsPerSample / 8))

@@ -41,7 +41,20 @@ func TestAudioTranscriptionRoutes(t *testing.T) {
 	sqlDB, _ := db.DB()
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.User{}, &model.AuthSession{}, &model.ModelChannel{}, &model.ChannelModel{}, &model.ChannelModelPriceTier{}, &model.SystemSetting{}); err != nil {
+	if err := db.AutoMigrate(
+		&model.User{},
+		&model.AuthSession{},
+		&model.UserGroup{},
+		&model.UserGroupChannel{},
+		&model.UserGroupModelOverride{},
+		&model.ModelChannel{},
+		&model.ChannelModel{},
+		&model.ChannelModelPriceTier{},
+		&model.CreditAccount{},
+		&model.BillingOrder{},
+		&model.CreditLedgerEntry{},
+		&model.SystemSetting{},
+	); err != nil {
 		t.Fatal(err)
 	}
 	db.Create(&model.User{ID: "u1", Username: "u1", Email: "u1@example.invalid", Role: model.UserRoleUser, Status: model.UserStatusActive})
@@ -116,7 +129,7 @@ func TestAudioTranscriptionRoutes(t *testing.T) {
 		t.Fatalf("expected 503 when STT channel is not configured, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	// 3. 配置并启用后 status 返回 available=true，上传返回 200 及转写文本。
+	// 3. 配置 0 积分免费档后，status 返回 available=true，上传返回 200 及转写文本。
 	db.Create(&model.ModelChannel{
 		ID:        "CH_1",
 		Name:      "OpenAI",
@@ -133,8 +146,20 @@ func TestAudioTranscriptionRoutes(t *testing.T) {
 		ProviderModelKey: "whisper-1",
 		Capability:       "audio",
 		Protocol:         service.AudioTranscriptionProtocolID,
+		PriceCurrency:    model.PriceCurrencyCredits,
 		Enabled:          true,
 		PriceVersion:     1,
+	})
+	db.Create(&model.ChannelModelPriceTier{
+		ID:                    "T_1",
+		ChannelModelID:        "M_1",
+		SelectorKey:           "{}",
+		SelectorJSON:          "{}",
+		BillingMode:           "fixed_request",
+		UnitPriceMicrocredits: 0,
+		PriceConfigured:       true,
+		Enabled:               true,
+		PriceVersion:          1,
 	})
 
 	statusRec = getStatus(true)
@@ -158,5 +183,11 @@ func TestAudioTranscriptionRoutes(t *testing.T) {
 	}
 	if payload.Code != 0 || payload.Data.Text != "画一只戴墨镜的橘猫" || payload.Data.Model != "whisper-1" {
 		t.Fatalf("unexpected response payload: %+v", payload)
+	}
+
+	// 4. 后台改为收费（1 积分/次）且用户余额为 0 时返回 402。
+	db.Model(&model.ChannelModelPriceTier{}).Where("id = ?", "T_1").Update("unit_price_microcredits", 1*service.CreditScale)
+	if rec := makeUploadReq(true, true); rec.Code != http.StatusPaymentRequired {
+		t.Fatalf("expected 402 when paid STT lacks credits, got %d (%s)", rec.Code, rec.Body.String())
 	}
 }

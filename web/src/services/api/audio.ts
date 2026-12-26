@@ -344,7 +344,8 @@ export async function transcribeVoiceAudio(blob: Blob, options?: { language?: st
     }
 
     if (!response.ok) {
-        const detail = payload?.msg || payload?.message || (response.status === 401 ? "请先登录后使用语音输入" : response.status === 429 ? "语音输入过于频繁，请稍后再试" : `语音转文字失败（HTTP ${response.status}）`);
+        const detail =
+            payload?.msg || payload?.message || (response.status === 401 ? "请先登录后使用语音输入" : response.status === 402 ? "积分不足，请先充值" : response.status === 429 ? "语音输入过于频繁，请稍后再试" : `语音转文字失败（HTTP ${response.status}）`);
         throw new Error(detail);
     }
     if (payload && typeof payload.code === "number" && payload.code !== 0) {
