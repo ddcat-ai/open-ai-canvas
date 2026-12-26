@@ -149,11 +149,7 @@ func (s *Service) processResourceOffloadJob(ctx context.Context, job *model.Reso
 		return
 	}
 	if !switched {
-		latest, readErr := s.repo.Resource(job.ResourceID)
-		if readErr != nil {
-			latest = nil
-		}
-		s.cancelResourceOffload(job, owner, latest, "上传完成时资源已变化")
+		s.handleOffloadSwitchMiss(job, owner)
 		return
 	}
 	deleteAfter := time.Now().Add(resourceOffloadLocalRetention)
@@ -164,6 +160,20 @@ func (s *Service) processResourceOffloadJob(ctx context.Context, job *model.Reso
 		slog.Warn("resource offload expedite failed", "error", err)
 	}
 	s.logResourceOffload(job, resource, started, nil)
+}
+
+// handleOffloadSwitchMiss 处理 SwitchResourceToObjectStorage 未切换时的后续判断。
+func (s *Service) handleOffloadSwitchMiss(job *model.ResourceOffloadJob, owner string) {
+	latest, readErr := s.repo.Resource(job.ResourceID)
+	if readErr != nil && !errors.Is(readErr, gorm.ErrRecordNotFound) {
+		// 读取资源遇到临时数据库故障时不能误判为资源已删除而取消补传，保持任务可重试。
+		s.retryResourceOffload(job, owner, "resource_lookup_failed", readErr.Error())
+		return
+	}
+	if errors.Is(readErr, gorm.ErrRecordNotFound) {
+		latest = nil
+	}
+	s.cancelResourceOffload(job, owner, latest, "上传完成时资源已变化")
 }
 
 // cancelResourceOffload 结束不再需要的补传。资源已删除时，删除可能已上传的目标对象；

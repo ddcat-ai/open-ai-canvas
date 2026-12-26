@@ -3,7 +3,7 @@ import { Window } from "happy-dom";
 import type { FormInstance } from "antd";
 import type { ChannelModelFormValues } from "../../src/pages/admin/components/channel-model-editor-form";
 import type { ModelProtocolDefinition } from "../../src/lib/model-protocols";
-import type { ChannelModel } from "../../src/services/api/wallet";
+import { ChannelModel } from "../../src/services/api/admin-channels";
 
 const dom = new Window({ url: "http://localhost/" });
 const originals = new Map<string, PropertyDescriptor | undefined>();

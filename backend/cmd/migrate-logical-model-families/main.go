@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"yingce/backend/internal/database"
+	"yingce/backend/internal/migrationguard"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 	"yingce/backend/internal/service"
@@ -90,7 +91,7 @@ func main() {
 		return
 	}
 
-	actor, err := migrationAdmin(db)
+	actor, err := migrationguard.MigrationAdmin(db)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -387,34 +388,10 @@ func ensureNoActiveTasks(db *gorm.DB, plans []familyPlan) error {
 			ids = append(ids, old.ID)
 		}
 	}
-	var active []struct {
-		LogicalModelID string
-		Status         string
-		Count          int64
+	if err := migrationguard.EnsureNoActiveTasks(db, ids); err != nil {
+		return fmt.Errorf("存在 queued 或 running 旧 SKU 任务，拒绝归档：%w", err)
 	}
-	if err := db.Model(&model.Task{}).
-		Select("logical_model_id, status, count(*) AS count").
-		Where("logical_model_id IN ? AND status IN ?", ids, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning}).
-		Group("logical_model_id, status").
-		Scan(&active).Error; err != nil {
-		return err
-	}
-	if len(active) == 0 {
-		return nil
-	}
-	parts := make([]string, 0, len(active))
-	for _, item := range active {
-		parts = append(parts, fmt.Sprintf("%s/%s=%d", item.LogicalModelID, item.Status, item.Count))
-	}
-	return fmt.Errorf("存在 queued 或 running 旧 SKU 任务，拒绝归档：%s", strings.Join(parts, ", "))
-}
-
-func migrationAdmin(db *gorm.DB) (*model.User, error) {
-	var actor model.User
-	if err := db.Where("role = ?", model.UserRoleAdmin).Order("created_at asc").First(&actor).Error; err != nil {
-		return nil, fmt.Errorf("需要现有管理员作为迁移审计主体：%w", err)
-	}
-	return &actor, nil
+	return nil
 }
 
 func verifyPlans(db *gorm.DB, svc *service.Service, plans []familyPlan) error {

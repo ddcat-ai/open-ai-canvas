@@ -24,8 +24,8 @@ func main() {
 			log.Fatalf("用法：migrate-schema %s [--apply]；默认只检查", command)
 		}
 	}
-	if command == "repair-canvas-resources" && strings.TrimSpace(os.Getenv("CANVAS_BACKEND_DATA_DIR")) == "" && strings.TrimSpace(os.Getenv("DATABASE_URL")) == "" {
-		log.Fatal("资源修复必须显式设置 CANVAS_BACKEND_DATA_DIR 或 DATABASE_URL；拒绝使用默认数据库")
+	if err := requireExplicitLocation(command); err != nil {
+		log.Fatal(err)
 	}
 	db, err := database.Open(database.Config{
 		Driver:  env("CANVAS_DATABASE_DRIVER", "sqlite"),
@@ -104,4 +104,15 @@ func env(key string, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// requireExplicitLocation 拒绝写入类修复命令在没有显式数据位置时落到默认 ./data 库。
+func requireExplicitLocation(command string) error {
+	if command != "repair-canvas-resources" && command != "repair-asset-bytes" {
+		return nil
+	}
+	if strings.TrimSpace(os.Getenv("CANVAS_BACKEND_DATA_DIR")) == "" && strings.TrimSpace(os.Getenv("DATABASE_URL")) == "" {
+		return fmt.Errorf("%s 必须显式设置 CANVAS_BACKEND_DATA_DIR 或 DATABASE_URL；拒绝使用默认数据库", command)
+	}
+	return nil
 }

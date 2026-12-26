@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 
 	"gorm.io/gorm"
 )
@@ -19,7 +20,7 @@ type signupBonusSpyHost struct {
 	userIDs []string
 }
 
-func (h *signupBonusSpyHost) EnsureSignupBonus(userID string) error {
+func (h *signupBonusSpyHost) EnsureSignupBonus(_ *repository.Repository, userID string) error {
 	h.userIDs = append(h.userIDs, userID)
 	return nil
 }
@@ -75,6 +76,27 @@ func TestRegisterAcceptedTermsCreatesFirstAdmin(t *testing.T) {
 	}
 	if len(bonusHost.userIDs) != 1 || bonusHost.userIDs[0] != result.User.ID {
 		t.Fatalf("signup bonus calls = %v, want [%s]", bonusHost.userIDs, result.User.ID)
+	}
+}
+
+type signupBonusFailHost struct{ Host }
+
+func (signupBonusFailHost) EnsureSignupBonus(*repository.Repository, string) error {
+	return errors.New("signup bonus write failed")
+}
+
+func TestRegisterRollsBackUserWhenSignupBonusFails(t *testing.T) {
+	svc, db := newRegistrationTestService(t)
+	svc.host = signupBonusFailHost{Host: svc.host}
+	if _, err := svc.Register(RegisterRequest{Username: "rolled-back", Password: "password", AcceptedTerms: true}); err == nil {
+		t.Fatal("Register() error = nil, want signup bonus failure")
+	}
+	var count int64
+	if err := db.Model(&model.User{}).Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("user count = %d, want rollback to 0", count)
 	}
 }
 

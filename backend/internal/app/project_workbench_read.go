@@ -216,20 +216,12 @@ func (s *Service) ProjectUnitWorkspace(userID string, projectID string, unitID s
 		if err != nil {
 			return err
 		}
-		result.Assets = make([]ProjectAssetSummary, len(assets))
-		var summaries errgroup.Group
-		summaries.SetLimit(8)
-		for index := range assets {
-			index := index
-			summaries.Go(func() error {
-				summary, summaryErr := s.projectAssetSummary(userID, projectID, &assets[index])
-				if summaryErr == nil {
-					result.Assets[index] = summary
-				}
-				return summaryErr
-			})
+		summaries, err := s.projectAssetSummaries(userID, projectID, assets)
+		if err != nil {
+			return err
 		}
-		return summaries.Wait()
+		result.Assets = summaries
+		return nil
 	})
 	group.Go(func() error {
 		instances, err := s.repo.ProjectWorkflowInstancesForUnit(projectID, unitID)
@@ -376,21 +368,8 @@ func (s *Service) ProjectAssetsPage(userID string, projectID string, page int, p
 	if err != nil {
 		return ProjectAssetPage{}, err
 	}
-	summaries := make([]ProjectAssetSummary, len(assets))
-	var group errgroup.Group
-	group.SetLimit(8)
-	for index := range assets {
-		index := index
-		group.Go(func() error {
-			summary, summaryErr := s.projectAssetSummary(userID, projectID, &assets[index])
-			if summaryErr != nil {
-				return summaryErr
-			}
-			summaries[index] = summary
-			return nil
-		})
-	}
-	if err := group.Wait(); err != nil {
+	summaries, err := s.projectAssetSummaries(userID, projectID, assets)
+	if err != nil {
 		return ProjectAssetPage{}, err
 	}
 	categoryRows, folderRows, err := s.repo.ProjectAssetFacets(projectID)

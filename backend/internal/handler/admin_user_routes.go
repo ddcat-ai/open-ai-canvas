@@ -6,6 +6,7 @@ package handler
 
 import (
 	"net/http"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -13,12 +14,7 @@ import (
 )
 
 func registerAdminUserRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.GET("/admin/users", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/users", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, limit, err := parsePaginationQuery(c, 20)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -30,17 +26,12 @@ func registerAdminUserRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, users)
-	})
-	r.POST("/admin/users", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/users", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req service.CreateAdminUserRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		created, err := svc.CreateAdminUser(user, req)
@@ -49,30 +40,20 @@ func registerAdminUserRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"user": created})
-	})
-	r.GET("/admin/references", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/references", withUser(svc, func(c *gin.Context, user *model.User) {
 		data, err := svc.AdminReferences(user)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, data)
-	})
-	r.POST("/admin/users/bulk-disable", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/users/bulk-disable", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req service.BulkDisableUsersRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.BulkDisableUsers(user, req)
@@ -81,39 +62,24 @@ func registerAdminUserRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.GET("/admin/users/:id/detail", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/users/:id/detail", withUser(svc, func(c *gin.Context, user *model.User) {
 		result, err := svc.AdminUserDetail(user, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, result)
-	})
-	r.DELETE("/admin/users/:id/agent-history", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.DELETE("/admin/users/:id/agent-history", withUser(svc, func(c *gin.Context, user *model.User) {
 		freedBytes, err := svc.AdminClearAgentHistory(user, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"freedBytes": freedBytes})
-	})
-	r.GET("/admin/users/:id/ledger", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/users/:id/ledger", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, limit, err := parsePaginationQuery(c, 20)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -125,13 +91,8 @@ func registerAdminUserRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.GET("/admin/users/:id/tasks", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/users/:id/tasks", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, limit, err := parsePaginationQuery(c, 20)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -143,13 +104,8 @@ func registerAdminUserRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.GET("/admin/users/:id/audit-events", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/users/:id/audit-events", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, limit, err := parsePaginationQuery(c, 20)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -161,16 +117,11 @@ func registerAdminUserRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.PATCH("/admin/users/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.PATCH("/admin/users/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.UpdateUserRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		updated, err := svc.UpdateUser(user, c.Param("id"), req)
@@ -179,17 +130,12 @@ func registerAdminUserRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"user": updated})
-	})
-	r.DELETE("/admin/users/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.DELETE("/admin/users/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.DeleteUser(user, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"ok": true})
-	})
+	}))
 }

@@ -121,7 +121,7 @@ func (s *Service) UpdateCloudAgentProfile(userID string, req AgentProfileRequest
 			return AgentProfileView{}, err
 		}
 		if projectID != "" && canvas.ProjectID != projectID {
-			return AgentProfileView{}, errors.New("画布不属于指定项目")
+			return AgentProfileView{}, BadAuthRequest("画布不属于指定项目")
 		}
 		projectID = canvas.ProjectID
 	}

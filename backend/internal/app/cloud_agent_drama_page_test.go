@@ -517,7 +517,7 @@ func TestCloudAgentDramaChapterReadCreateAndUpdate(t *testing.T) {
 	if created.(map[string]any)["episodeNumber"] != 3 {
 		t.Fatalf("new episode number: %+v", created)
 	}
-	updateCall := cloudAgentStoryboardCall(t, agenttool.DramaChapterUpdate, "update-chapter", map[string]any{"chapterId": chapter.ID, "title": "第一章·修订", "text": "修订后的正文"})
+	updateCall := cloudAgentStoryboardCall(t, agenttool.DramaChapterUpdate, "update-chapter", map[string]any{"chapterId": chapter.ID, "expectedUpdatedAt": chapter.UpdatedAt, "title": "第一章·修订", "text": "修订后的正文"})
 	preview, err := previewCloudAgentDramaChapterUpdate(s.repo, "user", page, updateCall, s)
 	if err != nil || len(preview.Items) != 1 || !strings.Contains(preview.Description, "不会自动重写") {
 		t.Fatalf("chapter preview: %+v %v", preview, err)
@@ -536,5 +536,9 @@ func TestCloudAgentDramaChapterReadCreateAndUpdate(t *testing.T) {
 	}
 	if _, err := applyCloudAgentDramaChapterUpdate(s.repo, "other", page, updateCall, s); err == nil {
 		t.Fatal("foreign user updated a chapter")
+	}
+	staleCall := cloudAgentStoryboardCall(t, agenttool.DramaChapterUpdate, "update-stale", map[string]any{"chapterId": chapter.ID, "expectedUpdatedAt": chapter.UpdatedAt, "title": "过期版本"})
+	if _, err := applyCloudAgentDramaChapterUpdate(s.repo, "user", page, staleCall, s); err == nil {
+		t.Fatal("stale chapter revision overwrote a newer edit")
 	}
 }

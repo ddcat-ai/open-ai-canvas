@@ -44,7 +44,7 @@ func dramaNextAction(summary DramaSummary) DramaNextAction {
 	}
 	if action.FailedCount > 0 || summary.Production.Status == model.DramaStatusPaused && summary.Production.PauseReason != "" {
 		action.Action = DramaNextActionRetryFailed
-		action.Reason = summary.Production.PauseReason
+		action.Reason = formatDramaUserError(summary.Production.PauseReason, "paused")
 		if action.Reason == "" {
 			for _, item := range summary.Inbox {
 				if item.Severity == "error" {

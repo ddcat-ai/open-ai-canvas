@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 import { Typography } from "antd";
 import { Check, Copy, FileImage, Film, ImageOff, Music2 } from "lucide-react";
 
-import { adminApiLogReferenceMediaURL, type ApiLogGenerationContent as GenerationContent, type ApiLogGenerationReference } from "@/services/api/auth";
+import { adminApiLogReferenceMediaURL, type ApiLogGenerationContent as GenerationContent, type ApiLogGenerationReference } from "@/services/api/admin-api-logs";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 import { splitApiLogPrompt } from "../logs/generation-content";
 

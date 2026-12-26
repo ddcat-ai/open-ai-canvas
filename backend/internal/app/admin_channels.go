@@ -61,13 +61,17 @@ func (s *Service) AdminSystemChannelPage(actor *model.User, query AdminListQuery
 	if err != nil {
 		return nil, err
 	}
+	channelIDs := make([]string, 0, len(channels))
+	for _, channel := range channels {
+		channelIDs = append(channelIDs, channel.ID)
+	}
+	modelsByChannel, err := s.repo.ChannelModelsByChannels(channelIDs, true)
+	if err != nil {
+		return nil, err
+	}
 	result := make([]PublicModelChannel, 0, len(channels))
 	for _, channel := range channels {
-		items, itemErr := s.repo.ChannelModels(channel.ID, true)
-		if itemErr != nil {
-			return nil, itemErr
-		}
-		public := publicChannel(channel, true, items)
+		public := publicChannel(channel, true, modelsByChannel[channel.ID])
 		if err := s.decorateChannelMediaTransport(&public); err != nil {
 			return nil, err
 		}

@@ -267,10 +267,16 @@ func ValidateAssetPrompts(a AssetSettings) string {
 }
 
 func renderAssetTemplate(template string, values map[string]string) string {
-	rendered := template
-	for key, value := range values {
-		rendered = strings.ReplaceAll(rendered, "{{"+key+"}}", strings.TrimSpace(value))
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
 	}
+	sort.Strings(keys)
+	replacements := make([]string, 0, len(keys)*2)
+	for _, key := range keys {
+		replacements = append(replacements, "{{"+key+"}}", strings.TrimSpace(values[key]))
+	}
+	rendered := strings.NewReplacer(replacements...).Replace(template)
 	// 变量为空时清掉残留的孤立句号，避免出现“。。”。
 	rendered = strings.NewReplacer("。。", "。", "：。", "。").Replace(rendered)
 	return strings.TrimSpace(rendered)

@@ -5,12 +5,15 @@ import { IMAGE_RATIOS, imagePresetForRatio, imageSizeConfigWithPresets, imageTie
 import { defaultImageCapabilityConfig } from "../src/lib/model-capabilities";
 import { projectLogicalCapability } from "../src/lib/user-session";
 import { capabilitySpecFromChannelModel, mergeCapabilitySpecs } from "../src/pages/admin/logical-models/model-routing-capabilities";
-import type { ChannelModel } from "../src/services/api/wallet";
+import { ChannelModel } from "../src/services/api/admin-channels";
 
 function channelModelWithPresets(): ChannelModel {
     const profile = defaultImageCapabilityConfig("gemini-image", "test");
     profile.quality = { supported: false, values: [], default: "auto" };
-    profile.size = imageSizeConfigWithPresets(profile, IMAGE_RATIOS.flatMap((ratio) => [imagePresetForRatio("1k", ratio), imagePresetForRatio("4k", ratio)]));
+    profile.size = imageSizeConfigWithPresets(
+        profile,
+        IMAGE_RATIOS.flatMap((ratio) => [imagePresetForRatio("1k", ratio), imagePresetForRatio("4k", ratio)]),
+    );
     return {
         id: "cm-1",
         channelId: "ch-1",

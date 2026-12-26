@@ -14,6 +14,12 @@ type BridgeTokenExchangeRequest = app.BridgeTokenExchangeRequest
 type BridgeTokenRefreshRequest = app.BridgeTokenRefreshRequest
 type BridgeTokenResponse = app.BridgeTokenResponse
 type BridgeWhoAmIResponse = app.BridgeWhoAmIResponse
+type BridgeWalletBalance = app.BridgeWalletBalance
+type BridgeCreateCanvasRequest = app.BridgeCreateCanvasRequest
+type BridgeGetCanvasOptions = app.BridgeGetCanvasOptions
+type BridgeDramaActionRequest = app.BridgeDramaActionRequest
+type BridgeSkillFile = app.BridgeSkillFile
+type BridgeSkillBundlePayload = app.BridgeSkillBundlePayload
 type BridgeReleaseArtifact = app.BridgeReleaseArtifact
 type BridgeReleaseManifest = app.BridgeReleaseManifest
 type BridgeDeviceView = app.BridgeDeviceView
@@ -30,4 +36,8 @@ type BridgeMCPCanvasOpRequest = app.BridgeMCPCanvasOpRequest
 
 func BridgeSkillMarkdown(serverOrigin string) string {
 	return app.BridgeSkillMarkdown(serverOrigin)
+}
+
+func BridgeSkillBundle(serverOrigin string) BridgeSkillBundlePayload {
+	return app.BridgeSkillBundle(serverOrigin)
 }

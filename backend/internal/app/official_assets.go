@@ -190,6 +190,7 @@ func officialAssetDetail(asset model.OfficialAsset, resource *model.Resource, im
 // 找不到的行不报错（展示时宽高留 0），只返回找得到的。
 func (s *Service) officialAssetResources(assets []model.OfficialAsset) map[string]*model.Resource {
 	result := make(map[string]*model.Resource, len(assets))
+	ids := make([]string, 0, len(assets))
 	seen := make(map[string]struct{}, len(assets))
 	for _, asset := range assets {
 		if asset.ResourceID == "" {
@@ -199,8 +200,16 @@ func (s *Service) officialAssetResources(assets []model.OfficialAsset) map[strin
 			continue
 		}
 		seen[asset.ResourceID] = struct{}{}
-		if resource, err := s.repo.Resource(asset.ResourceID); err == nil {
-			result[asset.ResourceID] = resource
+		ids = append(ids, asset.ResourceID)
+	}
+	resources, err := s.repo.ResourcesByIDs(ids)
+	if err != nil {
+		return result
+	}
+	for i := range resources {
+		resource := &resources[i]
+		if resource.ID != "" {
+			result[resource.ID] = resource
 		}
 	}
 	return result
@@ -602,11 +611,12 @@ func (s *Service) AdminOfficialAssetDetail(actor *model.User, id string) (Offici
 	return officialAssetDetail(*asset, resource, false)
 }
 
-// validateOfficialAssetResource 校验官方素材引用的 Resource 存在且
-// 其 Kind 与 mediaType 一致。待 Mac 核对：v1692 是否要求 Resource
-// 必须为 Ready 态——草案只要求存在与 Kind 一致，本步骤按草案实现，
-// 不额外加 Ready 校验。
-func (s *Service) validateOfficialAssetResource(resourceID string, mediaType string) (*model.Resource, error) {
+// validateOfficialAssetResource 校验官方素材引用的 Resource 存在、其 Kind 与 mediaType 一致，
+// 且资源归属当前管理员或平台存储位置，避免把其他用户的私有上传发布后公开给全站。
+func (s *Service) validateOfficialAssetResource(resourceID string, mediaType string, actor *model.User) (*model.Resource, error) {
+	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+		return nil, BadAuthRequest("无效的操作人")
+	}
 	resource, err := s.repo.Resource(strings.TrimSpace(resourceID))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -616,6 +626,24 @@ func (s *Service) validateOfficialAssetResource(resourceID string, mediaType str
 	}
 	if resource.Kind != mediaType {
 		return nil, BadAuthRequest("资源类型与官方素材类型不一致")
+	}
+	if resource.UserID != actor.ID {
+		platformOwned := false
+		if strings.TrimSpace(resource.StorageSettingID) != "" {
+			locations, locErr := s.repo.StorageLocationsByIDs([]string{resource.StorageSettingID})
+			if locErr != nil {
+				return nil, locErr
+			}
+			for _, location := range locations {
+				if location.Scope == "platform" {
+					platformOwned = true
+					break
+				}
+			}
+		}
+		if !platformOwned {
+			return nil, BadAuthRequest("引用的资源不属于当前管理员或平台")
+		}
 	}
 	return resource, nil
 }
@@ -635,7 +663,7 @@ func (s *Service) CreateOfficialAsset(actor *model.User, req CreateOfficialAsset
 	if err != nil {
 		return OfficialAssetDetail{}, err
 	}
-	if _, err := s.validateOfficialAssetResource(req.ResourceID, strings.TrimSpace(req.MediaType)); err != nil {
+	if _, err := s.validateOfficialAssetResource(req.ResourceID, strings.TrimSpace(req.MediaType), actor); err != nil {
 		return OfficialAssetDetail{}, err
 	}
 	tagsJSON, err := model.EncodeOfficialAssetTags(tags)
@@ -686,12 +714,12 @@ func (s *Service) UpdateOfficialAsset(actor *model.User, id string, req UpdateOf
 		fields["media_type"] = mediaType
 	}
 	if req.ResourceID != nil {
-		if _, err := s.validateOfficialAssetResource(*req.ResourceID, mediaType); err != nil {
+		if _, err := s.validateOfficialAssetResource(*req.ResourceID, mediaType, actor); err != nil {
 			return OfficialAssetDetail{}, err
 		}
 		fields["resource_id"] = strings.TrimSpace(*req.ResourceID)
 	} else if req.MediaType != nil {
-		if _, err := s.validateOfficialAssetResource(asset.ResourceID, mediaType); err != nil {
+		if _, err := s.validateOfficialAssetResource(asset.ResourceID, mediaType, actor); err != nil {
 			return OfficialAssetDetail{}, err
 		}
 	}

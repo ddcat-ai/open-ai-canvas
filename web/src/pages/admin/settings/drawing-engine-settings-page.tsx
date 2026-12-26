@@ -5,7 +5,7 @@ import { useBlocker } from "react-router";
 
 import { drawingEngineLabel, isDrawingEngineAvailable, type CanvasDrawingEngine, type CanvasDrawingEngineSetting } from "@/lib/canvas/canvas-drawing-engine";
 import { cn } from "@/lib/utils";
-import { getAdminDrawingEngineSetting, updateAdminDrawingEngineSetting } from "@/services/api/auth";
+import { getAdminDrawingEngineSetting, updateAdminDrawingEngineSetting } from "@/services/api/admin-settings";
 import { useUserStore } from "@/stores/use-user-store";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminStatusBadge, SettingsSectionCard } from "../components/admin-ui";

@@ -30,6 +30,8 @@ let createRoot: typeof import("react-dom/client").createRoot;
 let AgentMediaResultCard: typeof import("../src/components/canvas/canvas-agent-media-result-card").AgentMediaResultCard;
 beforeAll(async () => {
     dom = new Window({ url: "http://localhost/" });
+    // These interaction tests do not need native animations from Happy DOM.
+    Object.defineProperty(dom.HTMLElement.prototype, "animate", { configurable: true, value: undefined });
     originals = new Map();
     for (const [key, value] of Object.entries({
         window: dom,
@@ -49,8 +51,8 @@ beforeAll(async () => {
     ({ createRoot } = await import("react-dom/client"));
     ({ AgentMediaResultCard } = await import("../src/components/canvas/canvas-agent-media-result-card"));
 });
-afterAll(() => {
-    dom.happyDOM.abort();
+afterAll(async () => {
+    await dom.happyDOM.abort();
     for (const [key, value] of originals) {
         if (value) Object.defineProperty(globalThis, key, value);
         else Reflect.deleteProperty(globalThis, key);

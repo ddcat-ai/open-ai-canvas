@@ -150,7 +150,7 @@ func (p *streamingAgentParser) consumeEvent(eventName, data string) {
 }
 
 func (p *streamingAgentParser) consumeResponsesEvent(eventName string, payload map[string]interface{}) {
-	eventType := firstNonEmptyString(strings.TrimSpace(eventName), stringField(payload, "type"))
+	eventType := firstNonEmpty(strings.TrimSpace(eventName), stringField(payload, "type"))
 	switch eventType {
 	case "response.output_text.delta", "output_text.delta":
 		p.appendText(stringField(payload, "delta"))
@@ -170,7 +170,7 @@ func (p *streamingAgentParser) consumeResponsesEvent(eventName string, payload m
 		item, _ := payload["item"].(map[string]interface{})
 		if stringField(item, "type") == "function_call" {
 			index := intField(payload, "output_index", len(p.toolCalls))
-			p.setToolCall(index, firstNonEmptyString(stringField(item, "call_id"), stringField(item, "id")), stringField(item, "id"), stringField(item, "name"), stringField(item, "arguments"))
+			p.setToolCall(index, firstNonEmpty(stringField(item, "call_id"), stringField(item, "id")), stringField(item, "id"), stringField(item, "name"), stringField(item, "arguments"))
 		}
 	case "response.function_call_arguments.delta":
 		index := p.responseToolCallIndex(payload)
@@ -184,7 +184,7 @@ func (p *streamingAgentParser) consumeResponsesEvent(eventName string, payload m
 }
 
 func (p *streamingAgentParser) responseToolCallIndex(payload map[string]interface{}) int {
-	itemID := firstNonEmptyString(stringField(payload, "item_id"), stringField(payload, "call_id"))
+	itemID := firstNonEmpty(stringField(payload, "item_id"), stringField(payload, "call_id"))
 	if index, ok := p.toolCallByID[itemID]; ok {
 		return index
 	}

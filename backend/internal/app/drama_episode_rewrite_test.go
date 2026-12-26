@@ -253,8 +253,7 @@ func TestDramaEpisodeCanUseExistingPromptsAfterFailedRewrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job.Status, job.Error = model.DramaJobFailed, "自动重写后仍未通过"
-	if err := service.repo.SaveDramaJob(job); err != nil {
+	if err := service.repo.UpdateDramaJobStatus(projectID, job.ID, model.DramaJobFailed, "自动重写后仍未通过"); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.repo.UpdateDramaEpisodeUser(episode.ID, map[string]any{"error": "", "media_released": false}); err != nil {
@@ -283,8 +282,7 @@ func TestDramaEpisodeCanUseExistingPromptsAfterFailedRewrite(t *testing.T) {
 	}
 	_, err = service.ApproveDramaEpisode(rewriteTestOwner, projectID, episode.ID, req)
 	assertSkillRuntimeStatus(t, err, 400)
-	promptJob.Status = model.DramaJobCanceled
-	if err := service.repo.SaveDramaJob(&promptJob); err != nil {
+	if err := service.repo.UpdateDramaJobStatus(projectID, promptJob.ID, model.DramaJobCanceled, promptJob.Error); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.repo.UpdateDramaSegmentFields(pending.ID, map[string]any{"prompt_status": model.DramaPromptConflict}); err != nil {

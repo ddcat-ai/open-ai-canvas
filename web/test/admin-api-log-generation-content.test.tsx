@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { splitApiLogPrompt } from "../src/pages/admin/logs/generation-content";
-import type { ApiLogGenerationReference } from "../src/services/api/auth";
+import { ApiLogGenerationReference } from "../src/services/api/admin-api-logs";
 
 const references: ApiLogGenerationReference[] = [
     { id: "image-1", kind: "image", label: "图片1", name: "商品原图.png", available: true },

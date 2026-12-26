@@ -1,6 +1,6 @@
 import { compactApiParams, http } from "./request";
 import type { AgentMemoryDocument } from "./agent-memory";
-import { agentMemoryCategoryLabel, AGENT_MEMORY_CATEGORIES, type AgentMemory, type AgentMemoryStep } from "./agent-memories";
+import { agentMemoryCategoryLabel, type AgentMemory, type AgentMemoryStep } from "./agent-memories";
 
 export type AdminAgentLesson = AgentMemory & {
     authorUserId?: string;
@@ -39,5 +39,4 @@ export function listAdminAgentMemoryDocuments(params: { userId?: string; limit?:
     });
 }
 
-export const AGENT_LESSON_CATEGORIES = AGENT_MEMORY_CATEGORIES;
 export const agentLessonCategoryLabel = agentMemoryCategoryLabel;

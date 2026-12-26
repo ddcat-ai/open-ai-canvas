@@ -363,10 +363,28 @@ func decodeDramaIDs(raw string) []string {
 	return ids
 }
 
-// UpdateDramaChapterSource 修改一章原文与字数。
-func (r *Repository) UpdateDramaChapterSource(projectID, chapterID string, fields map[string]any) error {
-	fields["updated_at"] = time.Now()
-	return r.db.Model(&model.ProjectUnit{}).Where("id = ? AND project_id = ? AND kind = ?", chapterID, projectID, model.ProjectUnitKindChapter).Updates(fields).Error
+// UpdateDramaChapterSource 修改一章原文与字数；expectedUpdatedAt 非空时执行条件更新，
+// 避免 Agent 审批后覆盖期间由用户或另一 Agent 写入的版本。
+func (r *Repository) UpdateDramaChapterSource(projectID, chapterID string, expectedUpdatedAt *time.Time, fields map[string]any) error {
+	now := time.Now()
+	fields["updated_at"] = now
+	query := r.db.Model(&model.ProjectUnit{}).Where("id = ? AND project_id = ? AND kind = ?", chapterID, projectID, model.ProjectUnitKindChapter)
+	if expectedUpdatedAt != nil {
+		// SQLite 以带偏移的文本保存时间，保留调用方时区才能与读取到的值精确匹配；
+		// PostgreSQL 的 timestamptz 比较按时刻进行，不受影响。
+		query = query.Where("updated_at = ?", *expectedUpdatedAt)
+	}
+	result := query.Updates(fields)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 1 {
+		return nil
+	}
+	if expectedUpdatedAt != nil {
+		return ErrTaskStateConflict
+	}
+	return gorm.ErrRecordNotFound
 }
 
 // InsertDramaShot 在同一剧情段内插入镜头：后续镜头顺延，本段提示词与视频过期。
@@ -826,9 +844,18 @@ func (r *Repository) CreateDramaJobs(jobs []model.DramaJob) error {
 	return r.db.Create(&jobs).Error
 }
 
-func (r *Repository) SaveDramaJob(job *model.DramaJob) error {
-	job.UpdatedAt = time.Now()
-	return r.db.Save(job).Error
+// UpdateDramaJobStatus 只改状态和错误文案，避免整行 Save 覆盖并发写入的 payload/task 字段。
+func (r *Repository) UpdateDramaJobStatus(projectID, jobID, status, message string) error {
+	result := r.db.Model(&model.DramaJob{}).
+		Where("id = ? AND project_id = ?", jobID, projectID).
+		Updates(map[string]any{"status": status, "error": message, "updated_at": time.Now()})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrDramaJobChanged
+	}
+	return nil
 }
 
 // RecordDramaJobCost 按 attempts_json 乐观锁写入本次任务的去重记录与作业花费：结算后先落库再应用结果，
@@ -1094,9 +1121,8 @@ func (r *Repository) ApplyDramaScript(episodeID string, revision *int64, fields 
 		query := tx.Model(&model.DramaEpisode{}).Where("id = ?", episodeID)
 		if revision != nil {
 			query = query.Where("revision = ?", *revision)
-		} else {
-			fields["revision"] = gorm.Expr("revision + 1")
 		}
+		fields["revision"] = gorm.Expr("revision + 1")
 		result := query.Updates(fields)
 		if result.Error != nil {
 			return result.Error
@@ -1316,7 +1342,9 @@ func (r *Repository) DeleteDramaCastLook(projectID, lookID string) error {
 		}
 		for _, shot := range shots {
 			var ids []string
-			_ = json.Unmarshal([]byte(shot.LookCastIDsJSON), &ids)
+			if err := json.Unmarshal([]byte(shot.LookCastIDsJSON), &ids); err != nil {
+				return err
+			}
 			kept := make([]string, 0, len(ids))
 			for _, id := range ids {
 				if id != lookID {
@@ -1694,8 +1722,12 @@ func (r *Repository) ReopenDramaSegmentVideoJob(jobID, segmentID string) (bool, 
 
 var errReopenRaced = errors.New("drama segment changed during reopen")
 
+// RecentDramaSegmentJobs 只取每个 (shot_id, kind) 槽位的最新作业，调用方只需要最新一条。
 func (r *Repository) RecentDramaSegmentJobs(projectID, episodeID string) ([]model.DramaJob, error) {
+	latest := r.db.Model(&model.DramaJob{}).
+		Select("*, ROW_NUMBER() OVER (PARTITION BY shot_id, kind ORDER BY created_at DESC, id DESC) AS slot_rank").
+		Where("project_id = ? AND episode_id = ? AND kind IN ?", projectID, episodeID, []string{model.DramaJobSegmentPrompt, model.DramaJobSegmentVideo})
 	var jobs []model.DramaJob
-	err := r.db.Where("project_id = ? AND episode_id = ? AND kind IN ?", projectID, episodeID, []string{model.DramaJobSegmentPrompt, model.DramaJobSegmentVideo}).Order("created_at desc").Find(&jobs).Error
+	err := r.db.Table("(?) AS ranked", latest).Where("slot_rank = 1").Order("created_at desc").Find(&jobs).Error
 	return jobs, err
 }

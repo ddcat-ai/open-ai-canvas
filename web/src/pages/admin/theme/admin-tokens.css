@@ -1,6 +1,5 @@
-/* Admin console tokens. Scoped only to admin roots.
- * Never alias --workspace-*, --user-*, or --skin-* from the product UI.
- * Light/dark follow the page theme class; product skins are ignored. */
+/* Admin console tokens — shadcn/ui Zinc Neutral aesthetic.
+ * Scoped only to admin roots. Never alias --workspace-*, --user-*, or --skin-*. */
 
 :is([data-admin-root], body.admin-overlays, .admin-drawer, .admin-secondary-drawer, .admin-modal-root, .admin-channel-modal-root, .admin-mobile-navigation-menu) {
     --admin-font: ui-sans-serif, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
@@ -11,43 +10,44 @@
     --admin-radius-lg: 8px;
     --admin-control-h: 32px;
     --admin-control-h-sm: 28px;
-    --admin-row-h: 36px;
-    --admin-row-padding: 4px;
-    --admin-head-h: 32px;
-    --admin-sidebar-width: 208px;
+    --admin-row-h: 38px;
+    --admin-row-padding: 6px;
+    --admin-head-h: 34px;
+    --admin-topbar-h: 48px;
+    --admin-sidebar-width: 220px;
     --admin-sidebar-collapsed: 64px;
     --admin-motion: 120ms ease;
-    --admin-shadow-overlay: 0 16px 40px rgba(15, 23, 42, 0.16);
+    --admin-shadow-overlay: 0 16px 40px rgba(9, 9, 11, 0.14);
 
     --admin-canvas: #f7f8fa;
-    --admin-sidebar: #f7f8fa;
+    --admin-sidebar: #f4f4f5;
     --admin-surface: #ffffff;
-    --admin-surface-2: #f2f4f7;
-    --admin-surface-3: #ececec;
-    --admin-text: #111111;
-    --admin-text-secondary: #525252;
-    --admin-text-muted: #737373;
-    --admin-text-placeholder: #a3a3a3;
-    --admin-border: rgba(17, 17, 17, 0.1);
-    --admin-border-strong: rgba(17, 17, 17, 0.16);
-    --admin-divider: rgba(17, 17, 17, 0.08);
-    --admin-row-border: rgba(17, 17, 17, 0.06);
-    --admin-row-hover: #f0f0f0;
-    --admin-nav-hover: rgba(17, 17, 17, 0.05);
-    --admin-nav-active: #ececec;
+    --admin-surface-2: #f4f4f5;
+    --admin-surface-3: #e4e4e7;
+    --admin-text: #09090b;
+    --admin-text-secondary: #3f3f46;
+    --admin-text-muted: #71717a;
+    --admin-text-placeholder: #a1a1aa;
+    --admin-border: #e4e4e7;
+    --admin-border-strong: #d4d4d8;
+    --admin-divider: #ececef;
+    --admin-row-border: #f1f1f4;
+    --admin-row-hover: #fafafa;
+    --admin-nav-hover: rgba(9, 9, 11, 0.045);
+    --admin-nav-active: #ececef;
     --admin-nav-active-border: transparent;
-    --admin-accent: #111111;
-    --admin-accent-fg: #ffffff;
-    --admin-focus: rgba(17, 17, 17, 0.28);
+    --admin-accent: #18181b;
+    --admin-accent-fg: #fafafa;
+    --admin-focus: rgba(24, 24, 27, 0.22);
     --admin-status-success: #15803d;
     --admin-status-warning: #b45309;
     --admin-status-error: #dc2626;
     --admin-status-info: #2563eb;
     --admin-switch-on: #16a34a;
-    --admin-chart-primary: #0f172a;
+    --admin-chart-primary: #18181b;
     --admin-chart-secondary: #0f766e;
     --admin-chart-warning: #b45309;
-    --admin-card-shadow: none;
+    --admin-card-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
 
     /* Compatibility aliases used by existing admin-ui.css. Independent values, not workspace skins. */
     --admin-layer-0: var(--admin-canvas);
@@ -57,6 +57,7 @@
     --admin-text-primary: var(--admin-text);
     --admin-control-border: var(--admin-border-strong);
     --admin-card-border: var(--admin-border);
+    --admin-border-subtle: var(--admin-border);
 
     /* Firewall: leftover product/skin variables must resolve to admin values inside this tree. */
     --background: var(--admin-canvas);
@@ -79,7 +80,7 @@
     --skin-admin-layer-1: var(--admin-surface);
     --skin-admin-layer-2: var(--admin-surface-2);
     --skin-admin-layer-3: var(--admin-surface-3);
-    --theme-admin-card-shadow: none;
+    --theme-admin-card-shadow: var(--admin-card-shadow);
     --r-sm: var(--admin-radius-sm);
     --r-md: var(--admin-radius);
     --r-lg: var(--admin-radius-lg);
@@ -101,25 +102,25 @@
 .dark :is([data-admin-root], .admin-drawer, .admin-secondary-drawer, .admin-modal-root, .admin-channel-modal-root, .admin-mobile-navigation-menu),
 .dark body.admin-overlays {
     --admin-canvas: #111317;
-    --admin-sidebar: #111317;
-    --admin-surface: #191c21;
-    --admin-surface-2: #23272e;
-    --admin-surface-3: #2a2a2a;
-    --admin-text: #f5f5f5;
-    --admin-text-secondary: #c4c4c4;
-    --admin-text-muted: #8a8a8a;
-    --admin-text-placeholder: #737373;
-    --admin-border: rgba(245, 245, 245, 0.1);
-    --admin-border-strong: rgba(245, 245, 245, 0.16);
-    --admin-divider: rgba(245, 245, 245, 0.08);
-    --admin-row-border: rgba(245, 245, 245, 0.06);
-    --admin-row-hover: #1c1c1c;
-    --admin-nav-hover: rgba(245, 245, 245, 0.05);
-    --admin-nav-active: #222222;
+    --admin-sidebar: #0d0f13;
+    --admin-surface: #171a20;
+    --admin-surface-2: #20242c;
+    --admin-surface-3: #2a2f3a;
+    --admin-text: #fafafa;
+    --admin-text-secondary: #d4d4d8;
+    --admin-text-muted: #a1a1aa;
+    --admin-text-placeholder: #71717a;
+    --admin-border: rgba(255, 255, 255, 0.09);
+    --admin-border-strong: rgba(255, 255, 255, 0.16);
+    --admin-divider: rgba(255, 255, 255, 0.07);
+    --admin-row-border: rgba(255, 255, 255, 0.055);
+    --admin-row-hover: rgba(255, 255, 255, 0.03);
+    --admin-nav-hover: rgba(255, 255, 255, 0.05);
+    --admin-nav-active: rgba(255, 255, 255, 0.09);
     --admin-nav-active-border: transparent;
-    --admin-accent: #f5f5f5;
-    --admin-accent-fg: #0f0f0f;
-    --admin-focus: rgba(245, 245, 245, 0.28);
+    --admin-accent: #fafafa;
+    --admin-accent-fg: #09090b;
+    --admin-focus: rgba(250, 250, 250, 0.25);
     --admin-status-success: #4ade80;
     --admin-status-warning: #fbbf24;
     --admin-status-error: #f87171;
@@ -128,11 +129,12 @@
     --admin-chart-primary: #e8eef6;
     --admin-chart-secondary: #2dd4bf;
     --admin-chart-warning: #fbbf24;
+    --admin-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
     --admin-shadow-overlay: 0 22px 56px rgba(0, 0, 0, 0.48);
 }
 
 [data-admin-root][data-admin-density="comfortable"] {
-    --admin-row-h: 44px;
-    --admin-row-padding: 8px;
-    --admin-head-h: 36px;
+    --admin-row-h: 46px;
+    --admin-row-padding: 9px;
+    --admin-head-h: 38px;
 }

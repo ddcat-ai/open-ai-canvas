@@ -1,7 +1,8 @@
 import type { ModelCapabilityChoice } from "@/components/model-protocol-picker";
 import type { ModelCapabilityConfig } from "@/lib/model-capabilities";
 import type { ImageCapabilityConfig } from "@/lib/model-capabilities";
-import type { ChannelModel, ChannelModelPriceTier, TokenPriceRule } from "@/services/api/wallet";
+import { ChannelModel } from "@/services/api/admin-channels";
+import { ChannelModelPriceTier, TokenPriceRule } from "@/services/api/admin-pricing";
 import { imagePricingToForm, imagePricingPayload, validImagePricingForm, type ImagePricingForm } from "@/lib/image-usage-pricing";
 
 export type PriceTierMatchMode = "default" | "advanced";

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -471,9 +472,11 @@ func (s *Service) drainBridgeQueuedJobsForDevice(deviceID string) {
 			if res.Error != nil || res.RowsAffected == 0 {
 				return res.Error
 			}
-			_ = tx.Model(&model.BridgeJobAttempt{}).
+			if err := tx.Model(&model.BridgeJobAttempt{}).
 				Where("id = ?", job.ActiveAttemptID).
-				Updates(map[string]any{"execution_phase": bridge.PhaseOffered, "updated_at": now}).Error
+				Updates(map[string]any{"execution_phase": bridge.PhaseOffered, "updated_at": now}).Error; err != nil {
+				return err
+			}
 			if err := tx.Create(&model.BridgeControlOutbox{
 				ID:          newID(),
 				DeviceID:    deviceID,
@@ -657,10 +660,12 @@ func (s *Service) CancelBridgeJob(userID, jobID, reason string) (*BridgeJobView,
 		if err := tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(fields).Error; err != nil {
 			return err
 		}
-		_ = tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", job.ActiveAttemptID).Updates(map[string]any{
+		if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", job.ActiveAttemptID).Updates(map[string]any{
 			"cancel_intent": fields["cancel_intent"],
 			"updated_at":    now,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
 		payload, _ := json.Marshal(bridge.JobCancelPayload{
 			JobID:     job.ID,
 			AttemptID: job.ActiveAttemptID,
@@ -712,22 +717,31 @@ func (s *Service) ReconcileBridgeJob(userID, jobID string, req BridgeReconcileRe
 			}
 			return err
 		}
-		if err := tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(map[string]any{
+		if job.ReconcileState != bridge.ReconcileOutcomeUnknown || bridge.IsTerminalPhase(job.ExecutionPhase) {
+			return NewAppError(http.StatusConflict, "只有结果未知且未结束的任务才能人工核对")
+		}
+		res := tx.Model(&model.BridgeJob{}).Where("id = ? AND reconcile_state = ?", job.ID, bridge.ReconcileOutcomeUnknown).Updates(map[string]any{
 			"execution_phase": outcome,
 			"reconcile_state": bridge.ReconcileHumanReconciled,
 			"completed_at":    now,
 			"updated_at":      now,
-		}).Error; err != nil {
-			return err
+		})
+		if res.Error != nil {
+			return res.Error
 		}
-		_ = tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", job.ActiveAttemptID).Updates(map[string]any{
+		if res.RowsAffected != 1 {
+			return NewAppError(http.StatusConflict, "任务核对状态已变化，请刷新后重试")
+		}
+		if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", job.ActiveAttemptID).Updates(map[string]any{
 			"execution_phase": outcome,
 			"reconcile_state": bridge.ReconcileHumanReconciled,
 			"reconciled_by":   userID,
 			"reconcile_note":  note,
 			"finished_at":     now,
 			"updated_at":      now,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
 		return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, job.ActiveAttemptID, "human_reconciled", map[string]any{
 			"outcome": outcome,
 			"note":    note,
@@ -850,7 +864,7 @@ func (s *Service) handleBridgeJobPrepared(sess *BridgeSession, p bridge.JobPrepa
 		if err := tx.First(&attempt, "id = ? AND job_id = ? AND device_id = ?", p.AttemptID, job.ID, sess.DeviceID).Error; err != nil {
 			return err
 		}
-		// Mark offer outbox acknowledged.
+		// 确认回写仅记录投递回执，失败可由后续消息或投递重试补写，不改变任务状态机。
 		_ = tx.Model(&model.BridgeControlOutbox{}).
 			Where("device_id = ? AND job_id = ? AND attempt_id = ? AND message_type = ?", sess.DeviceID, job.ID, attempt.ID, bridge.MsgJobOffer).
 			Update("acknowledged_at", now).Error
@@ -925,6 +939,7 @@ func (s *Service) handleBridgeJobElevation(sess *BridgeSession, p bridge.JobElev
 		if err := tx.First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
 			return err
 		}
+		// 确认回写仅记录投递回执，失败可由后续消息或投递重试补写，不改变任务状态机。
 		_ = tx.Model(&model.BridgeControlOutbox{}).
 			Where("device_id = ? AND job_id = ? AND attempt_id = ? AND message_type = ?", sess.DeviceID, job.ID, p.AttemptID, bridge.MsgJobOffer).
 			Update("acknowledged_at", now).Error
@@ -945,10 +960,12 @@ func (s *Service) handleBridgeJobElevation(sess *BridgeSession, p bridge.JobElev
 		}).Error; err != nil {
 			return err
 		}
-		_ = tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", p.AttemptID).Updates(map[string]any{
+		if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", p.AttemptID).Updates(map[string]any{
 			"execution_phase": bridge.PhaseAwaitingLocalElevation,
 			"updated_at":      now,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
 		return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, p.AttemptID, "elevation_required", map[string]any{
 			"reason":    p.Reason,
 			"detail":    p.Detail,
@@ -963,6 +980,7 @@ func (s *Service) handleBridgeJobRejected(sess *BridgeSession, p bridge.JobRejec
 		if err := tx.First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
 			return err
 		}
+		// 确认回写仅记录投递回执，失败可由后续消息或投递重试补写，不改变任务状态机。
 		_ = tx.Model(&model.BridgeControlOutbox{}).
 			Where("device_id = ? AND job_id = ? AND attempt_id = ?", sess.DeviceID, job.ID, p.AttemptID).
 			Update("acknowledged_at", now).Error
@@ -978,11 +996,13 @@ func (s *Service) handleBridgeJobRejected(sess *BridgeSession, p bridge.JobRejec
 		}).Error; err != nil {
 			return err
 		}
-		_ = tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", p.AttemptID).Updates(map[string]any{
+		if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", p.AttemptID).Updates(map[string]any{
 			"execution_phase": bridge.PhaseRejected,
 			"finished_at":     now,
 			"updated_at":      now,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
 		return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, p.AttemptID, "job_rejected", map[string]any{
 			"reason": p.Reason,
 			"detail": p.Detail,
@@ -996,25 +1016,30 @@ func (s *Service) handleBridgeJobStarted(sess *BridgeSession, p bridge.JobStarte
 		if err := tx.First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
 			return err
 		}
+		// 确认回写仅记录投递回执，失败可由后续消息或投递重试补写，不改变任务状态机。
 		_ = tx.Model(&model.BridgeControlOutbox{}).
 			Where("device_id = ? AND job_id = ? AND attempt_id = ? AND message_type = ?", sess.DeviceID, job.ID, p.AttemptID, bridge.MsgJobStartPermit).
 			Update("acknowledged_at", now).Error
 		if bridge.IsTerminalPhase(job.ExecutionPhase) {
 			return nil
 		}
-		_ = tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(map[string]any{
+		if err := tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(map[string]any{
 			"execution_phase": bridge.PhaseRunning,
 			"reconcile_state": bridge.ReconcileObserved,
 			"effect_state":    bridge.EffectPossible,
 			"updated_at":      now,
-		}).Error
-		_ = tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", p.AttemptID).Updates(map[string]any{
+		}).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", p.AttemptID).Updates(map[string]any{
 			"execution_phase": bridge.PhaseRunning,
 			"reconcile_state": bridge.ReconcileObserved,
 			"effect_state":    bridge.EffectPossible,
 			"external_ref":    sanitizeBridgeText(p.ExternalRef, 160, ""),
 			"updated_at":      now,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
 		return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, p.AttemptID, "job_started", map[string]any{
 			"permitId": p.PermitID,
 		}, now)
@@ -1144,6 +1169,7 @@ func (s *Service) handleBridgeJobReceipt(sess *BridgeSession, p bridge.JobReceip
 		if err := tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(jobUpdates).Error; err != nil {
 			return err
 		}
+		// 确认回写仅记录投递回执，失败可由后续消息或投递重试补写，不改变任务状态机。
 		_ = tx.Model(&model.BridgeControlOutbox{}).
 			Where("device_id = ? AND job_id = ? AND attempt_id = ?", sess.DeviceID, job.ID, attempt.ID).
 			Update("acknowledged_at", now).Error
@@ -1182,26 +1208,34 @@ func (s *Service) handleBridgeReconcileSnapshot(sess *BridgeSession, p bridge.Re
 	if err != nil {
 		return err
 	}
+	var joinErr error
 	for _, attempt := range active {
 		if _, seen := deviceSide[attempt.ID]; seen {
 			continue
 		}
 		// Missing from device ledger after START_AUTHORIZED is NEVER proof it didn't execute.
 		if attempt.ExecutionPhase == bridge.PhaseStartAuthorized || attempt.ExecutionPhase == bridge.PhaseStarting || attempt.ExecutionPhase == bridge.PhaseSubmitted || attempt.ExecutionPhase == bridge.PhaseRunning {
-			_ = s.repo.WithBridgeTx(func(tx *gorm.DB) error {
-				_ = tx.Model(&model.BridgeJob{}).Where("id = ?", attempt.JobID).Updates(map[string]any{
+			err := s.repo.WithBridgeTx(func(tx *gorm.DB) error {
+				if err := tx.Model(&model.BridgeJob{}).Where("id = ?", attempt.JobID).Updates(map[string]any{
 					"reconcile_state": bridge.ReconcileOutcomeUnknown,
 					"updated_at":      now,
-				}).Error
-				_ = tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", attempt.ID).Updates(map[string]any{
+				}).Error; err != nil {
+					return err
+				}
+				if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", attempt.ID).Updates(map[string]any{
 					"reconcile_state": bridge.ReconcileOutcomeUnknown,
 					"updated_at":      now,
-				}).Error
+				}).Error; err != nil {
+					return err
+				}
 				return s.repo.AppendBridgeJobEventTx(tx, attempt.JobID, attempt.UserID, attempt.ID, "reconcile_missing_unknown", map[string]any{
 					"message": "重连对账时设备账本缺少该已授权尝试记录，已标记为结果未知，请人工核对（不会自动重跑）",
 				}, now)
 			})
+			if err != nil {
+				joinErr = errors.Join(joinErr, err)
+			}
 		}
 	}
-	return nil
+	return joinErr
 }

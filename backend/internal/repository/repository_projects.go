@@ -101,7 +101,7 @@ func (r *Repository) DeleteProject(userID string, id string, canvasUpdates []mod
 		if activeTaskCount > 0 {
 			return ErrProjectHasActiveTasks
 		}
-		if err := tx.Where("user_id = ? AND project_id = ?", userID, id).Delete(&model.CanvasShare{}).Error; err != nil {
+		if err := tx.Where("user_id = ? AND project_id IN ?", userID, append([]string{id}, canvasIDs...)).Delete(&model.CanvasShare{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("project_id = ?", id).Delete(&model.CanvasUnitLink{}).Error; err != nil {
@@ -256,6 +256,39 @@ func (r *Repository) UpdateProjectUnit(unit *model.ProjectUnit, invalidateWorkfl
 
 func (r *Repository) DeleteProjectUnit(projectID string, id string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		var userID string
+		if err := tx.Model(&model.Project{}).Select("user_id").Where("id = ?", projectID).Take(&userID).Error; err != nil {
+			return err
+		}
+		var canvasIDs []string
+		if err := tx.Model(&model.CanvasUnitLink{}).
+			Where("project_id = ? AND unit_id = ?", projectID, id).
+			Order("canvas_id").
+			Pluck("canvas_id", &canvasIDs).Error; err != nil {
+			return err
+		}
+		for _, canvasID := range canvasIDs {
+			if err := New(tx).LockCanvasMutation(userID, canvasID); err != nil {
+				return err
+			}
+			activity, err := New(tx).CanvasAgentActivity(userID, canvasID)
+			if err != nil {
+				return err
+			}
+			if activity != nil {
+				return &CanvasAgentBusyError{Activity: *activity}
+			}
+		}
+		var activeTaskCount int64
+		if err := tx.Model(&model.Task{}).
+			Where("user_id = ? AND status IN ? AND id IN (?)", userID, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning},
+				tx.Model(&model.ProductionTaskLink{}).Select("task_id").Where("project_id = ? AND unit_id = ?", projectID, id)).
+			Count(&activeTaskCount).Error; err != nil {
+			return err
+		}
+		if activeTaskCount > 0 {
+			return ErrProjectHasActiveTasks
+		}
 		if err := tx.Where("project_id = ? AND unit_id = ?", projectID, id).Delete(&model.CanvasUnitLink{}).Error; err != nil {
 			return err
 		}
@@ -353,6 +386,16 @@ func (r *Repository) AssignCanvasToProject(userID string, canvasID string, proje
 
 func (r *Repository) UnassignCanvasFromProject(userID string, projectID string, canvasID string, payloadJSON string, updatedAt time.Time, revision int64) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := New(tx).LockCanvasMutation(userID, canvasID); err != nil {
+			return err
+		}
+		activity, err := New(tx).CanvasAgentActivity(userID, canvasID)
+		if err != nil {
+			return err
+		}
+		if activity != nil {
+			return &CanvasAgentBusyError{Activity: *activity}
+		}
 		if err := tx.Where("project_id = ? AND canvas_id = ?", projectID, canvasID).Delete(&model.CanvasUnitLink{}).Error; err != nil {
 			return err
 		}
@@ -588,6 +631,79 @@ func (r *Repository) ProjectAssetUsageRoles(projectID string, assetID string) ([
 		roles = append(roles, role)
 	}
 	sort.Strings(roles)
+	return roles, nil
+}
+
+// AssetVersionsForAssetIDs 一次加载多个资产的版本，按 version desc 分组，供素材列表避免逐项查询。
+func (r *Repository) AssetVersionsForAssetIDs(assetIDs []string) (map[string][]model.AssetVersion, error) {
+	grouped := make(map[string][]model.AssetVersion, len(assetIDs))
+	if len(assetIDs) == 0 {
+		return grouped, nil
+	}
+	var versions []model.AssetVersion
+	if err := r.db.Where("asset_id IN ?", assetIDs).Order("asset_id asc, version desc").Find(&versions).Error; err != nil {
+		return nil, err
+	}
+	for _, version := range versions {
+		grouped[version.AssetID] = append(grouped[version.AssetID], version)
+	}
+	return grouped, nil
+}
+
+// ProjectAssetUsageRolesBatch 一次计算多个素材在项目中的引用角色。
+func (r *Repository) ProjectAssetUsageRolesBatch(projectID string, assetIDs []string) (map[string][]string, error) {
+	grouped := make(map[string]map[string]struct{}, len(assetIDs))
+	if len(assetIDs) == 0 {
+		return map[string][]string{}, nil
+	}
+	add := func(assetID, role string) {
+		if role == "" {
+			return
+		}
+		if grouped[assetID] == nil {
+			grouped[assetID] = map[string]struct{}{}
+		}
+		grouped[assetID][role] = struct{}{}
+	}
+	var shotRows []struct {
+		AssetID string
+		Role    string
+	}
+	if err := r.db.Table("shot_asset_references").
+		Select("asset_versions.asset_id AS asset_id, shot_asset_references.role AS role").
+		Joins("JOIN shots ON shots.id = shot_asset_references.shot_id").
+		Joins("JOIN asset_versions ON asset_versions.id = shot_asset_references.asset_version_id").
+		Where("shots.project_id = ? AND asset_versions.asset_id IN ?", projectID, assetIDs).
+		Distinct().Scan(&shotRows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range shotRows {
+		add(row.AssetID, row.Role)
+	}
+	var representationRows []struct {
+		AssetID string
+		Role    string
+	}
+	if err := r.db.Table("asset_representations").
+		Select("asset_versions.asset_id AS asset_id, asset_representations.role AS role").
+		Joins("JOIN asset_versions ON asset_versions.id = asset_representations.asset_version_id").
+		Joins("JOIN project_asset_links ON project_asset_links.asset_id = asset_versions.asset_id").
+		Where("project_asset_links.project_id = ? AND asset_versions.asset_id IN ?", projectID, assetIDs).
+		Distinct().Scan(&representationRows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range representationRows {
+		add(row.AssetID, row.Role)
+	}
+	roles := make(map[string][]string, len(grouped))
+	for assetID, set := range grouped {
+		list := make([]string, 0, len(set))
+		for role := range set {
+			list = append(list, role)
+		}
+		sort.Strings(list)
+		roles[assetID] = list
+	}
 	return roles, nil
 }
 

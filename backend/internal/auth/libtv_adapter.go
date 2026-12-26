@@ -64,8 +64,12 @@ func adaptLibTVDetail(detail *libTVDetail) (*LibTVImportResult, error) {
 			continue
 		}
 		mediaURL, mediaIndex := firstLibTVMediaURL(data.URL)
+		rejectedMedia := mediaURL == "" && hasLibTVMediaCandidate(data.URL)
 		if mediaURL == "" && sourceType == "material-style" {
 			mediaURL, mediaIndex = firstLibTVMediaURL([]string{data.CoverURL})
+			if mediaURL == "" && hasLibTVMediaCandidate([]string{data.CoverURL}) {
+				rejectedMedia = true
+			}
 		}
 
 		x, okX := finiteFloat(raw.Position.X)
@@ -124,6 +128,9 @@ func adaptLibTVDetail(detail *libTVDetail) (*LibTVImportResult, error) {
 				item.ErrorDetails = kernel.FirstNonEmpty(data.TaskInfo.FailedReason, raw.TaskInfo.FailedReason, "LibTV 生成任务失败")
 			} else {
 				item.Status = "idle"
+			}
+			if rejectedMedia {
+				result.Warnings = append(result.Warnings, LibTVImportWarning{ID: nodeKey, Message: fmt.Sprintf("节点“%s”的媒体地址不属于 LibTV 官方 CDN，已保留为占位节点。", item.Title)})
 			}
 		} else {
 			item.Status = "success"
@@ -198,12 +205,31 @@ func isLibTVProjectUUID(value string) bool {
 func firstLibTVMediaURL(values []string) (string, int) {
 	for index, value := range values {
 		parsed, err := url.Parse(strings.TrimSpace(value))
-		if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil {
+		if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.Port() != "" || !isLibTVMediaHost(parsed.Hostname()) {
 			continue
 		}
 		return parsed.String(), index
 	}
 	return "", -1
+}
+
+// LibTV 导入的媒体会由宿主服务端再次抓取，必须限制在官方资源域名，避免借导入触发任意出站请求。
+func isLibTVMediaHost(host string) bool {
+	switch strings.ToLower(strings.TrimSpace(host)) {
+	case "libtv-res.liblib.art":
+		return true
+	default:
+		return false
+	}
+}
+
+func hasLibTVMediaCandidate(values []string) bool {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func finiteFloat(value string) (float64, bool) {

@@ -34,19 +34,18 @@ var cloudAgentLessonLeakPatterns = []struct {
 }
 
 const (
-	cloudAgentLessonTopicMax               = 120
-	cloudAgentLessonSituationMax           = 200
-	cloudAgentLessonLessonMax              = 400
-	cloudAgentLessonSourceMax              = 200
-	cloudAgentLessonStepsMax               = 12
-	cloudAgentLessonToolMax                = 60
-	cloudAgentLessonActionMax              = 200
-	cloudAgentLessonNoteMax                = 200
-	cloudAgentLessonDedupScanMax           = 500
-	cloudAgentRememberLessonPendingPerUser = 50
-	cloudAgentPendingLessonTTL             = 30 * 24 * time.Hour
-	cloudAgentRememberLessonApprovedMax    = 300
-	cloudAgentMemoryImportMax              = 200
+	cloudAgentLessonTopicMax            = 120
+	cloudAgentLessonSituationMax        = 200
+	cloudAgentLessonLessonMax           = 400
+	cloudAgentLessonSourceMax           = 200
+	cloudAgentLessonStepsMax            = 12
+	cloudAgentLessonToolMax             = 60
+	cloudAgentLessonActionMax           = 200
+	cloudAgentLessonNoteMax             = 200
+	cloudAgentLessonDedupScanMax        = 500
+	cloudAgentPendingLessonTTL          = 30 * 24 * time.Hour
+	cloudAgentRememberLessonApprovedMax = 300
+	cloudAgentMemoryImportMax           = 200
 )
 
 func cloudAgentLessonScrub(field, text string) error {
@@ -179,15 +178,6 @@ func cloudAgentLessonCategoryOf(key string) (string, bool) {
 func cloudAgentNormalizeLessonCategory(key string) string {
 	if normalized, ok := cloudAgentLessonCategoryOf(key); ok {
 		return normalized
-	}
-	return cloudAgentLessonCategoryFallback
-}
-
-func cloudAgentLessonCategoryLabel(key string) string {
-	for _, category := range cloudAgentLessonCategories {
-		if category.Key == key {
-			return category.Label
-		}
 	}
 	return cloudAgentLessonCategoryFallback
 }
@@ -441,11 +431,27 @@ func (s *Service) DeleteUserAgentMemory(userID, id string) error {
 	return nil
 }
 
+func (s *Service) allUserAgentLessons(userID string) ([]model.AgentLesson, error) {
+	all := make([]model.AgentLesson, 0)
+	afterID := ""
+	for {
+		page, err := s.repo.UserAgentLessonsPage(userID, afterID, 500)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+		if len(page) < 500 {
+			return all, nil
+		}
+		afterID = page[len(page)-1].ID
+	}
+}
+
 func (s *Service) ExportUserAgentMemories(userID string) (AgentMemoryBundle, error) {
 	if strings.TrimSpace(userID) == "" {
 		return AgentMemoryBundle{}, kernel.Unauthorized("请先登录")
 	}
-	lessons, err := s.repo.UserAgentLessons(userID, "", 500)
+	lessons, err := s.allUserAgentLessons(userID)
 	if err != nil {
 		return AgentMemoryBundle{}, err
 	}
@@ -471,6 +477,22 @@ func (s *Service) ImportUserAgentMemories(userID string, bundle AgentMemoryBundl
 		return AgentMemoryImportResult{}, BadAuthRequest(fmt.Sprintf("一次最多导入 %d 条", cloudAgentMemoryImportMax))
 	}
 	result := AgentMemoryImportResult{}
+	existing, err := s.allUserAgentLessons(userID)
+	if err != nil {
+		return result, err
+	}
+	byFingerprint := make(map[string]*model.AgentLesson, len(existing))
+	approvedCount := 0
+	for i := range existing {
+		lesson := &existing[i]
+		if lesson.Status == model.AgentLessonStatusApproved {
+			approvedCount++
+		}
+		if lesson.Status == model.AgentLessonStatusRejected || lesson.Status == model.AgentLessonStatusExpired {
+			continue
+		}
+		byFingerprint[cloudAgentLessonFingerprint(lesson.Situation, lesson.Lesson, lesson.StepsJSON)] = lesson
+	}
 	for _, item := range bundle.Memories {
 		status := strings.TrimSpace(item.Status)
 		if status == "" {
@@ -480,15 +502,9 @@ func (s *Service) ImportUserAgentMemories(userID string, bundle AgentMemoryBundl
 			result.Skipped++
 			continue
 		}
-		if status == model.AgentLessonStatusApproved {
-			approved, err := s.repo.CountAgentLessonsByAuthor(userID, model.AgentLessonStatusApproved)
-			if err != nil {
-				return result, err
-			}
-			if approved >= cloudAgentRememberLessonApprovedMax {
-				result.Skipped++
-				continue
-			}
+		if status == model.AgentLessonStatusApproved && approvedCount >= cloudAgentRememberLessonApprovedMax {
+			result.Skipped++
+			continue
 		}
 		entry, err := s.buildUserAgentMemory(userID, AgentMemoryRequest{
 			Topic: item.Topic, Category: item.Category, Situation: item.Situation,
@@ -498,29 +514,37 @@ func (s *Service) ImportUserAgentMemories(userID string, bundle AgentMemoryBundl
 			result.Skipped++
 			continue
 		}
-		now := time.Now()
-		if duplicate, findErr := cloudAgentFindDuplicateLesson(s.repo, userID, entry); findErr != nil {
-			return result, findErr
-		} else if duplicate != nil {
+		fingerprint := cloudAgentLessonFingerprint(entry.Situation, entry.Lesson, entry.StepsJSON)
+		if duplicate := byFingerprint[fingerprint]; duplicate != nil {
 			if status == model.AgentLessonStatusApproved && duplicate.Status != model.AgentLessonStatusApproved {
 				if err := s.repo.SetAgentLessonStatus(userID, duplicate.ID, model.AgentLessonStatusApproved); err != nil {
 					return result, err
 				}
+				duplicate.Status = model.AgentLessonStatusApproved
+				approvedCount++
 			}
 			result.Merged++
 			continue
 		}
 		entry.ID = newID()
+		now := time.Now()
 		entry.CreatedAt = now
 		if err := s.repo.Create(entry); err != nil {
 			return result, err
+		}
+		byFingerprint[fingerprint] = entry
+		if status == model.AgentLessonStatusApproved {
+			approvedCount++
 		}
 		result.Imported++
 	}
 	return result, nil
 }
 
-func (s *Service) AdminAgentLessons(status, userID, keyword string, limit int) ([]AgentLessonAdminView, error) {
+func (s *Service) AdminAgentLessons(actor *model.User, status, userID, keyword string, limit int) ([]AgentLessonAdminView, error) {
+	if err := s.RequireAdmin(actor); err != nil {
+		return nil, err
+	}
 	lessons, err := s.repo.AdminAgentLessons(status, userID, keyword, limit)
 	if err != nil {
 		return nil, err
@@ -547,12 +571,15 @@ func (s *Service) AdminAgentLessons(status, userID, keyword string, limit int) (
 	return views, nil
 }
 
-func (s *Service) AdminDeleteAgentLesson(id string) error {
+func (s *Service) AdminDeleteAgentLesson(actor *model.User, id string) error {
+	if err := s.RequireAdmin(actor); err != nil {
+		return err
+	}
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return BadAuthRequest("记忆 ID 无效")
 	}
-	if err := s.repo.DeleteAgentLesson("", id); err != nil {
+	if err := s.repo.DeleteAgentLessonByID(id); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return kernel.NotFound("记忆不存在")
 		}

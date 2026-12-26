@@ -15,6 +15,7 @@ type (
 	SaveEcommerceProjectRequest            = app.SaveEcommerceProjectRequest
 	EcommerceCreativeDirectionsRequest     = app.EcommerceCreativeDirectionsRequest
 	EcommerceStyleChoice                   = app.EcommerceStyleChoice
+	EcommerceAgentError                    = app.EcommerceAgentError
 	EcommerceAgentSetting                  = app.EcommerceAgentSetting
 	EcommerceOrchestrationSetting          = app.EcommerceOrchestrationSetting
 	EcommerceCreativeDirection             = app.EcommerceCreativeDirection
@@ -306,6 +307,7 @@ type (
 	PublicModelAvailability                = app.PublicModelAvailability
 	PublicModelAvailabilityDataState       = app.PublicModelAvailabilityDataState
 	PublicModelAvailabilityDay             = app.PublicModelAvailabilityDay
+	PublicModelAvailabilityRun             = app.PublicModelAvailabilityRun
 	PublicModelChannel                     = app.PublicModelChannel
 	PublicOSSSetting                       = app.PublicOSSSetting
 	PublicRegistrationSetting              = app.PublicRegistrationSetting

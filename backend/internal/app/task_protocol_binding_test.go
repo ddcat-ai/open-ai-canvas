@@ -54,7 +54,7 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	}
 	install := func(version, path string) PluginView {
 		t.Helper()
-		item, err := svc.InstallPlugin(archive(version, path), "release.yingce-plugin")
+		item, err := svc.InstallPluginForAdmin(admin, archive(version, path), "release.yingce-plugin")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +114,7 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	}
 	run(oldJob)
 	second := install("2.0.0", "second")
-	if _, err := svc.InstallPlugin(archive("1.0.0", "modified"), "changed.yingce-plugin"); err == nil {
+	if _, err := svc.InstallPluginForAdmin(admin, archive("1.0.0", "modified"), "changed.yingce-plugin"); err == nil {
 		t.Fatal("replaced archived release")
 	}
 	if _, err := selectModelRelease(svc.protocolRegistry(), "other-provider", first.SHA256); err == nil {

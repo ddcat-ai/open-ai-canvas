@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -11,12 +12,7 @@ import (
 
 // RegisterModelCatalogRoutes 注册统一模型目录路由
 func RegisterModelCatalogRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.POST("/model-catalog/quote", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/model-catalog/quote", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.ChannelModelQuoteRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			fail(c, http.StatusBadRequest, errors.New("模型报价请求格式错误"))
@@ -28,7 +24,7 @@ func RegisterModelCatalogRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"quote": quote})
-	})
+	}))
 	r.GET("/model-catalog", func(c *gin.Context) {
 		expectedUser := c.GetHeader("X-Canvas-Expected-User")
 		if sessionCookie(c) == "" && (expectedUser == "" || expectedUser == "guest") {
@@ -53,12 +49,7 @@ func RegisterModelCatalogRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, catalog)
 	})
 
-	r.POST("/model-catalog/available", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/model-catalog/available", withUser(svc, func(c *gin.Context, user *model.User) {
 		var intent service.ModelRequestIntent
 		if err := c.ShouldBindJSON(&intent); err != nil {
 			fail(c, http.StatusBadRequest, errors.New("模型能力请求格式错误"))
@@ -70,6 +61,6 @@ func RegisterModelCatalogRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, catalog)
-	})
+	}))
 
 }

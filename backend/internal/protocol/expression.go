@@ -69,425 +69,74 @@ func evaluateManifestValue(template any, env map[string]any) (any, error) {
 	}
 }
 
-func evaluateManifestOperator(operator string, operand any, env map[string]any) (any, error) {
-	switch operator {
-	case "$ref":
-		path, ok := operand.(string)
-		if !ok {
-			return nil, fmt.Errorf("$ref requires a string path")
-		}
-		return manifestPathValue(env, path), nil
-	case "$literal":
-		return operand, nil
-	case "$coalesce", "$default":
-		values, ok := operand.([]any)
-		if !ok {
-			return nil, fmt.Errorf("%s requires an array", operator)
-		}
-		for _, item := range values {
-			value, err := evaluateManifestValue(item, env)
-			if err != nil {
-				return nil, err
-			}
-			if !manifestEmpty(value) {
-				return value, nil
-			}
-		}
-		return nil, nil
-	case "$concat":
-		values, ok := operand.([]any)
-		if !ok {
-			return nil, fmt.Errorf("$concat requires an array")
-		}
-		var result strings.Builder
-		for _, item := range values {
-			value, err := evaluateManifestValue(item, env)
-			if err != nil {
-				return nil, err
-			}
-			if value != nil {
-				result.WriteString(manifestString(value))
-			}
-		}
-		return result.String(), nil
-	case "$concatArrays":
-		values, ok := operand.([]any)
-		if !ok {
-			return nil, fmt.Errorf("$concatArrays requires an array")
-		}
-		result := make([]any, 0)
-		for _, item := range values {
-			value, err := evaluateManifestValue(item, env)
-			if err != nil {
-				return nil, err
-			}
-			result = append(result, manifestArray(value)...)
-		}
-		return result, nil
-	case "$map", "$flatMap", "$filter":
-		spec, ok := operand.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("%s requires an object", operator)
-		}
-		from, err := evaluateManifestValue(spec["from"], env)
-		if err != nil {
-			return nil, err
-		}
-		alias := strings.TrimSpace(manifestString(spec["as"]))
-		if alias == "" {
-			alias = "item"
-		}
-		items := manifestArray(from)
-		result := make([]any, 0, len(items))
-		for index, item := range items {
-			child := cloneManifestEnv(env)
-			child[alias] = item
-			child[alias+"Index"] = index
-			if operator == "$filter" {
-				condition, err := evaluateManifestValue(spec["where"], child)
-				if err != nil {
-					return nil, err
-				}
-				if manifestTruthy(condition) {
-					result = append(result, item)
-				}
-				continue
-			}
-			mapped, err := evaluateManifestValue(spec["in"], child)
-			if err != nil {
-				return nil, err
-			}
-			if operator == "$flatMap" {
-				result = append(result, manifestArray(mapped)...)
-			} else if mapped != nil {
-				result = append(result, mapped)
-			}
-		}
-		return result, nil
-	case "$indexObject":
-		spec, ok := operand.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("$indexObject requires an object")
-		}
-		from, err := evaluateManifestValue(spec["from"], env)
-		if err != nil {
-			return nil, err
-		}
-		alias := strings.TrimSpace(manifestString(spec["as"]))
-		if alias == "" {
-			alias = "item"
-		}
-		prefixValue, err := evaluateManifestValue(spec["prefix"], env)
-		if err != nil {
-			return nil, err
-		}
-		prefix := manifestString(prefixValue)
-		maxItems := len(manifestArray(from))
-		if spec["max"] != nil {
-			value, err := evaluateManifestValue(spec["max"], env)
-			if err != nil {
-				return nil, err
-			}
-			if configured := manifestInt(value); configured >= 0 && configured < maxItems {
-				maxItems = configured
-			}
-		}
-		result := make(map[string]any, maxItems)
-		for index, item := range manifestArray(from)[:maxItems] {
-			child := cloneManifestEnv(env)
-			child[alias] = item
-			child[alias+"Index"] = index
-			value, err := evaluateManifestValue(spec["value"], child)
-			if err != nil {
-				return nil, err
-			}
-			if value != nil && !manifestEmpty(value) {
-				result[prefix+strconv.Itoa(index)] = value
-			}
-		}
-		return result, nil
-	case "$first", "$last":
-		value, err := evaluateManifestValue(operand, env)
-		if err != nil {
-			return nil, err
-		}
-		items := manifestArray(value)
-		if len(items) == 0 {
-			return nil, nil
-		}
-		if operator == "$last" {
-			return items[len(items)-1], nil
-		}
-		return items[0], nil
-	case "$at":
-		values, ok := operand.([]any)
-		if !ok || len(values) != 2 {
-			return nil, fmt.Errorf("$at requires [array, index]")
-		}
-		value, err := evaluateManifestValue(values[0], env)
-		if err != nil {
-			return nil, err
-		}
-		indexValue, err := evaluateManifestValue(values[1], env)
-		if err != nil {
-			return nil, err
-		}
-		items := manifestArray(value)
-		index := manifestInt(indexValue)
-		if index < 0 || index >= len(items) {
-			return nil, nil
-		}
-		return items[index], nil
-	case "$len":
-		value, err := evaluateManifestValue(operand, env)
-		if err != nil {
-			return nil, err
-		}
-		switch typed := value.(type) {
-		case []any:
-			return len(typed), nil
-		case map[string]any:
-			return len(typed), nil
-		case string:
-			return len([]rune(typed)), nil
-		default:
-			return 0, nil
-		}
-	case "$publicHttpsUrl", "$publicMediaUrl":
-		value, err := evaluateManifestValue(operand, env)
-		return outbound.IsPublicMediaURL(manifestString(value), operator == "$publicMediaUrl"), err
-	case "$sum":
-		value, err := evaluateManifestValue(operand, env)
-		if err != nil {
-			return nil, err
-		}
-		items, ok := value.([]any)
-		if !ok {
-			return nil, fmt.Errorf("$sum requires an array")
-		}
-		var total float64
-		for _, item := range items {
-			total += manifestFloat(item)
-		}
-		return normalizeManifestNumber(total), nil
-	case "$countMatches":
-		args, ok := operand.([]any)
-		if !ok || len(args) != 2 {
-			return nil, fmt.Errorf("$countMatches requires [text, literal pattern]")
-		}
-		pattern, ok := args[1].(string)
-		if !ok || pattern == "" {
-			return nil, fmt.Errorf("$countMatches requires a literal pattern")
-		}
-		match, err := regexp.Compile(pattern)
-		if err != nil {
-			return nil, err
-		}
-		value, err := evaluateManifestValue(args[0], env)
-		if err != nil {
-			return nil, err
-		}
-		text, _ := value.(string)
-		return len(match.FindAllStringIndex(text, -1)), nil
-	case "$split":
-		spec, ok := operand.([]any)
-		if !ok || len(spec) != 2 {
-			return nil, fmt.Errorf("$split requires [value, separator]")
-		}
-		value, err := evaluateManifestValue(spec[0], env)
-		if err != nil {
-			return nil, err
-		}
-		separator, err := evaluateManifestValue(spec[1], env)
-		if err != nil {
-			return nil, err
-		}
-		sep := manifestString(separator)
-		if sep == "" {
-			return nil, fmt.Errorf("$split separator must not be empty")
-		}
-		parts := strings.Split(manifestString(value), sep)
-		result := make([]any, 0, len(parts))
-		for _, part := range parts {
-			result = append(result, part)
-		}
-		return result, nil
-	case "$if":
-		spec, ok := operand.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("$if requires an object")
-		}
-		condition, err := evaluateManifestValue(spec["condition"], env)
-		if err != nil {
-			return nil, err
-		}
-		if manifestTruthy(condition) {
-			return evaluateManifestValue(spec["then"], env)
-		}
-		return evaluateManifestValue(spec["else"], env)
-	case "$switch":
-		spec, ok := operand.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("$switch requires an object")
-		}
-		for _, rawCase := range manifestArray(spec["cases"]) {
-			item, _ := rawCase.(map[string]any)
-			when, err := evaluateManifestValue(item["when"], env)
-			if err != nil {
-				return nil, err
-			}
-			if manifestTruthy(when) {
-				return evaluateManifestValue(item["then"], env)
-			}
-		}
-		return evaluateManifestValue(spec["default"], env)
-	case "$omitEmpty":
-		value, err := evaluateManifestValue(operand, env)
-		if err != nil || manifestEmpty(value) {
-			return nil, err
-		}
-		return value, nil
-	case "$lower", "$upper", "$trim", "$toString", "$toInt", "$toFloat", "$toBool", "$dataMime", "$dataPayload", "$json":
-		value, err := evaluateManifestValue(operand, env)
-		if err != nil {
-			return nil, err
-		}
-		text := manifestString(value)
-		switch operator {
-		case "$lower":
-			return strings.ToLower(text), nil
-		case "$upper":
-			return strings.ToUpper(text), nil
-		case "$trim":
-			return strings.TrimSpace(text), nil
-		case "$toString":
-			return text, nil
-		case "$toInt":
-			return manifestInt(value), nil
-		case "$toFloat":
-			parsed, ok := manifestFloatValue(value)
-			if !ok {
-				return nil, nil
-			}
-			return parsed, nil
-		case "$toBool":
-			return manifestTruthy(value), nil
-		case "$dataMime":
-			return dataMIME(text), nil
-		case "$dataPayload":
-			return dataPayload(text), nil
-		default:
-			encoded, err := json.Marshal(value)
-			return string(encoded), err
-		}
-	case "$merge":
-		values, ok := operand.([]any)
-		if !ok {
-			return nil, fmt.Errorf("$merge requires an array")
-		}
-		result := make(map[string]any)
-		for _, item := range values {
-			value, err := evaluateManifestValue(item, env)
-			if err != nil {
-				return nil, err
-			}
-			for key, entry := range manifestObject(value) {
-				result[key] = entry
-			}
-		}
-		return result, nil
-	case "$sortByOrder":
-		value, err := evaluateManifestValue(operand, env)
-		if err != nil {
-			return nil, err
-		}
-		items := append([]any(nil), manifestArray(value)...)
-		sort.SliceStable(items, func(i, j int) bool {
-			return manifestInt(manifestPathValue(items[i], "order")) < manifestInt(manifestPathValue(items[j], "order"))
-		})
-		return items, nil
-	case "$add", "$multiply", "$divide", "$min", "$max":
-		values, ok := operand.([]any)
-		if !ok || len(values) == 0 {
-			return nil, fmt.Errorf("%s requires an array", operator)
-		}
-		if operator == "$divide" {
-			if len(values) != 2 {
-				return nil, fmt.Errorf("$divide requires [numerator, denominator]")
-			}
-			numerator, err := evaluateManifestValue(values[0], env)
-			if err != nil {
-				return nil, err
-			}
-			denominator, err := evaluateManifestValue(values[1], env)
-			if err != nil {
-				return nil, err
-			}
-			denom := manifestFloat(denominator)
-			if denom == 0 {
-				return nil, fmt.Errorf("$divide denominator must not be zero")
-			}
-			return normalizeManifestNumber(manifestFloat(numerator) / denom), nil
-		}
-		result := 0.0
-		if operator == "$multiply" {
-			result = 1
-		} else if operator == "$min" {
-			result = math.Inf(1)
-		} else if operator == "$max" {
-			result = math.Inf(-1)
-		}
-		for _, item := range values {
-			value, err := evaluateManifestValue(item, env)
-			if err != nil {
-				return nil, err
-			}
-			number := manifestFloat(value)
-			switch operator {
-			case "$multiply":
-				result *= manifestFloat(value)
-			case "$min":
-				result = math.Min(result, number)
-			case "$max":
-				result = math.Max(result, number)
-			default:
-				result += manifestFloat(value)
-			}
-		}
-		return normalizeManifestNumber(result), nil
-	case "$ceilStep":
-		values, ok := operand.([]any)
-		if !ok || len(values) != 2 {
-			return nil, fmt.Errorf("$ceilStep requires [value, step]")
-		}
-		value, err := evaluateManifestValue(values[0], env)
-		if err != nil {
-			return nil, err
-		}
-		step, err := evaluateManifestValue(values[1], env)
-		if err != nil {
-			return nil, err
-		}
-		stepValue := manifestFloat(step)
-		if stepValue <= 0 {
-			return nil, fmt.Errorf("$ceilStep step must be positive")
-		}
-		return normalizeManifestNumber(math.Ceil(manifestFloat(value)/stepValue) * stepValue), nil
-	case "$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$and", "$or":
-		return evaluateManifestComparison(operator, operand, env)
-	case "$not":
-		value, err := evaluateManifestValue(operand, env)
-		return !manifestTruthy(value), err
-	default:
-		return nil, fmt.Errorf("unsupported manifest operator %q", operator)
+type manifestOperatorHandler func(operator string, operand any, env map[string]any) (any, error)
+
+var manifestOperatorHandlers map[string]manifestOperatorHandler
+
+func init() {
+	manifestOperatorHandlers = map[string]manifestOperatorHandler{
+		"$ref":            manifestOpRef,
+		"$literal":        manifestOpLiteral,
+		"$coalesce":       manifestOpCoalesce,
+		"$default":        manifestOpCoalesce,
+		"$concat":         manifestOpConcat,
+		"$concatArrays":   manifestOpConcatArrays,
+		"$map":            manifestOpMap,
+		"$flatMap":        manifestOpFlatMap,
+		"$filter":         manifestOpFilter,
+		"$indexObject":    manifestOpIndexObject,
+		"$first":          manifestOpFirst,
+		"$last":           manifestOpLast,
+		"$at":             manifestOpAt,
+		"$len":            manifestOpLen,
+		"$publicHttpsUrl": manifestOpPublicHTTPSURL,
+		"$publicMediaUrl": manifestOpPublicMediaURL,
+		"$sum":            manifestOpSum,
+		"$countMatches":   manifestOpCountMatches,
+		"$split":          manifestOpSplit,
+		"$if":             manifestOpIf,
+		"$switch":         manifestOpSwitch,
+		"$omitEmpty":      manifestOpOmitEmpty,
+		"$lower":          manifestOpLower,
+		"$upper":          manifestOpUpper,
+		"$trim":           manifestOpTrim,
+		"$toString":       manifestOpToString,
+		"$toInt":          manifestOpToInt,
+		"$toFloat":        manifestOpToFloat,
+		"$toBool":         manifestOpToBool,
+		"$dataMime":       manifestOpDataMIME,
+		"$dataPayload":    manifestOpDataPayload,
+		"$json":           manifestOpJSON,
+		"$merge":          manifestOpMerge,
+		"$sortByOrder":    manifestOpSortByOrder,
+		"$add":            manifestOpAdd,
+		"$multiply":       manifestOpMultiply,
+		"$divide":         manifestOpDivide,
+		"$min":            manifestOpMin,
+		"$max":            manifestOpMax,
+		"$ceilStep":       manifestOpCeilStep,
+		"$eq":             manifestOpEQ,
+		"$ne":             manifestOpNE,
+		"$gt":             manifestOpGT,
+		"$gte":            manifestOpGTE,
+		"$lt":             manifestOpLT,
+		"$lte":            manifestOpLTE,
+		"$in":             manifestOpIn,
+		"$and":            manifestOpAnd,
+		"$or":             manifestOpOr,
+		"$not":            manifestOpNot,
 	}
 }
 
-func evaluateManifestComparison(operator string, operand any, env map[string]any) (any, error) {
-	values, ok := operand.([]any)
+func evaluateManifestOperator(operator string, operand any, env map[string]any) (any, error) {
+	handler, ok := manifestOperatorHandlers[operator]
 	if !ok {
-		return nil, fmt.Errorf("%s requires an array", operator)
+		return nil, fmt.Errorf("unsupported manifest operator %q", operator)
 	}
+	return handler(operator, operand, env)
+}
+
+func manifestEvaluateOperands(values []any, env map[string]any) ([]any, error) {
 	evaluated := make([]any, 0, len(values))
 	for _, item := range values {
 		value, err := evaluateManifestValue(item, env)
@@ -496,49 +145,684 @@ func evaluateManifestComparison(operator string, operand any, env map[string]any
 		}
 		evaluated = append(evaluated, value)
 	}
-	if operator == "$and" || operator == "$or" {
-		result := operator == "$and"
-		for _, value := range evaluated {
-			if operator == "$and" {
-				result = result && manifestTruthy(value)
-			} else {
-				result = result || manifestTruthy(value)
-			}
-		}
-		return result, nil
+	return evaluated, nil
+}
+
+func manifestEvaluateArrayOperand(operator string, operand any, env map[string]any) ([]any, error) {
+	values, ok := operand.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%s requires an array", operator)
 	}
-	if len(evaluated) != 2 {
+	return manifestEvaluateOperands(values, env)
+}
+
+func manifestEvaluateTextOperand(operand any, env map[string]any) (string, error) {
+	value, err := evaluateManifestValue(operand, env)
+	if err != nil {
+		return "", err
+	}
+	return manifestString(value), nil
+}
+
+func manifestOpRef(operator string, operand any, env map[string]any) (any, error) {
+	path, ok := operand.(string)
+	if !ok {
+		return nil, fmt.Errorf("$ref requires a string path")
+	}
+	return manifestPathValue(env, path), nil
+}
+
+func manifestOpLiteral(operator string, operand any, env map[string]any) (any, error) {
+	return operand, nil
+}
+
+func manifestOpCoalesce(operator string, operand any, env map[string]any) (any, error) {
+	values, ok := operand.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%s requires an array", operator)
+	}
+	for _, item := range values {
+		value, err := evaluateManifestValue(item, env)
+		if err != nil {
+			return nil, err
+		}
+		if !manifestEmpty(value) {
+			return value, nil
+		}
+	}
+	return nil, nil
+}
+
+func manifestOpConcat(operator string, operand any, env map[string]any) (any, error) {
+	values, err := manifestEvaluateArrayOperand(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	var result strings.Builder
+	for _, value := range values {
+		if value != nil {
+			result.WriteString(manifestString(value))
+		}
+	}
+	return result.String(), nil
+}
+
+func manifestOpConcatArrays(operator string, operand any, env map[string]any) (any, error) {
+	values, err := manifestEvaluateArrayOperand(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]any, 0)
+	for _, value := range values {
+		result = append(result, manifestArray(value)...)
+	}
+	return result, nil
+}
+
+func manifestIterationInput(operator string, operand any, env map[string]any) (map[string]any, []any, error) {
+	spec, ok := operand.(map[string]any)
+	if !ok {
+		return nil, nil, fmt.Errorf("%s requires an object", operator)
+	}
+	from, err := evaluateManifestValue(spec["from"], env)
+	if err != nil {
+		return nil, nil, err
+	}
+	return spec, manifestArray(from), nil
+}
+
+func manifestIterationAlias(spec map[string]any) string {
+	alias := strings.TrimSpace(manifestString(spec["as"]))
+	if alias == "" {
+		return "item"
+	}
+	return alias
+}
+
+func manifestIterationEnv(env map[string]any, alias string, item any, index int) map[string]any {
+	child := cloneManifestEnv(env)
+	child[alias] = item
+	child[alias+"Index"] = index
+	return child
+}
+
+func manifestOpMap(operator string, operand any, env map[string]any) (any, error) {
+	spec, items, err := manifestIterationInput(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	alias := manifestIterationAlias(spec)
+	result := make([]any, 0, len(items))
+	for index, item := range items {
+		child := manifestIterationEnv(env, alias, item, index)
+		mapped, err := evaluateManifestValue(spec["in"], child)
+		if err != nil {
+			return nil, err
+		}
+		if mapped != nil {
+			result = append(result, mapped)
+		}
+	}
+	return result, nil
+}
+
+func manifestOpFlatMap(operator string, operand any, env map[string]any) (any, error) {
+	spec, items, err := manifestIterationInput(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	alias := manifestIterationAlias(spec)
+	result := make([]any, 0, len(items))
+	for index, item := range items {
+		child := manifestIterationEnv(env, alias, item, index)
+		mapped, err := evaluateManifestValue(spec["in"], child)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, manifestArray(mapped)...)
+	}
+	return result, nil
+}
+
+func manifestOpFilter(operator string, operand any, env map[string]any) (any, error) {
+	spec, items, err := manifestIterationInput(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	alias := manifestIterationAlias(spec)
+	result := make([]any, 0, len(items))
+	for index, item := range items {
+		child := manifestIterationEnv(env, alias, item, index)
+		condition, err := evaluateManifestValue(spec["where"], child)
+		if err != nil {
+			return nil, err
+		}
+		if manifestTruthy(condition) {
+			result = append(result, item)
+		}
+	}
+	return result, nil
+}
+
+func manifestOpIndexObject(operator string, operand any, env map[string]any) (any, error) {
+	spec, items, err := manifestIterationInput(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	alias := manifestIterationAlias(spec)
+	prefixValue, err := evaluateManifestValue(spec["prefix"], env)
+	if err != nil {
+		return nil, err
+	}
+	prefix := manifestString(prefixValue)
+	maxItems := len(items)
+	if spec["max"] != nil {
+		value, err := evaluateManifestValue(spec["max"], env)
+		if err != nil {
+			return nil, err
+		}
+		if configured := manifestInt(value); configured >= 0 && configured < maxItems {
+			maxItems = configured
+		}
+	}
+	result := make(map[string]any, maxItems)
+	for index, item := range items[:maxItems] {
+		child := manifestIterationEnv(env, alias, item, index)
+		value, err := evaluateManifestValue(spec["value"], child)
+		if err != nil {
+			return nil, err
+		}
+		if value != nil && !manifestEmpty(value) {
+			result[prefix+strconv.Itoa(index)] = value
+		}
+	}
+	return result, nil
+}
+
+func manifestCollectionEdge(operator string, operand any, env map[string]any, last bool) (any, error) {
+	value, err := evaluateManifestValue(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	items := manifestArray(value)
+	if len(items) == 0 {
+		return nil, nil
+	}
+	if last {
+		return items[len(items)-1], nil
+	}
+	return items[0], nil
+}
+
+func manifestOpFirst(operator string, operand any, env map[string]any) (any, error) {
+	return manifestCollectionEdge(operator, operand, env, false)
+}
+
+func manifestOpLast(operator string, operand any, env map[string]any) (any, error) {
+	return manifestCollectionEdge(operator, operand, env, true)
+}
+
+func manifestOpAt(operator string, operand any, env map[string]any) (any, error) {
+	values, ok := operand.([]any)
+	if !ok || len(values) != 2 {
+		return nil, fmt.Errorf("$at requires [array, index]")
+	}
+	value, err := evaluateManifestValue(values[0], env)
+	if err != nil {
+		return nil, err
+	}
+	indexValue, err := evaluateManifestValue(values[1], env)
+	if err != nil {
+		return nil, err
+	}
+	items := manifestArray(value)
+	index := manifestInt(indexValue)
+	if index < 0 || index >= len(items) {
+		return nil, nil
+	}
+	return items[index], nil
+}
+
+func manifestOpLen(operator string, operand any, env map[string]any) (any, error) {
+	value, err := evaluateManifestValue(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	switch typed := value.(type) {
+	case []any:
+		return len(typed), nil
+	case map[string]any:
+		return len(typed), nil
+	case string:
+		return len([]rune(typed)), nil
+	default:
+		return 0, nil
+	}
+}
+
+func manifestPublicURL(operand any, env map[string]any, media bool) (any, error) {
+	value, err := evaluateManifestValue(operand, env)
+	return outbound.IsPublicMediaURL(manifestString(value), media), err
+}
+
+func manifestOpPublicHTTPSURL(operator string, operand any, env map[string]any) (any, error) {
+	return manifestPublicURL(operand, env, false)
+}
+
+func manifestOpPublicMediaURL(operator string, operand any, env map[string]any) (any, error) {
+	return manifestPublicURL(operand, env, true)
+}
+
+func manifestOpSum(operator string, operand any, env map[string]any) (any, error) {
+	value, err := evaluateManifestValue(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	items, ok := value.([]any)
+	if !ok {
+		return nil, fmt.Errorf("$sum requires an array")
+	}
+	var total float64
+	for _, item := range items {
+		total += manifestFloat(item)
+	}
+	return normalizeManifestNumber(total), nil
+}
+
+func manifestOpCountMatches(operator string, operand any, env map[string]any) (any, error) {
+	args, ok := operand.([]any)
+	if !ok || len(args) != 2 {
+		return nil, fmt.Errorf("$countMatches requires [text, literal pattern]")
+	}
+	pattern, ok := args[1].(string)
+	if !ok || pattern == "" {
+		return nil, fmt.Errorf("$countMatches requires a literal pattern")
+	}
+	match, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, err
+	}
+	value, err := evaluateManifestValue(args[0], env)
+	if err != nil {
+		return nil, err
+	}
+	text, _ := value.(string)
+	return len(match.FindAllStringIndex(text, -1)), nil
+}
+
+func manifestOpSplit(operator string, operand any, env map[string]any) (any, error) {
+	spec, ok := operand.([]any)
+	if !ok || len(spec) != 2 {
+		return nil, fmt.Errorf("$split requires [value, separator]")
+	}
+	value, err := evaluateManifestValue(spec[0], env)
+	if err != nil {
+		return nil, err
+	}
+	separator, err := evaluateManifestValue(spec[1], env)
+	if err != nil {
+		return nil, err
+	}
+	sep := manifestString(separator)
+	if sep == "" {
+		return nil, fmt.Errorf("$split separator must not be empty")
+	}
+	parts := strings.Split(manifestString(value), sep)
+	result := make([]any, 0, len(parts))
+	for _, part := range parts {
+		result = append(result, part)
+	}
+	return result, nil
+}
+
+func manifestOpIf(operator string, operand any, env map[string]any) (any, error) {
+	spec, ok := operand.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("$if requires an object")
+	}
+	condition, err := evaluateManifestValue(spec["condition"], env)
+	if err != nil {
+		return nil, err
+	}
+	if manifestTruthy(condition) {
+		return evaluateManifestValue(spec["then"], env)
+	}
+	return evaluateManifestValue(spec["else"], env)
+}
+
+func manifestOpSwitch(operator string, operand any, env map[string]any) (any, error) {
+	spec, ok := operand.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("$switch requires an object")
+	}
+	for _, rawCase := range manifestArray(spec["cases"]) {
+		item, _ := rawCase.(map[string]any)
+		when, err := evaluateManifestValue(item["when"], env)
+		if err != nil {
+			return nil, err
+		}
+		if manifestTruthy(when) {
+			return evaluateManifestValue(item["then"], env)
+		}
+	}
+	return evaluateManifestValue(spec["default"], env)
+}
+
+func manifestOpOmitEmpty(operator string, operand any, env map[string]any) (any, error) {
+	value, err := evaluateManifestValue(operand, env)
+	if err != nil || manifestEmpty(value) {
+		return nil, err
+	}
+	return value, nil
+}
+
+func manifestOpLower(operator string, operand any, env map[string]any) (any, error) {
+	text, err := manifestEvaluateTextOperand(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	return strings.ToLower(text), nil
+}
+
+func manifestOpUpper(operator string, operand any, env map[string]any) (any, error) {
+	text, err := manifestEvaluateTextOperand(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	return strings.ToUpper(text), nil
+}
+
+func manifestOpTrim(operator string, operand any, env map[string]any) (any, error) {
+	text, err := manifestEvaluateTextOperand(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	return strings.TrimSpace(text), nil
+}
+
+func manifestOpToString(operator string, operand any, env map[string]any) (any, error) {
+	return manifestEvaluateTextOperand(operand, env)
+}
+
+func manifestOpToInt(operator string, operand any, env map[string]any) (any, error) {
+	value, err := evaluateManifestValue(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	return manifestInt(value), nil
+}
+
+func manifestOpToFloat(operator string, operand any, env map[string]any) (any, error) {
+	value, err := evaluateManifestValue(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	parsed, ok := manifestFloatValue(value)
+	if !ok {
+		return nil, nil
+	}
+	return parsed, nil
+}
+
+func manifestOpToBool(operator string, operand any, env map[string]any) (any, error) {
+	value, err := evaluateManifestValue(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	return manifestTruthy(value), nil
+}
+
+func manifestOpDataMIME(operator string, operand any, env map[string]any) (any, error) {
+	text, err := manifestEvaluateTextOperand(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	return dataMIME(text), nil
+}
+
+func manifestOpDataPayload(operator string, operand any, env map[string]any) (any, error) {
+	text, err := manifestEvaluateTextOperand(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	return dataPayload(text), nil
+}
+
+func manifestOpJSON(operator string, operand any, env map[string]any) (any, error) {
+	value, err := evaluateManifestValue(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	encoded, err := json.Marshal(value)
+	return string(encoded), err
+}
+
+func manifestOpMerge(operator string, operand any, env map[string]any) (any, error) {
+	values, err := manifestEvaluateArrayOperand(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]any)
+	for _, value := range values {
+		for key, entry := range manifestObject(value) {
+			result[key] = entry
+		}
+	}
+	return result, nil
+}
+
+func manifestOpSortByOrder(operator string, operand any, env map[string]any) (any, error) {
+	value, err := evaluateManifestValue(operand, env)
+	if err != nil {
+		return nil, err
+	}
+	items := append([]any(nil), manifestArray(value)...)
+	sort.SliceStable(items, func(i, j int) bool {
+		return manifestInt(manifestPathValue(items[i], "order")) < manifestInt(manifestPathValue(items[j], "order"))
+	})
+	return items, nil
+}
+
+func manifestNumericOperands(operator string, operand any, env map[string]any) ([]any, error) {
+	values, err := manifestEvaluateArrayOperand(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	if len(values) == 0 {
+		return nil, fmt.Errorf("%s requires an array", operator)
+	}
+	return values, nil
+}
+
+func manifestOpAdd(operator string, operand any, env map[string]any) (any, error) {
+	values, err := manifestNumericOperands(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	result := 0.0
+	for _, value := range values {
+		result += manifestFloat(value)
+	}
+	return normalizeManifestNumber(result), nil
+}
+
+func manifestOpMultiply(operator string, operand any, env map[string]any) (any, error) {
+	values, err := manifestNumericOperands(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	result := 1.0
+	for _, value := range values {
+		result *= manifestFloat(value)
+	}
+	return normalizeManifestNumber(result), nil
+}
+
+func manifestOpDivide(operator string, operand any, env map[string]any) (any, error) {
+	values, ok := operand.([]any)
+	if !ok || len(values) == 0 {
+		return nil, fmt.Errorf("%s requires an array", operator)
+	}
+	if len(values) != 2 {
+		return nil, fmt.Errorf("$divide requires [numerator, denominator]")
+	}
+	evaluated, err := manifestEvaluateOperands(values, env)
+	if err != nil {
+		return nil, err
+	}
+	denom := manifestFloat(evaluated[1])
+	if denom == 0 {
+		return nil, fmt.Errorf("$divide denominator must not be zero")
+	}
+	return normalizeManifestNumber(manifestFloat(evaluated[0]) / denom), nil
+}
+
+func manifestOpMin(operator string, operand any, env map[string]any) (any, error) {
+	values, err := manifestNumericOperands(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	result := math.Inf(1)
+	for _, value := range values {
+		result = math.Min(result, manifestFloat(value))
+	}
+	return normalizeManifestNumber(result), nil
+}
+
+func manifestOpMax(operator string, operand any, env map[string]any) (any, error) {
+	values, err := manifestNumericOperands(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	result := math.Inf(-1)
+	for _, value := range values {
+		result = math.Max(result, manifestFloat(value))
+	}
+	return normalizeManifestNumber(result), nil
+}
+
+func manifestOpCeilStep(operator string, operand any, env map[string]any) (any, error) {
+	values, ok := operand.([]any)
+	if !ok || len(values) != 2 {
+		return nil, fmt.Errorf("$ceilStep requires [value, step]")
+	}
+	value, err := evaluateManifestValue(values[0], env)
+	if err != nil {
+		return nil, err
+	}
+	step, err := evaluateManifestValue(values[1], env)
+	if err != nil {
+		return nil, err
+	}
+	stepValue := manifestFloat(step)
+	if stepValue <= 0 {
+		return nil, fmt.Errorf("$ceilStep step must be positive")
+	}
+	return normalizeManifestNumber(math.Ceil(manifestFloat(value)/stepValue) * stepValue), nil
+}
+
+func manifestComparisonOperands(operator string, operand any, env map[string]any) ([]any, error) {
+	values, ok := operand.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%s requires an array", operator)
+	}
+	return manifestEvaluateOperands(values, env)
+}
+
+func manifestComparePair(operator string, operand any, env map[string]any, predicate func(left, right any) bool) (any, error) {
+	values, err := manifestComparisonOperands(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	if len(values) != 2 {
 		return nil, fmt.Errorf("%s requires two operands", operator)
 	}
-	left, right := evaluated[0], evaluated[1]
-	switch operator {
-	case "$eq", "$ne":
-		leftJSON, _ := json.Marshal(left)
-		rightJSON, _ := json.Marshal(right)
-		equal := string(leftJSON) == string(rightJSON)
-		if operator == "$ne" {
-			return !equal, nil
+	return predicate(values[0], values[1]), nil
+}
+
+func manifestJSONEqual(left, right any) bool {
+	leftJSON, _ := json.Marshal(left)
+	rightJSON, _ := json.Marshal(right)
+	return string(leftJSON) == string(rightJSON)
+}
+
+func manifestOpEQ(operator string, operand any, env map[string]any) (any, error) {
+	return manifestComparePair(operator, operand, env, manifestJSONEqual)
+}
+
+func manifestOpNE(operator string, operand any, env map[string]any) (any, error) {
+	return manifestComparePair(operator, operand, env, func(left, right any) bool {
+		return !manifestJSONEqual(left, right)
+	})
+}
+
+func manifestOpGT(operator string, operand any, env map[string]any) (any, error) {
+	return manifestComparePair(operator, operand, env, func(left, right any) bool {
+		return manifestFloat(left) > manifestFloat(right)
+	})
+}
+
+func manifestOpGTE(operator string, operand any, env map[string]any) (any, error) {
+	return manifestComparePair(operator, operand, env, func(left, right any) bool {
+		return manifestFloat(left) >= manifestFloat(right)
+	})
+}
+
+func manifestOpLT(operator string, operand any, env map[string]any) (any, error) {
+	return manifestComparePair(operator, operand, env, func(left, right any) bool {
+		return manifestFloat(left) < manifestFloat(right)
+	})
+}
+
+func manifestOpLTE(operator string, operand any, env map[string]any) (any, error) {
+	return manifestComparePair(operator, operand, env, func(left, right any) bool {
+		return manifestFloat(left) <= manifestFloat(right)
+	})
+}
+
+func manifestOpIn(operator string, operand any, env map[string]any) (any, error) {
+	values, err := manifestComparisonOperands(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	if len(values) != 2 {
+		return nil, fmt.Errorf("%s requires two operands", operator)
+	}
+	for _, item := range manifestArray(values[1]) {
+		if manifestJSONEqual(values[0], item) {
+			return true, nil
 		}
-		return equal, nil
-	case "$gt":
-		return manifestFloat(left) > manifestFloat(right), nil
-	case "$gte":
-		return manifestFloat(left) >= manifestFloat(right), nil
-	case "$lt":
-		return manifestFloat(left) < manifestFloat(right), nil
-	case "$lte":
-		return manifestFloat(left) <= manifestFloat(right), nil
-	case "$in":
-		for _, item := range manifestArray(right) {
-			leftJSON, _ := json.Marshal(left)
-			itemJSON, _ := json.Marshal(item)
-			if string(leftJSON) == string(itemJSON) {
-				return true, nil
-			}
-		}
-		return false, nil
 	}
 	return false, nil
+}
+
+func manifestOpAnd(operator string, operand any, env map[string]any) (any, error) {
+	values, err := manifestComparisonOperands(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	result := true
+	for _, value := range values {
+		result = result && manifestTruthy(value)
+	}
+	return result, nil
+}
+
+func manifestOpOr(operator string, operand any, env map[string]any) (any, error) {
+	values, err := manifestComparisonOperands(operator, operand, env)
+	if err != nil {
+		return nil, err
+	}
+	result := false
+	for _, value := range values {
+		result = result || manifestTruthy(value)
+	}
+	return result, nil
+}
+
+func manifestOpNot(operator string, operand any, env map[string]any) (any, error) {
+	value, err := evaluateManifestValue(operand, env)
+	return !manifestTruthy(value), err
 }
 
 func interpolateManifestString(value string, env map[string]any) string {

@@ -30,7 +30,7 @@ func DeleteOSSObjectContext(ctx context.Context, setting Settings, objectKey str
 			return err
 		}
 		_, err = client.DeleteObjectWithContext(ctx, &awss3.DeleteObjectInput{Bucket: aws.String(setting.Bucket), Key: aws.String(objectKey)})
-		if failure, ok := err.(awserr.RequestFailure); ok && failure.StatusCode() == http.StatusNotFound {
+		if failure, ok := err.(awserr.RequestFailure); ok && isObjectNotFound(setting.Provider, failure.StatusCode()) {
 			return nil
 		}
 		return err
@@ -44,7 +44,7 @@ func DeleteOSSObjectContext(ctx context.Context, setting Settings, objectKey str
 		if response != nil && response.Body != nil {
 			defer response.Body.Close()
 		}
-		if response != nil && response.StatusCode == http.StatusNotFound {
+		if response != nil && isObjectNotFound(setting.Provider, response.StatusCode) {
 			return nil
 		}
 		return err
@@ -74,11 +74,17 @@ func DeleteOSSObjectContext(ctx context.Context, setting Settings, objectKey str
 		return err
 	}
 	defer response.Body.Close()
-	if response.StatusCode == http.StatusNotFound || (setting.Provider == qiniuKodoProvider && response.StatusCode == 612) {
+	if isObjectNotFound(setting.Provider, response.StatusCode) {
 		return nil
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return fmt.Errorf("对象删除失败（HTTP %d）", response.StatusCode)
 	}
 	return nil
+}
+
+// isObjectNotFound 统一各厂商删除响应的“对象已不存在”判定：HTTP 404 对所有厂商
+// 都视为已删除，七牛 Kodo 另外用 612 表示对象不存在。
+func isObjectNotFound(provider string, statusCode int) bool {
+	return statusCode == http.StatusNotFound || (provider == qiniuKodoProvider && statusCode == 612)
 }

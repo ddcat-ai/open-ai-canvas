@@ -47,7 +47,7 @@ func (f *fakeDramaBackend) resourceSized(userID, kind, mime string, width, heigh
 // submit 立即生成一条已成功的任务，并按任务类型给出与真实执行器同构的结果。
 func (f *fakeDramaBackend) submit(userID string, req CreateTaskRequest, timeline *renderProject) (*model.Task, error) {
 	if f.fail != nil && f.fail(req) {
-		return nil, fmt.Errorf("上游拒绝")
+		return nil, BadAuthRequest("上游拒绝")
 	}
 	input, err := json.Marshal(req.Input)
 	if err != nil {

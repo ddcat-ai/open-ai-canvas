@@ -3,7 +3,7 @@ import { App } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 
 import { Switch } from "@/components/ui/base/switch";
-import { getAdminBillingAutoRefund, updateAdminBillingAutoRefund } from "@/services/api/wallet";
+import { getAdminBillingAutoRefund, updateAdminBillingAutoRefund } from "@/services/api/admin-finance";
 
 /**
  * 积分运营页右上角的“自动退回”开关。默认关闭；仅处理关联通用任务已失败或取消、
