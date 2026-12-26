@@ -3,7 +3,7 @@ import type { FormInstance } from "antd";
 import { defaultModelCapabilityConfig, normalizeLegacyImageResolutionConfig, normalizeModelCapabilityConfig, officialVideoCapabilityPreset, type ModelCapabilityConfig } from "@/lib/model-capabilities";
 import { imagePresetForRatio, imageSizePresets, imageResolutionTiers } from "@/lib/image-size-presets";
 import { definitionForRelease, modelProtocolSupportsTokenBilling, type ModelProtocolDefinition } from "@/lib/model-protocols";
-import type { ChannelModel } from "@/services/api/wallet";
+import { ChannelModel } from "@/services/api/admin-channels";
 import type { ModelTag } from "@/lib/model-tags";
 import { imageParameterAppliesTo, initializeImageRatioDefaults, resolveImageParameters, standardImageSizeEncoding } from "@/lib/image-parameters";
 import { findProtocolWorkflow, resolveWorkflowVideoScreenSpec } from "@/lib/video-screen-specs";

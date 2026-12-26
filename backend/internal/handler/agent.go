@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+	"yingce/backend/internal/model"
 
 	"github.com/gin-gonic/gin"
 	"yingce/backend/internal/service"
@@ -18,12 +18,7 @@ import (
 
 // Agent orchestration is durable; the browser stream never drives execution.
 func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.GET("/agent/capabilities", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/agent/capabilities", withUser(svc, func(c *gin.Context, user *model.User) {
 		skillsEnabled, tools, err := svc.CloudAgentSkillCapabilities(user.ID)
 		if err != nil {
 			failService(c, err)
@@ -31,7 +26,7 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		capabilities := service.CloudAgentCapabilitySetInfo()
 		ok(c, gin.H{"version": 2, "permissionModes": []string{"read_only", "request_approval", "auto"}, "contextScopes": []string{"canvas"}, "skills": skillsEnabled, "writeTools": true, "billing": "fixed_request", "maxHistoryPairs": 10, "maxHistoryBytes": 64000, "maxSteps": 0, "tools": tools, "capabilitySetVersion": capabilities.Version, "capabilitySetHash": capabilities.Hash, "nodeTypes": capabilities.Nodes})
-	})
+	}))
 	// Usage is scoped to the authenticated user's own Agent runs.
 	r.GET("/agent/skills/usage", requireSkillAccess(svc), func(c *gin.Context) {
 		user, err := currentUser(c, svc)
@@ -46,12 +41,7 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, view)
 	})
-	r.GET("/agent/conversations", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/agent/conversations", withUser(svc, func(c *gin.Context, user *model.User) {
 		limit, err := agentConversationLimit(c)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -63,26 +53,16 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, page)
-	})
-	r.GET("/agent/conversations/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/agent/conversations/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		summary, err := svc.CloudAgentConversationSummaryByID(user.ID, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, summary)
-	})
-	r.GET("/agent/conversations/:id/runs", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/agent/conversations/:id/runs", withUser(svc, func(c *gin.Context, user *model.User) {
 		limit, err := agentConversationLimit(c)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -94,41 +74,26 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, page)
-	})
-	r.DELETE("/agent/conversations/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.DELETE("/agent/conversations/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.DeleteCloudAgentConversation(user.ID, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"deleted": true})
-	})
-	r.POST("/agent/conversations/:id/compact", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/agent/conversations/:id/compact", withUser(svc, func(c *gin.Context, user *model.User) {
 		freed, err := svc.CompactCloudAgentConversation(user.ID, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"freedBytes": freed})
-	})
+	}))
 	// Profiles are durable preference data, not an authorization surface. The
 	// service validates scope ownership and the compiler injects the effective
 	// layers only after the code-level policy has been fixed.
-	r.GET("/agent/profile", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/agent/profile", withUser(svc, func(c *gin.Context, user *model.User) {
 		scope := strings.TrimSpace(c.Query("scope"))
 		projectID := strings.TrimSpace(c.Query("projectId"))
 		canvasID := strings.TrimSpace(c.Query("canvasId"))
@@ -168,23 +133,11 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, view)
-	})
-	r.PATCH("/agent/profile", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
+	}))
+	r.PATCH("/agent/profile", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.AgentProfileRequest
-		decoder := json.NewDecoder(c.Request.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
-			return
-		}
-		if err := decoder.Decode(&struct{}{}); err != io.EOF {
-			fail(c, http.StatusBadRequest, errors.New("请求必须只包含一个 JSON 对象"))
+		if err := decodeStrictJSON(c, &req, 64<<10); err != nil {
+			failBind(c, err)
 			return
 		}
 		view, err := svc.UpdateCloudAgentProfile(user.ID, req)
@@ -193,7 +146,7 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, view)
-	})
+	}))
 	create := func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
@@ -204,16 +157,9 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
 		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
 		var req service.CloudAgentRequest
-		decoder := json.NewDecoder(c.Request.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
-			return
-		}
-		if err := decoder.Decode(&struct{}{}); err != io.EOF {
-			fail(c, http.StatusBadRequest, errors.New("请求必须只包含一个 JSON 对象"))
+		if err := decodeStrictJSON(c, &req, 128<<10); err != nil {
+			failBind(c, err)
 			return
 		}
 		run, err := svc.CreateCloudAgentRun(user.ID, req, c.Param("id"))
@@ -226,12 +172,8 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 	r.POST("/agent/runs", create)
 	// Each additional message starts a new immutable turn and returns its ID.
 	r.POST("/agent/runs/:id/messages", create)
-	r.POST("/agent/runs/:id/interjections", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/agent/runs/:id/interjections", withUser(svc, func(c *gin.Context, user *model.User) {
+		var err error
 		policy, available := loadRuntimePolicy(c, svc)
 		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
@@ -240,15 +182,12 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req struct {
 			Text      string `json:"text"`
 			MessageID string `json:"messageId"`
 		}
-		decoder := json.NewDecoder(c.Request.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		if err := decodeStrictJSON(c, &req, 64<<10); err != nil {
+			failBind(c, err)
 			return
 		}
 		if req.Text != "" && (!utf8.ValidString(req.Text) || utf8.RuneCountInString(req.Text) > 4000 || strings.ContainsRune(req.Text, 0)) {
@@ -259,37 +198,22 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, errors.New("messageId 无效"))
 			return
 		}
-		if err := decoder.Decode(&struct{}{}); err != io.EOF {
-			fail(c, http.StatusBadRequest, errors.New("请求必须只包含一个 JSON 对象"))
-			return
-		}
 		pending, err := svc.InterjectCloudAgent(user.ID, c.Param("id"), req.MessageID, req.Text)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"accepted": true, "pending": pending})
-	})
-	r.POST("/agent/runs/:id/page-observations", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/agent/runs/:id/page-observations", withUser(svc, func(c *gin.Context, user *model.User) {
+		var err error
 		if _, err = svc.CloudAgentRun(user.ID, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
 		var req service.CloudAgentPageObservationRequest
-		decoder := json.NewDecoder(c.Request.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
-			return
-		}
-		if err := decoder.Decode(&struct{}{}); err != io.EOF {
-			fail(c, http.StatusBadRequest, errors.New("请求必须只包含一个 JSON 对象"))
+		if err := decodeStrictJSON(c, &req, 128<<10); err != nil {
+			failBind(c, err)
 			return
 		}
 		if err := svc.ObserveCloudAgentPage(user.ID, c.Param("id"), req); err != nil {
@@ -297,26 +221,16 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"accepted": true})
-	})
+	}))
 	// 撤回尚未送达的插话；只改待送队列，不停止本轮，也不取消已提交的生成任务。
-	r.DELETE("/agent/runs/:id/interjections/:messageId", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.DELETE("/agent/runs/:id/interjections/:messageId", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.WithdrawCloudAgentInterjection(user.ID, c.Param("id"), c.Param("messageId")); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"withdrawn": true})
-	})
-	r.GET("/agent/runs/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/agent/runs/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		// 运行详情只返回一页事件，分页参数越界或非法一律拒绝：静默夹取会让客户端
 		// 以为拿到的是它请求的那一页，从而把缺口当成"没有更多记录"。
 		options, err := agentRunViewOptions(c)
@@ -330,35 +244,23 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"run": run})
-	})
-	r.POST("/agent/runs/:id/cancel", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/agent/runs/:id/cancel", withUser(svc, func(c *gin.Context, user *model.User) {
+		var err error
 		if err = svc.CancelCloudAgent(c.Request.Context(), user.ID, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"accepted": true})
-	})
-	r.POST("/agent/runs/:id/undo", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	}))
+	r.POST("/agent/runs/:id/undo", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req struct {
 			StepID               string `json:"stepId"`
 			ExpectedSnapshotHash string `json:"expectedSnapshotHash"`
 			Reason               string `json:"reason"`
 		}
-		decoder := json.NewDecoder(c.Request.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		if err := decodeStrictJSON(c, &req, 4096); err != nil {
+			failBind(c, err)
 			return
 		}
 		if req.StepID != "" && (!utf8.ValidString(req.StepID) || strings.TrimSpace(req.StepID) != req.StepID || utf8.RuneCountInString(req.StepID) > 160) {
@@ -369,37 +271,26 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, errors.New("reason 无效"))
 			return
 		}
-		if err := decoder.Decode(&struct{}{}); err != io.EOF {
-			fail(c, http.StatusBadRequest, errors.New("请求必须只包含一个 JSON 对象"))
-			return
-		}
 		result, err := svc.UndoCloudAgentCanvas(user.ID, c.Param("id"), req.StepID, req.ExpectedSnapshotHash, req.Reason)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, result)
-	})
-	r.POST("/agent/runs/:id/approvals/:approvalId/decision", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/agent/runs/:id/approvals/:approvalId/decision", withUser(svc, func(c *gin.Context, user *model.User) {
+		var err error
 		if _, err = svc.CloudAgentRun(user.ID, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 		var req struct {
 			Decision      string                           `json:"decision"`
 			Reason        string                           `json:"reason"`
 			MediaSettings *service.CloudAgentMediaSettings `json:"mediaSettings,omitempty"`
 		}
-		decoder := json.NewDecoder(c.Request.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		if err := decodeStrictJSON(c, &req, 4096); err != nil {
+			failBind(c, err)
 			return
 		}
 		if req.Decision != "approve" && req.Decision != "reject" {
@@ -410,22 +301,13 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, errors.New("reason 无效"))
 			return
 		}
-		if err := decoder.Decode(&struct{}{}); err != io.EOF {
-			fail(c, http.StatusBadRequest, errors.New("请求必须只包含一个 JSON 对象"))
-			return
-		}
 		if err := svc.DecideCloudAgentApproval(user.ID, c.Param("id"), c.Param("approvalId"), req.Decision, req.Reason, req.MediaSettings); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"accepted": true})
-	})
-	r.GET("/agent/runs/:id/events", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/agent/runs/:id/events", withUser(svc, func(c *gin.Context, user *model.User) {
 		// 游标就是事件 seq：先解析它，才能只把 after 之后的增量交给视图，
 		// 断线重连不必重新载入前面已经发过的事件。
 		after, err := taskTextEventCursor(c)
@@ -497,7 +379,7 @@ func RegisterAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 				run, err = svc.CloudAgentRunIfChanged(user.ID, c.Param("id"), revision, options)
 			}
 		}
-	})
+	}))
 }
 
 func writeAgentSSE(c *gin.Context, event string, id int64, value any) {

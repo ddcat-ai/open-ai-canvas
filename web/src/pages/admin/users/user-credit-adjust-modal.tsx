@@ -2,8 +2,8 @@ import { App, Button, Form, Input, InputNumber } from "antd";
 import { useEffect, useState } from "react";
 
 import { formatCredits } from "@/constant/credits";
-import type { AdminUser } from "@/services/api/auth";
-import { adjustAdminUserCredits } from "@/services/api/wallet";
+import { AdminUser } from "@/services/api/admin-users";
+import { adjustAdminUserCredits } from "@/services/api/admin-users";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 
 type AdjustValues = { amount: number; note: string };

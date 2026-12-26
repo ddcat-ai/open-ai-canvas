@@ -540,10 +540,11 @@ export function ImageContent({
     const fitToImage = (element: HTMLImageElement, sourceSize?: { width?: number; height?: number; allowDecodedFallback?: boolean }) => {
         // LibTV 已提供原图尺寸和节点尺寸；960px 缩略图不能反向覆盖这些数据。
         if (importedFromLibTV) return;
-        const hasTrustedSize = Boolean(sourceSize?.width && sourceSize.width > 0 && sourceSize?.height && sourceSize.height > 0);
-        const allowDecodedSize = sourceSize?.allowDecodedFallback === true;
-        const naturalWidth = hasTrustedSize ? sourceSize!.width! : allowDecodedSize ? element.naturalWidth : 0;
-        const naturalHeight = hasTrustedSize ? sourceSize!.height! : allowDecodedSize ? element.naturalHeight : 0;
+        let { width: naturalWidth = 0, height: naturalHeight = 0 } = sourceSize ?? {};
+        if (!(naturalWidth > 0 && naturalHeight > 0) && sourceSize?.allowDecodedFallback) {
+            naturalWidth = element.naturalWidth;
+            naturalHeight = element.naturalHeight;
+        }
         if (!(naturalWidth > 0 && naturalHeight > 0)) return;
         if (measuredSizeRef.current?.width === naturalWidth && measuredSizeRef.current.height === naturalHeight) return;
         measuredSizeRef.current = { width: naturalWidth, height: naturalHeight };
@@ -680,7 +681,7 @@ export function RetainedCanvasImage({
                 if (target.src && retryCount === 0) {
                     try {
                         const candidate = await attempt(target.src);
-                        if (isCurrent()) show(candidate, target.src, { ...target.originalSize, allowDecodedFallback: target.actualVariant === "original" });
+                        if (isCurrent()) show(candidate, target.src, { ...target.originalSize, allowDecodedFallback: !resourceKey || target.actualVariant === "original" });
                         return;
                     } catch (error) {
                         if (isAbort(error)) return;
@@ -689,7 +690,7 @@ export function RetainedCanvasImage({
                 }
                 if (!resourceKey) {
                     const candidate = await attempt(target.src);
-                    if (isCurrent()) show(candidate, target.src, { ...target.originalSize, allowDecodedFallback: target.actualVariant === "original" });
+                    if (isCurrent()) show(candidate, target.src, { ...target.originalSize, allowDecodedFallback: true });
                     return;
                 }
                 // 失败最常见的原因是缓存的签名地址过期或被 CDN 拒绝：强制重新签发原图地址再试一次，
@@ -698,7 +699,7 @@ export function RetainedCanvasImage({
                 const originalURL = resolveResourceAccessURL(access.url);
                 if (!originalURL) throw new Error("资源访问地址为空");
                 const original = await attempt(originalURL);
-                if (isCurrent()) show(original, originalURL, { width: access.originalWidth, height: access.originalHeight, allowDecodedFallback: true });
+                if (isCurrent()) show(original, originalURL, { width: access.originalWidth, height: access.originalHeight, allowDecodedFallback: access.actualVariant === "original" });
             } catch (error) {
                 if (isAbort(error) || !isCurrent()) return;
                 // 已显示过同一资源时保留旧画面；首次加载失败才进入可重试的失败态。
@@ -824,13 +825,12 @@ export function useNodeResourceUrl(node: CanvasNodeData, eager: boolean, variant
         void getResourceAccess(storageKey, "display", variant)
             .then((access) => {
                 if (!cancelled) {
-                    const hasTrustedSize = Boolean(access.originalWidth && access.originalWidth > 0 && access.originalHeight && access.originalHeight > 0);
                     setResolved({
                         identity,
                         url: resolveResourceAccessURL(access.url),
                         loading: false,
-                        originalWidth: hasTrustedSize ? access.originalWidth : undefined,
-                        originalHeight: hasTrustedSize ? access.originalHeight : undefined,
+                        originalWidth: access.originalWidth,
+                        originalHeight: access.originalHeight,
                         actualVariant: access.actualVariant,
                     });
                 }

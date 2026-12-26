@@ -2,7 +2,6 @@ package repository
 
 import (
 	"encoding/json"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -140,12 +139,6 @@ func (r *Repository) UpdateCanvasTransferImport(record *model.CanvasTransferImpo
 	return r.db.Model(&model.CanvasTransferImport{}).Where("id = ? AND user_id = ?", record.ID, record.UserID).Updates(map[string]any{"status": record.Status, "snapshot_json": record.SnapshotJSON, "resources_json": record.ResourcesJSON, "identity_json": record.IdentityJSON, "result_json": record.ResultJSON, "error": record.Error, "error_reason": record.ErrorReason, "target_json": record.TargetJSON, "updated_at": time.Now()}).Error
 }
 
-func (r *Repository) TransferImportsForExport(exportID string) (int64, error) {
-	var count int64
-	err := r.db.Model(&model.CanvasTransferImport{}).Where("export_id = ? AND status = ?", strings.TrimSpace(exportID), "succeeded").Count(&count).Error
-	return count, err
-}
-
 func (r *Repository) WithCanvasTransferStorageLock(userID string, fn func(*Repository) error) error {
 	return r.Transaction(func(tx *Repository) error {
 		if err := lockUploadStorage(tx.db, userID); err != nil {
@@ -169,10 +162,7 @@ func (r *Repository) CountActiveCanvasTransferImports(userID string) (int64, err
 
 func (r *Repository) CanvasTransferMetadataBytes(userID string) (int64, error) {
 	length := func(field string) string {
-		if r.Dialect() == "postgres" {
-			return "octet_length(COALESCE(" + field + ", ''))"
-		}
-		return "length(CAST(COALESCE(" + field + ", '') AS BLOB))"
+		return byteLengthSQL(r.Dialect(), field)
 	}
 	var total int64
 	query := `SELECT (SELECT COALESCE(SUM(` + length("snapshot_json") + ` + ` + length("resources_json") + `),0) FROM canvas_transfer_exports WHERE user_id = ? AND expires_at > ?) + (SELECT COALESCE(SUM(` + length("snapshot_json") + ` + ` + length("identity_json") + ` + ` + length("result_json") + `),0) FROM canvas_transfer_imports WHERE user_id = ? AND expires_at > ?)`

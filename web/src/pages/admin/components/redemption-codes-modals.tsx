@@ -5,7 +5,7 @@ import { AdminDrawer, AdminModal } from "@/pages/admin/ui/overlays";
 import { AdminFieldTag, AdminRecordCell, AdminRecordFacts, AdminRecordTime } from "../ui/record";
 import { Ban, Copy, KeyRound, TicketCheck } from "lucide-react";
 import { formatCredits } from "@/constant/credits";
-import { disableAdminRedeemCode, listAdminRedeemBatchCodes, redeemCapabilityLabel, type AdminRedeemCode, type RedeemAllowedCapability, type RedeemBatch } from "@/services/api/wallet";
+import { disableAdminRedeemCode, listAdminRedeemBatchCodes, redeemCapabilityLabel, type AdminRedeemCode, type RedeemAllowedCapability, type RedeemBatch } from "@/services/api/admin-finance";
 import { AdminDataTable, AdminExportButton, AdminStatusBadge, AdminTableEmpty } from "./admin-ui";
 import { useEffect, useRef, useState } from "react";
 import { type ColumnsType } from "antd/es/table";

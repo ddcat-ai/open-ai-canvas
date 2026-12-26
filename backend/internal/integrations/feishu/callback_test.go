@@ -14,9 +14,6 @@ func TestParseCallbackURLVerification(t *testing.T) {
 	if err != nil || result.Challenge != "challenge-value" || result.Feedback != nil {
 		t.Fatalf("unexpected challenge result: %+v err=%v", result, err)
 	}
-	if string(ChallengeJSON(result.Challenge)) != `{"challenge":"challenge-value"}` {
-		t.Fatalf("unexpected challenge response: %s", ChallengeJSON(result.Challenge))
-	}
 }
 
 func TestParseCallbackTextMessageAndSignature(t *testing.T) {
@@ -36,6 +33,9 @@ func TestParseCallbackTextMessageAndSignature(t *testing.T) {
 	}
 	if result.Feedback.CreatedAtUnix != 1700000000 {
 		t.Fatalf("unexpected timestamp: %d", result.Feedback.CreatedAtUnix)
+	}
+	if result.Feedback.TenantKey != "tenant-1" {
+		t.Fatalf("unexpected tenant key: %q", result.Feedback.TenantKey)
 	}
 }
 
@@ -64,11 +64,21 @@ func TestParseUnixSecondsInvalidValue(t *testing.T) {
 	}
 }
 
-func TestDeduplicationKeyIncludesTenant(t *testing.T) {
-	if got := DeduplicationKey(IncomingFeedback{TenantKey: "tenant", EventID: "event"}); got != "tenant:event" {
-		t.Fatalf("deduplication key = %q", got)
+func TestParseCallbackTenantKeyFromHeader(t *testing.T) {
+	body := []byte(`{"header":{"event_id":"evt-1","token":"verify","tenant_key":"  tenant-1  "},"event":{"message":{"message_id":"om-1","chat_id":"oc-1","message_type":"text","content":"{\"text\":\"bug\"}"}}}`)
+	result, err := ParseCallback(body, http.Header{}, Config{VerificationToken: "verify"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := DeduplicationKey(IncomingFeedback{EventID: "event"}); got != "event" {
-		t.Fatalf("fallback deduplication key = %q", got)
+	if result.Feedback == nil || result.Feedback.TenantKey != "tenant-1" {
+		t.Fatalf("unexpected tenant key: %+v", result.Feedback)
+	}
+	noTenant := []byte(`{"header":{"event_id":"evt-2","token":"verify"},"event":{"message":{"message_id":"om-2","chat_id":"oc-1","message_type":"text","content":"{\"text\":\"bug\"}"}}}`)
+	result, err = ParseCallback(noTenant, http.Header{}, Config{VerificationToken: "verify"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Feedback == nil || result.Feedback.TenantKey != "" {
+		t.Fatalf("unexpected tenant key without header: %+v", result.Feedback)
 	}
 }

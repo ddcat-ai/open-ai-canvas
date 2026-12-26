@@ -195,22 +195,12 @@ const MaxScriptShots = 240
 
 var ErrNoJSON = errors.New("模型没有返回可解析的 JSON")
 
-// ExtractJSONObject 容忍模型在 JSON 前后附带代码块或说明文字。
+// ExtractJSONObject 容忍模型在 JSON 前后附带思考过程、代码块、说明文字、尾逗号、未转义换行或末尾截断。
 func ExtractJSONObject(raw string) (string, error) {
-	text := strings.TrimSpace(raw)
-	text = strings.TrimPrefix(text, "```json")
-	text = strings.TrimPrefix(text, "```")
-	text = strings.TrimSuffix(text, "```")
-	start := strings.Index(text, "{")
-	end := strings.LastIndex(text, "}")
-	if start < 0 || end <= start {
-		return "", ErrNoJSON
+	if candidate, ok := ExtractAndRepairJSON(raw); ok {
+		return candidate, nil
 	}
-	candidate := text[start : end+1]
-	if !json.Valid([]byte(candidate)) {
-		return "", ErrNoJSON
-	}
-	return candidate, nil
+	return "", ErrNoJSON
 }
 
 func ParseBible(raw string) (Bible, error) {
@@ -231,11 +221,12 @@ func ParseAssetBible(raw string) (Bible, error) {
 
 func parseBibleDocument(raw string) (Bible, error) {
 	var bible Bible
-	text, err := ExtractJSONObject(raw)
-	if err != nil {
-		var recovered bool
-		text, recovered = repairBibleJSON(raw)
-		if !recovered {
+	// 先尝试作品圣经专用的分隔符修补（保留重复键检查，防止静默覆盖），再回退通用 JSON 提取与修复。
+	text, recovered := repairBibleJSON(raw)
+	if !recovered {
+		var err error
+		text, err = ExtractJSONObject(raw)
+		if err != nil {
 			return bible, err
 		}
 	}

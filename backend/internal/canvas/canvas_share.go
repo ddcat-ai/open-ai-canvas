@@ -64,6 +64,9 @@ var publicCanvasForbiddenKeys = map[string]bool{
 
 func (s *Service) CanvasShareStatus(userID string, projectID string) (CanvasShareStatus, error) {
 	if _, err := s.repo.CanvasProjectForUser(userID, projectID); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return CanvasShareStatus{}, kernel.WrapAppError(404, "画布不存在", err)
+		}
 		return CanvasShareStatus{}, err
 	}
 	share, err := s.repo.CanvasShareForProject(userID, projectID)
@@ -81,6 +84,9 @@ func (s *Service) CreateCanvasShare(userID string, projectID string, req CanvasS
 		return CanvasShareStatus{}, kernel.BadAuthRequest("分享有效期必须在 0 到 365 天之间")
 	}
 	if _, err := s.repo.CanvasProjectForUser(userID, projectID); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return CanvasShareStatus{}, kernel.WrapAppError(404, "画布不存在", err)
+		}
 		return CanvasShareStatus{}, err
 	}
 	share, err := s.repo.CanvasShareForProject(userID, projectID)
@@ -114,6 +120,9 @@ func (s *Service) CreateCanvasShare(userID string, projectID string, req CanvasS
 
 func (s *Service) DeleteCanvasShare(userID string, projectID string) error {
 	if _, err := s.repo.CanvasProjectForUser(userID, projectID); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return kernel.WrapAppError(404, "画布不存在", err)
+		}
 		return err
 	}
 	return s.repo.DeleteCanvasShare(userID, projectID)
@@ -122,6 +131,9 @@ func (s *Service) DeleteCanvasShare(userID string, projectID string) error {
 func (s *Service) PublicCanvasShare(token string) (PublicCanvasShare, error) {
 	share, project, err := s.sharedCanvasProject(token)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return PublicCanvasShare{}, kernel.WrapAppError(404, "分享链接无效或已失效", err)
+		}
 		return PublicCanvasShare{}, err
 	}
 	publicProject, _, err := publicCanvasProject(project, token)
@@ -150,6 +162,9 @@ func (s *Service) OpenSharedCanvasResourceRange(token string, resourceID string,
 func (s *Service) PrepareSharedCanvasResourceDelivery(token string, resourceID string, options assets.AccessOptions, rangeHeader string) (*assets.ResourceDelivery, error) {
 	userID, resource, share, err := s.sharedCanvasResource(token, resourceID)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, kernel.WrapAppError(404, "分享资源不存在", err)
+		}
 		return nil, err
 	}
 	if share.ExpiresAt != nil {

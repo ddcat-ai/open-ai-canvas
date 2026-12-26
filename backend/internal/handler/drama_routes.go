@@ -5,6 +5,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -50,6 +51,14 @@ func bindDramaJSON(c *gin.Context, target any) error {
 		return service.BadAuthRequest("请求格式错误")
 	}
 	return nil
+}
+
+func dramaSegmentIndex(c *gin.Context) (int, error) {
+	index, err := strconv.Atoi(c.Param("index"))
+	if err != nil || index < 0 {
+		return 0, service.BadAuthRequest("剧情段序号无效")
+	}
+	return index, nil
 }
 
 func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
@@ -242,16 +251,16 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 		return svc.RequestDramaSegmentPrompts(userID, c.Param("id"), c.Param("episodeId"), req)
 	}))
 	r.POST("/dramas/:id/episodes/:episodeId/segments/:index/reprocess", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
-		index, err := strconv.Atoi(c.Param("index"))
-		if err != nil || index < 0 {
-			return nil, service.BadAuthRequest("剧情段序号无效")
+		index, err := dramaSegmentIndex(c)
+		if err != nil {
+			return nil, err
 		}
 		return svc.ReprocessDramaSegmentVideo(userID, c.Param("id"), c.Param("episodeId"), index)
 	}))
 	r.PATCH("/dramas/:id/episodes/:episodeId/segments/:index", dramaRoute(svc, 64<<10, func(c *gin.Context, userID string) (any, error) {
-		index, err := strconv.Atoi(c.Param("index"))
-		if err != nil || index < 0 {
-			return nil, service.BadAuthRequest("剧情段序号无效")
+		index, err := dramaSegmentIndex(c)
+		if err != nil {
+			return nil, err
 		}
 		var req service.UpdateDramaSegmentRequest
 		if err := bindDramaJSON(c, &req); err != nil {
@@ -261,9 +270,9 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 	}))
 	// 把精修画布上的视频采用为本段当前视频：默认只换本段，cascade 时后续已生成的段重新排队。
 	r.PUT("/dramas/:id/episodes/:episodeId/segments/:index/video", dramaRoute(svc, 4<<10, func(c *gin.Context, userID string) (any, error) {
-		index, err := strconv.Atoi(c.Param("index"))
-		if err != nil || index < 0 {
-			return nil, service.BadAuthRequest("剧情段序号无效")
+		index, err := dramaSegmentIndex(c)
+		if err != nil {
+			return nil, err
 		}
 		var req service.AdoptDramaSegmentVideoRequest
 		if err := bindDramaJSON(c, &req); err != nil {
@@ -273,9 +282,9 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 	}))
 	// 把本段历史视频版本设为当前：只换本段当前视频，不新建版本、不级联后续段。
 	r.PUT("/dramas/:id/episodes/:episodeId/segments/:index/current-take", dramaRoute(svc, 4<<10, func(c *gin.Context, userID string) (any, error) {
-		index, err := strconv.Atoi(c.Param("index"))
-		if err != nil || index < 0 {
-			return nil, service.BadAuthRequest("剧情段序号无效")
+		index, err := dramaSegmentIndex(c)
+		if err != nil {
+			return nil, err
 		}
 		var req service.RestoreDramaSegmentTakeRequest
 		if err := bindDramaJSON(c, &req); err != nil {
@@ -325,12 +334,7 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 	}))
 	// 导出剪映草稿：表单字段 draftRoot 是用户本机的剪映草稿目录，captions=1 时附带台词字幕轨。
 	// 用表单 POST 而不是 GET，避免本机路径进入访问日志与浏览器历史。
-	r.POST("/dramas/:id/episodes/:episodeId/jianying-draft", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/dramas/:id/episodes/:episodeId/jianying-draft", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 		archive, err := svc.PrepareDramaJianyingDraft(user.ID, c.Param("id"), c.Param("episodeId"), service.DramaJianyingDraftRequest{DraftRoot: c.PostForm("draftRoot"), Captions: c.PostForm("captions") == "1", Revision: c.PostForm("revision"), AllowIncomplete: c.PostForm("allowIncomplete") == "1", AllowStale: c.PostForm("allowStale") == "1"})
 		if err != nil {
@@ -338,14 +342,9 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		streamDramaArchive(c, svc, user.ID, archive)
-	})
+	}))
 	// 打包资产：表单字段 episodeId 可重复，media=1 打包媒体文件，prompts=1 打包提示词。
-	r.POST("/dramas/:id/asset-package", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/dramas/:id/asset-package", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		archive, err := svc.PrepareDramaAssetPackage(user.ID, c.Param("id"), service.DramaAssetPackageRequest{EpisodeIDs: c.PostFormArray("episodeId"), Media: c.PostForm("media") == "1", Prompts: c.PostForm("prompts") == "1"})
 		if err != nil {
@@ -353,7 +352,7 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		streamDramaArchive(c, svc, user.ID, archive)
-	})
+	}))
 	r.DELETE("/dramas/:id/shots/:shotId", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		if c.Query("undo") == "1" {
 			deadline, err := svc.ScheduleDramaShotDeletion(userID, c.Param("id"), c.Param("shotId"))

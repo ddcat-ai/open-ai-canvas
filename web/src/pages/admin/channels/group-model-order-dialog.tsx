@@ -2,7 +2,7 @@ import { App, Button } from "antd";
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, GripVertical } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AdminModal } from "@/pages/admin/ui/overlays";
-import { listAdminAllChannelModels, saveDisplayGroupModelOrder, type AdminChannelModelListItem } from "@/services/api/wallet";
+import { listAdminAllChannelModels, saveDisplayGroupModelOrder, type AdminChannelModelListItem } from "@/services/api/admin-channels";
 
 export function GroupModelOrderDialog({ group, onClose, onSaved }: { group: string; onClose: () => void; onSaved: () => Promise<void> }) {
     const { message } = App.useApp();

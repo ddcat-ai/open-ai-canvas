@@ -1,4 +1,4 @@
-import { http, apiBaseURL, compactApiParams } from "@/services/api/request";
+import { http, apiBaseURL, compactApiParams, rawBlobRequest } from "@/services/api/request";
 
 export type AdminStorageResource = {
     id: string;
@@ -100,16 +100,5 @@ export function adminResourceFileUrl(id: string, download = false) {
 }
 
 export async function downloadAdminResource(resource: AdminStorageResource) {
-    const response = await fetch(adminResourceFileUrl(resource.id, true), { credentials: "include" });
-    if (!response.ok) {
-        let message = "下载资源失败";
-        try {
-            const body = (await response.json()) as { msg?: string };
-            if (body.msg) message = body.msg;
-        } catch {
-            // 文件接口失败时不保证返回 JSON。
-        }
-        throw new Error(message);
-    }
-    return response.blob();
+    return rawBlobRequest(adminResourceFileUrl(resource.id, true), { fallbackMessage: "下载资源失败" });
 }

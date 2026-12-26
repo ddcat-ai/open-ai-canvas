@@ -17,7 +17,7 @@ import { useModelCatalogStore } from "@/stores/use-model-catalog-store";
 import { ModelLogo } from "@/components/model-logo";
 import { ModelTags } from "@/components/model-tags";
 import { referenceCapabilityTag } from "@/lib/model-tags";
-import { quoteModel, type LogicalModelQuote, type PublicChannelModelAvailability } from "@/services/api/logical-models";
+import { quoteModel, type LogicalModelQuote, type PublicChannelModelAvailability, type PublicChannelModelAvailabilityRun } from "@/services/api/logical-models";
 
 type ModelPickerProps = {
     config: AiConfig;
@@ -798,14 +798,47 @@ function modelAvailability(config: AiConfig, model: string): PublicChannelModelA
     return channel.modelCosts?.find((item) => item.model === modelOptionName(model))?.availability;
 }
 
-function groupAvailability(config: AiConfig, group: ModelPickerGroup): PublicChannelModelAvailability | undefined {
+export function groupAvailability(config: AiConfig, group: ModelPickerGroup): PublicChannelModelAvailability | undefined {
+    const seenMembers = new Set<string>();
+    const mergedRuns: PublicChannelModelAvailabilityRun[] = [];
+    let firstAvailability: PublicChannelModelAvailability | undefined;
+    let hasAnyAvailability = false;
+
     for (const mg of group.models) {
         for (const m of mg.models) {
-            const avail = modelAvailability(config, m);
-            if (avail) return avail;
+            if (!m) continue;
+            const channel = resolveModelChannel(config, m);
+            const optName = modelOptionName(m);
+            const cost = channel.modelCosts?.find((item) => item.model === optName);
+            const identity = cost?.channelModelId ? `id:${cost.channelModelId}` : JSON.stringify([channel.id, optName]);
+            if (seenMembers.has(identity)) continue;
+            seenMembers.add(identity);
+
+            const avail = cost?.availability;
+            if (!avail) continue;
+            hasAnyAvailability = true;
+            if (!firstAvailability) firstAvailability = avail;
+            if (Array.isArray(avail.recentRuns) && avail.recentRuns.length > 0) {
+                for (const run of avail.recentRuns) {
+                    if (run && typeof run.success === "boolean" && typeof run.seq === "number" && Number.isFinite(run.seq)) {
+                        mergedRuns.push({ success: run.success, seq: run.seq });
+                    }
+                }
+            }
         }
     }
-    return undefined;
+
+    if (!hasAnyAvailability || !firstAvailability) return undefined;
+
+    mergedRuns.sort((a, b) => a.seq - b.seq);
+    const latestRuns = mergedRuns.length > 10 ? mergedRuns.slice(-10) : mergedRuns;
+    const recentResults = latestRuns.map((item) => item.success);
+
+    return {
+        ...firstAvailability,
+        recentRuns: latestRuns,
+        recentResults,
+    };
 }
 
 export function ModelRecentHealthTrack({ availability, inPopover = false }: { availability?: PublicChannelModelAvailability; inPopover?: boolean }) {

@@ -539,281 +539,344 @@ func (s *Service) advanceCloudAgentTool(run *model.CloudAgentExecution, state *c
 	toolPolicy := agenttool.Of(call.Function.Name)
 	// 媒体工具在所有模式下都进入审批；其他写入只在 request_approval 下审批。
 	if allowed && toolPolicy.ApprovalRequired(state.Request.PermissionMode) && state.Approval == nil {
-		if call.Function.Name == agenttool.GenerateMediaBatch {
-			return s.requestCloudAgentMediaBatchApproval(run, state, call)
-		}
-		var plan *cloudAgentMediaPlan
-		var modelName string
-		var mediaRequest CreateTaskRequest
-		var preparedTask *model.Task
-		var mediaPreparation *creationTaskPreparation
-		policy, err := s.RuntimePolicy()
-		if err != nil {
-			return s.terminateCloudAgent(run, "Agent 运行策略不可用，本轮已停止")
-		}
-		if cloudAgentMediaTool(call.Function.Name) {
-			mediaCall := cloudAgentMediaCall(call)
-			req, prepared, err := s.prepareCloudAgentMedia(run, state, mediaCall)
-			if err != nil {
-				return s.cloudAgentMediaError(run, state, "admission", false, false, err)
-			}
-			mediaRequest, plan = req, prepared
-			// A durable auto checkpoint already contains the exact admitted input and
-			// quote. Reusing it avoids a second dry admission after a worker restart.
-			if plan.Prepared == nil {
-				// Dry admission validates the selected model and prompt limits without a task or charge.
-				mediaPreparation = &creationTaskPreparation{}
-				req.creationPrepare = mediaPreparation
-				preparedTask, err = s.CreateTask(run.UserID, req)
-				if err != nil {
-					return s.cloudAgentMediaError(run, state, "admission", false, false, err)
-				}
-				// Resolve model-owned defaults once during the dry admission. Both the
-				// eventual task and the canvas draft must use this exact resolved input;
-				// otherwise auto mode reports a false tool failure for omitted size or
-				// duration and makes the model spend another turn repairing its own call.
-				if err := applyCloudAgentResolvedMediaDefaults(&req, prepared, preparedTask); err != nil {
-					return s.cloudAgentMediaError(run, state, "admission", false, false, err)
-				}
-				if err := validateCloudAgentMediaBudget(prepared.Args, state); err != nil {
-					return s.cloudAgentMediaError(run, state, "admission", false, false, err)
-				}
-				mediaRequest, plan = req, prepared
-			}
-			modelName, err = s.cloudAgentMediaModelName(plan.Args)
-			if err != nil {
-				return s.cloudAgentMediaError(run, state, "admission", false, false, err)
-			}
-		}
-
-		s.storageMu.Lock()
-		defer s.storageMu.Unlock()
-		return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-			var preview cloudAgentApprovalPreview
-			var preparedMedia *cloudAgentPreparedMedia
-			if plan != nil {
-				if err := createCloudAgentMediaNode(repo, run.UserID, state.Request.CanvasID, plan, nil, policy, cloudAgentCanvasEventRecorder(run.ID, state)); err != nil {
-					return err
-				}
-				canvas, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
-				if err != nil {
-					return err
-				}
-				doc, err := creationDocument(canvas.PayloadJSON)
-				if err != nil {
-					return err
-				}
-				plan.Args.SnapshotHash = cloudAgentMediaContentHash(doc)
-				raw, err := json.Marshal(plan.Args)
-				if err != nil {
-					return err
-				}
-				call.Function.Arguments = string(raw)
-				state.Calls[state.CallIndex] = call
-				preview = cloudAgentMediaApprovalPreview(plan, modelName)
-				preparedMedia, err = prepareCloudAgentMediaApproval(repo, run.UserID, doc, plan, mediaRequest, preparedTask, mediaPreparation.Order)
-				if err != nil {
-					return err
-				}
-			} else {
-				if binding.Handler.Preview == nil && binding.Handler.PagePreview == nil {
-					return BadAuthRequest("工具缺少审批预演入口")
-				}
-				var mutationErr error
-				if binding.Handler.PagePreview != nil {
-					preview, mutationErr = binding.Handler.PagePreview(repo, run.UserID, state.Request.PageContext, call, s)
-				} else {
-					preview, mutationErr = binding.Handler.Preview(repo, run.UserID, state.Request.CanvasID, call)
-				}
-				if mutationErr != nil {
-					var argumentErr *cloudAgentArgumentError
-					if errors.As(mutationErr, &argumentErr) {
-						cloudAgentRecordToolResult(current, state, call, nil, mutationErr)
-						return cloudAgentSave(current, state)
-					}
-					var appErr *AppError
-					if errors.As(mutationErr, &appErr) && appErr != nil {
-						return failCloudAgentAdmission(current, state, run.ID, mutationErr)
-					}
-					return mutationErr
-				}
-			}
-			state.Approval = &cloudAgentApproval{ID: fmt.Sprintf("%s-%d-%d", run.ID, state.Step, state.CallIndex), Call: call, CallHash: cloudAgentApprovalCallHash(call), Preview: preview, ModelName: modelName, Prepared: preparedMedia}
-			if preparedMedia != nil {
-				if err := pinCloudAgentPreparedMedia(repo, run.UserID, run.ID, state.Approval.ID, preparedMedia); err != nil {
-					return err
-				}
-			}
-			// 走到这里说明模型已在回应上一条恢复提示词；新卡片要清掉它，批准后才会写入本次调用的结果，
-			// 否则同一轮第二次及以后的审批都会把上一次的结果再发给模型。
-			state.PiResumePrompt = ""
-			current.Status = "waiting_approval"
-			state.event(run.ID, "approval_requested", map[string]any{"approvalId": state.Approval.ID, "callId": call.ID, "toolName": call.Function.Name, "modelName": modelName, "arguments": json.RawMessage(call.Function.Arguments), "preview": preview, "prepared": preparedMedia.publicView(), "text": preview.Description})
-			return cloudAgentSave(current, state)
-		})
+		return s.requestCloudAgentToolApproval(run, state, call, binding)
 	}
 	if allowed && call.Function.Name == agenttool.PlanUpdate && cloudAgentPlanRequiresFirstApproval(state, call) {
 		if preview, ok := cloudAgentPlanApprovalPreview(call); ok {
-			return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
-				approvalID := fmt.Sprintf("%s-%d-%d", run.ID, state.Step, state.CallIndex)
-				state.Approval = &cloudAgentApproval{ID: approvalID, Call: call, CallHash: cloudAgentApprovalCallHash(call), Preview: preview}
-				state.PiResumePrompt = ""
-				current.Status = "waiting_approval"
-				state.event(run.ID, "approval_requested", map[string]any{"approvalId": approvalID, "toolName": call.Function.Name, "arguments": json.RawMessage(call.Function.Arguments), "preview": preview, "text": preview.Description})
-				return cloudAgentSave(current, state)
-			})
+			return s.requestCloudAgentPlanApproval(run, state, call, preview)
 		}
 	}
 	if allowed && call.Function.Name == agenttool.GenerateMediaBatch && state.Approval != nil && state.Approval.Decision == "approve" {
 		return s.startCloudAgentMediaBatch(run, state, call)
 	}
-	if allowed && (cloudAgentMediaTool(call.Function.Name)) && state.Approval != nil && state.Approval.Decision == "approve" {
+	if allowed && cloudAgentMediaTool(call.Function.Name) && state.Approval != nil && state.Approval.Decision == "approve" {
 		return s.advanceCloudAgentMedia(run, state, cloudAgentMediaCall(call))
 	}
 	if allowed && call.Function.Name == agenttool.MediaBatchControl {
 		return s.advanceCloudAgentMediaBatchControl(run, state, call)
 	}
+	return s.executeCloudAgentTool(run, state, call, allowed, binding, toolPolicy)
+}
+
+func (s *Service) requestCloudAgentToolApproval(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, binding agenttool.Binding[cloudAgentToolHandler]) error {
+	if call.Function.Name == agenttool.GenerateMediaBatch {
+		return s.requestCloudAgentMediaBatchApproval(run, state, call)
+	}
+	var plan *cloudAgentMediaPlan
+	var modelName string
+	var mediaRequest CreateTaskRequest
+	var preparedTask *model.Task
+	var mediaPreparation *creationTaskPreparation
 	policy, err := s.RuntimePolicy()
 	if err != nil {
 		return s.terminateCloudAgent(run, "Agent 运行策略不可用，本轮已停止")
 	}
-	// 看图的资源与能力校验在写事务外完成；真实图片只在模型任务执行时读取。
-	var inspectionResult any
-	var inspectionErr error
-	if allowed && binding.Handler.Pipeline == cloudAgentToolVision {
-		inspectionResult, inspectionErr = s.prepareCloudAgentImageInspection(run.UserID, state.Request.CanvasID, state, call)
-		if errors.Is(inspectionErr, errCloudAgentImageInspectionBudget) {
-			inspectionErr = &cloudAgentReadLoopError{
-				ToolName:   agenttool.CanvasInspectImage,
-				Count:      state.cloudAgentImageInspectionCalls() + 1,
-				Budget:     true,
-				ReasonCode: "vision_read_budget_exceeded",
-			}
+	if cloudAgentMediaTool(call.Function.Name) {
+		mediaCall := cloudAgentMediaCall(call)
+		req, prepared, err := s.prepareCloudAgentMedia(run, state, mediaCall)
+		if err != nil {
+			return s.cloudAgentMediaError(run, state, "admission", false, false, err)
 		}
-	}
-	// Service-backed reads may open resources or use domain repositories.
-	// Read before the checkpoint transaction to avoid nested DB reads on SQLite
-	// and holding the write transaction open during storage IO.
-	var skillResult any
-	var skillErr error
-	if allowed && toolPolicy.OutsideTransaction {
-		state.RuntimeRunID = run.ID
-		if !toolPolicy.ReadOnly() {
-			skillResult, skillErr = cloudAgentReadTool(s.repo, run.UserID, state, call, s)
-		} else {
-			// 技能文件和模型目录都是稳定的只读结果。统一走检查点缓存，
-			// 使重复调用不会再次访问文件系统/数据库，也不会把大结果重复
-			// 写入后续模型上下文。
-			skillResult, skillErr = cloudAgentReadToolCached(s.repo, run.UserID, state, call, s)
+		mediaRequest, plan = req, prepared
+		// A durable auto checkpoint already contains the exact admitted input and
+		// quote. Reusing it avoids a second dry admission after a worker restart.
+		if plan.Prepared == nil {
+			preparedTask, mediaPreparation, err = s.admitPendingCloudAgentMedia(run, state, &req, prepared)
+			if err != nil {
+				return s.cloudAgentMediaError(run, state, "admission", false, false, err)
+			}
+			mediaRequest, plan = req, prepared
+		}
+		modelName, err = s.cloudAgentMediaModelName(plan.Args)
+		if err != nil {
+			return s.cloudAgentMediaError(run, state, "admission", false, false, err)
 		}
 	}
 	s.storageMu.Lock()
 	defer s.storageMu.Unlock()
-	channelChanged := false
-	checkpointErr := s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-		var result any
-		var toolErr error
-		switch {
-		case !allowed:
-			// 幻觉出来的工具名与"真被权限挡住"要分开反馈：前者模型根本不该发这个调用，
-			// 后者是授权边界问题。两者仍然一律拒绝，只是给模型的下一步更明确。
-			if !cloudAgentPlatformToolNames()[call.Function.Name] {
-				toolErr = BadAuthRequest("模型调用了不存在的工具「" + truncateRunes(call.Function.Name, 60) + "」，本轮已拒绝；请只使用本轮工具表里列出的工具")
-			} else {
-				toolErr = BadAuthRequest("工具未获本轮权限授权")
-			}
-		case toolPolicy.OutsideTransaction:
-			// Network and other external side effects must never run while the
-			// checkpoint transaction is open. MCP uses its Read-shaped executor
-			// above to perform durable admission and receipt claiming first.
-			result, toolErr = skillResult, skillErr
-		case binding.Handler.Pipeline == cloudAgentToolVision:
-			result, toolErr = inspectionResult, inspectionErr
-			if toolErr == nil && inspectionResult != nil {
-				if _, inspections, ok := cloudAgentImageInspectionResult(inspectionResult); ok {
-					for _, inspection := range inspections {
-						state.markCanvasImageInspection(stringValue(inspection.Receipt["nodeId"]), strings.TrimSpace(inspection.ImageURL) != "")
-						if inspection.CacheKey != "" {
-							if state.ImageInspectionReads == nil {
-								state.ImageInspectionReads = map[string]int{}
-							}
-							state.ImageInspectionReads[inspection.CacheKey]++
-						}
-					}
-				}
-			}
-		case binding.Handler.PageWrite != nil:
-			if toolPolicy.RequiresWorkspace || toolPolicy.RequiresWorkspaceAdmin {
-				toolErr = authorizeAgentWorkspaceSource(repo, run.UserID, state.Request)
-			}
-			if toolErr == nil {
-				result, toolErr = binding.Handler.PageWrite(repo, run.UserID, state.Request.PageContext, call, s)
-			}
-			channelChanged = toolErr == nil && call.Function.Name == agenttool.AdminChannelUpdate
-		case binding.Handler.Write != nil:
-			result, toolErr = binding.Handler.Write(repo, run.UserID, state.Request.CanvasID, call, policy, cloudAgentCanvasEventRecorder(run.ID, state))
-		default:
-			result, toolErr = cloudAgentReadToolCached(repo, run.UserID, state, call)
+	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+		return s.applyCloudAgentToolApproval(run, current, state, call, binding, policy, plan, modelName, mediaRequest, preparedTask, mediaPreparation, repo)
+	})
+}
+
+func (s *Service) admitPendingCloudAgentMedia(run *model.CloudAgentExecution, state *cloudAgentRuntime, req *CreateTaskRequest, plan *cloudAgentMediaPlan) (*model.Task, *creationTaskPreparation, error) {
+	// Dry admission validates the selected model and prompt limits without a task or charge.
+	mediaPreparation := &creationTaskPreparation{}
+	req.creationPrepare = mediaPreparation
+	preparedTask, err := s.CreateTask(run.UserID, *req)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Resolve model-owned defaults once during the dry admission. Both the
+	// eventual task and the canvas draft must use this exact resolved input;
+	// otherwise auto mode reports a false tool failure for omitted size or
+	// duration and makes the model spend another turn repairing its own call.
+	if err := applyCloudAgentResolvedMediaDefaults(req, plan, preparedTask); err != nil {
+		return nil, nil, err
+	}
+	if err := validateCloudAgentMediaBudget(plan.Args, state); err != nil {
+		return nil, nil, err
+	}
+	return preparedTask, mediaPreparation, nil
+}
+
+func (s *Service) applyCloudAgentToolApproval(run *model.CloudAgentExecution, current *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, binding agenttool.Binding[cloudAgentToolHandler], policy RuntimePolicySetting, plan *cloudAgentMediaPlan, modelName string, mediaRequest CreateTaskRequest, preparedTask *model.Task, mediaPreparation *creationTaskPreparation, repo *repository.Repository) error {
+	var preview cloudAgentApprovalPreview
+	var preparedMedia *cloudAgentPreparedMedia
+	if plan != nil {
+		var err error
+		preview, preparedMedia, call, err = s.prepareCloudAgentApprovalPlan(run, state, call, plan, modelName, mediaRequest, preparedTask, mediaPreparation, policy, repo)
+		if err != nil {
+			return err
 		}
-		if toolErr == nil && cloudAgentWrite(call.Function.Name) {
-			// A successful canvas mutation changes the read model. Do not replay a
-			// pre-mutation canvas snapshot later in the same Agent run.
-			cloudAgentInvalidateReadCache(state)
-		}
-		var readLoopErr *cloudAgentReadLoopError
-		if errors.As(toolErr, &readLoopErr) {
-			cloudAgentRecordToolResult(current, state, call, map[string]any{
-				"readLoopGuard": true,
-				"message":       "重复只读调用已软收敛，请使用已有结果继续；运行仍可继续",
-			}, nil)
-			cloudAgentMarkReadLoopNudge(state, call, readLoopErr.Count)
-			state.event(run.ID, "read_loop_guard", map[string]any{
-				"text":     "重复只读调用已软收敛，运行继续",
-				"toolName": call.Function.Name, "readCount": readLoopErr.Count,
-			})
-			return cloudAgentSave(current, state)
-		}
-		if call.Function.Name == agenttool.PlanUpdate && toolErr == nil {
-			state.event(run.ID, "plan_updated", map[string]any{"items": state.Plan, "pendingTitles": cloudAgentPendingPlanItems(state.Plan)})
-		}
-		if call.Function.Name == agenttool.AskUser && toolErr == nil {
-			payload, _ := result.(map[string]any)
-			if payload["phase"] == "question" {
-				state.event(run.ID, "user_question", payload)
-				cloudAgentRecordToolResult(current, state, call, result, nil)
-				skipRemainingCloudAgentCalls(run.ID, state)
-				current.Status = "completed"
+		state.Calls[state.CallIndex] = call
+	} else {
+		var mutationErr error
+		preview, mutationErr = previewCloudAgentToolApproval(repo, run.UserID, state.Request.PageContext, state.Request.CanvasID, call, binding, s)
+		if mutationErr != nil {
+			var argumentErr *cloudAgentArgumentError
+			if errors.As(mutationErr, &argumentErr) {
+				cloudAgentRecordToolResult(current, state, call, nil, mutationErr)
 				return cloudAgentSave(current, state)
 			}
-			// The server-side round limit turns further questions into a normal
-			// tool result so the model must continue with safe defaults.
-			cloudAgentRecordToolResult(current, state, call, result, nil)
-			return cloudAgentSave(current, state)
-		}
-		cloudAgentRecordToolResult(current, state, call, result, toolErr)
-		if toolErr == nil && cloudAgentPageObservationRequired(call, result) {
-			state.PendingPageObservation = &cloudAgentPageObservation{
-				CallID:      call.ID,
-				Tool:        call.Function.Name,
-				RequestedAt: time.Now(),
+			var appErr *AppError
+			if errors.As(mutationErr, &appErr) && appErr != nil {
+				return failCloudAgentAdmission(current, state, run.ID, mutationErr)
 			}
-			current.Status = "waiting_user"
-			state.event(run.ID, "page_observation_requested", map[string]any{
-				"toolName": call.Function.Name,
-				"callId":   call.ID,
-				"text":     "等待浏览器回传页面结果",
-			})
+			return mutationErr
 		}
-		if state.ReadLoopNudge {
-			state.event(run.ID, "read_loop_guard", map[string]any{
-				"text":     "重复只读调用已软收敛，运行继续",
-				"toolName": state.ReadLoopToolName, "readCount": state.ReadLoopCount,
-			})
+	}
+	state.Approval = &cloudAgentApproval{ID: fmt.Sprintf("%s-%d-%d", run.ID, state.Step, state.CallIndex), Call: call, CallHash: cloudAgentApprovalCallHash(call), Preview: preview, ModelName: modelName, Prepared: preparedMedia}
+	if preparedMedia != nil {
+		if err := pinCloudAgentPreparedMedia(repo, run.UserID, run.ID, state.Approval.ID, preparedMedia); err != nil {
+			return err
 		}
+	}
+	// 走到这里说明模型已在回应上一条恢复提示词；新卡片要清掉它，批准后才会写入本次调用的结果，
+	// 否则同一轮第二次及以后的审批都会把上一次的结果再发给模型。
+	state.PiResumePrompt = ""
+	current.Status = "waiting_approval"
+	state.event(run.ID, "approval_requested", map[string]any{"approvalId": state.Approval.ID, "callId": call.ID, "toolName": call.Function.Name, "modelName": modelName, "arguments": json.RawMessage(call.Function.Arguments), "preview": preview, "prepared": preparedMedia.publicView(), "text": preview.Description})
+	return cloudAgentSave(current, state)
+}
+
+func (s *Service) prepareCloudAgentApprovalPlan(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, plan *cloudAgentMediaPlan, modelName string, mediaRequest CreateTaskRequest, preparedTask *model.Task, mediaPreparation *creationTaskPreparation, policy RuntimePolicySetting, repo *repository.Repository) (cloudAgentApprovalPreview, *cloudAgentPreparedMedia, cloudAgentCall, error) {
+	if plan.Prepared != nil && (mediaPreparation == nil || mediaPreparation.Order == nil || preparedTask == nil) {
+		return cloudAgentApprovalPreview{}, nil, call, creationConflict("自动准备态已过期或不完整，请重新申请生成")
+	}
+	if err := createCloudAgentMediaNode(repo, run.UserID, state.Request.CanvasID, plan, nil, policy, cloudAgentCanvasEventRecorder(run.ID, state)); err != nil {
+		return cloudAgentApprovalPreview{}, nil, call, err
+	}
+	canvas, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+	if err != nil {
+		return cloudAgentApprovalPreview{}, nil, call, err
+	}
+	doc, err := creationDocument(canvas.PayloadJSON)
+	if err != nil {
+		return cloudAgentApprovalPreview{}, nil, call, err
+	}
+	plan.Args.SnapshotHash = cloudAgentMediaContentHash(doc)
+	raw, err := json.Marshal(plan.Args)
+	if err != nil {
+		return cloudAgentApprovalPreview{}, nil, call, err
+	}
+	call.Function.Arguments = string(raw)
+	preview := cloudAgentMediaApprovalPreview(plan, modelName)
+	preparedMedia, err := prepareCloudAgentMediaApproval(repo, run.UserID, doc, plan, mediaRequest, preparedTask, mediaPreparation.Order)
+	if err != nil {
+		return cloudAgentApprovalPreview{}, nil, call, err
+	}
+	return preview, preparedMedia, call, nil
+}
+
+func previewCloudAgentToolApproval(repo *repository.Repository, userID string, pageContext *CloudAgentPageContext, canvasID string, call cloudAgentCall, binding agenttool.Binding[cloudAgentToolHandler], service *Service) (cloudAgentApprovalPreview, error) {
+	if binding.Handler.Preview == nil && binding.Handler.PagePreview == nil {
+		return cloudAgentApprovalPreview{}, BadAuthRequest("工具缺少审批预演入口")
+	}
+	if binding.Handler.PagePreview != nil {
+		return binding.Handler.PagePreview(repo, userID, pageContext, call, service)
+	}
+	return binding.Handler.Preview(repo, userID, canvasID, call)
+}
+
+func (s *Service) requestCloudAgentPlanApproval(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, preview cloudAgentApprovalPreview) error {
+	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
+		approvalID := fmt.Sprintf("%s-%d-%d", run.ID, state.Step, state.CallIndex)
+		state.Approval = &cloudAgentApproval{ID: approvalID, Call: call, CallHash: cloudAgentApprovalCallHash(call), Preview: preview}
+		state.PiResumePrompt = ""
+		current.Status = "waiting_approval"
+		state.event(run.ID, "approval_requested", map[string]any{"approvalId": approvalID, "toolName": call.Function.Name, "arguments": json.RawMessage(call.Function.Arguments), "preview": preview, "text": preview.Description})
 		return cloudAgentSave(current, state)
+	})
+}
+
+func (s *Service) executeCloudAgentTool(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, allowed bool, binding agenttool.Binding[cloudAgentToolHandler], toolPolicy agenttool.Policy) error {
+	policy, err := s.RuntimePolicy()
+	if err != nil {
+		return s.terminateCloudAgent(run, "Agent 运行策略不可用，本轮已停止")
+	}
+	inspectionResult, inspectionErr := s.cloudAgentToolInspection(run, state, call, allowed, binding)
+	skillResult, skillErr := s.cloudAgentToolOutsideTransaction(run, state, call, allowed, toolPolicy)
+	s.storageMu.Lock()
+	defer s.storageMu.Unlock()
+	channelChanged := false
+	checkpointErr := s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+		return s.applyCloudAgentToolExecution(run, current, state, call, allowed, binding, toolPolicy, policy, inspectionResult, inspectionErr, skillResult, skillErr, &channelChanged, repo)
 	})
 	if checkpointErr == nil && channelChanged {
 		s.invalidateRouteCatalog()
 	}
 	return checkpointErr
+}
+
+func (s *Service) cloudAgentToolInspection(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, allowed bool, binding agenttool.Binding[cloudAgentToolHandler]) (any, error) {
+	// 看图的资源与能力校验在写事务外完成；真实图片只在模型任务执行时读取。
+	if !allowed || binding.Handler.Pipeline != cloudAgentToolVision {
+		return nil, nil
+	}
+	result, err := s.prepareCloudAgentImageInspection(run.UserID, state.Request.CanvasID, state, call)
+	if errors.Is(err, errCloudAgentImageInspectionBudget) {
+		err = &cloudAgentReadLoopError{
+			ToolName:   agenttool.CanvasInspectImage,
+			Count:      state.cloudAgentImageInspectionCalls() + 1,
+			Budget:     true,
+			ReasonCode: "vision_read_budget_exceeded",
+		}
+	}
+	return result, err
+}
+
+func (s *Service) cloudAgentToolOutsideTransaction(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, allowed bool, toolPolicy agenttool.Policy) (any, error) {
+	// Service-backed reads may open resources or use domain repositories.
+	// Read before the checkpoint transaction to avoid nested DB reads on SQLite
+	// and holding the write transaction open during storage IO.
+	if !allowed || !toolPolicy.OutsideTransaction {
+		return nil, nil
+	}
+	state.RuntimeRunID = run.ID
+	if !toolPolicy.ReadOnly() {
+		return cloudAgentReadTool(s.repo, run.UserID, state, call, s)
+	}
+	// 技能文件和模型目录都是稳定的只读结果。统一走检查点缓存，
+	// 使重复调用不会再次访问文件系统/数据库，也不会把大结果重复
+	// 写入后续模型上下文。
+	return cloudAgentReadToolCached(s.repo, run.UserID, state, call, s)
+}
+
+func (s *Service) applyCloudAgentToolExecution(run *model.CloudAgentExecution, current *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, allowed bool, binding agenttool.Binding[cloudAgentToolHandler], toolPolicy agenttool.Policy, policy RuntimePolicySetting, inspectionResult any, inspectionErr error, skillResult any, skillErr error, channelChanged *bool, repo *repository.Repository) error {
+	result, toolErr, changed := s.cloudAgentExecuteToolSwitch(run, state, call, allowed, binding, toolPolicy, policy, inspectionResult, inspectionErr, skillResult, skillErr, repo)
+	*channelChanged = changed
+	if toolErr == nil && cloudAgentWrite(call.Function.Name) {
+		// A successful canvas mutation changes the read model. Do not replay a
+		// pre-mutation canvas snapshot later in the same Agent run.
+		cloudAgentInvalidateReadCache(state)
+	}
+	var readLoopErr *cloudAgentReadLoopError
+	if errors.As(toolErr, &readLoopErr) {
+		cloudAgentRecordToolResult(current, state, call, map[string]any{
+			"readLoopGuard": true,
+			"message":       "重复只读调用已软收敛，请使用已有结果继续；运行仍可继续",
+		}, nil)
+		cloudAgentMarkReadLoopNudge(state, call, readLoopErr.Count)
+		state.event(run.ID, "read_loop_guard", map[string]any{
+			"text":     "重复只读调用已软收敛，运行继续",
+			"toolName": call.Function.Name, "readCount": readLoopErr.Count,
+		})
+		return cloudAgentSave(current, state)
+	}
+	if call.Function.Name == agenttool.PlanUpdate && toolErr == nil {
+		state.event(run.ID, "plan_updated", map[string]any{"items": state.Plan, "pendingTitles": cloudAgentPendingPlanItems(state.Plan)})
+	}
+	if call.Function.Name == agenttool.AskUser && toolErr == nil {
+		return finishCloudAgentAskUser(run, current, state, call, result)
+	}
+	cloudAgentRecordToolResult(current, state, call, result, toolErr)
+	cloudAgentApplyPageObservation(run, current, state, call, result, toolErr)
+	if state.ReadLoopNudge {
+		state.event(run.ID, "read_loop_guard", map[string]any{
+			"text":     "重复只读调用已软收敛，运行继续",
+			"toolName": state.ReadLoopToolName, "readCount": state.ReadLoopCount,
+		})
+	}
+	return cloudAgentSave(current, state)
+}
+
+func (s *Service) cloudAgentExecuteToolSwitch(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, allowed bool, binding agenttool.Binding[cloudAgentToolHandler], toolPolicy agenttool.Policy, policy RuntimePolicySetting, inspectionResult any, inspectionErr error, skillResult any, skillErr error, repo *repository.Repository) (any, error, bool) {
+	var result any
+	var toolErr error
+	channelChanged := false
+	switch {
+	case !allowed:
+		// 幻觉出来的工具名与"真被权限挡住"要分开反馈：前者模型根本不该发这个调用，
+		// 后者是授权边界问题。两者仍然一律拒绝，只是给模型的下一步更明确。
+		if !cloudAgentPlatformToolNames()[call.Function.Name] {
+			toolErr = BadAuthRequest("模型调用了不存在的工具「" + truncateRunes(call.Function.Name, 60) + "」，本轮已拒绝；请只使用本轮工具表里列出的工具")
+		} else {
+			toolErr = BadAuthRequest("工具未获本轮权限授权")
+		}
+	case toolPolicy.OutsideTransaction:
+		// Network and other external side effects must never run while the
+		// checkpoint transaction is open. MCP uses its Read-shaped executor
+		// above to perform durable admission and receipt claiming first.
+		result, toolErr = skillResult, skillErr
+	case binding.Handler.Pipeline == cloudAgentToolVision:
+		result, toolErr = inspectionResult, inspectionErr
+		if toolErr == nil && inspectionResult != nil {
+			if _, inspections, ok := cloudAgentImageInspectionResult(inspectionResult); ok {
+				for _, inspection := range inspections {
+					state.markCanvasImageInspection(stringValue(inspection.Receipt["nodeId"]), strings.TrimSpace(inspection.ImageURL) != "")
+					if inspection.CacheKey != "" {
+						if state.ImageInspectionReads == nil {
+							state.ImageInspectionReads = map[string]int{}
+						}
+						state.ImageInspectionReads[inspection.CacheKey]++
+					}
+				}
+			}
+		}
+	case binding.Handler.PageWrite != nil:
+		if toolPolicy.RequiresWorkspace || toolPolicy.RequiresWorkspaceAdmin {
+			toolErr = authorizeAgentWorkspaceSource(repo, run.UserID, state.Request)
+		}
+		if toolErr == nil {
+			result, toolErr = binding.Handler.PageWrite(repo, run.UserID, state.Request.PageContext, call, s)
+		}
+		channelChanged = toolErr == nil && call.Function.Name == agenttool.AdminChannelUpdate
+	case binding.Handler.Write != nil:
+		result, toolErr = binding.Handler.Write(repo, run.UserID, state.Request.CanvasID, call, policy, cloudAgentCanvasEventRecorder(run.ID, state))
+	default:
+		result, toolErr = cloudAgentReadToolCached(repo, run.UserID, state, call)
+	}
+	return result, toolErr, channelChanged
+}
+
+func finishCloudAgentAskUser(run *model.CloudAgentExecution, current *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, result any) error {
+	payload, _ := result.(map[string]any)
+	if payload["phase"] == "question" {
+		state.event(run.ID, "user_question", payload)
+		cloudAgentRecordToolResult(current, state, call, result, nil)
+		skipRemainingCloudAgentCalls(run.ID, state)
+		current.Status = "completed"
+		return cloudAgentSave(current, state)
+	}
+	// The server-side round limit turns further questions into a normal
+	// tool result so the model must continue with safe defaults.
+	cloudAgentRecordToolResult(current, state, call, result, nil)
+	return cloudAgentSave(current, state)
+}
+
+func cloudAgentApplyPageObservation(run *model.CloudAgentExecution, current *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, result any, toolErr error) {
+	if toolErr == nil && cloudAgentPageObservationRequired(call, result) {
+		state.PendingPageObservation = &cloudAgentPageObservation{
+			CallID:      call.ID,
+			Tool:        call.Function.Name,
+			RequestedAt: time.Now(),
+		}
+		current.Status = "waiting_user"
+		state.event(run.ID, "page_observation_requested", map[string]any{
+			"toolName": call.Function.Name,
+			"callId":   call.ID,
+			"text":     "等待浏览器回传页面结果",
+		})
+	}
 }

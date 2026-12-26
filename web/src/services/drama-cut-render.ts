@@ -2,7 +2,7 @@ import { FFmpeg } from "@ffmpeg/ffmpeg";
 import workerUrl from "@ffmpeg/ffmpeg/worker?worker&url";
 import coreUrl from "@ffmpeg/core?url";
 import wasmUrl from "@ffmpeg/core/wasm?url";
-import { CUT_FPS, cutFadeWindow, cutFrameSize, cutLayout, cutMotionPoints, overlayPosition, type CutAsset, type EpisodeCut } from "@/lib/drama/episode-cut";
+import { CUT_FPS, cutFadeWindow, cutFrameSize, cutLayout, cutMotionPoints, overlayPosition, type CutAsset, type CutCaptionStyle, type EpisodeCut } from "@/lib/drama/episode-cut";
 import { paintCutCaption, paintCutTitleCard } from "@/lib/drama/cut-caption";
 import { cutCaptionFrames, cutCaptionTrack } from "@/lib/drama/cut-captions";
 import { cutAssetBlob } from "./drama-cut-media";
@@ -25,7 +25,7 @@ async function writeCanvasPng(encoder: FFmpeg, canvas: HTMLCanvasElement, file: 
     await writeCutBlob(encoder, file, png, signal);
 }
 
-async function writeCaptionSequence(encoder: FFmpeg, cues: ReturnType<typeof cutCaptionTrack>, duration: number, frame: ReturnType<typeof cutFrameSize>, signal: AbortSignal) {
+async function writeCaptionSequence(encoder: FFmpeg, cues: ReturnType<typeof cutCaptionTrack>, duration: number, frame: ReturnType<typeof cutFrameSize>, signal: AbortSignal, style?: CutCaptionStyle) {
     const spans = cutCaptionFrames(cues, duration);
     const files = new Map<string, string>();
     const lines = ["ffconcat version 1.0"];
@@ -36,7 +36,7 @@ async function writeCaptionSequence(encoder: FFmpeg, cues: ReturnType<typeof cut
         signal.throwIfAborted();
         let file = files.get(text);
         if (!file) {
-            paintCutCaption(canvas, text);
+            paintCutCaption(canvas, text, style);
             file = `caption-${files.size}.png`;
             await writeCanvasPng(encoder, canvas, file, signal);
             files.set(text, file);
@@ -326,7 +326,7 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
         const cues = cutCaptionTrack(cut);
         if (!audioOnly && cues.some((cue) => cue.startMs < length)) {
             progress({ kind: "indeterminate", label: "正在合成字幕轨…" });
-            await writeCaptionSequence(encoder, cues, length, frame, signal);
+            await writeCaptionSequence(encoder, cues, length, frame, signal, cut.captionStyle);
             const index = 1 + sources.length + Number(Boolean(showOverlay));
             inputs.push("-f", "concat", "-safe", "0", "-i", "captions.txt");
             filters.push(`${showOverlay ? picture : "[0:v:0]"}[${index}:v]overlay[captioned]`);

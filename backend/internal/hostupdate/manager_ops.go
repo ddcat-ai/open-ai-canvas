@@ -247,11 +247,67 @@ func releaseChecksum(data []byte, asset string) (string, error) {
 	return "", fmt.Errorf("目标 Release 的 SHA256SUMS 缺少有效的 %s 校验值", asset)
 }
 
-func (m *Manager) restartSelf() {
+// restartSelf 安排 Host Updater 自身重启。用 systemd-run 的瞬时定时器把重启交给
+// systemd：直接调用 systemctl restart 时本进程会在命令执行期间被停掉，失败原因无法
+// 返回给调用方，也会被丢弃。
+func (m *Manager) restartSelf() error {
 	time.Sleep(time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	_ = m.runner.Run(ctx, "systemctl", []string{"restart", m.config.ServiceName}, nil, io.Discard, io.Discard)
+	var stderr bytes.Buffer
+	args := []string{
+		"--on-active=1s", "--collect",
+		"--unit", "open-ai-canvas-updater-self-restart",
+		"systemctl", "restart", m.config.ServiceName,
+	}
+	if err := m.runner.Run(ctx, "systemd-run", args, nil, io.Discard, &stderr); err != nil {
+		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+			return fmt.Errorf("调度 Host Updater 重启失败：%s：%w", detail, err)
+		}
+		return fmt.Errorf("调度 Host Updater 重启失败：%w", err)
+	}
+	return nil
+}
+
+// restartUpdaterAfterSelfUpdate 在替换二进制并记录成功后重启自己。重启调度失败时
+// 还原旧二进制并转入人工介入：新文件已经在磁盘上而进程还是旧的，不能让状态显示成功。
+func (m *Manager) restartUpdaterAfterSelfUpdate(previousBinary string) {
+	if err := m.restartSelf(); err != nil {
+		restoreErr := error(nil)
+		if previousBinary != "" {
+			if replaceErr := replaceFile(previousBinary, m.config.BinaryPath, 0o755); replaceErr != nil {
+				restoreErr = fmt.Errorf("恢复旧 Host Updater 二进制：%w", replaceErr)
+			}
+		}
+		m.mu.Lock()
+		m.restartPending = false
+		now := time.Now().UTC()
+		m.state.Operation.Phase = PhaseManualIntervention
+		m.state.Operation.FinishedAt = &now
+		m.state.Operation.Error = "应用已更新，但 Host Updater 重启失败：" + safeOperationError(errors.Join(err, restoreErr))
+		m.appendLogLocked(PhaseManualIntervention, "Host Updater 重启未成功，已恢复旧更新器二进制，请人工重启服务")
+		m.saveStateLockedOrLog("restart_self_failed")
+		m.mu.Unlock()
+	}
+}
+
+// snapshotUpdaterBinary 在替换前把当前二进制复制到 StateDir/host-updater.previous，
+// 自更新失败时可以还原；返回空路径表示当前没有可保留的旧文件（首次安装）。
+func (m *Manager) snapshotUpdaterBinary() (string, error) {
+	source := strings.TrimSpace(m.config.BinaryPath)
+	if source == "" {
+		return "", errors.New("未配置 Host Updater 二进制路径")
+	}
+	if _, err := os.Stat(source); errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", fmt.Errorf("读取 Host Updater 二进制：%w", err)
+	}
+	target := filepath.Join(m.config.StateDir, "host-updater.previous")
+	if err := replaceFile(source, target, 0o700); err != nil {
+		return "", fmt.Errorf("保留旧 Host Updater 二进制：%w", err)
+	}
+	return target, nil
 }
 
 type deploymentImages struct {
@@ -484,10 +540,13 @@ func (m *Manager) createBackup(version string) (Backup, error) {
 	removeTemporary = false
 	stat, err := os.Stat(path)
 	if err != nil {
+		_ = os.Remove(path)
 		return Backup{}, err
 	}
 	checksum := "sha256:" + hex.EncodeToString(hasher.Sum(nil))
 	if err := verifyZipBackup(path, checksum); err != nil {
+		// 校验失败的最终文件不会被任何状态引用，删除它以免留下无人管理的未校验备份。
+		_ = os.Remove(path)
 		return Backup{}, err
 	}
 	return Backup{ID: id, Path: path, Checksum: checksum, Size: stat.Size(), CreatedAt: now, Version: version}, nil
@@ -557,6 +616,10 @@ func (m *Manager) restoreDatabase(backup Backup) error {
 	if dump == nil {
 		return errors.New("备份中不存在 database.dump")
 	}
+	// dropdb 之后备份就是唯一的数据来源，损坏时必须在这里停下。
+	if err := validateDatabaseDump(dump); err != nil {
+		return fmt.Errorf("拒绝恢复不可读的备份数据库：%w", err)
+	}
 	reader, err := dump.Open()
 	if err != nil {
 		return err
@@ -587,6 +650,32 @@ func (m *Manager) restoreDatabase(backup Backup) error {
 			return fmt.Errorf("恢复 PostgreSQL：%s：%w", detail, err)
 		}
 		return fmt.Errorf("恢复 PostgreSQL：%w", err)
+	}
+	return nil
+}
+
+const pgDumpCustomHeader = "PGDMP"
+
+// validateDatabaseDump 在删除现有数据库之前确认 database.dump 可读：pg_dump -Fc 归档
+// 以 "PGDMP" 开头，并且整个条目必须能完整读出（zip 读取器在结尾校验 CRC）。
+func validateDatabaseDump(dump *zip.File) error {
+	if dump.UncompressedSize64 < uint64(len(pgDumpCustomHeader)) {
+		return errors.New("备份中的 database.dump 为空或过小")
+	}
+	reader, err := dump.Open()
+	if err != nil {
+		return fmt.Errorf("打开备份数据库：%w", err)
+	}
+	defer reader.Close()
+	header := make([]byte, len(pgDumpCustomHeader))
+	if _, err := io.ReadFull(reader, header); err != nil {
+		return fmt.Errorf("读取备份数据库头：%w", err)
+	}
+	if string(header) != pgDumpCustomHeader {
+		return errors.New("备份中的 database.dump 不是 pg_dump 自定义格式归档")
+	}
+	if _, err := io.Copy(io.Discard, reader); err != nil {
+		return fmt.Errorf("备份数据库无法完整读取：%w", err)
 	}
 	return nil
 }
@@ -641,7 +730,12 @@ func (m *Manager) healthURL() string {
 func (m *Manager) checkHealthOnce(healthURL, targetVersion string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
+	// healthURL 可能来自 .env 的 CANVAS_HTTP_PORT，端口非法时这里会返回 nil 请求，
+	// 继续调用 Do(nil) 会在后台 goroutine 里 panic 掉整个更新器。
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
+	if err != nil {
+		return fmt.Errorf("构造健康检查请求：%w", err)
+	}
 	response, err := m.httpClient.Do(request)
 	if err != nil {
 		return err

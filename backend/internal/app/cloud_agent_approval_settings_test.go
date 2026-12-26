@@ -204,7 +204,28 @@ func TestCloudAgentImageApprovalEditsAreValidatedAndIdempotent(t *testing.T) {
 		t.Fatal("invalid settings consumed approval")
 	}
 	var before int64
-	db.Model(&model.BillingOrder{}).Count(&before)
+	if err := db.Model(&model.BillingOrder{}).Count(&before).Error; err != nil {
+		t.Fatal(err)
+	}
+	full := &model.Resource{ID: "approval-full", UserID: "user", Status: model.ResourceStatusReady, Provider: "local", ObjectKey: "approval-full", Size: gigabytes(defaultRuntimePolicy().Resource.StoredFileGB)}
+	if err := db.Create(full).Error; err != nil {
+		t.Fatal(err)
+	}
+	err = s.DecideCloudAgentApproval("user", run.ID, id, "approve", "", &settings)
+	if appErr, ok := err.(*AppError); !ok || appErr.Reason != ReasonStorageCapacity {
+		t.Fatalf("approval at capacity: %v", err)
+	}
+	blocked, err := s.repo.CloudAgent("user", run.ID)
+	if err != nil || blocked.Status != "waiting_approval" || blocked.Revision != run.Revision {
+		t.Fatalf("capacity rejection changed approval: %v", err)
+	}
+	var afterRejection int64
+	if err := db.Model(&model.BillingOrder{}).Count(&afterRejection).Error; err != nil || afterRejection != before {
+		t.Fatalf("orders before=%d after rejection=%d err=%v", before, afterRejection, err)
+	}
+	if err := db.Delete(full).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := s.DecideCloudAgentApproval("user", run.ID, id, "approve", "", &settings); err != nil {
 		t.Fatal(err)
 	}

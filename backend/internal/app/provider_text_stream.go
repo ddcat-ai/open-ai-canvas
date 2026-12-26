@@ -45,28 +45,6 @@ func postStreamingTextResult(ctx context.Context, config providerConfig, path st
 	return result, nil
 }
 
-func extractTextPayload(payload map[string]interface{}, protocol string) string {
-	if protocol == "claude-api" {
-		content, _ := payload["content"].([]interface{})
-		var result strings.Builder
-		for _, item := range content {
-			record, _ := item.(map[string]interface{})
-			if stringField(record, "type") == "text" {
-				result.WriteString(stringField(record, "text"))
-			}
-		}
-		return result.String()
-	}
-	if protocol == "responses" {
-		text := stringField(payload, "output_text")
-		if text == "" {
-			text = extractResponseText(payload)
-		}
-		return text
-	}
-	return extractChatCompletionText(payload)
-}
-
 func validateTextPayload(payload map[string]interface{}) error {
 	if code, ok := payload["code"].(float64); ok && code != 0 {
 		rawMessage := defaultString(stringField(payload, "msg"), "请求失败")
@@ -118,34 +96,8 @@ func extractResponseText(payload map[string]interface{}) string {
 	return strings.Join(chunks, "")
 }
 
-func extractChatCompletionText(payload map[string]interface{}) string {
-	if data, ok := payload["data"].(map[string]interface{}); ok {
-		payload = data
-	}
-	choices, ok := payload["choices"].([]interface{})
-	if !ok {
-		return ""
-	}
-	var chunks []string
-	for _, choice := range choices {
-		record, ok := choice.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		if message, ok := record["message"].(map[string]interface{}); ok {
-			if text := stringField(message, "content"); text != "" {
-				chunks = append(chunks, text)
-			}
-		}
-		if text := stringField(record, "text"); text != "" {
-			chunks = append(chunks, text)
-		}
-	}
-	return strings.Join(chunks, "")
-}
-
 // firstRawString 返回第一个非空字符串，并原样保留首尾空白。流式增量逐 token 到达，
-// 空格常常就在 token 开头（" user"）；用会 TrimSpace 的 firstNonEmptyString 会把词粘在一起。
+// 空格常常就在 token 开头（" user"）；用会 TrimSpace 的 firstNonEmpty 会把词粘在一起。
 func firstRawString(values ...string) string {
 	for _, value := range values {
 		if value != "" {

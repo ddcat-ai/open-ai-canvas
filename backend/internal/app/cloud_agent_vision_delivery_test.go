@@ -441,12 +441,11 @@ func TestCloudAgentVisionLimitsAndUnconfirmedState(t *testing.T) {
 	if _, err := s.prepareCloudAgentImageInspection("user", "agent-canvas", &state, call); err == nil {
 		t.Fatal("batch exceeded model image limit")
 	}
-	inherited := cloudAgentCreativeAnchor{ReferenceAssets: []cloudAgentReferenceAnchor{{NodeID: "cat", VisualIdentity: "inspected", VisualNote: "无法读取图片"}}}
 	canvas, err := s.repo.CanvasProjectForUser("user", "agent-canvas")
 	if err != nil {
 		t.Fatal(err)
 	}
-	anchor, err := cloudAgentCreativeAnchorForCanvas(s.repo, "user", canvas, "描述实际背景", &inherited)
+	anchor, err := cloudAgentCreativeAnchorForCanvas(s.repo, "user", canvas, "描述实际背景")
 	if err != nil {
 		t.Fatal(err)
 	}

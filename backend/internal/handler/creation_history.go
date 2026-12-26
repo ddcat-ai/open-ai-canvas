@@ -42,7 +42,7 @@ func registerCreationHistoryRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
 		var req service.CreationHistoryMutation
 		if err = c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		value, err := svc.SyncCreationHistory(ownerKey, c.Param("id"), req)

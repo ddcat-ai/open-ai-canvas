@@ -90,47 +90,106 @@ const cloudAgentReadPageBytes = 64 << 10
 const cloudAgentRelatedNodeLimit = 256
 
 func cloudAgentCanvasState(repo *repository.Repository, userID, canvasID string, doc map[string]any, offset int, ids []string, storyboardOffset int, connectionOffsets ...int) (any, error) {
-	return cloudAgentCanvasStateSelected(repo, userID, canvasID, doc, offset, ids, nil, 0, false, storyboardOffset, connectionOffsets...)
+	return cloudAgentCanvasStateSelected(cloudAgentCanvasStateRequest{
+		repo: repo, userID: userID, canvasID: canvasID, doc: doc,
+		offset: offset, ids: ids, storyboardOffset: storyboardOffset,
+		connectionOffset: cloudAgentCanvasConnectionOffset(connectionOffsets),
+	})
 }
 
 // cloudAgentCanvasStateWithFocus returns a bounded graph neighborhood around
 // the requested nodes. It is deliberately separate from the legacy paginated
 // reader so existing callers keep their exact pagination semantics.
 func cloudAgentCanvasStateWithFocus(repo *repository.Repository, userID, canvasID string, doc map[string]any, offset int, focusNodeIDs []string, depth, storyboardOffset int, connectionOffsets ...int) (any, error) {
-	return cloudAgentCanvasStateSelected(repo, userID, canvasID, doc, offset, nil, focusNodeIDs, depth, false, storyboardOffset, connectionOffsets...)
+	return cloudAgentCanvasStateSelected(cloudAgentCanvasStateRequest{
+		repo: repo, userID: userID, canvasID: canvasID, doc: doc,
+		offset: offset, focusNodeIDs: focusNodeIDs, depth: depth,
+		storyboardOffset: storyboardOffset,
+		connectionOffset: cloudAgentCanvasConnectionOffset(connectionOffsets),
+	})
 }
 
 func cloudAgentCanvasStateWithRelated(repo *repository.Repository, userID, canvasID string, doc map[string]any, offset int, focusNodeIDs []string, storyboardOffset int, connectionOffsets ...int) (any, error) {
-	return cloudAgentCanvasStateSelected(repo, userID, canvasID, doc, offset, nil, focusNodeIDs, 0, true, storyboardOffset, connectionOffsets...)
+	return cloudAgentCanvasStateSelected(cloudAgentCanvasStateRequest{
+		repo: repo, userID: userID, canvasID: canvasID, doc: doc,
+		offset: offset, focusNodeIDs: focusNodeIDs, includeRelated: true,
+		storyboardOffset: storyboardOffset,
+		connectionOffset: cloudAgentCanvasConnectionOffset(connectionOffsets),
+	})
 }
 
-func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID string, doc map[string]any, offset int, ids, focusNodeIDs []string, depth int, includeRelated bool, storyboardOffset int, connectionOffsets ...int) (any, error) {
-	if offset < 0 || storyboardOffset < 0 || len(ids) > 8 || len(focusNodeIDs) > 8 || (len(ids) > 0 && len(focusNodeIDs) > 0) {
-		return nil, BadAuthRequest("画布读取分页参数无效")
+func cloudAgentCanvasConnectionOffset(offsets []int) int {
+	if len(offsets) > 0 {
+		return offsets[0]
 	}
-	if len(focusNodeIDs) > 0 && !includeRelated && (depth < 0 || depth > 3) {
-		return nil, BadAuthRequest("关联子图 depth 必须在 0 到 3 之间")
+	return 0
+}
+
+type cloudAgentCanvasStateRequest struct {
+	repo             *repository.Repository
+	userID           string
+	canvasID         string
+	doc              map[string]any
+	offset           int
+	ids              []string
+	focusNodeIDs     []string
+	depth            int
+	includeRelated   bool
+	storyboardOffset int
+	connectionOffset int
+}
+
+func (req cloudAgentCanvasStateRequest) validate() error {
+	if req.offset < 0 || req.storyboardOffset < 0 || len(req.ids) > 8 || len(req.focusNodeIDs) > 8 || (len(req.ids) > 0 && len(req.focusNodeIDs) > 0) {
+		return BadAuthRequest("画布读取分页参数无效")
 	}
-	if includeRelated && len(focusNodeIDs) == 0 {
-		return nil, BadAuthRequest("includeRelated 只能与 focusNodeIds 一起使用")
+	if len(req.focusNodeIDs) > 0 && !req.includeRelated && (req.depth < 0 || req.depth > 3) {
+		return BadAuthRequest("关联子图 depth 必须在 0 到 3 之间")
+	}
+	if req.includeRelated && len(req.focusNodeIDs) == 0 {
+		return BadAuthRequest("includeRelated 只能与 focusNodeIds 一起使用")
+	}
+	if req.connectionOffset < 0 {
+		return BadAuthRequest("连线分页参数无效")
+	}
+	return nil
+}
+
+func cloudAgentCanvasStateSelected(req cloudAgentCanvasStateRequest) (any, error) {
+	if err := req.validate(); err != nil {
+		return nil, err
 	}
 	readAt := time.Now()
-	all := creationMaps(doc["nodes"])
-	connectionOffset := 0
-	if len(connectionOffsets) > 0 {
-		connectionOffset = connectionOffsets[0]
+	all := creationMaps(req.doc["nodes"])
+	wanted, focus, nodeByID, err := cloudAgentCanvasStateTargets(req, all)
+	if err != nil {
+		return nil, err
 	}
-	if connectionOffset < 0 {
-		return nil, BadAuthRequest("连线分页参数无效")
+	selected, selectionTruncated := cloudAgentCanvasSelectSubgraph(req.doc, all, nodeByID, req.focusNodeIDs, focus, req.depth, req.includeRelated)
+	selectedMode := len(focus) > 0
+	candidateNodes := cloudAgentCanvasStateCandidates(all, req.ids, wanted, focus, selected)
+	limit := 160
+	if len(req.ids) > 0 || len(focus) > 0 {
+		limit = 16000
 	}
+	nodes, included, next, pageBytes, err := cloudAgentCanvasStatePage(req, candidateNodes, focus, limit)
+	if err != nil {
+		return nil, err
+	}
+	edges, nextConnection, _ := cloudAgentCanvasStateEdges(req.doc, included, selectedMode, req.connectionOffset, pageBytes)
+	result := cloudAgentCanvasStateResult(req, readAt, all, candidateNodes, nodes, edges, next, nextConnection, selectionTruncated)
+	return result, nil
+}
+
+func cloudAgentCanvasStateTargets(req cloudAgentCanvasStateRequest, all []map[string]any) (map[string]bool, map[string]bool, map[string]map[string]any, error) {
 	wanted := map[string]bool{}
-	for _, id := range ids {
+	for _, id := range req.ids {
 		wanted[id] = true
 	}
 	focus := map[string]bool{}
-	for _, id := range focusNodeIDs {
+	for _, id := range req.focusNodeIDs {
 		if id == "" || focus[id] {
-			return nil, BadAuthRequest("关联子图 focusNodeIds 不能包含空值或重复节点")
+			return nil, nil, nil, BadAuthRequest("关联子图 focusNodeIds 不能包含空值或重复节点")
 		}
 		focus[id] = true
 	}
@@ -142,55 +201,64 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 	}
 	for id := range wanted {
 		if nodeByID[id] == nil {
-			return nil, BadAuthRequest("指定节点不在当前画布")
+			return nil, nil, nil, BadAuthRequest("指定节点不在当前画布")
 		}
 	}
 	for id := range focus {
 		if nodeByID[id] == nil {
-			return nil, BadAuthRequest("关联子图 focusNodeIds 中存在不在当前画布的节点")
+			return nil, nil, nil, BadAuthRequest("关联子图 focusNodeIds 中存在不在当前画布的节点")
 		}
 	}
+	return wanted, focus, nodeByID, nil
+}
+
+func cloudAgentCanvasSelectSubgraph(doc map[string]any, all []map[string]any, nodeByID map[string]map[string]any, focusNodeIDs []string, focus map[string]bool, depth int, includeRelated bool) (map[string]bool, bool) {
 	selected := map[string]bool{}
-	selectionTruncated := false
-	if len(focus) > 0 {
-		adjacency := make(map[string][]string, len(all))
-		for _, edge := range creationMaps(doc["connections"]) {
-			from, to := stringValue(edge["fromNodeId"]), stringValue(edge["toNodeId"])
-			if nodeByID[from] == nil || nodeByID[to] == nil {
-				continue
-			}
-			adjacency[from] = append(adjacency[from], to)
-			adjacency[to] = append(adjacency[to], from)
-		}
-		frontier := make([]string, 0, len(focus))
-		// Preserve the caller's focus order. This makes bounded results stable
-		// and keeps the selected node itself ahead of its neighbours.
-		for _, id := range focusNodeIDs {
-			selected[id] = true
-			frontier = append(frontier, id)
-		}
-		levels := depth
-		if includeRelated {
-			levels = len(all) + 1
-		}
-		for level := 0; level < levels && len(frontier) > 0; level++ {
-			next := make([]string, 0)
-			for _, id := range frontier {
-				for _, neighbor := range adjacency[id] {
-					if selected[neighbor] {
-						continue
-					}
-					if includeRelated && len(selected) >= cloudAgentRelatedNodeLimit {
-						selectionTruncated = true
-						continue
-					}
-					selected[neighbor] = true
-					next = append(next, neighbor)
-				}
-			}
-			frontier = next
-		}
+	if len(focus) == 0 {
+		return selected, false
 	}
+	adjacency := make(map[string][]string, len(all))
+	for _, edge := range creationMaps(doc["connections"]) {
+		from, to := stringValue(edge["fromNodeId"]), stringValue(edge["toNodeId"])
+		if nodeByID[from] == nil || nodeByID[to] == nil {
+			continue
+		}
+		adjacency[from] = append(adjacency[from], to)
+		adjacency[to] = append(adjacency[to], from)
+	}
+	frontier := make([]string, 0, len(focus))
+	// Preserve the caller's focus order. This makes bounded results stable
+	// and keeps the selected node itself ahead of its neighbours.
+	for _, id := range focusNodeIDs {
+		selected[id] = true
+		frontier = append(frontier, id)
+	}
+	levels := depth
+	if includeRelated {
+		levels = len(all) + 1
+	}
+	truncated := false
+	for level := 0; level < levels && len(frontier) > 0; level++ {
+		next := make([]string, 0)
+		for _, id := range frontier {
+			for _, neighbor := range adjacency[id] {
+				if selected[neighbor] {
+					continue
+				}
+				if includeRelated && len(selected) >= cloudAgentRelatedNodeLimit {
+					truncated = true
+					continue
+				}
+				selected[neighbor] = true
+				next = append(next, neighbor)
+			}
+		}
+		frontier = next
+	}
+	return selected, truncated
+}
+
+func cloudAgentCanvasStateCandidates(all []map[string]any, ids []string, wanted, focus, selected map[string]bool) []map[string]any {
 	selectedMode := len(focus) > 0
 	candidateNodes := make([]map[string]any, 0, len(all))
 	for _, node := range all {
@@ -204,180 +272,39 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 			candidateNodes = append(candidateNodes, node)
 		}
 	}
-	limit := 160
-	if len(ids) > 0 || len(focus) > 0 {
-		limit = 16000
-	}
+	return candidateNodes
+}
+
+func cloudAgentCanvasStatePage(req cloudAgentCanvasStateRequest, candidateNodes []map[string]any, focus map[string]bool, limit int) ([]any, map[string]bool, int, int, error) {
 	nodes := []any{}
 	included := map[string]bool{}
 	next := 0
 	pageBytes := 1024
 	for candidateIndex, node := range candidateNodes {
-		if candidateIndex < offset {
+		if candidateIndex < req.offset {
 			continue
 		}
 		id := stringValue(node["id"])
-		if len(ids) == 0 && len(focus) == 0 && len(nodes) == 40 {
+		if len(req.ids) == 0 && len(focus) == 0 && len(nodes) == 40 {
 			next = candidateIndex
 			break
 		}
-		precise := len(ids) > 0 || focus[id]
-		meta, _ := node["metadata"].(map[string]any)
-		item := map[string]any{"id": id, "type": stringValue(node["type"])}
-		if title, ok := node["title"].(string); ok {
-			item["title"] = truncateRunes(title, 300)
-		}
-		if _, bound := meta["dramaRef"].(map[string]any); bound {
-			// 短剧投影节点只是投送时的快照，生成状态以短剧数据为准。
-			item["dramaStatusSource"] = "drama_get_context"
-		}
-		if position, ok := node["position"].(map[string]any); ok {
-			safePosition := map[string]any{}
-			for _, axis := range []string{"x", "y"} {
-				if value, ok := cloudAgentSafeNumber(position[axis]); ok {
-					safePosition[axis] = value
-				}
-			}
-			item["position"] = safePosition
-		}
-		for _, dimension := range []string{"width", "height"} {
-			if value, ok := cloudAgentSafeNumber(node[dimension]); ok {
-				item[dimension] = value
-			}
-		}
-		if status, ok := meta["status"].(string); ok {
-			item["status"] = truncateRunes(status, 40)
-		}
-		capability, known := cloudAgentNodeCapabilityForNode(node)
-		if !known {
-			// Read visibility is not permission to mutate or use a node as a media reference.
-			item["agentSupported"] = false
-			item["agentUnsupportedReason"] = "仅展示基础信息；当前 Agent 不支持操作此类型节点"
-			body, _ := json.Marshal(item)
-			if pageBytes+len(body) > cloudAgentReadPageBytes-(8<<10) {
-				next = candidateIndex
-				break
-			}
-			pageBytes += len(body)
-			nodes = append(nodes, item)
-			included[id] = true
-			continue
-		}
-		if capability.Variant != nil {
-			// 变体节点（如角色卡）底层 type 仍是 text，用 kind 标明真实能力，避免当普通文本处理。
-			item["kind"] = capability.Type
-		}
-		fields := capability.SummaryFields
-		if precise {
-			fields = capability.DetailFields
-		}
-		projected, err := cloudAgentProjectNodeFields(node, meta, capability, fields, limit, precise, storyboardOffset)
+		precise := len(req.ids) > 0 || focus[id]
+		item, unsupported, err := cloudAgentCanvasNodeItem(req, node, precise, limit)
 		if err != nil {
-			return nil, err
-		}
-		for key, value := range projected {
-			item[key] = value
-		}
-		if cloudAgentCharacterNode(node) {
-			if repo == nil {
-				item["character"] = map[string]any{"available": false, "issue": "角色资产读取服务不可用"}
-			} else {
-				canvas, canvasErr := repo.CanvasProjectForUser(userID, canvasID)
-				if canvasErr != nil {
-					return nil, canvasErr
-				}
-				character, characterErr := cloudAgentResolveCharacter(repo, userID, canvas.ProjectID, node)
-				if characterErr != nil {
-					item["character"] = map[string]any{"available": false, "issue": cloudAgentSafeToolError(characterErr)}
-				} else {
-					characterView := character.read(precise)
-					if precise {
-						_, referenceErr := cloudAgentCharacterImageReference(repo, userID, id, character)
-						characterView["imageReference"] = map[string]any{"ready": referenceErr == nil}
-						if referenceErr != nil {
-							characterView["imageReference"].(map[string]any)["issue"] = cloudAgentSafeToolError(referenceErr)
-						}
-						_, audioErr := cloudAgentCharacterAudioReference(repo, userID, id, character)
-						characterView["audioReference"] = map[string]any{"ready": audioErr == nil}
-						if audioErr != nil {
-							characterView["audioReference"].(map[string]any)["issue"] = cloudAgentSafeToolError(audioErr)
-						}
-					}
-					item["character"] = characterView
-				}
-			}
-		}
-		if capability.GenerationMode != "" {
-			generation := map[string]any{"taskStatus": "not_submitted"}
-			if capability.GenerationMode == "audio" {
-				generation["audio"] = cloudAgentAudioReferenceState(meta, doc)
-			}
-			if reason, issue := cloudAgentMediaTargetIssue(node, capability.Type); reason != "" {
-				generation["submitBlockedReason"], generation["submitBlockedIssue"] = reason, issue
-			}
-			taskID := stringValue(meta["taskId"])
-			if taskID == "" {
-				taskID = stringValue(meta["generationTaskId"])
-			}
-			if taskID != "" {
-				// Do not infer success/failure from stale canvas metadata.
-				generation["taskStatus"] = "unavailable"
-				task, err := repo.TaskForUser(userID, taskID)
-				if err == nil && task.ProjectID == canvasID {
-					if precise || task.Status != "succeeded" {
-						for key, value := range cloudAgentTaskDiagnostic(repo, task) {
-							generation[key] = value
-						}
-					} else {
-						generation["taskId"] = task.ID
-						generation["taskStatus"] = task.Status
-					}
-				}
-			}
-			if precise || len(generation) > 1 || generation["taskStatus"] != "not_submitted" {
-				item["generation"] = generation
-			}
-		}
-		if draftRunID := stringValue(meta["agentDraftRunId"]); draftRunID != "" && stringValue(meta["taskId"]) == "" && stringValue(meta["generationTaskId"]) == "" {
-			draft := map[string]any{"submitted": false, "requiresApproval": true, "ownerStatus": "unknown"}
-			owner, err := repo.CloudAgent(userID, draftRunID)
-			if err == nil && owner.CanvasID == canvasID {
-				draft["ownerStatus"] = owner.Status
-				draft["cleanupPending"] = owner.CleanupPending
-			}
-			item["generationDraft"] = draft
-		}
-		// 角色卡的引用可用性在 character.imageReference/audioReference 中给出。
-		if capability.Connection.CanReference && !cloudAgentCharacterNode(node) {
-			ref, _, err := cloudAgentReference(repo, userID, node)
-			outputReference := map[string]any{"ready": err == nil}
-			item["outputReference"] = outputReference
-			if err != nil {
-				outputReference["issue"] = cloudAgentSafeToolError(err)
-			} else {
-				// Provider references contain a storage key for task submission.
-				// The model only needs the verified public characteristics; never
-				// forward the provider payload or storage locator into the read tool.
-				asset := map[string]any{}
-				for _, field := range []string{"mimeType", "bytes", "width", "height", "durationMs", "inputKind"} {
-					val := ref[field]
-					if val == nil || val == "" || val == 0 || val == int64(0) {
-						continue
-					}
-					asset[field] = val
-				}
-				if len(asset) > 0 {
-					item["asset"] = asset
-				}
-			}
+			return nil, nil, 0, 0, err
 		}
 		body, err := json.Marshal(item)
 		if err != nil {
-			return nil, err
+			return nil, nil, 0, 0, err
 		}
-		if pageBytes+len(body) > cloudAgentReadPageBytes-(8<<10) {
-			if len(nodes) == 0 {
-				return nil, BadAuthRequest("节点详情超过单页读取预算，请使用节点对应的结构化分页工具")
+		budget := cloudAgentReadPageBytes
+		if unsupported {
+			budget -= 8 << 10
+		}
+		if pageBytes+len(body) > budget {
+			if !unsupported && len(nodes) == 0 {
+				return nil, nil, 0, 0, BadAuthRequest("节点详情超过单页读取预算，请使用节点对应的结构化分页工具")
 			}
 			next = candidateIndex
 			break
@@ -386,6 +313,178 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 		nodes = append(nodes, item)
 		included[id] = true
 	}
+	return nodes, included, next, pageBytes, nil
+}
+
+func cloudAgentCanvasNodeItem(req cloudAgentCanvasStateRequest, node map[string]any, precise bool, limit int) (map[string]any, bool, error) {
+	id := stringValue(node["id"])
+	meta, _ := node["metadata"].(map[string]any)
+	item := map[string]any{"id": id, "type": stringValue(node["type"])}
+	cloudAgentProjectNodeSummary(node, meta, item)
+	descriptor, known := cloudAgentNodeCapabilityForNode(node)
+	if !known {
+		// Read visibility is not permission to mutate or use a node as a media reference.
+		item["agentSupported"] = false
+		item["agentUnsupportedReason"] = "仅展示基础信息；当前 Agent 不支持操作此类型节点"
+		return item, true, nil
+	}
+	if descriptor.Variant != nil {
+		// 变体节点（如角色卡）底层 type 仍是 text，用 kind 标明真实能力，避免当普通文本处理。
+		item["kind"] = descriptor.Type
+	}
+	fields := descriptor.SummaryFields
+	if precise {
+		fields = descriptor.DetailFields
+	}
+	projected, err := cloudAgentProjectNodeFields(node, meta, descriptor, fields, limit, precise, req.storyboardOffset)
+	if err != nil {
+		return nil, false, err
+	}
+	for key, value := range projected {
+		item[key] = value
+	}
+	cloudAgentAttachCharacterState(item, req, node, precise)
+	cloudAgentAttachGenerationState(item, req, node, meta, descriptor, precise)
+	cloudAgentAttachDraftRunState(item, req, meta)
+	cloudAgentAttachOutputReference(item, req, node, descriptor)
+	return item, false, nil
+}
+
+func cloudAgentProjectNodeSummary(node, meta, item map[string]any) {
+	if title, ok := node["title"].(string); ok {
+		item["title"] = truncateRunes(title, 300)
+	}
+	if _, bound := meta["dramaRef"].(map[string]any); bound {
+		// 短剧投影节点只是投送时的快照，生成状态以短剧数据为准。
+		item["dramaStatusSource"] = "drama_get_context"
+	}
+	if position, ok := node["position"].(map[string]any); ok {
+		safePosition := map[string]any{}
+		for _, axis := range []string{"x", "y"} {
+			if value, ok := cloudAgentSafeNumber(position[axis]); ok {
+				safePosition[axis] = value
+			}
+		}
+		item["position"] = safePosition
+	}
+	for _, dimension := range []string{"width", "height"} {
+		if value, ok := cloudAgentSafeNumber(node[dimension]); ok {
+			item[dimension] = value
+		}
+	}
+	if status, ok := meta["status"].(string); ok {
+		item["status"] = truncateRunes(status, 40)
+	}
+}
+
+func cloudAgentAttachCharacterState(item map[string]any, req cloudAgentCanvasStateRequest, node map[string]any, precise bool) {
+	if !cloudAgentCharacterNode(node) {
+		return
+	}
+	if req.repo == nil {
+		item["character"] = map[string]any{"available": false, "issue": "角色资产读取服务不可用"}
+		return
+	}
+	character, err := cloudAgentResolveCharacter(req.repo, req.userID, node)
+	if err != nil {
+		item["character"] = map[string]any{"available": false, "issue": cloudAgentSafeToolError(err)}
+		return
+	}
+	characterView := character.read(precise)
+	if precise {
+		id := stringValue(node["id"])
+		_, referenceErr := cloudAgentCharacterImageReference(req.repo, req.userID, id, character)
+		characterView["imageReference"] = map[string]any{"ready": referenceErr == nil}
+		if referenceErr != nil {
+			characterView["imageReference"].(map[string]any)["issue"] = cloudAgentSafeToolError(referenceErr)
+		}
+		_, audioErr := cloudAgentCharacterAudioReference(req.repo, req.userID, id, character)
+		characterView["audioReference"] = map[string]any{"ready": audioErr == nil}
+		if audioErr != nil {
+			characterView["audioReference"].(map[string]any)["issue"] = cloudAgentSafeToolError(audioErr)
+		}
+	}
+	item["character"] = characterView
+}
+
+func cloudAgentAttachGenerationState(item map[string]any, req cloudAgentCanvasStateRequest, node, meta map[string]any, descriptor capability.Descriptor, precise bool) {
+	if descriptor.GenerationMode == "" {
+		return
+	}
+	generation := map[string]any{"taskStatus": "not_submitted"}
+	if descriptor.GenerationMode == "audio" {
+		generation["audio"] = cloudAgentAudioReferenceState(meta, req.doc)
+	}
+	if reason, issue := cloudAgentMediaTargetIssue(node, descriptor.Type); reason != "" {
+		generation["submitBlockedReason"], generation["submitBlockedIssue"] = reason, issue
+	}
+	taskID := stringValue(meta["taskId"])
+	if taskID == "" {
+		taskID = stringValue(meta["generationTaskId"])
+	}
+	if taskID != "" {
+		// Do not infer success/failure from stale canvas metadata.
+		generation["taskStatus"] = "unavailable"
+		task, err := req.repo.TaskForUser(req.userID, taskID)
+		if err == nil && task.ProjectID == req.canvasID {
+			if precise || task.Status != "succeeded" {
+				for key, value := range cloudAgentTaskDiagnostic(req.repo, task) {
+					generation[key] = value
+				}
+			} else {
+				generation["taskId"] = task.ID
+				generation["taskStatus"] = task.Status
+			}
+		}
+	}
+	if precise || len(generation) > 1 || generation["taskStatus"] != "not_submitted" {
+		item["generation"] = generation
+	}
+}
+
+func cloudAgentAttachDraftRunState(item map[string]any, req cloudAgentCanvasStateRequest, meta map[string]any) {
+	draftRunID := stringValue(meta["agentDraftRunId"])
+	if draftRunID == "" || stringValue(meta["taskId"]) != "" || stringValue(meta["generationTaskId"]) != "" {
+		return
+	}
+	draft := map[string]any{"submitted": false, "requiresApproval": true, "ownerStatus": "unknown"}
+	owner, err := req.repo.CloudAgent(req.userID, draftRunID)
+	if err == nil && owner.CanvasID == req.canvasID {
+		draft["ownerStatus"] = owner.Status
+		draft["cleanupPending"] = owner.CleanupPending
+	}
+	item["generationDraft"] = draft
+}
+
+func cloudAgentAttachOutputReference(item map[string]any, req cloudAgentCanvasStateRequest, node map[string]any, descriptor capability.Descriptor) {
+	// 角色卡的引用可用性在 character.imageReference/audioReference 中给出。
+	if !descriptor.Connection.CanReference || cloudAgentCharacterNode(node) {
+		return
+	}
+	ref, _, err := cloudAgentReference(req.repo, req.userID, node)
+	outputReference := map[string]any{"ready": err == nil}
+	item["outputReference"] = outputReference
+	if err != nil {
+		outputReference["issue"] = cloudAgentSafeToolError(err)
+		return
+	}
+	// Provider references contain a storage key for task submission.
+	// The model only needs the verified public characteristics; never
+	// forward the provider payload or storage locator into the read tool.
+	asset := map[string]any{}
+	for _, field := range []string{"mimeType", "bytes", "width", "height", "durationMs", "inputKind"} {
+		val := ref[field]
+		if val == nil || val == "" || val == 0 || val == int64(0) {
+			continue
+		}
+		asset[field] = val
+	}
+	if len(asset) > 0 {
+		item["asset"] = asset
+	}
+}
+
+func cloudAgentCanvasStateEdges(doc map[string]any, included map[string]bool, selectedMode bool, connectionOffset, pageBytes int) ([]any, int, int) {
 	edges := []any{}
 	nextConnection := 0
 	for index, edge := range creationMaps(doc["connections"]) {
@@ -405,27 +504,31 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 			edges = append(edges, item)
 		}
 	}
-	result := map[string]any{"snapshotHash": cloudAgentCanvasHash(doc), "mediaSnapshotHash": cloudAgentMediaContentHash(doc), "nodes": nodes, "connections": edges, "totalNodes": len(all), "nextOffset": next, "hasMore": next > 0, "nextConnectionOffset": nextConnection, "hasMoreConnections": nextConnection > 0, "pageByteBudget": cloudAgentReadPageBytes}
+	return edges, nextConnection, pageBytes
+}
+
+func cloudAgentCanvasStateResult(req cloudAgentCanvasStateRequest, readAt time.Time, all, candidateNodes []map[string]any, nodes, edges []any, next, nextConnection int, selectionTruncated bool) map[string]any {
+	result := map[string]any{"snapshotHash": cloudAgentCanvasHash(req.doc), "mediaSnapshotHash": cloudAgentMediaContentHash(req.doc), "nodes": nodes, "connections": edges, "totalNodes": len(all), "nextOffset": next, "hasMore": next > 0, "nextConnectionOffset": nextConnection, "hasMoreConnections": nextConnection > 0, "pageByteBudget": cloudAgentReadPageBytes}
 	// 读取来源与时间：画布是保存时的快照，短剧节点不随调度完成更新，状态要以 drama_get_context 为准。
 	result["source"], result["readAt"] = "canvas_snapshot", readAt.Format(time.RFC3339)
-	if repo != nil {
-		if canvas, err := repo.CanvasProjectMetadataForUser(userID, canvasID); err == nil && canvas != nil {
+	if req.repo != nil {
+		if canvas, err := req.repo.CanvasProjectMetadataForUser(req.userID, req.canvasID); err == nil && canvas != nil {
 			result["canvasRevision"] = canvas.Revision
 		}
 	}
-	if selectedMode {
+	if len(req.focusNodeIDs) > 0 {
 		result["totalSelectedNodes"] = len(candidateNodes)
-		selection := map[string]any{"mode": "subgraph", "focusNodeIds": focusNodeIDs, "selectedNodes": len(candidateNodes)}
-		if includeRelated {
+		selection := map[string]any{"mode": "subgraph", "focusNodeIds": req.focusNodeIDs, "selectedNodes": len(candidateNodes)}
+		if req.includeRelated {
 			selection["relationMode"] = "all"
 			selection["truncated"] = selectionTruncated
 			selection["nodeLimit"] = cloudAgentRelatedNodeLimit
 		} else {
-			selection["depth"] = depth
+			selection["depth"] = req.depth
 		}
 		result["selection"] = selection
 	}
-	return result, nil
+	return result
 }
 
 func cloudAgentSafeNumber(value any) (any, bool) {
@@ -589,8 +692,11 @@ func cloudAgentStoryboardState(storyboard map[string]any, offset int, precise bo
 		for _, key := range fields {
 			switch value := row[key].(type) {
 			case string:
+				if budget <= 0 {
+					continue
+				}
 				text := truncateRunes(value, min(textLimit, budget))
-				budget -= len([]rune(text))
+				budget = max(0, budget-len([]rune(text)))
 				item[key] = text
 				if text != value {
 					item[key+"Truncated"] = true

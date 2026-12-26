@@ -4,6 +4,7 @@ package handler
 
 import (
 	"net/http"
+	"yingce/backend/internal/model"
 
 	"strings"
 	"time"
@@ -14,12 +15,7 @@ import (
 )
 
 func registerAdminAPILogRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.GET("/admin/api-logs", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/api-logs", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, limit, err := parsePaginationQuery(c, 50)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -31,13 +27,8 @@ func registerAdminAPILogRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, logs)
-	})
-	r.GET("/admin/api-logs/:id/media", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/api-logs/:id/media", withUser(svc, func(c *gin.Context, user *model.User) {
 		delivery, err := svc.PrepareAdminAPICallLogMediaDelivery(user, c.Param("id"), resourceAccessOptions(c), c.GetHeader("Range"))
 		if err != nil {
 			failService(c, err)
@@ -48,7 +39,7 @@ func registerAdminAPILogRoutes(r *gin.RouterGroup, svc *service.Service) {
 			disposition = "attachment"
 		}
 		serveResourceDelivery(c, delivery, "private, no-cache", disposition)
-	})
+	}))
 	r.GET("/admin/api-logs/:id/references/:refId/media", func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
 		c.Header("Referrer-Policy", "no-referrer")
@@ -74,31 +65,21 @@ func registerAdminAPILogRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		serveResourceDelivery(c, delivery, "private, no-store", "")
 	})
-	r.GET("/admin/api-logs/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/api-logs/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		log, err := svc.AdminAPICallLog(user, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"log": log})
-	})
-	r.POST("/admin/api-logs/:id/query-task", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/api-logs/:id/query-task", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req struct {
 			ProviderRequestID string `json:"providerRequestId"`
 		}
 		if c.Request.ContentLength != 0 {
 			if err := c.ShouldBindJSON(&req); err != nil {
-				fail(c, http.StatusBadRequest, err)
+				failBind(c, err)
 				return
 			}
 		}
@@ -108,19 +89,14 @@ func registerAdminAPILogRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.POST("/admin/api-logs/:id/recover-url", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/api-logs/:id/recover-url", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req struct {
 			URL               string `json:"url"`
 			ProviderRequestID string `json:"providerRequestId"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.AdminRecoverVideoByURL(c.Request.Context(), user, c.Param("id"), req.URL, req.ProviderRequestID)
@@ -129,20 +105,15 @@ func registerAdminAPILogRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.POST("/admin/api-logs/:id/recover-media", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/api-logs/:id/recover-media", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req struct {
 			// charge：订单已退款时恢复后补扣；waive：免除扣费。订单未退款时忽略。
 			RefundedBilling string `json:"refundedBilling"`
 		}
 		if c.Request.ContentLength != 0 {
 			if err := c.ShouldBindJSON(&req); err != nil {
-				fail(c, http.StatusBadRequest, err)
+				failBind(c, err)
 				return
 			}
 		}
@@ -152,18 +123,13 @@ func registerAdminAPILogRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"task": task})
-	})
-	r.POST("/admin/api-logs/recover-batch", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/api-logs/recover-batch", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req struct {
 			IDs []string `json:"ids"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.AdminBatchQueryFailedVideoTasks(c.Request.Context(), user, req.IDs)
@@ -172,13 +138,8 @@ func registerAdminAPILogRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.GET("/admin/api-logs-export.csv", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/api-logs-export.csv", withUser(svc, func(c *gin.Context, user *model.User) {
 		selectedIDs := []string(nil)
 		if value := strings.TrimSpace(c.Query("ids")); value != "" {
 			selectedIDs = strings.Split(value, ",")
@@ -190,5 +151,5 @@ func registerAdminAPILogRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		c.Header("Content-Disposition", "attachment; filename=api-calls-"+time.Now().UTC().Format("20060102-150405")+".csv")
 		c.Data(http.StatusOK, "text/csv; charset=utf-8", data)
-	})
+	}))
 }

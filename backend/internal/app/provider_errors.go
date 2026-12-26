@@ -85,7 +85,6 @@ type providerAnalyticsContext struct {
 	TraceID               string
 	RequestID             string
 	BillingOrderID        string
-	BillingMode           string
 	Capability            string
 	Operation             string
 	ChannelID             string
@@ -112,12 +111,6 @@ func withProviderAnalytics(ctx context.Context, service *Service, task model.Tas
 	metadata := providerAnalyticsContext{Service: service, UserID: task.UserID, TaskID: task.ID, TraceID: task.TraceID, RequestID: task.RequestID, BillingOrderID: task.BillingOrderID, Capability: capabilityFromTaskType(task.Type), Operation: task.Operation, Model: task.Model, ProviderRequestID: task.ProviderRequestID}
 	if service != nil {
 		metadata.Billing = service.taskBilling()
-	}
-	// 账单模式随请求上下文传递，流式协议据此只为 Token 计费开启 usage 终态块。
-	if service != nil && task.BillingOrderID != "" {
-		if order, err := service.repo.BillingOrder(task.BillingOrderID); err == nil {
-			metadata.BillingMode = order.BillingMode
-		}
 	}
 	var input struct {
 		Mode   string         `json:"mode"`

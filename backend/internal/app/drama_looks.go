@@ -22,14 +22,6 @@ func dramaLooksForCharacter(casts []model.DramaCast, characterID string) []model
 	return looks
 }
 
-// dramaBaseCharacterID 把造型行归到所属角色；角色本体返回自身 ID。
-func dramaBaseCharacterID(cast model.DramaCast) string {
-	if cast.ParentID != "" {
-		return cast.ParentID
-	}
-	return cast.ID
-}
-
 // dramaLookRanges 把一个角色的造型行转成 production.LookRange，供按章节选默认造型。
 func dramaLookRanges(looks []model.DramaCast) []production.LookRange {
 	ranges := make([]production.LookRange, 0, len(looks))
@@ -57,12 +49,4 @@ func dramaResolveShotLook(character model.DramaCast, looks []model.DramaCast, ch
 		}
 	}
 	return production.DefaultLook(dramaLookRanges(looks), chapters)
-}
-
-// dramaLookAppearance 是一套造型写进提示词与参考图的外观：造型自己的外观，空时退回角色本体外观。
-func dramaLookAppearance(character, look model.DramaCast) string {
-	if look.ID == "" || look.ID == character.ID {
-		return firstNonEmpty(character.Appearance, character.Description)
-	}
-	return firstNonEmpty(look.Appearance, character.Appearance, character.Description)
 }

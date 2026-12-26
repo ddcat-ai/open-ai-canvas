@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -50,26 +49,22 @@ type dramaReferencePlan struct {
 
 func prepareDramaReferencePlan(input canvasGenerationInput, request protocol.GenerationRequest, provider protocol.Metadata) (dramaReferencePlan, error) {
 	var plan dramaReferencePlan
-	raw, exists := input.Metadata[dramaReferenceBindingsKey]
-	if !exists || (input.Mode != "video" && input.Mode != "") {
+	settings, err := input.parsedSettings()
+	if err != nil {
+		return plan, fmt.Errorf("读取短剧参考图 metadata 失败：%w", err)
+	}
+	if !settings.Drama.HasBindings || (input.Mode != "video" && input.Mode != "") {
 		return plan, nil
 	}
 	body := input.Prompt
-	if header, ok := input.Metadata[dramaAttachmentHeaderKey].(string); ok && header != "" {
-		body = strings.TrimPrefix(body, header+"\n\n")
+	if settings.Drama.Header != "" {
+		body = strings.TrimPrefix(body, settings.Drama.Header+"\n\n")
 	}
 	labels := dramaPromptReferenceLabels(body)
 	if len(labels) == 0 {
 		return plan, nil
 	}
-	data, err := json.Marshal(raw)
-	if err != nil {
-		return plan, errors.New("短剧参考图绑定无效，请重新提交本段")
-	}
-	var bindings []dramaReferenceBinding
-	if err := json.Unmarshal(data, &bindings); err != nil {
-		return plan, errors.New("短剧参考图绑定无效，请重新提交本段")
-	}
+	bindings := settings.Drama.Bindings
 	byLabel := make(map[string]string, len(bindings))
 	for _, binding := range bindings {
 		label := production.RewriteReferenceTokens(binding.Label, nil)

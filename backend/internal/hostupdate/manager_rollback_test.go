@@ -23,6 +23,9 @@ type rollbackDockerCall struct {
 	Tag  string
 }
 
+// rollbackFixtureDump 形如 pg_dump -Fc 归档：恢复前会校验 "PGDMP" 头与完整可读性。
+const rollbackFixtureDump = "PGDMP previous database"
+
 // Every Docker invocation stays in this test executable, including pg_restore's stdin.
 func TestRollbackDockerHelper(t *testing.T) {
 	if os.Getenv("HOSTUPDATE_DOCKER_HELPER") != "1" {
@@ -137,7 +140,8 @@ func rollbackFixture(t *testing.T) (*Manager, Backup, *rollbackHealthTransport) 
 	if err := tarWriter.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for name, data := range map[string][]byte{"metadata.json": []byte(`{"format":1,"version":"v1.0.0"}`), "database.dump": []byte("previous database"), "backend-data.tar": backendData.Bytes()} {
+	// 真实备份里的 database.dump 是 pg_dump -Fc 归档（"PGDMP" 头），恢复前会校验它。
+	for name, data := range map[string][]byte{"metadata.json": []byte(`{"format":1,"version":"v1.0.0"}`), "database.dump": []byte(rollbackFixtureDump), "backend-data.tar": backendData.Bytes()} {
 		if err := writeZipBytes(archive, name, data); err != nil {
 			t.Fatal(err)
 		}
@@ -308,7 +312,7 @@ func TestRollbackKeepsSuccessfulRecoveryContract(t *testing.T) {
 				}
 			}
 			data, err := os.ReadFile(os.Getenv("HOSTUPDATE_RESTORED_DATABASE"))
-			if err != nil || string(data) != "previous database" {
+			if err != nil || string(data) != rollbackFixtureDump {
 				t.Fatalf("database restore input was lost: %q, %v", data, err)
 			}
 			if transport.requests < 2 {

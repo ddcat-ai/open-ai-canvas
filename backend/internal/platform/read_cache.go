@@ -37,6 +37,10 @@ func NewBoundedReadCache[K comparable, V any](entries, bytes, loads int, ttl tim
 }
 
 func (c *BoundedReadCache[K, V]) Get(ctx context.Context, key K, load func(context.Context) (V, int, error)) (V, error) {
+	return c.get(ctx, key, load, true)
+}
+
+func (c *BoundedReadCache[K, V]) get(ctx context.Context, key K, load func(context.Context) (V, int, error), retryCanceledLoad bool) (V, error) {
 	var zero V
 	if err := ctx.Err(); err != nil {
 		return zero, err
@@ -49,7 +53,12 @@ func (c *BoundedReadCache[K, V]) Get(ctx context.Context, key K, load func(conte
 			case <-ctx.Done():
 				return zero, ctx.Err()
 			case <-ready:
-				return e.value, e.err
+				value, err := e.value, e.err
+				// 回源方取消不应让仍有效的等待者失败；最多重试一次，避免持续超时时无限重入。
+				if retryCanceledLoad && ctx.Err() == nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+					return c.get(ctx, key, load, false)
+				}
+				return value, err
 			}
 		}
 		if time.Now().Before(e.expires) {

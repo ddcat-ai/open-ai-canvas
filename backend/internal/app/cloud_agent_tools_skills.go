@@ -33,24 +33,6 @@ type cloudAgentSkill struct {
 
 const cloudAgentSkillEntryPath = "SKILL.md"
 
-func cloudAgentSkillPaths(skill cloudAgentSkill) []string {
-	paths := make([]string, 0, len(skill.Files)+1)
-	seen := make(map[string]struct{}, len(skill.Files)+1)
-	if strings.TrimSpace(skill.Instruction) != "" {
-		paths = append(paths, cloudAgentSkillEntryPath)
-		seen[cloudAgentSkillEntryPath] = struct{}{}
-	}
-	for path := range skill.Files {
-		if _, exists := seen[path]; exists {
-			continue
-		}
-		paths = append(paths, path)
-		seen[path] = struct{}{}
-	}
-	sort.Strings(paths)
-	return paths
-}
-
 const (
 	cloudAgentSkillSearchTokenMax = 8
 	cloudAgentSkillSearchDefault  = 8

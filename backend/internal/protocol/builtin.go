@@ -116,10 +116,6 @@ func metadata(id, name, vendor string, capability Capability, create, poll, cont
 	return info
 }
 
-func mediaParams() []Parameter {
-	return []Parameter{{Name: "model", Type: "string", Required: true, Mapping: "model"}, {Name: "prompt", Type: "string", Required: true, Mapping: "prompt"}, {Name: "images", Type: "media[]", Mapping: "provider-specific"}, {Name: "imageCount", Type: "integer", Mapping: "provider-specific"}, {Name: "aspectRatio", Type: "string", Mapping: "provider-specific"}, {Name: "resolution", Type: "string", Mapping: "provider-specific"}, {Name: "quality", Type: "string", Mapping: "provider-specific"}}
-}
-
 func videoParams() []Parameter {
 	return []Parameter{
 		{Name: "model", Type: "string", Required: true, Mapping: "model", Description: "上游模型标识。"},
@@ -432,17 +428,6 @@ func videoAdapterWithPoll(info Metadata, create func(GenerationRequest) (Request
 
 }
 
-func asyncMediaAdapter(info Metadata, capability Capability, create func(GenerationRequest) (RequestSpec, error)) Adapter {
-	return asyncMediaAdapterWithPoll(info, capability, create, func(c PollContext) (RequestSpec, error) {
-		path := strings.TrimSpace(info.Poll)
-		if index := strings.IndexByte(path, ' '); index > 0 {
-			path = strings.TrimSpace(path[index+1:])
-		}
-		path = strings.Replace(path, "{task_id}", url.PathEscape(c.TaskID), 1)
-		return RequestSpec{Method: http.MethodGet, Path: path}, nil
-	})
-}
-
 func asyncMediaAdapterWithPoll(info Metadata, capability Capability, create func(GenerationRequest) (RequestSpec, error), poll func(PollContext) (RequestSpec, error)) Adapter {
 	return builtinAdapter{
 		info: info, create: create, parseCreate: parseAsyncCreate, poll: poll,
@@ -492,43 +477,6 @@ func parseClaudeResponse(payload map[string]any) (CreateResult, error) {
 		}
 	}
 	return CreateResult{Status: StatusSucceeded, Result: &Result{Text: text, Usage: object(payload["usage"])}}, nil
-}
-
-func parseImageResponse(payload map[string]any) (CreateResult, error) {
-	values, _ := payload["data"].([]any)
-	images := make([]MediaReference, 0, len(values))
-	for _, item := range values {
-		media, _ := item.(map[string]any)
-		if value := firstString(media, "url"); value != "" {
-			images = append(images, MediaReference{URL: value, Kind: "image"})
-			continue
-		}
-		if value := firstString(media, "b64_json", "data"); value != "" {
-			if !strings.HasPrefix(value, "data:") {
-				value = "data:image/png;base64," + value
-			}
-			images = append(images, MediaReference{DataURL: value, Kind: "image"})
-		}
-	}
-	if len(images) == 0 {
-		return CreateResult{}, fmt.Errorf("image response has no image data")
-	}
-	return CreateResult{Status: StatusSucceeded, Result: &Result{Images: images}}, nil
-}
-
-func parseJiMengCreate(payload map[string]any) (CreateResult, error) {
-	id := firstString(payload, "task_id", "taskId", "id")
-	if data := object(payload["data"]); data != nil {
-		id = defaultValue(firstString(data, "task_id", "taskId", "id"), id)
-	}
-	if id == "" {
-		return CreateResult{}, fmt.Errorf("Jimeng response has no task id")
-	}
-	return CreateResult{TaskID: id, Status: StatusPending}, nil
-}
-
-func parseJiMengPoll(c PollContext, payload map[string]any) (PollResult, error) {
-	return parseAsyncMediaPoll(c, payload, CapabilityImage)
 }
 
 func parseGeminiVeoCreate(payload map[string]any) (CreateResult, error) {
@@ -654,14 +602,6 @@ func parseAsyncMediaPoll(c PollContext, payload map[string]any, capability Capab
 		result = nil
 	}
 	return PollResult{TaskID: defaultValue(firstString(payload, "id", "task_id", "taskId"), c.TaskID), Status: status, Result: result, Message: firstString(payload, "message", "error", "fail_reason")}, nil
-}
-
-func parseAudioResponse(payload map[string]any) (CreateResult, error) {
-	value := firstString(payload, "url", "audio_url", "data")
-	if value == "" {
-		return CreateResult{}, fmt.Errorf("audio response has no result")
-	}
-	return CreateResult{Status: StatusSucceeded, Result: &Result{Audios: []MediaReference{{URL: value, Kind: "audio"}}}}, nil
 }
 
 // NormalizeStatus 是上游任务状态词表的唯一来源。宿主的调用日志、取消回查等旁路判断必须复用它，

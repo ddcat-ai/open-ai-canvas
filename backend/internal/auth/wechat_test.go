@@ -126,6 +126,45 @@ func TestWechatSettingsProtectSecretsAndValidateCallback(t *testing.T) {
 	}
 }
 
+func TestWechatLoginRequiresAgreementForBoundIdentity(t *testing.T) {
+	s, db, _ := newWechatTestService(t)
+	hash, err := HashPassword("password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := &model.User{ID: "bound-user", Username: "bound-user", PasswordHash: hash, Role: model.UserRoleUser, Status: model.UserStatusActive}
+	if err := db.Create(user).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.UserIdentity{ID: "bound-identity", UserID: user.ID, Provider: "wechat", Subject: "wx1234567890123456:bound-openid"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	stubWechat(t, s, "bound-openid")
+
+	_, state, err := s.BeginWechatAuthorization(nil, "", "/projects?tab=mine", "login", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.CompleteWechatLogin(context.Background(), state, "code", "", LoginContext{})
+	assertAgreementRejection(t, err)
+	if result == nil || result.Session != nil {
+		t.Fatalf("unaccepted bound login result=%#v", result)
+	}
+	var sessions int64
+	if err := db.Model(&model.AuthSession{}).Where("user_id = ?", user.ID).Count(&sessions).Error; err != nil || sessions != 0 {
+		t.Fatalf("unaccepted bound login sessions = %d err=%v", sessions, err)
+	}
+
+	_, state, err = s.BeginWechatAuthorization(nil, "", "/projects?tab=mine", "login", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err = s.CompleteWechatLogin(context.Background(), state, "code", "", LoginContext{})
+	if err != nil || result.Session == nil || result.Session.User.ID != user.ID || result.Next != "/projects?tab=mine" {
+		t.Fatalf("accepted bound login result=%#v err=%v", result, err)
+	}
+}
+
 func TestWechatRegistrationIsAtomicAndExistingIdentitySurvivesClosedRegistration(t *testing.T) {
 	s, db, admin := newWechatTestService(t)
 	calls := stubWechat(t, s, "openid-one")

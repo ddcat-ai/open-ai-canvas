@@ -3,7 +3,7 @@ import { Switch } from "@/pages/admin/ui/controls";
 import { AlipayCircleFilled, WechatFilled } from "@ant-design/icons";
 import { ZHIFUFM_LOGO_SRC } from "@/components/payment-brand-icons";
 import type { ColumnsType } from "antd/es/table";
-import { CloudUpload, PlugZap, RefreshCw, Search, SlidersHorizontal, Trash2 } from "lucide-react";
+import { CloudUpload, PlugZap, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -233,9 +233,6 @@ export default function AdminPluginsPage() {
             description={loading ? "正在读取插件…" : `共 ${items.length} 个插件 · 官方应用 ${applicationCount} · 系统协议 ${protocolCount} · 支付协议 ${paymentCount} · 已停用 ${unavailableCount}`}
             actions={
                 <>
-                    <Button icon={<SlidersHorizontal className="size-4" />} onClick={() => navigate("/admin/request-protocols")}>
-                        请求协议工作台
-                    </Button>
                     <Button icon={<RefreshCw className="size-4" />} loading={loading} onClick={() => void reload()}>
                         刷新
                     </Button>
@@ -246,7 +243,6 @@ export default function AdminPluginsPage() {
             }
         >
             <AdminDataTable
-                toolbarFiltersAlwaysVisible={false}
                 toolbar={
                     <Input
                         className="app-list-search"

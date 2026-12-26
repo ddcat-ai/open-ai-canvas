@@ -2,10 +2,12 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/iotest"
 
 	"yingce/backend/internal/model"
 )
@@ -135,7 +137,10 @@ func TestUploadResourceFileKeepsVideoDimensions(t *testing.T) {
 func TestProbeImageDimensionsReadsBoundedPrefixAndReplaysWholeStream(t *testing.T) {
 	total := resourceImageProbeBytes * 2
 	source := bytes.NewReader(make([]byte, total))
-	width, height, replay := probeImageDimensions(source)
+	width, height, replay, err := probeImageDimensions(source)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if width != 0 || height != 0 {
 		t.Fatalf("non-image bytes decoded as %dx%d", width, height)
 	}
@@ -148,5 +153,13 @@ func TestProbeImageDimensionsReadsBoundedPrefixAndReplaysWholeStream(t *testing.
 	}
 	if len(data) != total {
 		t.Fatalf("replay length = %d, want %d", len(data), total)
+	}
+}
+
+func TestProbeImageDimensionsPreservesReaderFailure(t *testing.T) {
+	want := errors.New("upload stream interrupted")
+	_, _, _, err := probeImageDimensions(io.MultiReader(bytes.NewReader([]byte("prefix")), iotest.ErrReader(want)))
+	if !errors.Is(err, want) {
+		t.Fatalf("probe error = %v, want %v", err, want)
 	}
 }

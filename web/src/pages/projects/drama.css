@@ -142,6 +142,437 @@
     padding: 0;
 }
 
+/* 新版新建短剧导入页：铺满工作区的全幅两栏工作台（与下一步 .drama-compose 几何完全一致） */
+.drama-import-workbench {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background: var(--workspace-page);
+}
+.drama-import-drop-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: color-mix(in oklab, var(--surface) 88%, transparent);
+    backdrop-filter: blur(8px);
+    border: 1.5px solid var(--workspace-accent);
+    color: var(--workspace-accent);
+    text-align: center;
+}
+.drama-import-drop-overlay strong {
+    font-size: var(--fs-title);
+    font-weight: 600;
+}
+.drama-import-drop-overlay span {
+    font-size: var(--fs-body);
+    color: var(--drama-muted);
+}
+.drama-import-topbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    min-height: 56px;
+    padding: 8px 20px 8px 12px;
+    border-bottom: 1px solid var(--drama-line);
+    background: var(--workspace-page);
+}
+.drama-import-topbar-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.drama-import-topbar-left h1 {
+    font-size: var(--fs-section);
+    font-weight: 600;
+    margin: 0;
+    white-space: nowrap;
+}
+.drama-import-topbar-center {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+}
+.drama-import-topbar-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.drama-import-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 10px;
+    background: color-mix(in oklab, var(--foreground) 5%, transparent);
+}
+.drama-import-tab {
+    height: 30px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--drama-muted);
+    font-size: var(--fs-label);
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+        background-color 150ms ease,
+        color 150ms ease;
+}
+.drama-import-tab:hover {
+    color: var(--foreground);
+}
+.drama-import-tab[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--foreground);
+    box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+.drama-import-passthrough {
+    font-size: var(--fs-label);
+    color: var(--drama-muted);
+}
+.drama-import-workspace {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 26vw, 420px);
+}
+@media (max-width: 900px) {
+    .drama-import-workspace {
+        grid-template-columns: 1fr;
+        grid-template-rows: minmax(320px, 1fr) auto;
+        overflow-y: auto;
+    }
+}
+.drama-import-main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    background: var(--background);
+}
+.drama-import-editor-wrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 20px clamp(20px, 3.5vw, 48px);
+}
+.drama-import-textarea {
+    flex: 1;
+    height: 100% !important;
+    min-height: 100% !important;
+    resize: none !important;
+    padding: 0 !important;
+    font-size: var(--fs-body) !important;
+    line-height: 1.85 !important;
+    background: transparent !important;
+}
+.drama-import-statusbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: 44px;
+    padding: 0 clamp(20px, 3.5vw, 48px);
+    border-top: 1px solid var(--drama-line);
+    background: var(--drama-sunken);
+}
+.drama-import-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-height: 0;
+    padding: 20px;
+    border-left: 1px solid var(--drama-line);
+    background: var(--drama-sunken);
+    overflow-y: auto;
+}
+@media (max-width: 900px) {
+    .drama-import-sidebar {
+        border-left: 0;
+        border-top: 1px solid var(--drama-line);
+    }
+}
+.drama-import-guide {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.drama-import-guide-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px;
+    border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid var(--drama-line);
+}
+.drama-import-guide-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--fs-label);
+    font-weight: 600;
+}
+.drama-import-guide-desc {
+    font-size: var(--fs-tiny);
+    color: var(--drama-muted);
+    line-height: 1.55;
+    margin: 0;
+}
+.drama-import-guide-card ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.drama-import-guide-card li {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: var(--fs-tiny);
+    color: var(--drama-muted);
+    line-height: 1.5;
+}
+.drama-import-guide-card li svg {
+    margin-top: 2px;
+    color: var(--drama-faint);
+}
+.drama-import-file-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 24px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--drama-line);
+    background: var(--surface);
+    color: var(--drama-muted);
+    cursor: pointer;
+    text-align: center;
+    transition:
+        border-color 150ms ease,
+        background-color 150ms ease;
+}
+.drama-import-file-box:hover {
+    border-color: var(--drama-line-strong);
+    color: var(--foreground);
+}
+.drama-import-file-box strong {
+    font-size: var(--fs-label);
+    font-weight: 500;
+    color: var(--foreground);
+}
+.drama-import-file-box span {
+    font-size: var(--fs-micro);
+    color: var(--drama-faint);
+}
+.drama-import-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.drama-import-summary-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: var(--fs-label);
+}
+.drama-import-summary-head strong {
+    font-weight: 600;
+    color: var(--foreground);
+}
+.drama-import-summary-head span {
+    font-size: var(--fs-tiny);
+    color: var(--drama-faint);
+}
+.drama-import-kpis {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.drama-import-kpis > div {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--drama-line);
+}
+.drama-import-kpis b {
+    display: block;
+    font-size: var(--fs-title);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.drama-import-kpis span {
+    font-size: var(--fs-micro);
+    color: var(--drama-muted);
+}
+.drama-import-hint {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--workspace-accent-soft);
+    font-size: var(--fs-tiny);
+    color: var(--foreground);
+    line-height: 1.5;
+}
+.drama-import-warn {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: color-mix(in oklab, var(--drama-warn) 12%, transparent);
+    color: var(--drama-warn);
+    font-size: var(--fs-tiny);
+    line-height: 1.5;
+}
+.drama-import-chapter-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.drama-import-chapter-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--surface);
+    font-size: var(--fs-tiny);
+}
+.drama-import-chapter-item.is-warn {
+    background: color-mix(in oklab, var(--drama-warn) 12%, transparent);
+    color: var(--drama-warn);
+}
+.drama-import-chapter-num {
+    font-size: var(--fs-micro);
+    color: var(--drama-faint);
+    font-variant-numeric: tabular-nums;
+}
+.drama-import-chapter-title {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.drama-import-chapter-item small {
+    color: var(--drama-faint);
+    font-variant-numeric: tabular-nums;
+}
+.drama-import-chapter-more {
+    text-align: center;
+    font-size: var(--fs-micro);
+    color: var(--drama-faint);
+    padding-top: 4px;
+}
+.drama-import-foot-meta {
+    font-size: var(--fs-tiny);
+    color: var(--drama-faint);
+}
+.drama-import-foot-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+.drama-import-roadmap {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 16px;
+    border-top: 1px solid var(--drama-line);
+}
+.drama-import-roadmap-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.drama-import-roadmap-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+.drama-import-roadmap-list b {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--foreground) 7%, transparent);
+    color: var(--drama-muted);
+    font-size: 11px;
+    font-weight: 500;
+}
+.drama-import-roadmap-list li.is-current b {
+    background: var(--workspace-accent);
+    color: #fff;
+}
+.drama-import-roadmap-list div {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+.drama-import-roadmap-list strong {
+    font-size: var(--fs-tiny);
+    font-weight: 500;
+    color: var(--foreground);
+}
+.drama-import-roadmap-list small {
+    font-size: var(--fs-micro);
+    color: var(--drama-faint);
+    line-height: 1.45;
+}
+.drama-compose-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 4px 2px;
+}
+.drama-compose-switch-row > span {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+.drama-compose-switch-row strong {
+    font-size: var(--fs-tiny);
+    font-weight: 500;
+    color: var(--foreground);
+}
+.drama-compose-switch-row small {
+    font-size: var(--fs-micro);
+    color: var(--drama-faint);
+    line-height: 1.4;
+}
+
 .drama-drop {
     position: relative;
     flex: 1;
