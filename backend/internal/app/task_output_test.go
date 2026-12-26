@@ -100,6 +100,27 @@ func TestTaskMediaPreviewUsesSafeMediaURLs(t *testing.T) {
 	}
 }
 
+func TestTaskMediaPreviewUsesPersistedVideoStorageKey(t *testing.T) {
+	for _, tc := range []struct{ name, raw, want string }{
+		{"persisted video", `{"mode":"video","video":{"dataUrl":"","storageKey":"resource:clip-1","mimeType":"video/mp4"}}`, "/api/resources/clip-1/file"},
+		{"persisted ID", `{"video":{"resourceId":"clip-2"}}`, "/api/resources/clip-2/file"},
+		{"temporary URL with saved output", `{"video":{"url":"https://cdn.example.com/temporary.mp4","storageKey":"resource:clip-3"}}`, "/api/resources/clip-3/file"},
+		{"invalid ID", `{"video":{"resourceId":"clip/other"}}`, ""},
+		{"current locator", `{"video":{"url":"/api/resources/current/file","storageKey":"resource:old"}}`, "/api/resources/current/file"},
+		{"local draft", `{"video":{"storageKey":"video:local"}}`, ""},
+		{"invalid key", `{"video":{"storageKey":"resource:clip/other"}}`, ""},
+		{"reference only", `{"metadata":{"video":{"storageKey":"resource:reference"}}}`, ""},
+		{"reference ID only", `{"video":{"metadata":{"resourceId":"reference"}}}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			url, kind := taskMediaPreview(tc.raw, "canvas_video")
+			if url != tc.want || (tc.want != "" && kind != "video") {
+				t.Fatalf("preview URL=%q, kind=%q", url, kind)
+			}
+		})
+	}
+}
+
 func TestTaskMediaPreviewSeparatesVideoPoster(t *testing.T) {
 	previewURL, previewKind, posterURL := taskMediaPreviewWithPoster(`{"video":{"url":"https://cdn.example.com/output.mp4","posterUrl":"https://cdn.example.com/poster.webp"}}`, "canvas_video")
 	if previewURL != "https://cdn.example.com/output.mp4" || previewKind != "video" || posterURL != "https://cdn.example.com/poster.webp" {

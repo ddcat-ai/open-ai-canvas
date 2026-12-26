@@ -350,6 +350,12 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 
 普通商品策划按实际张数分配机位、景别和购买问题，以可选 `displayAssignment` 随每张方案保存，追加方案时保留该字段。相同完整文案或主标题会被拒绝，品牌名称可保持一致。白底、无人物、模板与平台约束继续生效；这些指令与校验不等于成片像素验收。
 
+## 任务历史与生成素材
+
+`GET /api/tasks` 默认沿用数组响应。传入 `pagination=cursor` 时，`data` 返回 `{ tasks, nextCursor? }`。列表按创建时间和任务 ID 倒序排列，`pageSize` 默认为 50，可取 1 至 100。沿用原筛选条件，下一页把 `nextCursor` 作为 `cursor` 传入，没有游标表示已到末页。查询已完成的画布视频时传 `projectId` 和 `videoResultsOnly=true`，不能同时启用 `activeOnly=true`。
+
+`GET /api/tasks/:id/output-asset?resourceId=...` 只读返回现有素材。任务必须已成功，资源须就绪且出现在该任务的输出中。任务、资源和素材均按当前内容归属查询。无法唯一确定原素材时返回未找到，不创建素材或重新生成。
+
 ## 画布实时会话
 
 `GET /api/canvas-projects/:id/realtime` 使用登录 Cookie 升级为 WebSocket，握手校验当前用户对画布的归属和请求 Origin。首帧 `welcome` 提供服务端分配的 `selfId` 和窗口 Presence；客户端发送 `presence`，服务端推送 `peer`、`leave`、`invalidate` 和 `heartbeat`。Presence 只含有界世界坐标和拖拽矩形，不包含密钥、编辑租约 token、画布正文或实际保存指令。

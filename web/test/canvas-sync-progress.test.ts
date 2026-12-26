@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { unlinkedCanvasVideos } from "@/lib/canvas/canvas-video-recovery";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import type { ImageAsset } from "@/stores/use-asset-store";
 import { createCanvasEditLeaseClient } from "../src/services/canvas-edit-leases";
@@ -252,6 +253,50 @@ async function twoDevices() {
         },
     };
 }
+
+test("保存暂停时另一会话能发现旧绑定和缺失节点的新视频，保存确认后不再提示重复找回", async () => {
+    await twoDevices();
+    const image = live().nodes[0]!;
+    const video = (id: string, taskId: string) => ({ ...image, type: "video" as const, id, metadata: { taskId, storageKey: "resource:" + taskId } });
+    const unchanged = video("c", "old-c");
+    edit({ nodes: [image, video("a", "old-a"), unchanged] });
+    await sync.saveRemoteUserDataNow("canvas");
+    const results = ["new-a", "new-b", "old-c"].map((id) => ({
+        id,
+        projectId: "canvas",
+        type: "canvas_video",
+        status: "succeeded" as const,
+        previewKind: "video" as const,
+        previewUrl: "/api/resources/" + id + "/file",
+        prompt: id,
+        attempts: 1,
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+    }));
+    const entered = deferred();
+    const release = deferred();
+    fixture.saveHook = async (key: string) => {
+        if (key !== journalKey) return;
+        entered.resolve();
+        await release.promise;
+    };
+    edit({ nodes: [image, video("a", "new-a"), unchanged, video("b", "new-b")] });
+    const saving = sync.saveRemoteUserDataNow("canvas");
+    try {
+        await entered.promise;
+        const stale = await peerSync.loadCanvasProjectForEditing("canvas");
+        expect(stale!.nodes.map((node) => node.id)).toEqual(["image", "a", "c"]);
+        expect(stale!.nodes[1]!.metadata!.taskId).toBe("old-a");
+        expect([...unlinkedCanvasVideos("canvas", stale!.nodes, results).keys()]).toEqual(["new-a", "new-b"]);
+    } finally {
+        release.resolve();
+        await saving;
+    }
+    const fresh = await peerSync.loadCanvasProjectForEditing("canvas");
+    expect(fresh!.nodes.slice(1).map((node) => node.metadata!.taskId)).toEqual(["new-a", "old-c", "new-b"]);
+    expect(unlinkedCanvasVideos("canvas", fresh!.nodes, results).size).toBe(0);
+    expect(peer.fixture.writes).toHaveLength(0);
+});
 
 test("两端在两秒轮询前同时输入：拒绝端保持可编辑，定时自动交接并收敛，不出现错误状态或新画布", async () => {
     const { server, clients, type } = await twoDevices();

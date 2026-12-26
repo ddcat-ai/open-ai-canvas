@@ -54,9 +54,11 @@ test("image style and presets remain visible without the prompt template picker"
     expect(canvasAZh.toolPicker.style.short).toBe("风格");
 });
 
-test("history explicitly describes its bounded dataset", () => {
+test("画布历史支持继续加载，找回视频不依赖最近三十条", () => {
     expect(component("canvas-workspace-history-panel.tsx")).toContain('t("canvasC.workspaceHistory.title")');
-    expect(canvasCZh.workspaceHistory.title).toContain("最近 30 条（含 Agent）");
+    expect(canvasCZh.workspaceHistory.title).not.toContain("30");
+    expect(component("canvas-workspace-history-panel.tsx")).toContain("onLoadMore");
+    expect(component("canvas-workspace-history-panel.tsx")).toContain("unlinkedCanvasVideos");
 });
 
 test("cleared tool references do not fall back to the original generation prompt", () => {

@@ -1,3 +1,4 @@
+import { parseAssetRecord } from "@/lib/asset-record";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { isMissingVideoResult } from "@/lib/creation-message-recovery";
 import { workspaceApiPath, workspaceTeamId } from "@/lib/workspace-routes";
@@ -170,26 +171,33 @@ export type GenerationTaskPageRequest = {
     limit: number;
     projectId?: string;
     activeOnly: boolean;
+    videoResultsOnly?: boolean;
     cursor?: string;
 };
 
-type GenerationTaskPage<T> = { tasks: T[]; nextCursor?: string };
+export type GenerationTaskPage<T = GenerationTask> = { tasks: T[]; nextCursor?: string };
 type GenerationTaskListOptions = { projectId?: string; activeOnly?: boolean };
 type GenerationTaskListDependencies = {
     listBackend?(limit: number, options?: GenerationTaskListOptions, signal?: AbortSignal): Promise<GenerationTask[]>;
     listBackendPage?(request: GenerationTaskPageRequest, signal?: AbortSignal): Promise<GenerationTaskPage<GenerationTask>>;
 };
 
+function requestTaskPage(page: GenerationTaskPageRequest, signal?: AbortSignal) {
+    const params = { pageSize: page.limit, projectId: page.projectId, activeOnly: page.activeOnly || undefined };
+    return http.get<GenerationTaskPage>("/tasks", { params: { ...params, pagination: "cursor", cursor: page.cursor, videoResultsOnly: page.videoResultsOnly || undefined }, signal });
+}
+
+export async function listGenerationTaskPage(page: GenerationTaskPageRequest, signal?: AbortSignal) {
+    const result = await requestTaskPage(page, signal);
+    observeGenerationTaskStatuses(result.tasks);
+    return result;
+}
+
 const defaultGenerationTaskListDependencies: GenerationTaskListDependencies = {
-    listBackendPage: async (page, signal) => ({
-        tasks: await http.get<GenerationTask[]>("/tasks", {
-            params: { pageSize: Math.min(page.limit, 100), projectId: page.projectId, activeOnly: page.activeOnly || undefined },
-            signal,
-        }),
-    }),
+    listBackend: (limit, options, signal) => http.get<GenerationTask[]>("/tasks", { params: { pageSize: limit, projectId: options?.projectId, activeOnly: options?.activeOnly || undefined }, signal }),
 };
 
-export async function listGenerationTasks(limit = 30, options?: { projectId?: string; activeOnly?: boolean }, dependencies: GenerationTaskListDependencies = defaultGenerationTaskListDependencies, signal?: AbortSignal) {
+export async function listGenerationTasks(limit = 30, options?: GenerationTaskListOptions, dependencies: GenerationTaskListDependencies = limit > 100 ? { listBackendPage: requestTaskPage } : defaultGenerationTaskListDependencies, signal?: AbortSignal) {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const boundedLimit = Number.isFinite(limit) ? Math.max(1, Math.min(10_000, Math.trunc(limit))) : 30;
     const baseRequest = {
@@ -234,6 +242,11 @@ async function collectGenerationTaskPages<T>(readPage: (request: GenerationTaskP
         cursor = page.nextCursor;
     } while (items.length < limit);
     return items.slice(0, limit);
+}
+
+export async function getGenerationOutputAsset(taskId: string, resourceId: string, signal?: AbortSignal) {
+    const { asset } = await http.get<{ asset: unknown }>(`/tasks/${encodeURIComponent(taskId)}/output-asset`, { params: { resourceId }, signal });
+    return parseAssetRecord(asset);
 }
 
 export function queryGenerationTask(id: string, options?: { signal?: AbortSignal }) {

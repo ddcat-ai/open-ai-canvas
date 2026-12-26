@@ -28,7 +28,12 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         label: "동영상 설정",
     },
     workspaceHistory: {
-        title: "기록 · 최근 30개(Agent 포함)",
+        recover: "복구",
+        title: "기록(Agent 포함)",
+        unlinkedVideos: "캔버스에 없는 동영상",
+        restoreVideo: "새 노드로 추가",
+        noUnlinked: "이 페이지에 연결되지 않은 동영상이 없습니다",
+        older: "이전 작업 불러오기",
         emptyTitle: "기록이 없습니다",
         emptyDescription: "생성을 시작하면 기록이 여기에 표시됩니다.",
     },

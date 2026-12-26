@@ -28,7 +28,12 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         label: "Videoeinstellungen",
     },
     workspaceHistory: {
-        title: "Verlauf · letzte 30 (inkl. Agent)",
+        recover: "Suche",
+        title: "Verlauf (inkl. Agent)",
+        unlinkedVideos: "Videos außerhalb der Fläche",
+        restoreVideo: "Als Knoten hinzufügen",
+        noUnlinked: "Keine fehlenden Videos auf dieser Seite",
+        older: "Ältere Aufgaben laden",
         emptyTitle: "Noch kein Verlauf",
         emptyDescription: "Nach dem Start einer Generierung erscheinen die Einträge hier.",
     },

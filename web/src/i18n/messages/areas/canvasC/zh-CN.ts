@@ -27,7 +27,12 @@ export const zhCN = {
         label: "视频设置",
     },
     workspaceHistory: {
-        title: "历史 · 最近 30 条（含 Agent）",
+        recover: "找回",
+        title: "历史（含 Agent）",
+        unlinkedVideos: "未在画布中的视频",
+        restoreVideo: "添加为新节点",
+        noUnlinked: "本页没有未关联视频",
+        older: "加载更早的任务",
         emptyTitle: "暂无历史",
         emptyDescription: "发起生成后，记录会展示在这里。",
     },

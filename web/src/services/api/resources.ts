@@ -265,6 +265,14 @@ export function isResourceUrl(url?: string) {
     return path.startsWith(`${base}/resources/`) && path.endsWith("/file");
 }
 
+export function resourceIdFromFileUrl(url: unknown) {
+    if (typeof url !== "string") return;
+    const path = url.trim().split(/[?#]/, 1)[0] || "";
+    const base = String(apiBaseURL).replace(/\/+$/, "");
+    const relative = path.startsWith(`${base}/`) ? path.slice(base.length) : /^(?:https?:\/\/[^/]+)?\/api(\/.*)$/.exec(path)?.[1];
+    return /^\/(?:teams\/[^/]+\/workspace\/)?resources\/([\w-]{1,80})\/file$/.exec(relative || "")?.[1];
+}
+
 // 超过该阈值（与后端单请求 multipart 上限 50MB 一致）的本地媒体走分片上传，避免大视频导入失败。
 const CHUNK_UPLOAD_THRESHOLD = 50 << 20;
 const CHUNK_UPLOAD_RETRIES = 2;

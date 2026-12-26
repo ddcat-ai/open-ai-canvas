@@ -5905,7 +5905,53 @@ paths:
     get:
       tags: [tasks]
       summary: 当前空间的生成任务
-      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+      description: 默认返回任务摘要数组。指定 pagination=cursor 时按创建时间和任务 ID 倒序分页，下一页沿用筛选条件并传回 nextCursor。没有 nextCursor 时已到末页。
+      parameters:
+        - in: query
+          name: pagination
+          schema: { type: string, enum: [cursor] }
+        - in: query
+          name: cursor
+          description: 仅用于游标分页，第一页省略。
+          schema: { type: string, maxLength: 512 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - in: query
+          name: projectId
+          description: 画布 ID
+          schema: { type: string }
+        - in: query
+          name: activeOnly
+          schema: { type: boolean, default: false }
+        - in: query
+          name: videoResultsOnly
+          description: 仅查询画布内已成功的 canvas_video 任务。需传入 pagination=cursor 和 projectId，不能与 activeOnly=true 同用。
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: 当前空间任务摘要列表或游标页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        oneOf:
+                          - type: array
+                            items: { type: object }
+                          - type: object
+                            required: [tasks]
+                            properties:
+                              tasks:
+                                type: array
+                                items: { type: object }
+                              nextCursor: { type: string }
+        "400":
+          $ref: "#/components/responses/Error"
     post:
       tags: [tasks]
       summary: 创建生成任务
@@ -5919,6 +5965,49 @@ paths:
         "200":
           $ref: "#/components/responses/Envelope"
         "400":
+          $ref: "#/components/responses/Error"
+  /tasks/{id}/output-asset:
+    servers: *workspaceContentServers
+    get:
+      tags: [tasks]
+      summary: 读取生成资源对应的现有素材
+      description: 仅允许读取当前空间成功任务结果中实际存在的已保存资源，不能仅凭素材元数据建立关联。当前素材必须仍指向该资源且可唯一确定，只有已换图的历史版本或关联不明时返回 404。此接口不执行入库写入。
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - in: query
+          name: resourceId
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: 完整素材记录，位于业务成功信封的 data.asset
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: object
+                        required: [asset]
+                        properties:
+                          asset:
+                            type: object
+                            required: [id]
+                            properties:
+                              id: { type: string }
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
   /tasks/{id}/recover-media:
     post:
