@@ -596,6 +596,32 @@ Agent 流式工具调用失败时，任务的 `diagnostic.agentToolStream` 可�
 
 当前自动签名能力：公开 CDN、七牛私有下载签名和对象存储源站签名。阿里云/腾讯云/火山引擎私有 CDN 签名尚未自动支持，不能仅填写 CDN 域名就宣称已命中 CDN。真实 CORS、Range、CDN 命中率及账单收益必须在实际云环境通过浏览器网络记录和服务端流量观测验收。
 
+## 历史 S3 资源绑定迁移
+
+平台切换 S3 存储后，历史资源仍绑定旧 Endpoint/Bucket。阶段一只处理“对象已由管理员自行复制到当前平台 S3”的绑定切换：**不复制、不覆盖目标对象、不删除旧对象**，也不自动修改 CDN 签名、业务 JSON、画布引用或资源 ID。对象复制、旧对象回收和派生文件迁移属于后续阶段，当前接口不承诺支持。
+
+三个接口都要求管理员会话，由后端校验管理员身份，不依赖前端隐藏入口。目标位置始终解析为当前启用且已通过连接测试的平台 S3 配置；请求不接受 Endpoint、Bucket、AccessKey、SecretKey 或 ObjectKey，不能指定任意目标，也不能用请求参数切换迁移目标。目标桶只按完整对象键精确 `GET`，不列举桶。
+
+响应只返回 `target` 的 `storageLocationId`、`provider`、`region`（及可选 `testedAt`），以及对象 ID、存储设置 ID、大小、资源数、验证或跳过状态、原因、消息、目标对象 ID 和资源 ID 等前端所需字段；不会向浏览器返回 Endpoint、Bucket、ObjectKey、完整对象键或任何访问凭据。服务端内部仍使用当前平台 S3 的 Endpoint/Bucket 与对象键完成探测和切换，这些字段不进入响应 JSON。
+
+| 接口 | 作用 |
+| --- | --- |
+| `GET /api/admin/storage/s3-migration/candidates?cursor=&limit=` | 只读扫描可迁移的物理对象，返回 `target`、`items`、`nextCursor`、`hasMore` 和全量 `totals`；`limit` 默认 20、最大 50 |
+| `POST /api/admin/storage/s3-migration/verify` | 只读验证当前页目标桶中的对象，请求 `{ cursor?, limit?, targetStorageLocationId? }`；不写数据库 |
+| `POST /api/admin/storage/s3-migration/switch` | 切换已验证对象的绑定，请求 `{ targetStorageLocationId, objectIds, confirmSizeOnly? }`；`objectIds` 1–50 个 |
+
+游标是物理对象 ID（`sha256(provider + endpoint + bucket + objectKey)`），按 ID 升序稳定分页；`nextCursor` 需原样回传，重复扫描和重复提交是幂等的。共享同一物理对象的多个资源作为一个整体处理，切换后保留资源 ID、归属用户、完整对象键、画布引用和业务 JSON，只更新物理对象绑定及资源行上的 provider/Endpoint/Bucket/存储设置。
+
+`items[].eligible=false` 时带稳定 `reason`，常见值包括 `source_personal_storage`（个人存储不能由平台迁移）、`source_ownership_unknown`、`export_pinned`（仍被导出包保留）、`deletion_pending`、`resource_not_ready`、`thumbnail_busy` / `playback_busy`（阶段一不迁移派生文件）、`already_target`。验证结果 `verification` 为：
+
+- `sha256_match`：来源有受信任的 SHA-256，目标返回 `x-amz-checksum-sha256` 且严格一致，`contentVerified=true`。
+- `size_only`：没有可信摘要，只能证明目标对象可读且大小一致。此时 `contentVerified=false`、`requiresConfirmation=true`，**不能表述为内容校验通过**；这些对象必须显式传 `confirmSizeOnly=true` 才能切换，审计记为 `size_only_confirmed`。
+- `size_mismatch`、`hash_mismatch`、`not_found`、`forbidden`、`timeout`、`unavailable`：分别表示大小不符、摘要不符、目标键不存在、无读取权限、超时或目标暂不可用；`forbidden` 不是“对象缺失”，也不会触发复制或回源。
+
+每个对象在事务外完成网络验证，再用独立短事务切换：事务内重新校验来源对象快照、当前平台目标位置和测试摘要，并拒绝仍被保留、删除、上传、缩略图或播放副本占用的对象。并发修改来源或目标时返回 `source_changed`、`source_busy`、`target_object_conflict` 或 `target_changed`，不写入半绑定状态。`targetChanged=true` 表示探测期间平台 S3 目标发生变化，已切换项保留，其余标记 `target_changed`，需要重新扫描。
+
+切换审计事件为 `storage.s3_migration.switch`，只记录目标/来源存储位置 ID、对象键、大小、验证结论和目标物理对象 ID，不记录密钥、签名 URL 或敏感请求头。失败对象逐项返回原因并继续处理其余对象，不因单个对象失败中断整页。
+
 ## 即梦画布导入
 
 `POST /api/canvas-projects/:id/import/jimeng`（`{projectId}`）读取即梦智能画布的公开分享：服务端匿名调用 `jimeng.jianying.com` 的草稿与素材接口，不使用访问者或站点的即梦账号。只有分享方公开的画布可读，未公开或分享已失效返回 400；即梦的业务失败同样返回 HTTP 200，服务端按 `ret` 判定。请求体上限 16KB，单次最多 2000 个节点、10000 条连线，上游响应上限 48MB。

@@ -81,6 +81,8 @@ type (
 	AdminReferenceData                     = app.AdminReferenceData
 	AdminResourceDeleteBlocked             = app.AdminResourceDeleteBlocked
 	AdminResourceDeleteRequest             = app.AdminResourceDeleteRequest
+	AdminS3MigrationSwitchRequest          = app.AdminS3MigrationSwitchRequest
+	AdminS3MigrationVerifyRequest          = app.AdminS3MigrationVerifyRequest
 	AdminResourceDeleteResult              = app.AdminResourceDeleteResult
 	AdminResourcePage                      = app.AdminResourcePage
 	AdminResourceQuery                     = app.AdminResourceQuery

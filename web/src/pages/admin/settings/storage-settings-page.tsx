@@ -1,4 +1,5 @@
 import { AdminPageFrame } from "../components/admin-shell";
+import { S3MigrationModal } from "./s3-migration-modal";
 import { agentCommandRef } from "@/lib/agent-page-controls";
 import { AlertTriangle, RefreshCw, Database, RotateCcw, HardDrive, Cloud, Check, ShieldCheck, Server, BadgeCheck, Save, Globe2, LocateFixed, KeyRound, Wifi } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -45,6 +46,7 @@ export default function StorageSettingsPage() {
     const { message, modal } = App.useApp();
     const brandSlug = useAppearanceStore((state) => state.appearance.brandSlug);
     const [setting, setSetting] = useState<AdminOSSSetting | null>(null);
+    const [migrationOpen, setMigrationOpen] = useState(false);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -334,6 +336,9 @@ export default function StorageSettingsPage() {
                         </div>
                     </div>
                     <div className="admin-storage-command-actions">
+                        <Button disabled={loading || refreshing || saving || testing} onClick={() => setMigrationOpen(true)}>
+                            迁移历史 S3 资源
+                        </Button>
                         {dirty ? (
                             <Button icon={<RotateCcw className="size-4" />} disabled={saving} onClick={resetDraft}>
                                 撤销调整
@@ -648,6 +653,7 @@ export default function StorageSettingsPage() {
                     </SettingsSectionCard>
                 </div>
             </div>
+            {migrationOpen ? <S3MigrationModal open={migrationOpen} onClose={() => setMigrationOpen(false)} /> : null}
         </AdminPageFrame>
     );
 }

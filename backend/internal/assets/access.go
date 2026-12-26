@@ -121,11 +121,26 @@ func NormalizeAccessOptions(options AccessOptions, allowProvider bool) (AccessOp
 	return options, nil
 }
 
+// ThumbnailSourceBytes 是生成展示缩略图的源文件体积上限。
+const ThumbnailSourceBytes = 32 << 20
+
 func ThumbnailObjectKey(original string) string {
 	if original == "" {
 		return ""
 	}
 	return original + ".thumb-v1.jpg"
+}
+
+func ThumbnailEligible(kind, mimeType, objectKey string, size int64) bool {
+	if kind != "image" || objectKey == "" || size > ThumbnailSourceBytes {
+		return false
+	}
+	switch mimeType {
+	case "image/jpeg", "image/png", "image/webp":
+		return true
+	default:
+		return false
+	}
 }
 
 func ThumbnailVariant(resource *model.Resource) (ResourceVariant, string) {
