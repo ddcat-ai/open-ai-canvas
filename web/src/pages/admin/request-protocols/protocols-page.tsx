@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { Alert, App, Button, Input, Select, Tabs } from "antd";
+import { Alert, App, Button, Input, Select } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { Copy, History, Link2, PlugZap, Plus, RefreshCw, Search } from "lucide-react";
-import { useNavigate } from "react-router";
+import { Copy, History, Link2, Plus, RefreshCw, Search } from "lucide-react";
 import { AdminPageFrame } from "../components/admin-shell";
-import { AdminDataTable, AdminEmpty, AdminStatusBadge } from "../components/admin-ui";
+import { AdminDataTable, AdminEmpty, AdminStatusBadge, AdminViewTabs } from "../components/admin-ui";
 import { AdminModal } from "../ui/overlays";
 import { ProtocolUpstreamTag } from "@/components/protocol-upstream-tag";
 import { protocolUpstreamKind, protocolUpstreamLabels } from "@/lib/plugins/protocol-upstream";
@@ -22,7 +21,6 @@ function currentReleaseFor(item: RequestProtocol): RequestProtocolRelease {
 }
 
 export default function RequestProtocolsPage() {
-    const navigate = useNavigate();
     const { message } = App.useApp();
     const [items, setItems] = useState<RequestProtocol[]>([]);
     const [loading, setLoading] = useState(true);
@@ -153,9 +151,6 @@ export default function RequestProtocolsPage() {
             description="基于声明式 .yingce-plugin 发行模型在线配置、离线校验、发布归档版本并按插件版本绑定渠道模型。"
             actions={
                 <>
-                    <Button icon={<PlugZap size={15} />} onClick={() => navigate("/admin/plugins")}>
-                        插件管理
-                    </Button>
                     <Button icon={<RefreshCw size={15} />} loading={loading} onClick={() => void reload().catch(() => {})}>
                         刷新
                     </Button>
@@ -178,17 +173,26 @@ export default function RequestProtocolsPage() {
                     <p>先离线校验，再发布标准 .yingce-plugin 发行版，最后按插件版本摘要绑定模型；历史版本保留，在途任务沿用原摘要。</p>
                 </div>
                 {error && <Alert type="error" showIcon title={error} />}
-                <Tabs
-                    activeKey={scope}
-                    onChange={(key) => setScope(key === "templates" ? "templates" : "custom")}
-                    items={[
-                        { key: "custom", label: "自定义协议" },
-                        { key: "templates", label: "内置与插件模板 · 可复制" },
-                    ]}
-                />
                 <AdminDataTable
-                    toolbar={<Input aria-label="搜索请求协议" className="app-list-search" allowClear prefix={<Search size={15} />} placeholder="搜索名称、标识或接口路径" value={search} onChange={(event) => setSearch(event.target.value)} />}
+                    toolbar={
+                        <>
+                            <AdminViewTabs<"custom" | "templates">
+                                ariaLabel="请求协议范围"
+                                value={scope}
+                                onChange={setScope}
+                                options={[
+                                    { value: "custom", label: "自定义协议", count: customItems.length },
+                                    { value: "templates", label: "内置与插件模板" },
+                                ]}
+                            />
+                            <Input aria-label="搜索请求协议" className="app-list-search" allowClear prefix={<Search size={15} />} placeholder="搜索名称、标识或接口路径" value={search} onChange={(event) => setSearch(event.target.value)} />
+                        </>
+                    }
+                    toolbarActive={Boolean(search.trim())}
+                    onReset={() => setSearch("")}
                     table={{
+                        className: "app-data-table",
+                        size: "small",
                         rowKey: (item) => `${item.id}:${item.providerId}`,
                         columns,
                         dataSource: rows,

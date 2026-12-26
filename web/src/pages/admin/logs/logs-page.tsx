@@ -1,7 +1,7 @@
 import { Alert, App, Button, DatePicker, Grid } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 import dayjs, { type Dayjs } from "dayjs";
-import { CalendarDays, Download, RefreshCw } from "lucide-react";
+import { Activity, CalendarDays, Columns3, Download, ReceiptText, RefreshCw, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 
@@ -10,12 +10,11 @@ import { MediaPreview } from "@/components/media-preview";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { batchRecoverAdminApiLogs, exportAdminApiLogs, listAdminApiLogs, type ApiCallLog } from "@/services/api/admin-api-logs";
 import { ApiLogDetailDrawer } from "../components/api-log-detail-drawer";
+import { AdminSearchInput } from "../components/admin-search-input";
 import { AdminPageFrame } from "../components/admin-shell";
-import { AdminBatchBar, AdminDataTable, AdminExportButton, AdminTableEmpty } from "../components/admin-ui";
-import { AdminTooltip } from "../ui/controls";
+import { AdminBatchBar, AdminDataTable, AdminExportButton, AdminFilterChip, AdminFilterField, AdminFilterPopover, AdminTableEmpty, AdminViewTabs } from "../components/admin-ui";
 import { downloadLogMedia, getLogColumns } from "./log-columns";
-import { LogFilterField, LogToolbar } from "./log-toolbar";
-import { capabilityText, normalizeLogView, videoRecoveryAvailable } from "./log-view";
+import { capabilityText, normalizeLogView, videoRecoveryAvailable, type LogView } from "./log-view";
 import "./logs-page.css";
 import "./logs-header.css";
 import { Select } from "@/components/ui/base/select";
@@ -90,16 +89,15 @@ export default function LogsPage() {
     };
 
     const rangeLabel = explicitRange ? `${fromDay} 至 ${toDay}` : "近 30 天";
-    const activeFilters = [
+    const popoverFilters = [
         { key: "from", label: explicitRange && `日期：${rangeLabel}` },
         { key: "userId", label: userId && `用户：${userOptions.options.find((option) => option.value === userId)?.label ?? userId}` },
         { key: "model", label: modelFilter && `模型：${modelFilter}` },
         { key: "channelId", label: channelId && `渠道：${channelOptions.find((option) => option.value === channelId)?.label ?? channelId}` },
         { key: "recordType", label: recordType !== "request" && `类型：${recordType === "download" ? "仅下载" : "全部明细"}` },
-        { key: "capability", label: capability !== "all" && `能力：${capabilityText(capability)}` },
-        { key: "status", label: status !== "all" && `结果：${status === "succeeded" ? "成功" : "失败"}` },
     ].flatMap(({ key, label }) => (label ? [{ key, label, onRemove: () => updateUrl(key === "from" ? { from: "", to: "", page: 1 } : { [key]: "", page: 1 }) }] : []));
-    const hasFilters = Boolean(keyword || activeFilters.length);
+    const hasFilters = Boolean(keyword || status !== "all" || capability !== "all" || popoverFilters.length);
+    const resetPopoverFilters = () => updateUrl({ recordType: "request", from: "", to: "", userId: "", model: "", channelId: "", page: 1 });
     const resetFilters = () => updateUrl({ filter: "", status: "all", recordType: "request", capability: "all", from: "", to: "", userId: "", model: "", channelId: "", page: 1 });
 
     useEffect(() => {
@@ -194,9 +192,9 @@ export default function LogsPage() {
             }
             actions={
                 <div className="admin-log-commands">
-                    <AdminTooltip title="刷新列表" placement="bottom">
-                        <Button type="text" aria-label="刷新列表" icon={<RefreshCw className="size-4" />} loading={loading} onClick={() => setRetry((value) => value + 1)} />
-                    </AdminTooltip>
+                    <Button icon={<RefreshCw className="size-4" />} loading={loading} onClick={() => setRetry((value) => value + 1)}>
+                        刷新
+                    </Button>
                     <AdminExportButton
                         exportFile={() => exportAdminApiLogs(queryFilters)}
                         fileName={() => `请求明细-${new Date().toISOString().slice(0, 10)}.csv`}
@@ -222,77 +220,131 @@ export default function LogsPage() {
                     }
                 />
             ) : null}
-            <LogToolbar view={view} onViewChange={(value) => updateUrl({ view: value })} keyword={keyword} onSearch={(value) => updateUrl({ filter: value, page: 1 }, true)} activeFilters={activeFilters} onReset={resetFilters}>
-                <LogFilterField label="请求日期（UTC）">
-                    <DatePicker.RangePicker
-                        aria-label="请求日期范围"
-                        value={explicitRange ? [dayjs(fromDay), dayjs(toDay)] : [dayjs(defaultRange.from), dayjs(defaultRange.to)]}
-                        placeholder={["开始日期", "结束日期"]}
-                        disabledDate={(day) => day.format("YYYY-MM-DD") > defaultRange.to}
-                        onChange={(dates) => applyDateRange(dates?.[0] || null, dates?.[1] || null)}
-                    />
-                </LogFilterField>
-                <LogFilterField label="用户">
-                    <Select
-                        ariaLabel="按用户筛选"
-                        allowClear
-                        showSearch
-                        filterOption={false}
-                        placeholder="全部用户"
-                        loading={userOptions.searching}
-                        value={userId || undefined}
-                        options={userOptions.options}
-                        onSearch={userOptions.onSearch}
-                        onChange={(value) => updateUrl({ userId: value || "", page: 1 })}
-                    />
-                </LogFilterField>
-                <LogFilterField label="模型">
-                    <Select ariaLabel="按模型筛选" allowClear showSearch optionFilterProp="label" placeholder="全部模型" value={modelFilter || undefined} options={modelOptions} onChange={(value) => updateUrl({ model: value || "", page: 1 })} />
-                </LogFilterField>
-                <LogFilterField label="渠道">
-                    <Select ariaLabel="按渠道筛选" allowClear showSearch optionFilterProp="label" placeholder="全部渠道" value={channelId || undefined} options={channelOptions} onChange={(value) => updateUrl({ channelId: value || "", page: 1 })} />
-                </LogFilterField>
-                <LogFilterField label="明细类型">
-                    <Select
-                        ariaLabel="明细类型"
-                        value={recordType}
-                        onChange={(value) => updateUrl({ recordType: value, page: 1 })}
-                        options={[
-                            { label: "仅请求", value: "request" },
-                            { label: "仅下载", value: "download" },
-                            { label: "全部明细", value: "all" },
-                        ]}
-                    />
-                </LogFilterField>
-                <LogFilterField label="能力类型">
-                    <Select
-                        ariaLabel="能力类型"
-                        value={capability}
-                        onChange={(value) => updateUrl({ capability: value, page: 1 })}
-                        options={[
-                            { label: "全部能力", value: "all" },
-                            { label: "文本", value: "text" },
-                            { label: "图片", value: "image" },
-                            { label: "视频", value: "video" },
-                            { label: "音频", value: "audio" },
-                        ]}
-                    />
-                </LogFilterField>
-                <LogFilterField label="请求结果">
-                    <Select
-                        ariaLabel="请求结果"
-                        value={status}
-                        onChange={(value) => updateUrl({ status: value, page: 1 })}
-                        options={[
-                            { label: "全部结果", value: "all" },
-                            { label: "成功", value: "succeeded" },
-                            { label: "失败", value: "failed" },
-                        ]}
-                    />
-                </LogFilterField>
-            </LogToolbar>
             <AdminDataTable
                 className="admin-request-logs"
+                toolbar={
+                    <>
+                        <AdminViewTabs<LogView>
+                            ariaLabel="请求明细视图"
+                            value={view}
+                            onChange={(value) => updateUrl({ view: value })}
+                            options={[
+                                { value: "troubleshoot", label: "排障", icon: <Activity className="size-3.5" aria-hidden="true" /> },
+                                { value: "billing", label: "计费", icon: <ReceiptText className="size-3.5" aria-hidden="true" /> },
+                                { value: "all", label: "全部字段", icon: <Columns3 className="size-3.5" aria-hidden="true" /> },
+                            ]}
+                        />
+                        <AdminSearchInput
+                            allowClear
+                            className="app-list-search"
+                            prefix={<Search className="size-4 text-foreground/40" />}
+                            aria-label="搜索请求明细"
+                            placeholder="搜索用户、模型或请求号"
+                            title="支持搜索用户、渠道、模型、路径和请求号"
+                            value={keyword}
+                            onValueChange={(value) => updateUrl({ filter: value, page: 1 }, true)}
+                        />
+                    </>
+                }
+                toolbarFilters={
+                    <>
+                        <Select
+                            ariaLabel="请求结果"
+                            className="w-28"
+                            value={status}
+                            onChange={(value) => updateUrl({ status: value, page: 1 })}
+                            options={[
+                                { label: "全部结果", value: "all" },
+                                { label: "成功", value: "succeeded" },
+                                { label: "失败", value: "failed" },
+                            ]}
+                        />
+                        <Select
+                            ariaLabel="能力类型"
+                            className="w-28"
+                            value={capability}
+                            onChange={(value) => updateUrl({ capability: value, page: 1 })}
+                            options={[
+                                { label: "全部能力", value: "all" },
+                                { label: "文本", value: "text" },
+                                { label: "图片", value: "image" },
+                                { label: "视频", value: "video" },
+                                { label: "音频", value: "audio" },
+                            ]}
+                        />
+                        <AdminFilterPopover activeCount={popoverFilters.length} onReset={resetPopoverFilters}>
+                            <AdminFilterField label="请求日期（UTC）">
+                                <DatePicker.RangePicker
+                                    aria-label="请求日期范围"
+                                    value={explicitRange ? [dayjs(fromDay), dayjs(toDay)] : [dayjs(defaultRange.from), dayjs(defaultRange.to)]}
+                                    placeholder={["开始日期", "结束日期"]}
+                                    disabledDate={(day) => day.format("YYYY-MM-DD") > defaultRange.to}
+                                    onChange={(dates) => applyDateRange(dates?.[0] || null, dates?.[1] || null)}
+                                />
+                            </AdminFilterField>
+                            <AdminFilterField label="用户">
+                                <Select
+                                    ariaLabel="按用户筛选"
+                                    allowClear
+                                    showSearch
+                                    filterOption={false}
+                                    placeholder="全部用户"
+                                    loading={userOptions.searching}
+                                    value={userId || undefined}
+                                    options={userOptions.options}
+                                    onSearch={userOptions.onSearch}
+                                    onChange={(value) => updateUrl({ userId: value || "", page: 1 })}
+                                />
+                            </AdminFilterField>
+                            <AdminFilterField label="模型">
+                                <Select
+                                    ariaLabel="按模型筛选"
+                                    allowClear
+                                    showSearch
+                                    optionFilterProp="label"
+                                    placeholder="全部模型"
+                                    value={modelFilter || undefined}
+                                    options={modelOptions}
+                                    onChange={(value) => updateUrl({ model: value || "", page: 1 })}
+                                />
+                            </AdminFilterField>
+                            <AdminFilterField label="渠道">
+                                <Select
+                                    ariaLabel="按渠道筛选"
+                                    allowClear
+                                    showSearch
+                                    optionFilterProp="label"
+                                    placeholder="全部渠道"
+                                    value={channelId || undefined}
+                                    options={channelOptions}
+                                    onChange={(value) => updateUrl({ channelId: value || "", page: 1 })}
+                                />
+                            </AdminFilterField>
+                            <AdminFilterField label="明细类型">
+                                <Select
+                                    ariaLabel="明细类型"
+                                    value={recordType}
+                                    onChange={(value) => updateUrl({ recordType: value, page: 1 })}
+                                    options={[
+                                        { label: "仅请求", value: "request" },
+                                        { label: "仅下载", value: "download" },
+                                        { label: "全部明细", value: "all" },
+                                    ]}
+                                />
+                            </AdminFilterField>
+                        </AdminFilterPopover>
+                    </>
+                }
+                toolbarActiveFilters={
+                    popoverFilters.length ? (
+                        <>
+                            {popoverFilters.map(({ key, label, onRemove }) => (
+                                <AdminFilterChip key={key} label={label} onRemove={onRemove} />
+                            ))}
+                        </>
+                    ) : undefined
+                }
+                toolbarActive={hasFilters}
                 onReset={resetFilters}
                 batchActions={
                     <AdminBatchBar count={selectedIds.length} onClear={() => setSelectedIds([])}>

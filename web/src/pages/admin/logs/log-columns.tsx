@@ -131,16 +131,16 @@ const identityColumns: LogColumn[] = [
                 时间 <ArrowDown size={12} aria-hidden="true" />
             </span>
         ),
-        width: 112,
+        width: 96,
         onHeaderCell: () => ({ "aria-sort": "descending" }),
         render: (_, log) => <AdminRecordTime value={log.createdAt} />,
     },
-    { key: "request", title: "请求", width: 230, render: (_, log) => <RequestCell log={log} /> },
-    { key: "execution", title: "执行", width: 160, render: (_, log) => <ExecutionCell log={log} /> },
+    { key: "request", title: "请求", width: 208, render: (_, log) => <RequestCell log={log} /> },
+    { key: "execution", title: "执行", width: 146, render: (_, log) => <ExecutionCell log={log} /> },
     {
         key: "protocol",
         title: "协议插件",
-        width: 156,
+        width: 144,
         render: (_, log) =>
             log.protocolPluginId ? (
                 <AdminRecordCell primary={log.protocolPluginName || log.protocolPluginId} secondary={[log.protocolPluginVersion, log.protocolProviderId].filter(Boolean).join(" · ")} />
@@ -195,7 +195,7 @@ export function getLogColumns(view: LogView, onDetail: (id: string) => void, onP
         {
             key: "resolution",
             title: "分辨率",
-            width: 114,
+            width: 92,
             render: (_, log) =>
                 log.mediaWidth && log.mediaHeight ? (
                     <span className="admin-log-resolution" title="首个预览作品的原始尺寸">
@@ -205,18 +205,18 @@ export function getLogColumns(view: LogView, onDetail: (id: string) => void, onP
                     missing
                 ),
         },
-        { key: "duration", title: "耗时", width: 98, render: (_, log) => <DurationCell milliseconds={log.durationMs} /> },
-        { key: "preview", title: "预览", width: all ? 116 : 78, render: (_, log) => <MediaResult log={log} onPreview={onPreview} showDownload={all} /> },
+        { key: "duration", title: "耗时", width: 88, render: (_, log) => <DurationCell milliseconds={log.durationMs} /> },
+        { key: "preview", title: "预览", width: all ? 110 : 66, render: (_, log) => <MediaResult log={log} onPreview={onPreview} showDownload={all} /> },
     ];
     return [
         ...identityColumns,
         ...(view === "billing" ? [] : diagnostics),
-        { key: "result", title: "结果", width: 190, render: (_, log) => <ResultCell log={log} showDelivery={all} /> },
+        { key: "result", title: "结果", width: 196, render: (_, log) => <ResultCell log={log} showDelivery={all} /> },
         ...(view === "troubleshoot" ? [] : billingColumns),
         {
             key: "actions",
             title: "操作",
-            width: 92,
+            width: 78,
             fixed: pinActions ? "right" : false,
             align: "right",
             render: (_, log) => {

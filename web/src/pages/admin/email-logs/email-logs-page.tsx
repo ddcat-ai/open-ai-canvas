@@ -1,4 +1,4 @@
-import { Alert, Button, DatePicker, Grid } from "antd";
+import { Alert, Button, DatePicker } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
 import { RefreshCw, Search } from "lucide-react";
@@ -10,7 +10,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { listAdminEmailLogs, type EmailLog, type EmailLogPage, type EmailLogPurpose, type EmailLogStatus } from "@/services/api/email";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminSearchInput } from "../components/admin-search-input";
-import { AdminDataTable, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
+import { AdminDataTable, AdminFilterChip, AdminFilterField, AdminFilterPopover, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
 import { AdminDrawer } from "../ui/overlays";
 import { AdminFieldTag, AdminRecordCell, AdminRecordFacts, AdminRecordTime } from "../ui/record";
 import "./email-logs-page.css";
@@ -46,7 +46,6 @@ const stageLabels: Record<string, string> = {
 };
 
 export default function EmailLogsPage() {
-    const showFiltersInline = Boolean(Grid.useBreakpoint().md);
     const [searchParams, setSearchParams] = useSearchParams();
     const keyword = searchParams.get("keyword") || "";
     const purpose = searchParams.get("purpose") || "";
@@ -63,7 +62,8 @@ export default function EmailLogsPage() {
     const [error, setError] = useState("");
     const [retry, setRetry] = useState(0);
     const [detail, setDetail] = useState<EmailLog | null>(null);
-    const filtered = Boolean(keyword || purpose || status || from || to);
+    const hasDateRange = Boolean(from || to);
+    const filtered = Boolean(keyword || purpose || status || hasDateRange);
 
     const update = (patch: Record<string, string | number>, replace = false) => {
         const next = new URLSearchParams(searchParams);
@@ -117,7 +117,7 @@ export default function EmailLogsPage() {
             width: 76,
             align: "right",
             render: (_, log) => (
-                <Button size="small" onClick={() => setDetail(log)} aria-label={`查看邮件 ${log.subject || log.id}`}>
+                <Button type="text" size="small" className="admin-row-action" onClick={() => setDetail(log)} aria-label={`查看邮件 ${log.subject || log.id}`}>
                     查看
                 </Button>
             ),
@@ -168,11 +168,10 @@ export default function EmailLogsPage() {
             <AdminDataTable<EmailLog>
                 onReset={resetFilters}
                 toolbarActive={filtered}
-                toolbarFiltersAlwaysVisible={showFiltersInline}
                 toolbar={
                     <AdminSearchInput
                         allowClear
-                        className="admin-email-log-search"
+                        className="app-list-search"
                         prefix={<Search className="size-4 text-foreground/40" />}
                         value={keyword}
                         placeholder="搜索收件邮箱、标题或用户 ID"
@@ -181,29 +180,36 @@ export default function EmailLogsPage() {
                     />
                 }
                 toolbarFilters={
-                    <div className="admin-email-log-filters">
-                        <Select
-                            ariaLabel="邮件类型"
-                            value={purpose}
-                            options={[{ value: "", label: "全部类型" }, ...Object.entries(emailPurposeLabels).map(([value, label]) => ({ value, label }))]}
-                            onChange={(value) => update({ purpose: value, page: 1 })}
-                        />
+                    <>
                         <Select
                             ariaLabel="发送结果"
+                            className="w-28"
                             value={status}
                             options={[{ value: "", label: "全部结果" }, ...Object.entries(statusMeta).map(([value, meta]) => ({ value, label: meta.label }))]}
                             onChange={(value) => update({ status: value, page: 1 })}
                         />
-                        <DatePicker.RangePicker
-                            showTime
-                            format="YYYY-MM-DD HH:mm:ss"
-                            aria-label="发送时间范围"
-                            value={[from && dayjs(from).isValid() ? dayjs(from) : null, to && dayjs(to).isValid() ? dayjs(to) : null]}
-                            placeholder={["开始时间", "结束时间"]}
-                            onChange={(dates) => update({ from: dates?.[0]?.toISOString() || "", to: dates?.[1]?.toISOString() || "", page: 1 })}
+                        <Select
+                            ariaLabel="邮件类型"
+                            className="w-36"
+                            value={purpose}
+                            options={[{ value: "", label: "全部类型" }, ...Object.entries(emailPurposeLabels).map(([value, label]) => ({ value, label }))]}
+                            onChange={(value) => update({ purpose: value, page: 1 })}
                         />
-                    </div>
+                        <AdminFilterPopover activeCount={hasDateRange ? 1 : 0} onReset={() => update({ from: "", to: "", page: 1 })}>
+                            <AdminFilterField label="发送时间范围">
+                                <DatePicker.RangePicker
+                                    showTime
+                                    format="YYYY-MM-DD HH:mm"
+                                    aria-label="发送时间范围"
+                                    value={[from && dayjs(from).isValid() ? dayjs(from) : null, to && dayjs(to).isValid() ? dayjs(to) : null]}
+                                    placeholder={["开始时间", "结束时间"]}
+                                    onChange={(dates) => update({ from: dates?.[0]?.toISOString() || "", to: dates?.[1]?.toISOString() || "", page: 1 })}
+                                />
+                            </AdminFilterField>
+                        </AdminFilterPopover>
+                    </>
                 }
+                toolbarActiveFilters={hasDateRange ? <AdminFilterChip label="时间：自定义范围" onRemove={() => update({ from: "", to: "", page: 1 })} /> : undefined}
                 empty={
                     error ? (
                         <AdminTableEmpty title="记录暂时无法读取" description="请重试，当前未展示查询结果。" />
@@ -212,7 +218,7 @@ export default function EmailLogsPage() {
                     )
                 }
                 footer={<PaginationBar alwaysShow current={page} pageSize={pageSize} total={data?.total ?? 0} onChange={(next, size) => update({ page: next, pageSize: size })} />}
-                table={{ rowKey: "id", dataSource: data?.logs ?? [], columns, loading, pagination: false, scroll: { x: 904 }, size: "small" }}
+                table={{ className: "app-data-table", rowKey: "id", dataSource: data?.logs ?? [], columns, loading, pagination: false, scroll: { x: 904 }, size: "small" }}
             />
             <AdminDrawer detail open={Boolean(detail)} onClose={() => setDetail(null)} title="邮件发送详情">
                 {detail && (
@@ -233,7 +239,7 @@ export default function EmailLogsPage() {
                                 ["发送时间", dayjs(detail.createdAt).format("YYYY-MM-DD HH:mm:ss Z")],
                                 ["耗时", detail.durationMs > 0 ? `${detail.durationMs.toLocaleString()} ms` : "—"],
                                 ["SMTP 主机", detail.smtpHost || "未记录"],
-                                ["环节", stageLabels[detail.stage] || detail.stage || "—"],
+                                ["环节", stageLabels[logStageKey(detail.stage)] || detail.stage || "—"],
                                 ["原因", detail.reason || "—"],
                                 ["日志 ID", detail.id],
                             ]}
@@ -243,4 +249,8 @@ export default function EmailLogsPage() {
             </AdminDrawer>
         </AdminPageFrame>
     );
+}
+
+function logStageKey(stage?: string) {
+    return stage || "";
 }
