@@ -2,6 +2,7 @@ package handler
 
 import (
 	"fmt"
+	"yingce/backend/internal/model"
 
 	"strconv"
 
@@ -13,19 +14,14 @@ import (
 // RegisterLibraryRoutes 注册画布和短剧共用的个人资料库（画风、声音、角色），不受短剧功能开关限制。
 func RegisterLibraryRoutes(r *gin.RouterGroup, svc *service.Service) {
 	RegisterStyleProfileRoutes(r, svc)
-	r.GET("/voice-profiles", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/voice-profiles", withUser(svc, func(c *gin.Context, user *model.User) {
 		profiles, err := svc.ListVoiceProfiles(user.ID)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"profiles": profiles})
-	})
+	}))
 	registerCharacterLibraryRoutes(r, svc)
 }
 
@@ -37,6 +33,9 @@ func RegisterProjectRoutes(r *gin.RouterGroup, svc *service.Service) {
 	registerProjectWorkflowRoutes(r, svc)
 	registerDramaRoutes(r, svc)
 }
+
+// maxPageSize 是列表分页上限：超过时直接报错，避免服务层静默降级掩盖客户端协议问题。
+const maxPageSize = 100
 
 // parsePositiveQueryInt 解析列表查询里的正整数。分页和筛选查询名统一用 camelCase：page、pageSize、projectId、folderId、mediaType、unitId。
 func parsePositiveQueryInt(value string, fallback int) (int, error) {
@@ -61,6 +60,9 @@ func parsePaginationQuery(c *gin.Context, fallbackPageSize int) (int, int, error
 	pageSize, err := parsePositiveQueryInt(c.Query("pageSize"), fallbackPageSize)
 	if err != nil {
 		return 0, 0, fmt.Errorf("pageSize: %w", err)
+	}
+	if pageSize > maxPageSize {
+		return 0, 0, fmt.Errorf("pageSize: must not exceed %d", maxPageSize)
 	}
 	return page, pageSize, nil
 }

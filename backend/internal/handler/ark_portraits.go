@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"time"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -12,25 +13,15 @@ import (
 // RegisterArkPortraitRoutes 挂载方舟素材库接口：用户自建素材组、平台授权素材组与管理员管理。
 // 除认证回调外都要求登录，归属与管理员权限都在 service 校验。
 func RegisterArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.GET("/ark-portraits", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/ark-portraits", withUser(svc, func(c *gin.Context, user *model.User) {
 		overview, err := svc.ArkPortraitOverview(c.Request.Context(), user)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, overview)
-	})
-	r.POST("/ark-portraits/sessions", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/ark-portraits/sessions", withUser(svc, func(c *gin.Context, user *model.User) {
 		if !enforceArkPortraitRate(c, svc, "ark-portrait-session:"+user.ID) {
 			return
 		}
@@ -47,26 +38,16 @@ func RegisterArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"session": session})
-	})
-	r.GET("/ark-portraits/sessions/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/ark-portraits/sessions/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		session, err := svc.ArkPortraitSessionStatus(user, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"session": session})
-	})
-	r.POST("/ark-portraits/sessions/:id/check", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/ark-portraits/sessions/:id/check", withUser(svc, func(c *gin.Context, user *model.User) {
 		if !enforceArkPortraitRate(c, svc, "ark-portrait-check:"+user.ID) {
 			return
 		}
@@ -76,20 +57,15 @@ func RegisterArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"session": session})
-	})
-	r.POST("/ark-portraits/sessions/:id/cancel", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/ark-portraits/sessions/:id/cancel", withUser(svc, func(c *gin.Context, user *model.User) {
 		session, err := svc.CancelArkPortraitSession(user, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"session": session})
-	})
+	}))
 	// 认证页完成后由终端用户浏览器打开（多为未登录的手机），只凭一次性 state 识别会话。
 	r.GET("/ark-portraits/callback/:state", func(c *gin.Context) {
 		if !enforceArkPortraitRate(c, svc, "ark-portrait-callback:"+c.ClientIP()) {
@@ -100,12 +76,7 @@ func RegisterArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Header("Referrer-Policy", "no-referrer")
 		c.Redirect(http.StatusFound, target)
 	})
-	r.POST("/ark-portraits/groups", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/ark-portraits/groups", withUser(svc, func(c *gin.Context, user *model.User) {
 		if !enforceArkPortraitRate(c, svc, "ark-portrait-group:"+user.ID) {
 			return
 		}
@@ -127,13 +98,8 @@ func RegisterArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"group": group})
-	})
-	r.PATCH("/ark-portraits/groups/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.PATCH("/ark-portraits/groups/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.ArkGroupInput
 		if !bindArkJSON(c, &req) {
 			return
@@ -144,25 +110,15 @@ func RegisterArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"group": group})
-	})
-	r.DELETE("/ark-portraits/groups/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.DELETE("/ark-portraits/groups/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.DeleteArkGroup(c.Request.Context(), user, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"id": c.Param("id")})
-	})
-	r.POST("/ark-portraits/groups/:id/assets", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/ark-portraits/groups/:id/assets", withUser(svc, func(c *gin.Context, user *model.User) {
 		if !enforceArkPortraitRate(c, svc, "ark-portrait-asset:"+user.ID) {
 			return
 		}
@@ -176,13 +132,8 @@ func RegisterArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"asset": asset})
-	})
-	r.POST("/ark-portraits/assets/:id/refresh", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/ark-portraits/assets/:id/refresh", withUser(svc, func(c *gin.Context, user *model.User) {
 		if !enforceArkPortraitRate(c, svc, "ark-portrait-refresh:"+user.ID) {
 			return
 		}
@@ -192,58 +143,38 @@ func RegisterArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"asset": asset})
-	})
-	r.DELETE("/ark-portraits/assets/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.DELETE("/ark-portraits/assets/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.DeleteArkPortraitAsset(c.Request.Context(), user, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"id": c.Param("id")})
-	})
-	r.POST("/ark-portraits/assets/:id/library", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/ark-portraits/assets/:id/library", withUser(svc, func(c *gin.Context, user *model.User) {
 		assetID, err := svc.AddArkPortraitAssetToLibrary(user, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"assetId": assetID})
-	})
-	r.GET("/ark-portraits/assets/:id/file", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/ark-portraits/assets/:id/file", withUser(svc, func(c *gin.Context, user *model.User) {
 		delivery, err := svc.PrepareArkPortraitAssetDelivery(user, c.Param("id"), resourceAccessOptions(c), c.GetHeader("Range"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		serveResourceDelivery(c, delivery, "private, no-cache", "")
-	})
+	}))
 	registerAdminArkPortraitRoutes(r, svc)
 }
 
 func registerAdminArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.GET("/admin/ark-portraits/groups", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/ark-portraits/groups", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, pageSize, err := parsePaginationQuery(c, 20)
 		if err != nil {
-			failService(c, err)
+			fail(c, http.StatusBadRequest, err)
 			return
 		}
 		result, err := svc.AdminArkGroups(user, service.AdminArkGroupQuery{
@@ -254,13 +185,8 @@ func registerAdminArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.POST("/admin/ark-portraits/groups", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/ark-portraits/groups", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.AdminArkGroupCreateRequest
 		if !bindArkJSON(c, &req) {
 			return
@@ -271,26 +197,16 @@ func registerAdminArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"group": group})
-	})
-	r.GET("/admin/ark-portraits/groups/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/ark-portraits/groups/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		group, err := svc.AdminArkGroup(user, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"group": group})
-	})
-	r.PATCH("/admin/ark-portraits/groups/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.PATCH("/admin/ark-portraits/groups/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.AdminArkGroupUpdateRequest
 		if !bindArkJSON(c, &req) {
 			return
@@ -301,25 +217,15 @@ func registerAdminArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"group": group})
-	})
-	r.DELETE("/admin/ark-portraits/groups/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.DELETE("/admin/ark-portraits/groups/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.AdminDeleteArkGroup(c.Request.Context(), user, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"id": c.Param("id")})
-	})
-	r.POST("/admin/ark-portraits/groups/:id/assets", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/ark-portraits/groups/:id/assets", withUser(svc, func(c *gin.Context, user *model.User) {
 		if !enforceArkPortraitRate(c, svc, "ark-portrait-admin-asset:"+user.ID) {
 			return
 		}
@@ -333,25 +239,15 @@ func registerAdminArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"asset": asset})
-	})
-	r.DELETE("/admin/ark-portraits/assets/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.DELETE("/admin/ark-portraits/assets/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.AdminDeleteArkPortraitAsset(c.Request.Context(), user, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"id": c.Param("id")})
-	})
-	r.POST("/admin/ark-portraits/sessions", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/ark-portraits/sessions", withUser(svc, func(c *gin.Context, user *model.User) {
 		if !enforceArkPortraitRate(c, svc, "ark-portrait-session:"+user.ID) {
 			return
 		}
@@ -369,16 +265,11 @@ func registerAdminArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"session": session})
-	})
-	r.GET("/admin/ark-portraits/reviews", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/ark-portraits/reviews", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, pageSize, err := parsePaginationQuery(c, 20)
 		if err != nil {
-			failService(c, err)
+			fail(c, http.StatusBadRequest, err)
 			return
 		}
 		result, err := svc.AdminArkReviewQueue(user, c.Query("status"), page, pageSize)
@@ -387,13 +278,8 @@ func registerAdminArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.POST("/admin/ark-portraits/reviews/approve", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/ark-portraits/reviews/approve", withUser(svc, func(c *gin.Context, user *model.User) {
 		if !enforceArkPortraitRate(c, svc, "ark-portrait-review:"+user.ID) {
 			return
 		}
@@ -409,13 +295,8 @@ func registerAdminArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.POST("/admin/ark-portraits/reviews/reject", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/ark-portraits/reviews/reject", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req struct {
 			IDs    []string `json:"ids"`
 			Reason string   `json:"reason"`
@@ -429,14 +310,14 @@ func registerAdminArkPortraitRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
+	}))
 }
 
 // bindArkJSON 限制请求体大小并解析 JSON；解析失败时已写入 400 响应。
 func bindArkJSON(c *gin.Context, target any) bool {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 	if err := c.ShouldBindJSON(target); err != nil {
-		fail(c, http.StatusBadRequest, err)
+		failBind(c, err)
 		return false
 	}
 	return true

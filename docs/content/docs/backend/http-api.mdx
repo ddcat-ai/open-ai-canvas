@@ -145,8 +145,8 @@ description: 信封、错误码与 OpenAPI
 ## 微信登录
 
 - `GET/PATCH /admin/settings/wechat`：仅管理员；读取 `data.setting`，保存 `{enabled, appId, appSecret, redirectUrl}`。读取仅返回 `hasAppSecret`；密钥留空保留。回调须为 HTTPS 且路径固定为 `/api/auth/wechat/callback`。
-- `GET /auth/wechat/start?next=...&acceptedTerms=true`：写入一次性浏览器状态 Cookie 并跳转微信官方授权页。
-- `GET /auth/wechat/callback?state=...&code=...`：校验浏览器 Cookie 与一次性 state；已有绑定签发本站会话，新身份写入注册补全 Cookie 并跳转 `/login?wechat_register=1`。敏感凭证不进入重定向 URL。
+- `GET /auth/wechat/start?next=...&acceptedTerms=true`：写入一次性浏览器状态 Cookie 并跳转微信官方授权页。主动登录要求 `acceptedTerms=true`，新账号和已绑定账号一致；标志保存在服务端 state，回调不从 query 读取。
+- `GET /auth/wechat/callback?state=...&code=...`：校验浏览器 Cookie 与一次性 state；已有绑定签发本站会话，新身份写入注册补全 Cookie 并跳转 `/login?wechat_register=1`。已有绑定登录与注册补全都要求发起授权时的 state 已记录同意；绑定和重新核验不要求该字段。敏感凭证不进入重定向 URL。
 - `GET /auth/wechat/registration`：根据 HttpOnly Cookie 返回 `{displayName, next, acceptedTerms}`，不返回身份标识或票据。`POST` 接收与普通注册相同的邮箱／短信验证码、验证 ticket、服务协议和可选推广码，创建并登录后返回 `{user, next}`；无需密码或客户端指定用户名。`DELETE` 清除浏览器中的待注册票据。
 - `GET /auth/profile/wechat/bind`：已登录用户发起绑定；原账号、原会话及身份唯一性在回调中再次校验。
 - `GET /auth/profile/wechat/start`：已登录且已绑定的用户发起五分钟身份核验；只更新原会话，不创建账号或新登录会话。
@@ -511,7 +511,9 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 `POST /resources/uploads` 在接收分片前预留整个文件的日额度和账号容量。文件大小必须严格小于 `resourceUploadMB`；同一账号最多 32 个未到期会话，跨后端实例共同计数。未满足配额的请求不会创建分片目录。分片和完成请求按会话串行执行；会话过期或已完成返回 404，重新创建会话后可整传重试。
 
-完成上传时以数据库事务提交容量并消费预留，使用既有资源幂等标识。失败释放预留；跨 UTC 日期完成需要通过当天日额度检查。请求与响应字段不变。
+普通上传、URL 导入和分片上传共享账号唯一的跨线资格：未超额时，当前一个逻辑文件可以完成一次越过容量线的上传；该预留提交后账号进入超额，后续新增上传在预留阶段直接拒绝，直到清理或扩容回落。恰好填满容量不算越线。普通上传、分片和并发请求在数据库账号锁内原子决定谁取得资格；重试或续传同一幂等文件使用同一逻辑资源，不重复消耗资格。生成的输出文件不属于用户主动上传，始终按严格容量规则拒绝。
+
+完成上传时以数据库事务提交容量并消费预留，使用既有资源幂等标识。失败、取消或过期释放预留并删除数据库行；跨 UTC 日期完成需要通过当天日额度检查。请求与响应字段不变。
 
 ## 存储容量与只读
 
@@ -532,7 +534,9 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 超额后的行为：
 
-- 宽限期内：上传、分片上传、生成资源落库和媒体生成任务准入返回 `storage_capacity_exceeded`，其它写入照常。
+- 未超额时，当前一个主动上传（普通上传、URL 导入或分片）可以完成一次越线；恰好填满不算越线。该次提交完成后账号进入超额，后续新增上传在预留阶段返回 `storage_capacity_exceeded`，重试/续传同一幂等文件直接重放已有资源、不重新占用资格。
+- 生成输出文件不属于主动上传：媒体生成任务在计费、入队和上游调用前按严格容量拒绝；生成结果落库时再次按严格容量检查。文本等不产出文件的任务不受文件容量影响。
+- 宽限期内：新的上传、生成资源落库和媒体生成任务准入返回 `storage_capacity_exceeded`，其它写入照常。
 - 宽限期结束：`/api` 下的非 GET 请求先经过只读守卫，返回 HTTP 403、`code=40302`、`reason=storage_read_only`。放行的请求：所有 `GET`/`HEAD`/`OPTIONS`/`DELETE`；路径前缀 `/auth/`、`/payments/`、`/wallet/`、`/admin/`、`/settings/`、`/diagnostics/`、`/model-catalog/`；以及 `POST /assets/batch-delete`、`/assets/batch`、`/resources/access`、`/announcements/read`、`/models/available`、`/models/:id/quote`、`/ai/models`、`/runninghub/*-info`、`/canvas-projects/:id/edit-lease`、`/feedbacks`、`/feedbacks/attachments`、`/tasks/:id/{cancel,query-provider,recover-media,text-deltas,text-replay-complete}`、`/agent/runs/:id/cancel`、`/dramas/:id/pause`、`/creation-runs/:id/{release,heartbeat}`。新增的写接口默认受只读约束，确需放行时在 `backend/internal/handler/storage_guard.go` 登记。
 
 扩容相关接口：
@@ -582,6 +586,7 @@ Agent 流式工具调用失败时，任务的 `diagnostic.agentToolStream` 可�
 
 - `POST /api/resources/access` 要求登录，请求体为 1–100 项 `{ resourceId, purpose?, variant? }`。浏览器用途包括 `display`、`copy`、`download`、`browser-process`、`ecommerce-export`，`provider-input` 由服务端使用。`variant` 支持 `original`、`playback`、`thumbnail`。每项独立返回 `access` 或结构化 `error`。
 - `display` 请求 `thumbnail` 时，就绪的派生图返回 `actualVariant=thumbnail`。JPEG、PNG 和 WebP 在首次访问时按需生成最长边 512 像素的 JPEG，每个后端实例最多同时处理两张。生成期间响应提供原图地址、`fallbackReason=thumbnail_processing` 和建议的 `refreshAt`。队列满时返回 `thumbnail_queue_full`。分镜卡片在可见时按建议时间有限次复查，再使用可用地址。尺寸和体积已足够小、超出解码限制或生成失败时使用原图。下载和模型输入使用原件。
+- 图片资源的访问描述带 `originalWidth` / `originalHeight`，来源是 `resources.width/height`（解析 `object_id` 后由 `resource_objects.width/height` 覆盖）的原图持久化尺寸，与请求的是 `original` 还是 `thumbnail` 无关。两者都已知时才返回；任一未知或资源不是图片时省略，绝不使用缩略图尺寸、默认值或 1×1 占位补齐。客户端加载缩略图时不得把 `naturalWidth/naturalHeight` 写回原图尺寸，应优先使用该字段。
 - `access.delivery` 为 `cdn`、`origin`、`platform-local` 或 `platform-proxy`。媒体配置了可用 CDN 时返回 CDN 地址；OSS 源站签名是源站直连，不等于 CDN。媒体的 `requireCDN` 开启且 CDN 鉴权不完整时失败，不静默回源。浏览器媒体的展示、复制、下载和本地处理不使用 `platform-proxy`，正文由 OSS/CDN 直接发送；`allowPrivateProxy` 允许服务端在 `provider-input` 场景读取私有媒体源站。非媒体附件始终通过平台控制响应头，不受上述媒体直连规则影响。
 - 绑定历史存储位置的资源仍使用原位置和凭据；provider、Endpoint、Bucket 与当前配置一致时，平台资源沿用管理员当前的 CDN 域名、鉴权和回退策略，个人资源沿用个人当前策略。此规则同时适用于展示、复制、下载、本地处理与模型输入，个人配置不会覆盖平台资源的 CDN 出口。
 - `expiresAt` / `refreshAt` 只描述当前授权有效期。有效期来自后台「资源与请求策略」（`provider-input` 与其余签名访问分别配置，默认均为 4 小时）；公开 CDN 可没有 `expiresAt`。签名地址不写入画布或服务端持久化内容。
@@ -667,25 +672,27 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 
 `POST /auth/login` 保留 IP 总请求限制与十分钟账号请求限制。同一 IP 下，用户名和邮箱解析为同一用户时共享账号计数；不存在的账号仍按去除首尾空白、转小写后的输入计次。错误密码与不存在的账号使用相同的 401 响应，达到限额后均返回 429，不返回限流键或用户身份。计数仍涵盖所有登录请求，成功不清零。
 
-## 注册服务协议
+## 登录与注册服务协议
 
-`POST /auth/register` 的 JSON 请求必须携带布尔值 `acceptedTerms: true`，首次创建管理员也适用。缺省、`false` 或 `null` 均按未同意处理，在创建用户、消费验证码和创建会话前返回 HTTP 400，提示 `请先同意<协议名称>`。原有注册开放、邮箱白名单、验证码与限流校验继续生效。
+`POST /auth/login`、`POST /auth/verification/login` 和 `POST /auth/register` 的 JSON 请求必须携带布尔值 `acceptedTerms: true`，首次创建管理员也适用。缺省、`false`、`null` 或非布尔类型均按未同意处理，在创建或更新会话、更新登录时间、创建用户和消费验证码之前返回 HTTP 400，提示 `请先同意<协议名称>`。服务端在受信任入口只解析一次 JSON，并在写路径再次强校验，不能仅依赖前端掩码。复用验证码结构的找回密码与账号绑定不属于主动登录，不要求该字段。
 
-`GET /auth/linuxdo/start` 可携带 `acceptedTerms=true`，只有该精确值表示同意。服务端将标志写入一次性的 OAuth state；回调仅在新建 Linux.do 用户时要求该 state 已同意，不从回调参数重新取值。已有 Linux.do 用户可从登录页继续登录，无需传此参数；同意协议不绕过注册关闭策略。
+`GET /auth/linuxdo/start`、`GET /auth/oidc/start`、`GET /auth/wechat/start` 可携带 `acceptedTerms=true`，只有该精确值表示同意。服务端将标志写入一次性的 OAuth state；回调对新建账号和已绑定账号的主动登录都要求该 state 已同意，不从回调 query 重新取值。已登录用户绑定第三方账号和已有会话重新核验不是主动登录，仍按原语义工作，不要求协议字段。同意协议不绕过注册关闭策略。
+
+三种 OAuth 的 state 仍按原实现一次性消费并校验有效期，OIDC 与微信还绑定发起浏览器的状态 Cookie，OIDC 继续使用 PKCE 和 nonce；新增协议校验不降低此前约定的 CSRF 与重放保护。
 
 协议名称与正文由管理员在 `PATCH /admin/settings/registration` 配置，公开读取面是 `GET /auth/settings` 的 `agreementTitle`、`agreementContent`。`agreementTitle` 未配置时按当前外观品牌名生成 `<品牌名>服务协议`，因此外观改名后注册页文案同步；接口返回的标题不含书名号，由注册页补《》。`agreementContent` 支持多段文本，按空行分段渲染，留空时注册页提示“服务协议内容待补充”。
 
 读取注册配置失败（如 JSON 损坏）时，`RegistrationAgreement` 返回空标题而不是品牌名兜底标题，注册页据此隐藏协议入口并提示可重新读取，避免展示后台并不存在的协议名称；此时错误提示统一回落为“请先同意服务协议”。
 
-`PATCH /admin/settings/registration` 的两个协议字段为可选指针语义：不提交表示保留已保存内容，提交空串表示明确清空。注册开关与协议正文可以分开保存，单独切换 `enabled` 不会覆盖协议。当前只校验本次注册的同意标志，不保存长期协议版本或签署凭证。前后端需一起更新，旧客户端缺少同意标志时无法注册。
+`PATCH /admin/settings/registration` 的两个协议字段为可选指针语义：不提交表示保留已保存内容，提交空串表示明确清空。注册开关与协议正文可以分开保存，单独切换 `enabled` 不会覆盖协议。当前只校验本次登录或注册的同意标志，不保存长期协议版本或签署凭证。前后端需一起更新，旧客户端缺少同意标志时无法登录或注册。
 
 ## OIDC 登录
 
 在身份提供方创建机密客户端，开启授权码流程和 PKCE S256，在提供方登记 `https://<影策域名>/api/auth/oidc/callback`。将签发方、客户端 ID、客户端密钥和完整回调分别设为后端环境变量 `CANVAS_OIDC_ISSUER`、`CANVAS_OIDC_CLIENT_ID`、`CANVAS_OIDC_CLIENT_SECRET`、`CANVAS_OIDC_REDIRECT_URL`。官方生产 Compose 从部署环境传入这些变量。回调和登录入口使用同一 HTTPS 域名。配置生效后，`GET /auth/settings` 的 `oidcEnabled` 为 true，登录表单显示 OIDC 入口。
 
-默认按公开注册开关决定是否允许首次开户。仅员工可访问时，关闭公开注册，再将 `CANVAS_OIDC_ALLOWED_GROUP` 设为专用组的完整名称或 ID，并让提供方在签名 ID Token 的 `groups` 数组中返回该值。每次 OIDC 登录都校验组成员身份，缺少匹配组时拒绝登录。首次开户要求同意协议，创建普通用户。启用了短信和邮箱双重注册验证时，仍拒绝 OAuth 首次开户。账号按签发方和 `sub` 识别，不按邮箱合并。撤销组权限会拒绝后续 OIDC 登录。需要终止已有会话时，请同时停用影策账号。
+默认按公开注册开关决定是否允许首次开户。仅员工可访问时，关闭公开注册，再将 `CANVAS_OIDC_ALLOWED_GROUP` 设为专用组的完整名称或 ID，并让提供方在签名 ID Token 的 `groups` 数组中返回该值。每次 OIDC 登录都校验组成员身份，缺少匹配组时拒绝登录。主动登录（包括首次开户与已绑定账号）要求发起授权时的 state 已记录同意，首次开户创建普通用户。启用了短信和邮箱双重注册验证时，仍拒绝 OAuth 首次开户。账号按签发方和 `sub` 识别，不按邮箱合并。撤销组权限会拒绝后续 OIDC 登录。需要终止已有会话时，请同时停用影策账号。
 
-`GET /auth/oidc/start` 接收站内 `next` 和 `acceptedTerms=true`，将协议状态保存在一次性 OAuth state。回调匹配发起浏览器的安全 Cookie，并校验签名、签发方、受众、有效期和 nonce。发现、令牌、公钥请求沿用后端出站地址限制，要求 HTTPS，不跟随重定向，单次响应上限 1 MiB。发起和回调按 IP 限流，不把令牌写入会话 Cookie 或登录日志。
+`GET /auth/oidc/start` 接收站内 `next` 和 `acceptedTerms=true`，将协议状态保存在一次性 OAuth state；回调对新账号和已绑定账号都要求该状态为 true，不从回调 query 读取。回调匹配发起浏览器的安全 Cookie，并校验签名、签发方、受众、有效期和 nonce。发现、令牌、公钥请求沿用后端出站地址限制，要求 HTTPS，不跟随重定向，单次响应上限 1 MiB。发起和回调按 IP 限流，不把令牌写入会话 Cookie 或登录日志。
 
 ## 登录注册一体与邮箱要求
 
@@ -759,6 +766,8 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 ### 用户模型目录
 
 `GET /model-catalog` 固定返回 `source=system`，查询当前分组允许的启用系统渠道下的渠道模型，目录数据在 `channels[].models[]`，`models` 固定为空数组。不受逻辑模型开关影响，不反查逻辑模型或供应线路。每项的 `modelKey` 是调用标识，`displayName` 是一级分组展示名（未设置时归入 `未分类`），`icon` 是模型图标键，`channelLabel` 是二级渠道展示名。后台渠道模型创建与更新请求使用相同的 `channelLabel` 字段；服务端去除首尾空白后限制为 80 字，空值或与上游模型 ID 相同的值表示不固化该名称，读取时回退到上游模型 ID（默认与上游 ID 保持一致，上游改名时自动跟随）。
+
+`channels[].models[].availability` 是当前渠道模型最近 10 次已记录的 `request_kind=create` 调用读模型，时间窗沿用 7 个 UTC 自然日；它只描述历史调用，不代表最终生成任务成功率，也不改变 `available` 的当前路由结论。`recentResults` 是兼容的布尔数组（左旧右新）；`recentRuns: [{ success, seq }]` 顺序相同。`seq` 是同一响应快照内跨渠道模型单调递增的序号：服务端按调用时间排序，同一时间戳用内部日志 ID 确定性打破平局，但不返回日志 ID、用户、请求内容或密钥。前端应将当前分组真实成员去重后合并各成员的 `recentRuns`，按 `seq` 取全组最新 10 条；单个模型仍保留自身最近 10 条语义，不能按成员顺序拼接或用成功率平均值代替。结果按渠道/模型集合与 UTC 时间窗缓存 30 秒。
 
 游客无会话 Cookie 时，`X-Canvas-Expected-User` 为空或为 `guest` 均可浏览默认用户分组的目录及参考价格；登录后按真实账号分组刷新。不公开上游地址、API Key、内部渠道名称和成本配置；默认分组未开放的渠道不会出现在游客目录中。携带无效会话或非 `guest` 的预期用户头时仍校验身份，不降级为游客。`POST /model-catalog/available`、报价与任务创建继续要求登录，目录可见不代表游客可以调用模型。
 
@@ -1003,7 +1012,7 @@ operations 的结构化配额在提交事务内实时统计账号的素材/画�
 - `canvas_preflight` 是只读体检，参数与 `generate_media_batch` 相同：逐条检查节点能否提交、提示词、参考就绪与 `@图片N` 等标签是否有对应参考；带模型选择时再做无扣费准入，核对能力、报价与本轮剩余预算，返回失败/警告数与逐条问题。体检不创建任务、不预留积分。
 - `canvas_build_board`（写工具，需 `snapshotHash`）按分镜脚本一次搭制作看板：总控 Markdown、按类别分三列的资产占位图（`metadata.assetCategory`，放在资产背板内）、每个镜头行的关键帧与视频占位（提示词取 `imageGenerationPrompt` / `videoMotionPrompt`，缺省拼 `plotDescription` 等字段）、按幕分组的背板（`metadata.frame.color` 为语义色名），以及资产→关键帧、镜头行→关键帧/视频（写入行的 `imageNodeId` / `videoNodeId`）、关键帧→视频的连线，视频占位的首帧指向关键帧。布局由服务端确定性计算并放在现有内容右侧；节点 ID 由画布、分镜与行派生，重复调用只补缺失内容。整次搭建是一条可撤销的画布改动。
 - `ask_user` 给出一个问题与 2–6 个候选项（候选项可带 `recommended: true`，服务端只在为真时下发；或最多 16 个表单字段，字段可带 `section` 分组）后结束本轮；`recordDecision=true` 时用户提交问卷后，前端在画布上新建「决策确认单」Markdown 节点，并在答案里带上 `decisionNodeId`。界面在输入框上方显示提问卡片：单选预选第一个标了 `recommended` 的候选项（都没标时预选第一项），点「继续」才把选中的那一项作为新一轮发送；也可以在「其它」一栏直接输入答案（`allowFreeform=false` 时不显示该栏）；「忽略」只在本机把提问收起成一条系统记录，不发送任何内容。问卷（`fields`）显示为表单。运行中也可以用插话直接回答。Agent 普通回复末尾的编号选项（问句或“你可以：”之后列出 2–6 条短句）在本轮停下后也显示为卡片，点击即把该条作为用户回复发送；这是前端展示规则，不改变事件或运行合同，识别不出时保持原文。
-- 长期记忆：每个用户一份记忆文件，分「关于用户」和「工作笔记」。每轮开始时冻结快照，以 `agentContextSource: "agent_memory_doc"` 的 user 数据消息插在最后一条真实用户消息前，不进 system；用户这条消息含“记住、以后、下次、叫我”等说法时，快照末尾附一句提示。`memory_update` 一次最多 10 项 `add` / `replace` / `remove`，单条最多 400 字，全文默认 5000 字，每轮最多调用 8 次；同一调用 ID 重放不重复写。`auto` 模式立即生效并发出 `memory_updated` 事件（聊天里可撤销），`review` 模式写成待确认修订，`off` 不注入也不开放工具，`read_only` 运行不能写。旧的 `remember_lesson` / `recall_lessons` 已从工具表移除。
+- 长期记忆：每个用户一份记忆文件，分「关于用户」和「工作笔记」。每轮开始时冻结快照，以 `agentContextSource: "agent_memory_doc"` 的 user 数据消息插在最后一条真实用户消息前，不进 system；用户这条消息含“记住、以后、下次、叫我”等说法时，快照末尾附一句提示。`memory_update` 一次最多 10 项 `add` / `replace` / `remove`，单条最多 400 字，全文默认 5000 字，每轮最多调用 8 次；同一调用 ID 重放不重复写。`auto` 模式下只含 `add` 的修改立即生效并发出 `memory_updated` 事件（聊天里可撤销），含 `replace` 或 `remove` 的修改整批写成待确认修订（事件 `status` 为 `pending_review`）；`review` 模式的所有修改都写成待确认修订，`off` 不注入也不开放工具，`read_only` 运行不能写。旧的 `remember_lesson` / `recall_lessons` 已从工具表移除。
 - 技能市场：已安装技能都不适用时，`skill_market_search` 在用户未安装的公开技能里按关键词找最多 5 个候选（只返回名称、简介和分类，不能读正文）；`skill_recommend` 只能推荐本轮检索返回过、且用户尚未安装的技能（最多 3 个，每轮一次），发出 `skill_install_suggested` 事件由界面显示安装卡片。Agent 不能自行安装。
 - `canvas_list_node_types` 从服务端节点能力 registry 返回当前可用类型；可更新节点的 `updateFields` 同时包含字段类型、最大字符数和字段语义。模型不能从前端渲染器、技能或偏好文档推断额外能力。
 - `canvas_apply_ops` 必须带 `snapshotHash`，每批最多 20 项；`add_node` 可省略坐标：服务端按画布内容落位（优先贴合本批连线的对端，否则追加到同泳道之后并避让已有节点），不再落到原点重叠；`update_node` 的 patch 额外支持 `x`/`y`（坐标绝对值上限 1e6）用于微调单个节点。支持新增文本、Markdown、图片、视频、音频、分组与分镜表节点，以及 `connect_nodes` 引用连线。媒体占位节点的 `content` 是提示词，不是媒体 URL；只建节点不提交收费生成。`update_node` 的字段映射完全由能力 registry 决定：文本 / Markdown 可改标题和正文，图片 / 视频 / 音频可改标题和下一次生成使用的提示词草稿；媒体更新参数中的 `content` 写入 `metadata.composerContent`，不会覆盖媒体结果 `metadata.content`、已提交提示词 `metadata.prompt`、任务状态或引用状态。锁定节点、删除、任意元数据写入、自连接、重复边与不存在的端点仍被服务端拒绝。

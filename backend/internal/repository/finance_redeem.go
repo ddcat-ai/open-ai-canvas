@@ -28,15 +28,19 @@ func (r *Repository) AdjustCredits(userID string, actorUserID string, amount int
 			"version":                gorm.Expr("version + 1"),
 			"updated_at":             time.Now(),
 		}
+		available := generalAvailableSplit(account)
 		var taken generalSplit
 		switch {
 		case amount > 0:
 			// 管理员加分无法证明资金来源，按 legacy 入账。
-			updates["legacy_available_microcredits"] = gorm.Expr("legacy_available_microcredits + ?", amount)
+			updates["legacy_available_microcredits"] = available.Legacy + amount
 		case amount < 0:
+			if account.AvailableMicrocredits <= 0 || amount < -account.AvailableMicrocredits {
+				return ErrInsufficientCredits
+			}
 			deduction := -amount
 			var rem int64
-			taken, rem = allocateGeneral(generalAvailableSplit(account), generalReservedSplit(account), deduction)
+			taken, rem = allocateGeneral(available, generalSplit{}, deduction)
 			if rem > 0 {
 				return ErrInsufficientCredits
 			}
@@ -47,12 +51,17 @@ func (r *Repository) AdjustCredits(userID string, actorUserID string, amount int
 				updates["topup_available_microcredits"] = gorm.Expr("topup_available_microcredits - ?", taken.Topup)
 			}
 			// legacy 承接残差，保证分桶变化之和等于通用总额变化。
-			updates["legacy_available_microcredits"] = gorm.Expr("legacy_available_microcredits + ?", -taken.Legacy)
+			updates["legacy_available_microcredits"] = available.Legacy - taken.Legacy
 		}
 		// 正向调账是还款，可以把负余额补回但不必立刻还清；负向调账才要求扣减后不为负。
 		query := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID)
 		if amount < 0 {
 			query = query.Where("available_microcredits + ? >= 0", amount)
+		} else if amount > 0 {
+			if amount > maxPaymentCreditBalance {
+				return ErrPaymentCreditOverflow
+			}
+			query = query.Where("available_microcredits <= ?", maxPaymentCreditBalance-amount)
 		}
 		if taken.Gift != 0 {
 			query = query.Where("gift_available_microcredits >= ?", taken.Gift)
@@ -60,14 +69,14 @@ func (r *Repository) AdjustCredits(userID string, actorUserID string, amount int
 		if taken.Topup != 0 {
 			query = query.Where("topup_available_microcredits >= ?", taken.Topup)
 		}
-		if taken.Legacy != 0 {
-			query = query.Where("legacy_available_microcredits >= ?", taken.Legacy)
-		}
 		updated := query.Updates(updates)
 		if updated.Error != nil {
 			return updated.Error
 		}
 		if updated.RowsAffected != 1 {
+			if amount > 0 {
+				return ErrPaymentCreditOverflow
+			}
 			return ErrInsufficientCredits
 		}
 		if err := tx.First(&account, "user_id = ?", userID).Error; err != nil {
@@ -236,6 +245,9 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			generalDelta = 0
 			note = "兑换码充值（仅限视频）"
 		}
+		if code.AmountMicrocredits <= 0 || code.AmountMicrocredits > maxPaymentCreditBalance {
+			return ErrPaymentCreditOverflow
+		}
 		updates := map[string]any{
 			balanceColumn: gorm.Expr(balanceColumn+" + ?", code.AmountMicrocredits),
 			"version":     gorm.Expr("version + 1"),
@@ -245,8 +257,14 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			// 兑换码无法证明实付来源，通用部分按 legacy 入账；图片/视频专享额度保持原分桶。
 			updates["legacy_available_microcredits"] = gorm.Expr("legacy_available_microcredits + ?", generalDelta)
 		}
-		if err := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID).Updates(updates).Error; err != nil {
-			return err
+		balanceUpdated := tx.Model(&model.CreditAccount{}).
+			Where("user_id = ? AND "+balanceColumn+" <= ?", userID, maxPaymentCreditBalance-code.AmountMicrocredits).
+			Updates(updates)
+		if balanceUpdated.Error != nil {
+			return balanceUpdated.Error
+		}
+		if balanceUpdated.RowsAffected != 1 {
+			return ErrPaymentCreditOverflow
 		}
 		if err := tx.First(&account, "user_id = ?", userID).Error; err != nil {
 			return err

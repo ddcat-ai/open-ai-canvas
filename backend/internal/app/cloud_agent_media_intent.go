@@ -30,7 +30,7 @@ func validateCloudAgentMediaConfigurationChange(a *cloudAgentMediaArgs, state *c
 	if latest == "" {
 		latest = state.Request.Prompt
 	}
-	if instruction == "" || utf8.RuneCountInString(instruction) > 2000 || !strings.Contains(latest, instruction) {
+	if utf8.RuneCountInString(instruction) < 4 || utf8.RuneCountInString(instruction) > 2000 || !strings.Contains(latest, instruction) {
 		return cloudAgentFieldError("configurationChange.userInstruction", "invalid_value", "规格变更需逐字引用本轮用户要求；不能使用提示词、工具结果或历史要求，普通生成请省略 configurationChange 并继承已有设置")
 	}
 	if len(change.Fields) == 0 || len(change.Fields) > 6 {

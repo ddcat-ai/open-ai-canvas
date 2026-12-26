@@ -408,7 +408,7 @@ func TestCaptchaFirstAdminRegistrationAndPasswordLogin(t *testing.T) {
 	if err != nil || created.User.Role != model.UserRoleAdmin || created.Session == "" {
 		t.Fatalf("first admin registration failed: result=%+v err=%v", created, err)
 	}
-	login := LoginRequest{Username: "creator", Password: "strong-password", CaptchaProof: proof}
+	login := LoginRequest{Username: "creator", Password: "strong-password", AcceptedTerms: true, CaptchaProof: proof}
 	_, err = svc.Login(login)
 	captchaErrorStatus(t, err, 400)
 	login.Geetest = &GeetestProof{LotNumber: "fresh-login-proof", CaptchaOutput: "output", PassToken: "token", GenTime: "1796490000"}

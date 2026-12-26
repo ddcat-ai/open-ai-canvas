@@ -9,26 +9,6 @@ import (
 	"gorm.io/gorm"
 )
 
-func (r *Repository) AgentLessonsByCategory(userID, category string, limit int) ([]model.AgentLesson, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 500
-	}
-	var lessons []model.AgentLesson
-	err := r.db.Where("author_user_id = ? AND status = ? AND category = ?", strings.TrimSpace(userID), model.AgentLessonStatusApproved, category).
-		Order("hits DESC, updated_at DESC").Limit(limit).Find(&lessons).Error
-	return lessons, err
-}
-
-func (r *Repository) AgentLessonByTopic(userID, topic string) (*model.AgentLesson, error) {
-	var lesson model.AgentLesson
-	err := r.db.Where("author_user_id = ? AND status = ? AND topic = ?", strings.TrimSpace(userID), model.AgentLessonStatusApproved, topic).
-		Order("updated_at DESC").First(&lesson).Error
-	if err != nil {
-		return nil, err
-	}
-	return &lesson, nil
-}
-
 func (r *Repository) UserAgentLessons(userID, status string, limit int) ([]model.AgentLesson, error) {
 	query := r.db.Model(&model.AgentLesson{}).Where("author_user_id = ?", strings.TrimSpace(userID))
 	if trimmed := strings.TrimSpace(status); trimmed != "" {
@@ -39,6 +19,20 @@ func (r *Repository) UserAgentLessons(userID, status string, limit int) ([]model
 	}
 	var lessons []model.AgentLesson
 	err := query.Order("updated_at DESC").Limit(limit).Find(&lessons).Error
+	return lessons, err
+}
+
+// UserAgentLessonsPage 按 id 游标升序翻页读取用户全部条目，不受单页 500 条上限截断。
+func (r *Repository) UserAgentLessonsPage(userID, afterID string, limit int) ([]model.AgentLesson, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	query := r.db.Model(&model.AgentLesson{}).Where("author_user_id = ?", strings.TrimSpace(userID))
+	if strings.TrimSpace(afterID) != "" {
+		query = query.Where("id > ?", strings.TrimSpace(afterID))
+	}
+	var lessons []model.AgentLesson
+	err := query.Order("id ASC").Limit(limit).Find(&lessons).Error
 	return lessons, err
 }
 
@@ -151,6 +145,22 @@ func (r *Repository) DeleteAgentLesson(userID, id string) error {
 	return nil
 }
 
+// DeleteAgentLessonByID removes a lesson regardless of author for admin moderation.
+func (r *Repository) DeleteAgentLessonByID(id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return gorm.ErrRecordNotFound
+	}
+	result := r.db.Where("id = ?", id).Delete(&model.AgentLesson{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
 func (r *Repository) SaveAgentLesson(lesson *model.AgentLesson) error {
 	return r.db.Save(lesson).Error
 }
@@ -200,6 +210,6 @@ func (r *Repository) ScheduledAgentMemorySettings(limit int) ([]model.AgentMemor
 		model.AgentMemoryCompactIntervalDaily,
 		model.AgentMemoryCompactIntervalWeekly,
 		model.AgentMemoryCompactIntervalMonthly,
-	}).Order("last_compact_at ASC").Limit(limit).Find(&rows).Error
+	}).Order("last_compact_at IS NULL DESC, last_compact_at ASC").Limit(limit).Find(&rows).Error
 	return rows, err
 }

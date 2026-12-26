@@ -6,9 +6,11 @@ import { AdminFieldTag, AdminRecordCell, AdminRecordFacts, AdminRecordTime } fro
 import { Switch } from "@/pages/admin/ui/controls";
 import type { ColumnsType } from "antd/es/table";
 import dayjs, { type Dayjs } from "dayjs";
-import { Eye, Plus, RefreshCw, Search, Settings2, XCircle } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Eye, Plus, RefreshCw, Search, Settings2, TicketCheck, XCircle } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { PaginationBar } from "@/pages/admin/components/admin-ui";
 import { paymentOrderGrantLabel } from "@/lib/payment-order-grant";
 import { formatCredits } from "@/constant/credits";
@@ -43,11 +45,14 @@ import {
 } from "@/services/api/payments";
 
 import { AdminPageFrame } from "../components/admin-shell";
-import { AdminDataTable, AdminExportButton, AdminRowActions, AdminStatusBadge, AdminTableEmpty, configuredSecretText } from "../components/admin-ui";
+import { AdminDataTable, AdminExportButton, AdminFilterChip, AdminFilterField, AdminFilterPopover, AdminRowActions, AdminStatusBadge, AdminTableEmpty, configuredSecretText } from "../components/admin-ui";
 import { AdminUserDetailDrawer } from "../components/admin-user-detail-drawer";
 import "./payments-page.css";
 import { MembershipCardsPanel } from "./membership-cards-panel";
 import { Select } from "@/components/ui/base/select";
+
+const RedemptionCodesPanel = lazy(() => import("../components/redemption-codes-panel"));
+const PAYMENT_TAB_KEYS = new Set(["providers", "products", "membership", "redemption", "orders", "reconciliation"]);
 
 type ProviderFormValues = {
     enabled: boolean;
@@ -112,7 +117,24 @@ function reconciliationStatus(run: PaymentReconciliationRun) {
 
 export default function AdminPaymentsPage() {
     const { message, modal } = App.useApp();
-    const [activeTab, setActiveTab] = useState("providers");
+    const location = useLocation();
+    const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const tabParam = searchParams.get("tab");
+    const activeTab = location.pathname.endsWith("/redemption-codes") ? "redemption" : tabParam && PAYMENT_TAB_KEYS.has(tabParam) ? tabParam : "providers";
+    const setActiveTab = (nextTab: string) => {
+        const query = nextTab === "providers" ? "" : `?tab=${encodeURIComponent(nextTab)}`;
+        if (location.pathname.endsWith("/redemption-codes")) {
+            navigate(`/admin/payments${query}`, { replace: true });
+            return;
+        }
+        const next = new URLSearchParams(searchParams);
+        if (nextTab === "providers") next.delete("tab");
+        else next.set("tab", nextTab);
+        setSearchParams(next, { replace: true });
+    };
+    const [redeemCreateOpen, setRedeemCreateOpen] = useState(false);
+    const [redeemCreateBlocked, setRedeemCreateBlocked] = useState(false);
     const [providers, setProviders] = useState<AdminPaymentProvider[]>([]);
     const [products, setProducts] = useState<TopupProduct[]>([]);
     const [loading, setLoading] = useState(true);
@@ -174,22 +196,46 @@ export default function AdminPaymentsPage() {
     const [detailReady, setDetailReady] = useState(false);
     const detailRequest = useRef<AbortController | null>(null);
 
-    const orderFilters: PaymentOrderFilters = {
-        timeField: orderTimeField,
-        status: orderStatusFilter === "all" ? undefined : orderStatusFilter,
-        keyword: orderKeyword.trim() || undefined,
-        providerId: orderProviderFilter === "all" ? undefined : orderProviderFilter,
-        from: orderDates?.[0]?.format("YYYY-MM-DD"),
-        to: orderDates?.[1]?.format("YYYY-MM-DD"),
+    const debouncedOrderKeyword = useDebouncedValue(orderKeyword);
+    const orderFrom = orderDates?.[0]?.format("YYYY-MM-DD");
+    const orderTo = orderDates?.[1]?.format("YYYY-MM-DD");
+    const runFrom = runDates?.[0]?.format("YYYY-MM-DD");
+    const runTo = runDates?.[1]?.format("YYYY-MM-DD");
+    const orderFilters: PaymentOrderFilters = useMemo(
+        () => ({
+            timeField: orderTimeField,
+            status: orderStatusFilter === "all" ? undefined : orderStatusFilter,
+            keyword: debouncedOrderKeyword.trim() || undefined,
+            providerId: orderProviderFilter === "all" ? undefined : orderProviderFilter,
+            from: orderFrom,
+            to: orderTo,
+        }),
+        [debouncedOrderKeyword, orderFrom, orderProviderFilter, orderStatusFilter, orderTimeField, orderTo],
+    );
+    const runFilters: PaymentReconciliationFilters = useMemo(
+        () => ({
+            providerId: runProviderFilter === "all" ? undefined : runProviderFilter,
+            status: runStatusFilter === "all" ? undefined : runStatusFilter,
+            from: runFrom,
+            to: runTo,
+        }),
+        [runFrom, runProviderFilter, runStatusFilter, runTo],
+    );
+    const hasOrderDateFilter = Boolean(orderFrom || orderTo || orderTimeField !== "created");
+    const hasOrderFilters = Boolean(orderKeyword.trim() || orderStatusFilter !== "all" || orderProviderFilter !== "all" || hasOrderDateFilter);
+    const hasRunFilters = Boolean(runProviderFilter !== "all" || runStatusFilter !== "all" || runFrom || runTo);
+    const resetOrderFilters = () => {
+        setOrderKeyword("");
+        setOrderStatusFilter("all");
+        setOrderProviderFilter("all");
+        setOrderTimeField("created");
+        setOrderDates(null);
     };
-    const runFilters: PaymentReconciliationFilters = {
-        providerId: runProviderFilter === "all" ? undefined : runProviderFilter,
-        status: runStatusFilter === "all" ? undefined : runStatusFilter,
-        from: runDates?.[0]?.format("YYYY-MM-DD"),
-        to: runDates?.[1]?.format("YYYY-MM-DD"),
+    const resetRunFilters = () => {
+        setRunProviderFilter("all");
+        setRunStatusFilter("all");
+        setRunDates(null);
     };
-    const ordersDirty = JSON.stringify(orderFilters) !== JSON.stringify(appliedOrders);
-    const runsDirty = JSON.stringify(runFilters) !== JSON.stringify(appliedRuns);
 
     const loadBase = async () => {
         setLoading(true);
@@ -253,13 +299,21 @@ export default function AdminPaymentsPage() {
     };
 
     useEffect(() => {
-        void Promise.all([loadBase(), loadOrders(1, orderPageSize), loadRuns(1, runPageSize)]);
+        void loadBase();
         return () => {
             orderRequest.current?.abort();
             runRequest.current?.abort();
             detailRequest.current?.abort();
         };
     }, []);
+
+    useEffect(() => {
+        void loadOrders(1, orderPageSize, orderFilters);
+    }, [orderFilters]);
+
+    useEffect(() => {
+        void loadRuns(1, runPageSize, runFilters);
+    }, [runFilters]);
 
     const refresh = async () => {
         if (activeTab === "orders") await loadOrders();
@@ -728,18 +782,32 @@ export default function AdminPaymentsPage() {
 
     return (
         <AdminPageFrame
-            title="支付充值"
-            description="管理系统支付适配器、充值商品、支付订单与 T+1 对账"
+            title="支付与兑换"
+            description="管理系统支付渠道、充值商品、会员卡、兑换码批次与 T+1 对账"
             actions={
-                <Button icon={<RefreshCw className="size-4" />} loading={loading || ordersLoading || runsLoading} onClick={() => void refresh()}>
-                    刷新
-                </Button>
+                <>
+                    <Button icon={<RefreshCw className="size-4" />} loading={loading || ordersLoading || runsLoading} onClick={() => void refresh()}>
+                        刷新
+                    </Button>
+                    {activeTab === "products" ? (
+                        <Button type="primary" icon={<Plus className="size-4" />} onClick={() => openProduct()}>
+                            新增商品
+                        </Button>
+                    ) : null}
+                    {activeTab === "redemption" ? (
+                        <Button type="primary" disabled={redeemCreateBlocked} title={redeemCreateBlocked ? "请先核对上一次结果不确定的生成请求" : undefined} icon={<TicketCheck className="size-4" />} onClick={() => setRedeemCreateOpen(true)}>
+                            生成批次
+                        </Button>
+                    ) : null}
+                </>
             }
             scroll
         >
-            <Callout className="my-4" tone="info" title="平台不提供支付退款">
-                管理端仅提供查单、关单和对账。关单前始终先向渠道查单；对账发现已支付未入账订单时会幂等补发积分。
-            </Callout>
+            {activeTab !== "redemption" ? (
+                <Callout className="my-3" tone="info" title="平台不提供支付退款">
+                    管理端仅提供查单、关单和对账。关单前始终先向渠道查单；对账发现已支付未入账订单时会幂等补发积分。
+                </Callout>
+            ) : null}
             <Tabs
                 activeKey={activeTab}
                 onChange={setActiveTab}
@@ -755,7 +823,7 @@ export default function AdminPaymentsPage() {
                         children: (
                             <AdminDataTable
                                 toolbar={
-                                    <label className="flex items-center gap-2 text-sm" title="新建商品默认使用该货币，用户充值面板优先展示该货币的商品；已有商品价格不会被改写。">
+                                    <label className="flex flex-wrap items-center gap-2 text-sm" title="新建商品默认使用该货币，用户充值面板优先展示该货币的商品；已有商品价格不会被改写。">
                                         <span className="text-foreground/65">默认充值货币</span>
                                         <Select
                                             className="w-36"
@@ -768,7 +836,7 @@ export default function AdminPaymentsPage() {
                                             ]}
                                             onChange={(value) => void saveDefaultCurrency(value as PaymentCurrency)}
                                         />
-                                        <span className="ml-3 text-foreground/65">1 USD =</span>
+                                        <span className="ml-2 text-foreground/65">1 USD =</span>
                                         <Input
                                             className="w-28"
                                             aria-label="USD/CNY 汇率"
@@ -784,11 +852,6 @@ export default function AdminPaymentsPage() {
                                         <span className="text-foreground/65">CNY</span>
                                     </label>
                                 }
-                                trailing={
-                                    <Button type="primary" className="admin-toolbar-primary-action" icon={<Plus className="size-4" />} onClick={() => openProduct()}>
-                                        新增商品
-                                    </Button>
-                                }
                                 table={{ rowKey: "id", loading, columns: productColumns, dataSource: products.filter((p) => p.kind !== "membership"), pagination: false, scroll: { x: 820 } }}
                                 empty={<AdminTableEmpty title="还没有充值商品" />}
                             />
@@ -800,10 +863,21 @@ export default function AdminPaymentsPage() {
                         children: <MembershipCardsPanel products={products} loading={loading} defaultCurrency={defaultCurrency} reload={loadBase} />,
                     },
                     {
+                        key: "redemption",
+                        label: "兑换码",
+                        children: (
+                            <Suspense fallback={<div className="py-12 text-center text-sm text-foreground/50">正在读取兑换码批次...</div>}>
+                                <RedemptionCodesPanel createOpen={redeemCreateOpen} onCreateOpenChange={setRedeemCreateOpen} onCreateBlockedChange={setRedeemCreateBlocked} />
+                            </Suspense>
+                        ),
+                    },
+                    {
                         key: "orders",
                         label: "支付订单",
                         children: (
                             <AdminDataTable
+                                toolbarActive={hasOrderFilters}
+                                onReset={resetOrderFilters}
                                 toolbar={
                                     <Input
                                         className="app-list-search"
@@ -813,58 +887,73 @@ export default function AdminPaymentsPage() {
                                         placeholder="搜索名称、用户名、邮箱、订单号"
                                         title="支持名称、用户名、邮箱、订单号、渠道交易号和完整用户 ID"
                                         onChange={(event) => setOrderKeyword(event.target.value)}
-                                        onPressEnter={() => void loadOrders(1, orderPageSize, orderFilters)}
                                     />
                                 }
                                 toolbarFilters={
                                     <>
                                         <Select
-                                            className="w-36"
+                                            className="w-32"
                                             aria-label="订单状态"
                                             value={orderStatusFilter}
                                             onChange={setOrderStatusFilter}
                                             options={[{ value: "all", label: "全部状态" }, ...Object.entries(paymentOrderStatus).map(([value, item]) => ({ value, label: item.label }))]}
                                         />
                                         <Select
-                                            className="min-w-44"
+                                            className="w-40"
                                             aria-label="订单支付渠道"
                                             value={orderProviderFilter}
                                             onChange={setOrderProviderFilter}
                                             options={[{ value: "all", label: "全部支付渠道" }, ...providers.map((provider) => ({ value: provider.id, label: provider.name }))]}
                                         />
-                                        <Select
-                                            className="w-32"
-                                            aria-label="订单时间口径"
-                                            value={orderTimeField}
-                                            onChange={setOrderTimeField}
-                                            options={[
-                                                { value: "created", label: "创建时间" },
-                                                { value: "paid", label: "支付时间" },
-                                                { value: "credited", label: "入账时间" },
-                                            ]}
-                                        />
-                                        <DatePicker.RangePicker value={orderDates} onChange={setOrderDates} placeholder={["开始日期（北京时间）", "结束日期"]} />
+                                        <AdminFilterPopover
+                                            activeCount={Number(hasOrderDateFilter)}
+                                            onReset={() => {
+                                                setOrderTimeField("created");
+                                                setOrderDates(null);
+                                            }}
+                                        >
+                                            <AdminFilterField label="时间口径">
+                                                <Select
+                                                    aria-label="订单时间口径"
+                                                    value={orderTimeField}
+                                                    onChange={setOrderTimeField}
+                                                    options={[
+                                                        { value: "created", label: "创建时间" },
+                                                        { value: "paid", label: "支付时间" },
+                                                        { value: "credited", label: "入账时间" },
+                                                    ]}
+                                                />
+                                            </AdminFilterField>
+                                            <AdminFilterField label="日期范围（北京时间）">
+                                                <DatePicker.RangePicker value={orderDates} onChange={setOrderDates} placeholder={["开始日期", "结束日期"]} />
+                                            </AdminFilterField>
+                                        </AdminFilterPopover>
                                     </>
                                 }
+                                toolbarActiveFilters={
+                                    hasOrderDateFilter ? (
+                                        <AdminFilterChip
+                                            label={`${orderTimeField === "paid" ? "支付" : orderTimeField === "credited" ? "入账" : "创建"}：${orderFrom || "不限"} 至 ${orderTo || "不限"}`}
+                                            onRemove={() => {
+                                                setOrderTimeField("created");
+                                                setOrderDates(null);
+                                            }}
+                                        />
+                                    ) : undefined
+                                }
                                 trailing={
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        {ordersDirty && <span className="text-xs text-foreground/45">请先查询以应用筛选条件</span>}
-                                        <Button loading={ordersLoading} onClick={() => void loadOrders(1, orderPageSize, orderFilters)}>
-                                            查询
-                                        </Button>
-                                        <span title="导出筛选后的全部订单，最多 10000 行">
-                                            <AdminExportButton
-                                                label="导出 CSV"
-                                                disabled={ordersDirty || !ordersReady || ordersLoading || orderTotal === 0}
-                                                exportFile={() => exportAdminPaymentOrders(appliedOrders)}
-                                                fileName={() => `支付订单-${dayjs().format("YYYYMMDD-HHmmss")}.csv`}
-                                            />
-                                        </span>
-                                    </div>
+                                    <span title="导出筛选后的全部订单，最多 10000 行">
+                                        <AdminExportButton
+                                            label="导出 CSV"
+                                            disabled={!ordersReady || ordersLoading || orderTotal === 0}
+                                            exportFile={() => exportAdminPaymentOrders(appliedOrders)}
+                                            fileName={() => `支付订单-${dayjs().format("YYYYMMDD-HHmmss")}.csv`}
+                                        />
+                                    </span>
                                 }
                                 table={{ rowKey: "id", loading: ordersLoading, columns: orderColumns, dataSource: orders, pagination: false, tableLayout: "fixed", scroll: { x: 1110 } }}
-                                empty={<AdminTableEmpty filtered={Boolean(appliedOrders.keyword || appliedOrders.status || appliedOrders.providerId || appliedOrders.from)} title="没有支付订单" />}
-                                footer={<PaginationBar alwaysShow current={orderPage} pageSize={orderPageSize} total={orderTotal} onChange={(page, size) => void loadOrders(size !== orderPageSize ? 1 : page, size)} />}
+                                empty={<AdminTableEmpty filtered={hasOrderFilters} title="没有支付订单" />}
+                                footer={<PaginationBar alwaysShow current={orderPage} pageSize={orderPageSize} total={orderTotal} onChange={(page, size) => void loadOrders(size !== orderPageSize ? 1 : page, size, orderFilters)} />}
                             />
                         ),
                     },
@@ -888,9 +977,11 @@ export default function AdminPaymentsPage() {
                                     <span className="text-xs text-foreground/45">每日 10:15 后核对昨日账单，并补跑近三个月内未完成的支付宝账单。</span>
                                 </div>
                                 <AdminDataTable
+                                    toolbarActive={hasRunFilters}
+                                    onReset={resetRunFilters}
                                     toolbar={
                                         <Select
-                                            className="w-52"
+                                            className="w-44"
                                             aria-label="对账支付渠道"
                                             value={runProviderFilter}
                                             onChange={setRunProviderFilter}
@@ -900,7 +991,7 @@ export default function AdminPaymentsPage() {
                                     toolbarFilters={
                                         <>
                                             <Select
-                                                className="w-36"
+                                                className="w-32"
                                                 aria-label="对账执行状态"
                                                 value={runStatusFilter}
                                                 onChange={setRunStatusFilter}
@@ -915,24 +1006,18 @@ export default function AdminPaymentsPage() {
                                         </>
                                     }
                                     trailing={
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            {runsDirty && <span className="text-xs text-foreground/45">请先筛选以应用条件</span>}
-                                            <Button loading={runsLoading} onClick={() => void loadRuns(1, runPageSize, runFilters)}>
-                                                筛选
-                                            </Button>
-                                            <span title="导出筛选后的全部对账汇总，含失败原因，最多 10000 行">
-                                                <AdminExportButton
-                                                    label="导出汇总 CSV"
-                                                    disabled={runsDirty || !runsReady || runsLoading || runTotal === 0}
-                                                    exportFile={() => exportAdminPaymentReconciliations(appliedRuns)}
-                                                    fileName={() => `支付对账汇总-${dayjs().format("YYYYMMDD-HHmmss")}.csv`}
-                                                />
-                                            </span>
-                                        </div>
+                                        <span title="导出筛选后的全部对账汇总，含失败原因，最多 10000 行">
+                                            <AdminExportButton
+                                                label="导出汇总 CSV"
+                                                disabled={!runsReady || runsLoading || runTotal === 0}
+                                                exportFile={() => exportAdminPaymentReconciliations(appliedRuns)}
+                                                fileName={() => `支付对账汇总-${dayjs().format("YYYYMMDD-HHmmss")}.csv`}
+                                            />
+                                        </span>
                                     }
                                     table={{ rowKey: "id", loading: runsLoading, columns: runColumns, dataSource: runs, pagination: false, scroll: { x: 1000 } }}
-                                    empty={<AdminTableEmpty title="还没有对账记录" />}
-                                    footer={<PaginationBar alwaysShow current={runPage} pageSize={runPageSize} total={runTotal} onChange={(page, size) => void loadRuns(size !== runPageSize ? 1 : page, size)} />}
+                                    empty={<AdminTableEmpty filtered={hasRunFilters} title="还没有对账记录" />}
+                                    footer={<PaginationBar alwaysShow current={runPage} pageSize={runPageSize} total={runTotal} onChange={(page, size) => void loadRuns(size !== runPageSize ? 1 : page, size, runFilters)} />}
                                 />
                             </div>
                         ),

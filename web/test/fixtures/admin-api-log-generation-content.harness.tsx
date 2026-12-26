@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
-import type { ApiCallLog, ApiLogGenerationContent as GenerationContent } from "../../src/services/api/auth";
+import { ApiCallLog, ApiLogGenerationContent as GenerationContent } from "../../src/services/api/admin-api-logs";
 
 const dom = new Window({ url: "http://localhost/admin/logs" });
 for (const [key, value] of Object.entries({
@@ -26,7 +26,7 @@ for (const [key, value] of Object.entries({
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ApiLogGenerationContent } = await import("../../src/pages/admin/components/api-log-generation-content");
-const { adminApiLogReferenceMediaURL } = await import("../../src/services/api/auth");
+const { adminApiLogReferenceMediaURL } = await import("../../src/services/api/admin-api-logs");
 
 const content: GenerationContent = {
     prompt: "让@图片1中的商品跟随@视频1，使用@音频1。未知@图片9保留。<script>原文</script>",

@@ -55,134 +55,26 @@ func (r *Repository) CanvasSnapshot(userID, canvasID, id string) (*model.CanvasS
 // Snapshot creation, reference protection and retention commit with the content.
 func (r *Repository) SaveCanvasWithSnapshot(project *model.CanvasProject, snapshot *model.CanvasSnapshot, resourceIDs, currentResourceIDs []string, cutoff time.Time, limit int, force bool) error {
 	next := *project
-	if snapshot != nil {
-		canonical, changed, err := canvasdoc.Canonicalize([]byte(snapshot.PayloadJSON))
-		if err != nil {
-			return err
-		}
-		if changed {
-			copy := *snapshot
-			copy.PayloadJSON, copy.PayloadBytes = string(canonical), len(canonical)
-			snapshot = &copy
-		}
+	var err error
+	if snapshot, err = canonicalizeCanvasSnapshot(snapshot); err != nil {
+		return err
 	}
-	err := r.Transaction(func(repo *Repository) error {
+	err = r.Transaction(func(repo *Repository) error {
 		tx := repo.db
-		retained := make(map[string]bool)
-		candidates := append(slices.Clone(currentResourceIDs), resourceIDs...)
-		owned, err := repo.ResourcesForUserIDs(project.UserID, candidates)
+		retained, err := resolveRetainedCanvasResources(repo, project.UserID, project.ID, currentResourceIDs, resourceIDs)
 		if err != nil {
 			return err
-		}
-		ownedIDs := make(map[string]bool, len(owned))
-		for _, resource := range owned {
-			ownedIDs[resource.ID] = true
-		}
-		for _, id := range candidates {
-			if ownedIDs[id] {
-				continue
-			}
-			if retained[id] {
-				continue
-			}
-			allowed, err := repo.RetainedCanvasOfficialResource(project.UserID, project.ID, id)
-			if err != nil {
-				return err
-			}
-			retained[id] = allowed
 		}
 		if err := repo.UpsertCanvasProject(&next); err != nil {
 			return err
 		}
-		capture := false
-		if snapshot != nil {
-			var last model.CanvasSnapshot
-			err := tx.Select("id", "revision", "created_at").Where("canvas_id = ?", project.ID).Order("revision DESC").First(&last).Error
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-			capture = err != nil || (last.Revision != snapshot.Revision && (force || !last.CreatedAt.After(cutoff)))
+		capture, err := canvasSnapshotCapture(tx, project.ID, snapshot, cutoff, force)
+		if err != nil {
+			return err
 		}
-		requiredIDs := append([]string{}, currentResourceIDs...)
-		if capture {
-			requiredIDs = append(requiredIDs, resourceIDs...)
-		}
-		slices.Sort(requiredIDs)
-		requiredIDs = slices.Compact(requiredIDs)
-		if len(requiredIDs) > 0 {
-			var resources []model.Resource
-			query := tx.Select("id").Where("id IN ? AND user_id = ? AND status = ?", requiredIDs, project.UserID, model.ResourceStatusReady).Order("id")
-			if r.Dialect() == "postgres" {
-				query = query.Clauses(clause.Locking{Strength: "UPDATE"})
-			}
-			if err := query.Find(&resources).Error; err != nil {
-				return err
-			}
-			found := make(map[string]struct{}, len(resources))
-			for _, resource := range resources {
-				found[resource.ID] = struct{}{}
-			}
-			for _, id := range requiredIDs {
-				if _, exists := found[id]; exists {
-					continue
-				}
-				if retained[id] {
-					found[id] = struct{}{}
-					continue
-				}
-				published, err := repo.PublishedOfficialResource(id)
-				if err != nil {
-					return err
-				}
-				if published {
-					found[id] = struct{}{}
-				}
-			}
-			missingIDs := make([]string, 0)
-			allowDamagedPreimage := snapshot != nil && (snapshot.Reason == "before_resource_repair" || snapshot.Reason == "before_restore")
-			for _, id := range requiredIDs {
-				if _, exists := found[id]; !exists {
-					if allowDamagedPreimage && !slices.Contains(currentResourceIDs, id) {
-						continue
-					}
-					missingIDs = append(missingIDs, id)
-				}
-			}
-			if len(missingIDs) > 0 {
-				missingSet := make(map[string]struct{}, len(missingIDs))
-				for _, id := range missingIDs {
-					missingSet[id] = struct{}{}
-				}
-				missingRefs := make([]assets.DocumentResourceReference, 0)
-				documents := map[string]string{"current": project.PayloadJSON}
-				if capture {
-					documents["history"] = snapshot.PayloadJSON
-				}
-				for _, source := range []string{"current", "history"} {
-					refs, collectErr := assets.CollectDocumentResourceReferences(documents[source])
-					if collectErr != nil {
-						return collectErr
-					}
-					for _, ref := range refs {
-						if _, missing := missingSet[ref.ResourceID]; missing {
-							ref.Source = source
-							missingRefs = append(missingRefs, ref)
-						}
-					}
-				}
-				for _, id := range missingIDs {
-					if !containsResourceReference(missingRefs, id) {
-						missingRefs = append(missingRefs, assets.DocumentResourceReference{ResourceID: id, Path: "history", ReferenceType: "snapshot"})
-					}
-				}
-				return &CanvasHistoryResourceMissingError{ResourceIDs: missingIDs, References: missingRefs}
-			}
-			if allowDamagedPreimage {
-				resourceIDs = slices.DeleteFunc(slices.Clone(resourceIDs), func(id string) bool {
-					_, exists := found[id]
-					return !exists
-				})
-			}
+		resourceIDs, err = verifyCanvasSnapshotResources(tx, repo, project, currentResourceIDs, resourceIDs, retained, capture, snapshot)
+		if err != nil {
+			return err
 		}
 		if !capture {
 			return nil
@@ -199,16 +91,175 @@ func (r *Repository) SaveCanvasWithSnapshot(project *model.CanvasProject, snapsh
 				return err
 			}
 		}
-		var expired []string
-		if err := tx.Model(&model.CanvasSnapshot{}).Where("canvas_id = ?", project.ID).Order("revision DESC").Offset(limit).Limit(100).Pluck("id", &expired).Error; err != nil {
-			return err
-		}
-		return deleteCanvasSnapshots(tx, expired)
+		return pruneCanvasSnapshots(tx, project.ID, limit)
 	})
 	if err == nil {
 		*project = next
 	}
 	return err
+}
+
+func canonicalizeCanvasSnapshot(snapshot *model.CanvasSnapshot) (*model.CanvasSnapshot, error) {
+	if snapshot == nil {
+		return nil, nil
+	}
+	canonical, changed, err := canvasdoc.Canonicalize([]byte(snapshot.PayloadJSON))
+	if err != nil {
+		return nil, err
+	}
+	if !changed {
+		return snapshot, nil
+	}
+	copy := *snapshot
+	copy.PayloadJSON, copy.PayloadBytes = string(canonical), len(canonical)
+	return &copy, nil
+}
+
+func resolveRetainedCanvasResources(repo *Repository, userID, projectID string, currentResourceIDs, resourceIDs []string) (map[string]bool, error) {
+	retained := make(map[string]bool)
+	candidates := append(slices.Clone(currentResourceIDs), resourceIDs...)
+	owned, err := repo.ResourcesForUserIDs(userID, candidates)
+	if err != nil {
+		return nil, err
+	}
+	ownedIDs := make(map[string]bool, len(owned))
+	for _, resource := range owned {
+		ownedIDs[resource.ID] = true
+	}
+	for _, id := range candidates {
+		if ownedIDs[id] || retained[id] {
+			continue
+		}
+		allowed, err := repo.RetainedCanvasOfficialResource(userID, projectID, id)
+		if err != nil {
+			return nil, err
+		}
+		retained[id] = allowed
+	}
+	return retained, nil
+}
+
+func canvasSnapshotCapture(tx *gorm.DB, projectID string, snapshot *model.CanvasSnapshot, cutoff time.Time, force bool) (bool, error) {
+	if snapshot == nil {
+		return false, nil
+	}
+	var last model.CanvasSnapshot
+	err := tx.Select("id", "revision", "created_at").Where("canvas_id = ?", projectID).Order("revision DESC").First(&last).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, err
+	}
+	return err != nil || (last.Revision != snapshot.Revision && (force || !last.CreatedAt.After(cutoff))), nil
+}
+
+func verifyCanvasSnapshotResources(tx *gorm.DB, repo *Repository, project *model.CanvasProject, currentResourceIDs, snapshotResourceIDs []string, retained map[string]bool, capture bool, snapshot *model.CanvasSnapshot) ([]string, error) {
+	requiredIDs := append([]string{}, currentResourceIDs...)
+	if capture {
+		requiredIDs = append(requiredIDs, snapshotResourceIDs...)
+	}
+	slices.Sort(requiredIDs)
+	requiredIDs = slices.Compact(requiredIDs)
+	if len(requiredIDs) == 0 {
+		return snapshotResourceIDs, nil
+	}
+	found, err := findAvailableCanvasResources(tx, repo, project.UserID, requiredIDs, retained)
+	if err != nil {
+		return nil, err
+	}
+	allowDamagedPreimage := snapshot != nil && (snapshot.Reason == "before_resource_repair" || snapshot.Reason == "before_restore")
+	missingIDs := make([]string, 0)
+	for _, id := range requiredIDs {
+		if _, exists := found[id]; exists {
+			continue
+		}
+		if allowDamagedPreimage && !slices.Contains(currentResourceIDs, id) {
+			continue
+		}
+		missingIDs = append(missingIDs, id)
+	}
+	if len(missingIDs) > 0 {
+		missingErr, err := buildCanvasHistoryMissingError(project, snapshot, capture, missingIDs)
+		if err != nil {
+			return nil, err
+		}
+		return nil, missingErr
+	}
+	if allowDamagedPreimage {
+		return slices.DeleteFunc(slices.Clone(snapshotResourceIDs), func(id string) bool {
+			_, exists := found[id]
+			return !exists
+		}), nil
+	}
+	return snapshotResourceIDs, nil
+}
+
+func findAvailableCanvasResources(tx *gorm.DB, repo *Repository, userID string, requiredIDs []string, retained map[string]bool) (map[string]struct{}, error) {
+	var resources []model.Resource
+	query := tx.Select("id").Where("id IN ? AND user_id = ? AND status = ?", requiredIDs, userID, model.ResourceStatusReady).Order("id")
+	if repo.Dialect() == "postgres" {
+		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	if err := query.Find(&resources).Error; err != nil {
+		return nil, err
+	}
+	found := make(map[string]struct{}, len(resources))
+	for _, resource := range resources {
+		found[resource.ID] = struct{}{}
+	}
+	for _, id := range requiredIDs {
+		if _, exists := found[id]; exists {
+			continue
+		}
+		if retained[id] {
+			found[id] = struct{}{}
+			continue
+		}
+		published, err := repo.PublishedOfficialResource(id)
+		if err != nil {
+			return nil, err
+		}
+		if published {
+			found[id] = struct{}{}
+		}
+	}
+	return found, nil
+}
+
+func buildCanvasHistoryMissingError(project *model.CanvasProject, snapshot *model.CanvasSnapshot, capture bool, missingIDs []string) (*CanvasHistoryResourceMissingError, error) {
+	missingSet := make(map[string]struct{}, len(missingIDs))
+	for _, id := range missingIDs {
+		missingSet[id] = struct{}{}
+	}
+	missingRefs := make([]assets.DocumentResourceReference, 0)
+	documents := map[string]string{"current": project.PayloadJSON}
+	if capture && snapshot != nil {
+		documents["history"] = snapshot.PayloadJSON
+	}
+	for _, source := range []string{"current", "history"} {
+		refs, err := assets.CollectDocumentResourceReferences(documents[source])
+		if err != nil {
+			return nil, err
+		}
+		for _, ref := range refs {
+			if _, missing := missingSet[ref.ResourceID]; missing {
+				ref.Source = source
+				missingRefs = append(missingRefs, ref)
+			}
+		}
+	}
+	for _, id := range missingIDs {
+		if !containsResourceReference(missingRefs, id) {
+			missingRefs = append(missingRefs, assets.DocumentResourceReference{ResourceID: id, Path: "history", ReferenceType: "snapshot"})
+		}
+	}
+	return &CanvasHistoryResourceMissingError{ResourceIDs: missingIDs, References: missingRefs}, nil
+}
+
+func pruneCanvasSnapshots(tx *gorm.DB, canvasID string, limit int) error {
+	var expired []string
+	if err := tx.Model(&model.CanvasSnapshot{}).Where("canvas_id = ?", canvasID).Order("revision DESC").Offset(limit).Limit(100).Pluck("id", &expired).Error; err != nil {
+		return err
+	}
+	return deleteCanvasSnapshots(tx, expired)
 }
 
 func (r *Repository) CanvasHistoryReferencesObject(resource *model.Resource) (bool, error) {

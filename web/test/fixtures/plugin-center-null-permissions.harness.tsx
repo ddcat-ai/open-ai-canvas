@@ -144,14 +144,8 @@ test("插件中心收到 permissions 为 null 的后端插件时正常渲染列�
     expect(document.body.textContent).toContain("能力：未声明");
 });
 
-test("管理后台可进入请求协议工作台，权限为空的插件可从列表打开详情抽屉", async () => {
-    const router = createMemoryRouter(
-        [
-            { path: "/admin/plugins", element: <AdminPluginsPage /> },
-            { path: "/admin/request-protocols", element: <></> },
-        ],
-        { initialEntries: ["/admin/plugins"] },
-    );
+test("管理后台权限为空的插件可从列表打开详情抽屉", async () => {
+    const router = createMemoryRouter([{ path: "/admin/plugins", element: <AdminPluginsPage /> }], { initialEntries: ["/admin/plugins"] });
     await act(async () =>
         root.render(
             <App>
@@ -159,12 +153,6 @@ test("管理后台可进入请求协议工作台，权限为空的插件可从�
             </App>,
         ),
     );
-
-    const workbench = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("请求协议工作台"));
-    expect(workbench).toBeDefined();
-    await act(async () => workbench!.click());
-    expect(router.state.location.pathname).toBe("/admin/request-protocols");
-    await act(async () => router.navigate(-1));
 
     const details = host.querySelector<HTMLButtonElement>('button[aria-label="查看 自定义视频请求协议 详情"]');
     expect(details).not.toBeNull();

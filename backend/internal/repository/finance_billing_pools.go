@@ -334,70 +334,15 @@ func applyAccountPoolDeltas(tx *gorm.DB, order model.BillingOrder, availDelta po
 		}
 		updates[column] = gorm.Expr(column+" + ?", delta)
 	}
-	applyGeneralSide := func(avail generalSplit, res generalSplit, requireAvailNonNegative bool, requireResNonNegative bool) {
-		if total := avail.total(); total != 0 {
-			// 总额先做约束，分桶只跟踪可确认来源；legacy 作为残差承接漂移或透支，不再单独约束。
-			if requireAvailNonNegative && total < 0 {
-				query = query.Where("available_microcredits >= ?", -total)
-			}
-			if total > 0 {
-				query = query.Where("available_microcredits <= ?", int64(math.MaxInt64)-total)
-			}
-			updates["available_microcredits"] = gorm.Expr("available_microcredits + ?", total)
-		}
-		if total := res.total(); total != 0 {
-			if requireResNonNegative && total < 0 {
-				query = query.Where("reserved_microcredits >= ?", -total)
-			}
-			if total > 0 {
-				query = query.Where("reserved_microcredits <= ?", int64(math.MaxInt64)-total)
-			}
-			updates["reserved_microcredits"] = gorm.Expr("reserved_microcredits + ?", total)
-		}
-		if avail.Gift != 0 {
-			if requireAvailNonNegative && avail.Gift < 0 {
-				query = query.Where("gift_available_microcredits >= ?", -avail.Gift)
-			}
-			if avail.Gift > 0 {
-				query = query.Where("gift_available_microcredits <= ?", int64(math.MaxInt64)-avail.Gift)
-			}
-			updates["gift_available_microcredits"] = gorm.Expr("gift_available_microcredits + ?", avail.Gift)
-		}
-		if avail.Topup != 0 {
-			if requireAvailNonNegative && avail.Topup < 0 {
-				query = query.Where("topup_available_microcredits >= ?", -avail.Topup)
-			}
-			if avail.Topup > 0 {
-				query = query.Where("topup_available_microcredits <= ?", int64(math.MaxInt64)-avail.Topup)
-			}
-			updates["topup_available_microcredits"] = gorm.Expr("topup_available_microcredits + ?", avail.Topup)
-		}
-		if legacyDelta := avail.total() - avail.Gift - avail.Topup; legacyDelta != 0 {
-			updates["legacy_available_microcredits"] = gorm.Expr("legacy_available_microcredits + ?", legacyDelta)
-		}
-		if res.Gift != 0 {
-			if requireResNonNegative && res.Gift < 0 {
-				query = query.Where("gift_reserved_microcredits >= ?", -res.Gift)
-			}
-			if res.Gift > 0 {
-				query = query.Where("gift_reserved_microcredits <= ?", int64(math.MaxInt64)-res.Gift)
-			}
-			updates["gift_reserved_microcredits"] = gorm.Expr("gift_reserved_microcredits + ?", res.Gift)
-		}
-		if res.Topup != 0 {
-			if requireResNonNegative && res.Topup < 0 {
-				query = query.Where("topup_reserved_microcredits >= ?", -res.Topup)
-			}
-			if res.Topup > 0 {
-				query = query.Where("topup_reserved_microcredits <= ?", int64(math.MaxInt64)-res.Topup)
-			}
-			updates["topup_reserved_microcredits"] = gorm.Expr("topup_reserved_microcredits + ?", res.Topup)
-		}
-		if legacyDelta := res.total() - res.Gift - res.Topup; legacyDelta != 0 {
-			updates["legacy_reserved_microcredits"] = gorm.Expr("legacy_reserved_microcredits + ?", legacyDelta)
-		}
-	}
-	applyGeneralSide(availDelta.General, resDelta.General, requireAvailNonNegative, requireResNonNegative)
+	addColumn("available_microcredits", availDelta.General.total(), requireAvailNonNegative)
+	addColumn("reserved_microcredits", resDelta.General.total(), requireResNonNegative)
+	addColumn("gift_available_microcredits", availDelta.General.Gift, requireAvailNonNegative)
+	addColumn("topup_available_microcredits", availDelta.General.Topup, requireAvailNonNegative)
+	addColumn("gift_reserved_microcredits", resDelta.General.Gift, requireResNonNegative)
+	addColumn("topup_reserved_microcredits", resDelta.General.Topup, requireResNonNegative)
+	// legacy 承接透支，不受非负约束。
+	addColumn("legacy_available_microcredits", availDelta.General.Legacy, false)
+	addColumn("legacy_reserved_microcredits", resDelta.General.Legacy, false)
 	addColumn("image_available_microcredits", availDelta.Image, requireAvailNonNegative)
 	addColumn("image_reserved_microcredits", resDelta.Image, requireResNonNegative)
 	addColumn("video_available_microcredits", availDelta.Video, requireAvailNonNegative)

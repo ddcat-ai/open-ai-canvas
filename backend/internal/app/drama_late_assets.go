@@ -14,7 +14,11 @@ import (
 )
 
 type dramaCastExtractPayload struct {
-	CastIDs []string `json:"castIds"`
+	CastIDs          []string `json:"castIds"`
+	InvalidOutput    string   `json:"invalidOutput,omitempty"`
+	JSONRepaired     int      `json:"jsonRepaired,omitempty"`
+	ForceThinkingOff bool     `json:"forceThinkingOff,omitempty"`
+	UseFallbackModel bool     `json:"useFallbackModel,omitempty"`
 }
 
 // dramaCastHasImageBrief 表示参考图已有可依据的外貌或外形描述；角色身份（role）本身不能用来编造形象。
@@ -74,12 +78,22 @@ func (r *dramaRun) submitCastExtract(job *model.DramaJob, reading *dramaSkillRea
 	if err != nil {
 		return nil, false, err
 	}
-	method, err := r.writingMethod(r.settings.Models.textFor(DramaStepBible), r.settings.BibleSkill, DramaStepBible, "资产提取", nil, reading)
+	choice := r.settings.Models.textFor(DramaStepBible)
+	if fallback, switched := r.resolveDramaFallbackModel("text", choice, payload.UseFallbackModel); switched {
+		choice = fallback
+	}
+	method, err := r.writingMethod(choice, r.settings.BibleSkill, DramaStepBible, "资产提取", nil, reading)
 	if err != nil {
 		return nil, false, err
 	}
+	method.jsonOutput = true
+	method.maxOutputTokens = 8192
+	method.forceThinkingOff = payload.ForceThinkingOff
 	method.focus = fmt.Sprintf("补全第 %d 集《%s》中 %d 项新增资产的外观。%s", episode.Number, episode.Title, len(assets), dramaSkillExcerpt(episode.Synopsis))
 	prompt := production.LateAssetPrompt(r.project.Name, r.settings.Settings, assets, chapters, dramaShotExtractSummary(r, episode.ID), method.promptSkill())
+	if payload.InvalidOutput != "" {
+		prompt += "\n【上次输出格式异常，请纠正】\n" + payload.InvalidOutput + "\n请严格输出一个合法 JSON 对象。"
+	}
 	if direction := r.settings.worldDirection(r.meta); direction != "" {
 		prompt = "【作品世界锚卡】\n" + direction + "\n" + prompt
 	}
@@ -119,11 +133,11 @@ func dramaShotExtractSummary(r *dramaRun, episodeID string) string {
 func (r *dramaRun) applyCastExtract(job *model.DramaJob, task *model.Task) error {
 	text, err := dramaTaskText(task)
 	if err != nil {
-		return err
+		return &dramaTextOutputIssue{message: err.Error(), rawText: text}
 	}
 	bible, err := production.ParseAssetBible(text)
 	if err != nil {
-		return fmt.Errorf("新设定解析失败：%w", err)
+		return &dramaTextOutputIssue{message: "新设定解析失败：" + err.Error(), rawText: text, jsonMalformed: true}
 	}
 	var payload dramaCastExtractPayload
 	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {

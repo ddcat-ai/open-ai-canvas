@@ -273,7 +273,7 @@ func (s *Service) ecommerceChatJSON(ctx context.Context, cfg ecommerceProviderCo
 			if isAnthropic {
 				source := map[string]any{"type": "url", "url": u}
 				if strings.HasPrefix(u, "data:") {
-					if mimeType, data, ok := splitDataURL(u); ok {
+					if mimeType, data, ok := parseBase64DataURL(u); ok {
 						source = map[string]any{"type": "base64", "media_type": mimeType, "data": data}
 					}
 				}

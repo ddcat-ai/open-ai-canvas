@@ -728,10 +728,6 @@ func piToolDefinitions(source []map[string]interface{}) []map[string]any {
 	return result
 }
 
-func isCanvasTool(toolName string) bool {
-	return strings.HasPrefix(toolName, "canvas_")
-}
-
 func decodePiPayload(payload map[string]json.RawMessage, target interface{}) error {
 	// 尝试直接解析整个 payload
 	if data, err := json.Marshal(payload); err == nil {
@@ -758,9 +754,4 @@ func decodePiStringAliases(payload map[string]json.RawMessage, label string, ali
 		fields[key] = value
 	}
 	return strictRuntimeStringAliases(fields, label, aliases...)
-}
-
-func mustMarshal(v any) string {
-	data, _ := json.Marshal(v)
-	return string(data)
 }

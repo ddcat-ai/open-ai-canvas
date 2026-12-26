@@ -1,6 +1,7 @@
 package assets
 
 import (
+	"encoding/json"
 	"net/url"
 	"strings"
 	"testing"
@@ -360,6 +361,112 @@ func TestThumbnailObjectKey(t *testing.T) {
 	}
 	if ThumbnailObjectKey("") != "" {
 		t.Fatal("empty object key has no thumbnail key")
+	}
+}
+
+func TestResolveAccessOriginalImageDimensionsUsePersistedOriginalOnly(t *testing.T) {
+	now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
+	tests := []struct {
+		name       string
+		resource   *model.Resource
+		variant    ResourceVariant
+		wantWidth  int
+		wantHeight int
+	}{
+		{
+			name: "thumbnail request keeps original dimensions",
+			resource: &model.Resource{
+				ID: "resource-1", UserID: "user-1", Kind: "image", Provider: "local", ObjectKey: "users/user-1/image/test.png",
+				Status: model.ResourceStatusReady, MimeType: "image/png", ETag: "etag-1",
+				Width: 2048, Height: 1365, ThumbnailStatus: model.ThumbnailStatusReady, ThumbnailWidth: 512, ThumbnailHeight: 341,
+			},
+			variant:    VariantThumbnail,
+			wantWidth:  2048,
+			wantHeight: 1365,
+		},
+		{
+			name: "original request keeps original dimensions",
+			resource: &model.Resource{
+				ID: "resource-1", UserID: "user-1", Kind: "image", Provider: "local", ObjectKey: "users/user-1/image/test.png",
+				Status: model.ResourceStatusReady, MimeType: "image/png", ETag: "etag-1",
+				Width: 2048, Height: 1365, ThumbnailStatus: model.ThumbnailStatusReady, ThumbnailWidth: 512, ThumbnailHeight: 341,
+			},
+			variant:    VariantOriginal,
+			wantWidth:  2048,
+			wantHeight: 1365,
+		},
+		{
+			name: "unknown original never falls back to thumbnail size",
+			resource: &model.Resource{
+				ID: "resource-1", UserID: "user-1", Kind: "image", Provider: "local", ObjectKey: "users/user-1/image/test.png",
+				Status: model.ResourceStatusReady, MimeType: "image/png", ETag: "etag-1",
+				ThumbnailStatus: model.ThumbnailStatusReady, ThumbnailWidth: 512, ThumbnailHeight: 512,
+			},
+			variant: VariantThumbnail,
+		},
+		{
+			name: "partial original dimensions stay unknown",
+			resource: &model.Resource{
+				ID: "resource-1", UserID: "user-1", Kind: "image", Provider: "local", ObjectKey: "users/user-1/image/test.png",
+				Status: model.ResourceStatusReady, MimeType: "image/png", ETag: "etag-1", Width: 1024,
+			},
+			variant: VariantOriginal,
+		},
+		{
+			name: "video dimensions are not image contract",
+			resource: &model.Resource{
+				ID: "resource-1", UserID: "user-1", Kind: "video", Provider: "local", ObjectKey: "users/user-1/video/test.mp4",
+				Status: model.ResourceStatusReady, MimeType: "video/mp4", ETag: "etag-1", Width: 1920, Height: 1080,
+			},
+			variant: VariantOriginal,
+		},
+		{
+			name: "image mime without kind still uses original dimensions",
+			resource: &model.Resource{
+				ID: "resource-1", UserID: "user-1", Provider: "local", ObjectKey: "users/user-1/image/test.webp",
+				Status: model.ResourceStatusReady, MimeType: "image/webp", ETag: "etag-1", Width: 800, Height: 600,
+			},
+			variant:    VariantOriginal,
+			wantWidth:  800,
+			wantHeight: 600,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var variants []ResourceVariant
+			access, err := ResolveAccess(test.resource, storage.Settings{}, AccessOptions{Purpose: PurposeDisplay, Variant: test.variant}, now, testPlatformURL(&variants))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if access.OriginalWidth != test.wantWidth || access.OriginalHeight != test.wantHeight {
+				t.Fatalf("original dimensions = %dx%d, want %dx%d", access.OriginalWidth, access.OriginalHeight, test.wantWidth, test.wantHeight)
+			}
+			encoded, err := json.Marshal(access)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasWidth := strings.Contains(string(encoded), `"originalWidth"`)
+			hasHeight := strings.Contains(string(encoded), `"originalHeight"`)
+			wantPresent := test.wantWidth > 0 && test.wantHeight > 0
+			if hasWidth != wantPresent || hasHeight != wantPresent {
+				t.Fatalf("json = %s, present = %v/%v, want %v", encoded, hasWidth, hasHeight, wantPresent)
+			}
+		})
+	}
+}
+
+func TestOriginalImageDimensions(t *testing.T) {
+	if width, height, ok := OriginalImageDimensions(&model.Resource{Kind: "image", Width: 640, Height: 480}); !ok || width != 640 || height != 480 {
+		t.Fatalf("image dimensions = %d,%d,%v", width, height, ok)
+	}
+	if _, _, ok := OriginalImageDimensions(&model.Resource{Kind: "image", Width: 640, Height: 0}); ok {
+		t.Fatal("partial dimensions must stay unknown")
+	}
+	if _, _, ok := OriginalImageDimensions(&model.Resource{Kind: "video", MimeType: "video/mp4", Width: 1920, Height: 1080}); ok {
+		t.Fatal("video must not use the image dimensions contract")
+	}
+	if _, _, ok := OriginalImageDimensions(nil); ok {
+		t.Fatal("nil resource has no dimensions")
 	}
 }
 

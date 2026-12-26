@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { imagePricingPayload, imagePricingToForm, seedream55OfficialPricing, validImagePricingForm } from "../src/lib/image-usage-pricing";
 import { defaultPriceTier, priceTierPayloadFromForm, priceTierToForm } from "../src/pages/admin/components/channel-model-price-tier-form";
 import { modelQuoteDescription } from "../src/lib/model-pricing";
-import type { ChannelModelPriceTier } from "../src/services/api/wallet";
+import { ChannelModelPriceTier } from "../src/services/api/admin-pricing";
 import { defaultImageCapabilityConfig } from "../src/lib/model-capabilities";
 import { pricingSnapshot } from "../src/pages/admin/components/saved-pricing-templates";
 import { changeChannelModelCapability, initialChannelModelValues } from "../src/pages/admin/components/channel-model-editor-form";

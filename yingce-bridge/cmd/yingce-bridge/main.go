@@ -11,12 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
 	"time"
 
+	"yingce/bridge/internal/cloudapi"
 	"yingce/bridge/internal/gate"
 	"yingce/bridge/internal/identity"
 	"yingce/bridge/internal/ipc"
@@ -29,30 +29,59 @@ import (
 	"yingce/bridge/internal/updater"
 )
 
-const version = "2.0.0-alpha.1"
+const version = "2.1.0"
 
 func main() {
-	if len(os.Args) < 2 {
+	opts, rawArgs := extractGlobalFlags(os.Args[1:])
+	if len(rawArgs) < 1 {
 		printUsage()
-		os.Exit(1)
+		os.Exit(cloudapi.ExitInvalidArgs)
 	}
-	cmd := os.Args[1]
-	args := os.Args[2:]
+	cmd := rawArgs[0]
+	args := rawArgs[1:]
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	var err error
 	switch cmd {
+	case "help", "--help", "-h":
+		printUsage()
 	case "version", "--version", "-v":
-		fmt.Printf("yingce-bridge %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+		if opts.JSON {
+			err = printJSON(map[string]any{"version": version, "os": runtime.GOOS, "arch": runtime.GOARCH})
+		} else {
+			fmt.Printf("yingce-bridge %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+		}
 	case "login":
 		err = runLogin(ctx, args)
+	case "logout":
+		err = runLogout(ctx, args, opts)
+	case "account":
+		err = runAccount(ctx, args, opts)
+	case "whoami":
+		err = runWhoAmI(ctx, opts)
+	case "balance":
+		err = runBalance(ctx, opts)
+	case "context":
+		err = runContext(args, opts)
+	case "canvas":
+		err = runCanvas(ctx, args, opts)
+	case "drama":
+		err = runDrama(ctx, args, opts)
+	case "resource":
+		err = runResource(ctx, args, opts)
+	case "asset":
+		err = runAsset(ctx, args, opts)
+	case "model":
+		err = runModel(ctx, args, opts)
+	case "task":
+		err = runTask(ctx, args, opts)
 	case "start":
 		err = runDaemon(ctx, false)
 	case "desktop-serve":
 		err = runDaemon(ctx, true)
 	case "status":
-		err = runStatus()
+		err = runStatus(opts)
 	case "doctor":
 		err = runDoctor(ctx)
 	case "grant":
@@ -60,38 +89,80 @@ func main() {
 	case "mcp":
 		err = runMCP(ctx)
 	case "mcp-config":
-		err = runMCPConfig()
+		err = runMCPConfig(args, opts)
 	case "skill":
-		err = runSkill(args)
+		err = runSkill(ctx, args, opts)
 	case "update":
 		err = runUpdate(args)
 	default:
 		printUsage()
-		os.Exit(1)
+		os.Exit(cloudapi.ExitInvalidArgs)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "错误: %v\n", err)
-		os.Exit(1)
+		code := cloudapi.ExitCodeOf(err)
+		if opts.JSON {
+			_ = printJSON(map[string]any{"error": err.Error(), "exitCode": code})
+		} else {
+			fmt.Fprintf(os.Stderr, "错误: %v\n", err)
+		}
+		os.Exit(code)
 	}
 }
 
 func printUsage() {
-	fmt.Println(`yingce-bridge - 影策本地执行桥接客户端 (2.0)
+	fmt.Println(`yingce-bridge (yc) - 影策本地执行桥接与云端工作台 CLI (v2.1)
 
-用法:
-  yingce-bridge login --server <https://your-yingce> [--name <设备名>]
-  yingce-bridge start                 启动后台守护进程（无头 Linux / 终端模式）
-  yingce-bridge desktop-serve         供 Tauri 2 桌面壳以 sidecar 模式启动
-  yingce-bridge status                查看当前绑定与本地信任范围摘要
-  yingce-bridge doctor                自检本地环境、密钥库、MCP 与软件探测
-  yingce-bridge grant show            查看本机信任范围
-  yingce-bridge grant add-root <alias> <path> [--shell]
-  yingce-bridge grant shell <off|workspace_confirm|trusted_presets> [--timeout 120]
-  yingce-bridge mcp                   以 stdio MCP 服务暴露在线影策画布给 Codex / Claude Code
-  yingce-bridge mcp-config            打印 Codex / Claude Code 一键接入命令
-  yingce-bridge skill install-self --target <claude|codex|cursor|generic>
-  yingce-bridge update --base-url <url>
-  yingce-bridge version`)
+全局选项:
+  --json                                输出结构化 JSON（供脚本与 AI Agent 解析）
+  -q, --quiet                           仅输出核心 ID（适合 shell 变量捕获）
+
+账号与上下文:
+  yc login --server <https://domain> [--name <设备名>] [--no-browser]
+  yc logout [--remote]                  清除本地绑定（--remote 同步吊销云端授权）
+  yc account whoami                     查看当前登录账号、设备、积分余额与功能开关
+  yc account balance                    查看当前可用积分与冻结积分
+  yc context show                       查看默认画布 ID 与默认短剧项目 ID
+
+画布与节点:
+  yc canvas list [--search kw] [--page 1] [--limit 20]
+  yc canvas create --title <标题> [--desc <说明>] [--use]
+  yc canvas use <canvasId>
+  yc canvas get [canvasId] [--summary | --full] [--out file]
+  yc canvas node get [canvasId] <nodeId>
+  yc canvas node add [canvasId] --type <text|image|video|audio|note> --title <标题>
+                     [--content "..."] [--content-file f] [--upload file] [--resource resId]
+                     [--after nodeId] [--connect-from nodeId] [--auto-layout] [--rev N]
+  yc canvas node update [canvasId] <nodeId> [--title "..."] [--content "..."] [--content-file f]
+  yc canvas node delete [canvasId] <nodeId> [--rev N]
+  yc canvas connect [canvasId] --from <nodeA> --to <nodeB> [--rev N]
+  yc canvas batch [canvasId] --file <ops.json|-> [--rev N]
+
+短剧流水线:
+  yc drama list [--status s] [--page 1] [--limit 20]
+  yc drama get [dramaId]
+  yc drama use <dramaId>
+  yc drama episodes [dramaId]
+  yc drama episode get [dramaId] <episodeId|episodeNumber>
+  yc drama casts [dramaId]
+  yc drama create --name <名> (--file <path> | --text <正文>) [--format novel|script|storyboard] [--start] [--use]
+  yc drama start|pause|retry [dramaId] [--scope all|images|videos]
+
+资源、素材、模型与任务:
+  yc resource list [--kind image|video|audio|file] [--limit 20]
+  yc resource get <resourceId>
+  yc resource download <resourceId> [-o <dir|file>]
+  yc resource upload <localFile> [--kind image|video|audio|file]
+  yc asset list [--limit 20]
+  yc model list [--capability text|image|video] [--search kw]
+  yc model schema <modelId>
+  yc task get <taskId> [--wait] [--interval 3s] [--timeout 10m]
+
+Agent 技能、MCP 与守护进程:
+  yc skill install --target <claude|codex|cursor|openclaw|antigravity|all> [--server <url>]
+  yc skill status                       检测本机 AI Agent、Skill 版本与 MCP 接入状态
+  yc mcp                                以 stdio MCP 暴露全量影策工作台工具
+  yc mcp-config [--install <claude|codex|cursor|antigravity>]
+  yc start / desktop-serve / status / doctor / grant / update / version`)
 }
 
 func openStore() (*identity.Store, error) {
@@ -149,7 +220,6 @@ func startPairingFlow(ctx context.Context, store *identity.Store, serverOrigin, 
 	if env.Code != 0 {
 		return nil, fmt.Errorf("%s", env.Msg)
 	}
-	// Write human-readable pairing hint to stderr so desktop-serve stdout stays reserved for IPC handshake.
 	fmt.Fprintf(os.Stderr, "配对码: %s\n设备指纹: %s\n请在浏览器打开并确认绑定:\n  %s\n", env.Data.UserCode, thumb, env.Data.VerificationURI)
 	if openBrowser {
 		tryOpenBrowser(env.Data.VerificationURI)
@@ -251,10 +321,10 @@ func runLogin(ctx context.Context, args []string) error {
 	name := fs.String("name", "", "设备显示名称")
 	noOpen := fs.Bool("no-browser", false, "不自动打开浏览器（无头服务器）")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return badArgs("%v", err)
 	}
 	if *server == "" {
-		return fmt.Errorf("请指定 --server <影策域名>")
+		return badArgs("请指定 --server <影策域名>")
 	}
 	store, err := openStore()
 	if err != nil {
@@ -312,7 +382,7 @@ func runLogin(ctx context.Context, args []string) error {
 	if err := pollPairingToken(ctx, store, origin, pub, instID, bundle, env.Data.DeviceCode, time.Duration(max(env.Data.Interval, 3))*time.Second); err != nil {
 		return err
 	}
-	fmt.Println("绑定成功！运行 `yingce-bridge start` 启动后台连接，或打开桌面客户端。")
+	fmt.Println("绑定成功！可运行 `yc account whoami` 验证账号，或 `yc start` 启动后台守护进程。")
 	return nil
 }
 
@@ -354,7 +424,6 @@ func runDaemon(ctx context.Context, desktopMode bool) error {
 		if err != nil {
 			return err
 		}
-		// One-line handshake strictly read by parent Tauri Rust host over stdout pipe.
 		raw, _ := json.Marshal(hs)
 		fmt.Println("YINGCE_BRIDGE_IPC=" + string(raw))
 		_ = os.Stdout.Sync()
@@ -366,13 +435,16 @@ func runDaemon(ctx context.Context, desktopMode bool) error {
 	return nil
 }
 
-func runStatus() error {
+func runStatus(opts outputOpts) error {
 	store, err := openStore()
 	if err != nil {
 		return err
 	}
 	b, err := store.LoadBinding()
 	if err != nil {
+		if opts.JSON {
+			return printJSON(map[string]any{"paired": false})
+		}
 		fmt.Println("状态: 未绑定（请运行 yingce-bridge login --server <影策域名>）")
 		return nil
 	}
@@ -382,8 +454,30 @@ func runStatus() error {
 	}
 	defer l.Close()
 	grant, _ := l.LoadGrant()
+	wc := cloudapi.LoadContext(store.Dir())
+	if opts.JSON {
+		return printJSON(map[string]any{
+			"paired":          true,
+			"serverOrigin":    b.ServerOrigin,
+			"deviceId":        b.DeviceID,
+			"deviceName":      b.DeviceName,
+			"userId":          b.UserID,
+			"username":        b.Username,
+			"keyThumbprint":   b.KeyThumbprint,
+			"keystoreStatus":  store.KeystoreStatus(b.ServerOrigin),
+			"grantRevision":   grant.GrantRevision,
+			"shellMode":       grant.Shell.Mode,
+			"workspaceRoots":  len(grant.WorkspaceRoots),
+			"mcpServers":      len(grant.MCPServers),
+			"defaultCanvasId": wc.DefaultCanvasID,
+			"defaultDramaId":  wc.DefaultDramaID,
+		})
+	}
 	fmt.Printf("服务域: %s\n设备ID: %s\n指纹: %s\n密钥库: %s\n信任版本: v%d\nShell 模式: %s\n授权目录数: %d\nMCP 白名单服务数: %d\n",
 		b.ServerOrigin, b.DeviceID, b.KeyThumbprint, store.KeystoreStatus(b.ServerOrigin), grant.GrantRevision, grant.Shell.Mode, len(grant.WorkspaceRoots), len(grant.MCPServers))
+	if wc.DefaultCanvasID != "" || wc.DefaultDramaID != "" {
+		fmt.Printf("默认画布: %s | 默认短剧: %s\n", wc.DefaultCanvasID, wc.DefaultDramaID)
+	}
 	return nil
 }
 
@@ -430,7 +524,7 @@ func runGrant(args []string) error {
 	switch args[0] {
 	case "add-root":
 		if len(args) < 3 {
-			return fmt.Errorf("用法: yingce-bridge grant add-root <alias> <path> [--shell]")
+			return badArgs("用法: yingce-bridge grant add-root <alias> <path> [--shell]")
 		}
 		allowShell := len(args) >= 4 && args[3] == "--shell"
 		grant.WorkspaceRoots = append(grant.WorkspaceRoots, ledger.WorkspaceGrant{
@@ -443,17 +537,17 @@ func runGrant(args []string) error {
 		return l.SaveGrant(grant)
 	case "shell":
 		if len(args) < 2 {
-			return fmt.Errorf("用法: yingce-bridge grant shell <off|workspace_confirm|trusted_presets>")
+			return badArgs("用法: yingce-bridge grant shell <off|workspace_confirm|trusted_presets>")
 		}
 		mode := args[1]
 		if mode != protocol.ShellModeOff && mode != protocol.ShellModeWorkspaceConfirm && mode != protocol.ShellModeTrustedPresets {
-			return fmt.Errorf("无效 Shell 模式: %s", mode)
+			return badArgs("无效 Shell 模式: %s", mode)
 		}
 		grant.Shell.Mode = mode
 		grant.GrantRevision++
 		return l.SaveGrant(grant)
 	default:
-		return fmt.Errorf("未知 grant 子命令: %s", args[0])
+		return badArgs("未知 grant 子命令: %s", args[0])
 	}
 }
 
@@ -465,84 +559,14 @@ func runMCP(ctx context.Context) error {
 	return localmcp.ServeStdio(ctx, store)
 }
 
-func runMCPConfig() error {
-	exe, err := os.Executable()
-	if err != nil {
-		exe = "yingce-bridge"
-	}
-	fmt.Printf("Codex CLI:\n  codex mcp add yingce -- %q mcp\n\nClaude Code:\n  claude mcp add --scope user --transport stdio yingce -- %q mcp\n", exe, exe)
-	return nil
-}
-
-func runSkill(args []string) error {
-	if len(args) == 0 || args[0] != "install-self" {
-		return fmt.Errorf("用法: yingce-bridge skill install-self --target <claude|codex|cursor|generic>")
-	}
-	fs := flag.NewFlagSet("skill install-self", flag.ContinueOnError)
-	target := fs.String("target", "claude", "目标 Agent: claude | codex | cursor | generic")
-	server := fs.String("server", "", "可选：指定影策服务域名")
-	if err := fs.Parse(args[1:]); err != nil {
-		return err
-	}
-	origin := strings.TrimSpace(*server)
-	if origin == "" {
-		if store, err := openStore(); err == nil {
-			if b, berr := store.LoadBinding(); berr == nil {
-				origin = b.ServerOrigin
-			}
-		}
-	}
-	if origin == "" {
-		origin = "https://your-yingce-domain"
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	var dest string
-	switch strings.ToLower(strings.TrimSpace(*target)) {
-	case "claude":
-		dest = filepath.Join(home, ".claude", "skills", "yingce-bridge", "SKILL.md")
-	case "codex":
-		dest = filepath.Join(home, ".agents", "skills", "yingce-bridge", "SKILL.md")
-	case "cursor":
-		dest = filepath.Join(home, ".cursor", "skills", "yingce-bridge", "SKILL.md")
-	default:
-		dest = filepath.Join(home, ".agents", "skills", "yingce-bridge", "SKILL.md")
-	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return err
-	}
-	content := fmt.Sprintf(`---
-name: yingce-bridge
-description: 通过 yingce-bridge 连接在线影策工作台（画布、素材、任务），并管理本地受控执行桥接。
----
-
-# yingce-bridge 使用技能
-
-站点：%s
-
-- 绑定：yingce-bridge login --server %s
-- 状态与自检：yingce-bridge status / yingce-bridge doctor
-- Codex MCP：codex mcp add yingce -- yingce-bridge mcp
-- Claude Code MCP：claude mcp add --scope user --transport stdio yingce -- yingce-bridge mcp
-- 工具：yingce_list_canvases / yingce_get_canvas / yingce_apply_canvas_ops / yingce_list_assets / yingce_get_task
-`, origin, origin)
-	if err := os.WriteFile(dest, []byte(content), 0o644); err != nil {
-		return err
-	}
-	fmt.Printf("已安装 Skill: %s\n", dest)
-	return nil
-}
-
 func runUpdate(args []string) error {
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
 	baseURL := fs.String("base-url", "", "Release 下载基址")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return badArgs("%v", err)
 	}
 	if *baseURL == "" {
-		return fmt.Errorf("请指定 --base-url")
+		return badArgs("请指定 --base-url")
 	}
 	fmt.Println(updater.SelfUpdateHint(*baseURL, version))
 	return nil

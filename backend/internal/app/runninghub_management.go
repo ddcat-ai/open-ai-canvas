@@ -48,7 +48,7 @@ func (s *Service) FetchRunningHubWorkflowInfo(ctx context.Context, req RunningHu
 	} else if prompt, ok := data["prompt"].(map[string]any); ok {
 		workflow = prompt
 	}
-	return map[string]any{"workflowId": workflowID, "kind": "workflow", "title": firstNonEmptyString(req.Title, workflowID), "fields": collectManagementWorkflowFields(workflow, req.Capability), "workflowJson": workflow, "raw": response}, nil
+	return map[string]any{"workflowId": workflowID, "kind": "workflow", "title": firstNonEmpty(req.Title, workflowID), "fields": collectManagementWorkflowFields(workflow, req.Capability), "workflowJson": workflow, "raw": response}, nil
 }
 
 func (s *Service) FetchRunningHubAppInfo(ctx context.Context, req RunningHubWorkflowFetchRequest) (map[string]any, error) {
@@ -72,7 +72,7 @@ func (s *Service) FetchRunningHubAppInfo(ctx context.Context, req RunningHubWork
 		return nil, fmt.Errorf("拉取 RunningHub App 参数失败：%s", runningHubFailureMessage(response))
 	}
 	rawData, _ := response["data"].(map[string]any)
-	result := map[string]any{"kind": "app", "webappId": webappID, "workflowId": webappID, "title": firstNonEmptyString(req.Title, webappID), "fields": []map[string]any{}, "raw": response}
+	result := map[string]any{"kind": "app", "webappId": webappID, "workflowId": webappID, "title": firstNonEmpty(req.Title, webappID), "fields": []map[string]any{}, "raw": response}
 	if rawData != nil {
 		result["fields"] = normalizeManagementAppFields(rawData["nodeInfoList"], req.Capability)
 	}
@@ -443,10 +443,6 @@ func normalizeManagementFieldName(value string) string {
 func isManagementSeedField(value string) bool {
 	key := normalizeManagementFieldName(value)
 	return key == "seed" || strings.HasSuffix(key, "seed") || strings.Contains(key, "noiseseed")
-}
-
-func managementFieldType(name string, value any) string {
-	return managementWorkflowFieldType(name, value, "")
 }
 
 func managementWorkflowFieldType(name string, value any, classType string) string {

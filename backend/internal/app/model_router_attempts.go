@@ -349,6 +349,9 @@ func (s *Service) nextRouteAttemptAfterFailure(task *model.Task, attempt *model.
 	return s.switchTaskToNextRoute(task, attempts)
 }
 
+// 上游 Retry-After 不可信，封禁渠道必须封顶，避免一次 429 让整个渠道长时间停用。
+const maxRouteHealthBlockDuration = 5 * time.Minute
+
 func (s *Service) blockLogicalRouteForFailure(attempt *model.RouteAttempt, taskErr error) {
 	if attempt == nil {
 		return
@@ -363,7 +366,7 @@ func (s *Service) blockLogicalRouteForFailure(attempt *model.RouteAttempt, taskE
 		key, duration = "channel:"+attempt.ChannelID, 30*time.Second
 		var upstream providerHTTPError
 		if errors.As(taskErr, &upstream) && upstream.RetryAfter > 0 {
-			duration = upstream.RetryAfter
+			duration = min(upstream.RetryAfter, maxRouteHealthBlockDuration)
 		}
 	}
 	if key == "" || duration <= 0 {
@@ -375,7 +378,7 @@ func (s *Service) blockLogicalRouteForFailure(attempt *model.RouteAttempt, taskE
 	s.routeHealthBlocked[key] = until
 	s.routeHealthMu.Unlock()
 	if s.coordinator != nil && s.coordinator.HasRedis() {
-		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), routeHealthRedisTimeout)
 		defer cancel()
 		if err := s.coordinator.BlockRoute(ctx, key, until); err != nil {
 			log.Printf("logical route distributed health update failed key=%s: %v", key, err)

@@ -203,9 +203,33 @@ type DramaSettings struct {
 	// VideoContinuity 是剧情段视频的衔接方式，见 DramaContinuityTailFrame / DramaContinuityParallel。
 	VideoContinuity string `json:"videoContinuity"`
 	// VideoResolution 是剧情段视频的分辨率档位（取自视频模型声明的分辨率，如 720p、1080p）；空串按模型默认。
-	VideoResolution string `json:"videoResolution,omitempty"`
-	SoundMode       string `json:"soundMode,omitempty"`
-	WorldNotes      string `json:"worldNotes,omitempty"`
+	VideoResolution      string              `json:"videoResolution,omitempty"`
+	SoundMode            string              `json:"soundMode,omitempty"`
+	WorldNotes           string              `json:"worldNotes,omitempty"`
+	AutoFallbackModel    bool                `json:"autoFallbackModel,omitempty"`
+	AutoSafeRewrite      bool                `json:"autoSafeRewrite,omitempty"`
+	StrictCastReferences bool                `json:"strictCastReferences,omitempty"`
+	KeyframeFirst        bool                `json:"keyframeFirst,omitempty"`
+	FallbackModels       DramaFallbackModels `json:"fallbackModels,omitempty"`
+}
+
+// DramaFallbackModels 是按能力指定的显式备用模型；为空时在 AutoFallbackModel 开启下按健康目录自动挑选。
+type DramaFallbackModels struct {
+	Text  DramaModelChoice `json:"text,omitempty"`
+	Image DramaModelChoice `json:"image,omitempty"`
+	Video DramaModelChoice `json:"video,omitempty"`
+}
+
+func (f DramaFallbackModels) forCapability(capability string) DramaModelChoice {
+	switch capability {
+	case "text":
+		return f.Text
+	case "image":
+		return f.Image
+	case "video":
+		return f.Video
+	}
+	return DramaModelChoice{}
 }
 
 // 剧情段视频衔接方式：tail_frame 第 2 段起用上一段视频的最后一帧做首帧，同集各段按顺序生成；
@@ -306,9 +330,27 @@ func (s DramaSettings) normalized() DramaSettings {
 	return s
 }
 
-func parseDramaSettings(raw string) DramaSettings {
+// parseDramaSettingsStrict 与 parseDramaSettings 使用同一套默认值与归一化，但把 JSON 解析失败返回给调用方。
+// 调度与计费路径读取已存设置时须用它：损坏的设置不能按零值归一成自动生图，要跳过本轮并告警。
+func parseDramaSettingsStrict(raw string) (DramaSettings, error) {
 	var settings DramaSettings
-	_ = json.Unmarshal([]byte(raw), &settings)
+	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+		return DramaSettings{}, err
+	}
+	return defaultDramaSettings(settings), nil
+}
+
+func parseDramaSettings(raw string) DramaSettings {
+	settings, err := parseDramaSettingsStrict(raw)
+	if err != nil {
+		// 已存设置读不出来时不能按零值归一成自动生图（会绕过手动放行直接计费）；
+		// 保守地按未放行处理，调用方应改用 parseDramaSettingsStrict 跳过本轮并告警。
+		return defaultDramaSettings(DramaSettings{MediaMode: DramaMediaManual})
+	}
+	return settings
+}
+
+func defaultDramaSettings(settings DramaSettings) DramaSettings {
 	if settings.SoundMode == "" {
 		settings.SoundMode = production.SoundAsWritten
 	}
@@ -415,8 +457,9 @@ type AddDramaEpisodeRequest struct {
 
 // UpdateDramaChapterRequest 修改原文；已写好的剧本不会自动重写，需要用户点重新改编。
 type UpdateDramaChapterRequest struct {
-	Title *string `json:"title"`
-	Text  *string `json:"text"`
+	Title             *string    `json:"title"`
+	Text              *string    `json:"text"`
+	ExpectedUpdatedAt *time.Time `json:"expectedUpdatedAt,omitempty"`
 }
 
 type UpdateDramaEpisodeRequest struct {

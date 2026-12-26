@@ -5,14 +5,13 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
-	"time"
 )
 
 // NewID 生成唯一标识符。
 func NewID() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return fmt.Sprintf("%d", time.Now().UnixNano())
+		panic(fmt.Errorf("crypto/rand read failed: %w", err))
 	}
 	return hex.EncodeToString(b[:])
 }

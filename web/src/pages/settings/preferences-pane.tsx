@@ -15,7 +15,7 @@ import { useAppearancePreferencesStore, usePersonalAppearancePreferences, type P
 import { useUserStore } from "@/stores/use-user-store";
 import { registeredThemePacks } from "@/themes/registry";
 
-const PersonalAvatarDialog = lazy(() => import("./personal-avatar-dialog").then((module) => ({ default: module.PersonalAvatarDialog })));
+const PersonalAvatarDialog = lazy(() => import("@/components/settings/personal-avatar-dialog").then((module) => ({ default: module.PersonalAvatarDialog })));
 
 /** 偏好设置：外观与语言、通知、画布生成默认值。前两组只保存在本设备，生成默认值随账号保存。 */
 export function PreferencesPane() {

@@ -1,13 +1,16 @@
 import { useEffect, useState, useCallback } from "react";
-import { App, Button, Input, Popconfirm, Select, Space, Image as AntImage, Segmented } from "antd";
+import { App, Button, Input, Popconfirm, Image as AntImage } from "antd";
 import { AdminDrawer, AdminModal } from "@/pages/admin/ui/overlays";
 import type { ColumnsType } from "antd/es/table";
 import { Archive, ArchiveRestore, Play, RefreshCw, Search, Send } from "lucide-react";
 
+import { Select } from "@/components/ui/base/select";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { getAdminFeedbacks, updateAdminFeedback, archiveAdminFeedback, type FeedbackItem, type FeedbackType, type FeedbackStatus, type FeedbackAttachment } from "@/services/api/feedback";
 import { adminResourceFileUrl } from "@/services/api/admin-storage";
+import { AdminSearchInput } from "../components/admin-search-input";
 import { AdminPageFrame } from "../components/admin-shell";
-import { AdminDataTable, AdminStatusBadge, AdminTableEmpty, type AdminStatusTone } from "../components/admin-ui";
+import { AdminDataTable, AdminStatusBadge, AdminTableEmpty, AdminViewTabs, PaginationBar, type AdminStatusTone } from "../components/admin-ui";
 import { AdminFieldTag, AdminRecordCell, AdminRecordFacts, AdminRecordTime } from "../ui/record";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +36,14 @@ export default function AdminFeedbacksPage() {
     const [statusFilter, setStatusFilter] = useState<string>("all");
     const [archivedTab, setArchivedTab] = useState<"active" | "archived" | "all">("active");
     const [keyword, setKeyword] = useState<string>("");
+    const debouncedKeyword = useDebouncedValue(keyword);
+    const hasFilters = Boolean(keyword.trim() || typeFilter !== "all" || statusFilter !== "all");
+    const resetFilters = () => {
+        setKeyword("");
+        setTypeFilter("all");
+        setStatusFilter("all");
+        setPage(1);
+    };
 
     // Detail drawer
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -51,7 +62,7 @@ export default function AdminFeedbacksPage() {
                 type: typeFilter,
                 status: statusFilter,
                 archived: archivedTab === "all" ? "all" : archivedTab === "archived",
-                keyword: keyword.trim() || undefined,
+                keyword: debouncedKeyword.trim() || undefined,
                 page,
                 limit,
             });
@@ -62,7 +73,7 @@ export default function AdminFeedbacksPage() {
         } finally {
             setLoading(false);
         }
-    }, [typeFilter, statusFilter, archivedTab, keyword, page, limit, message]);
+    }, [typeFilter, statusFilter, archivedTab, debouncedKeyword, page, limit, message]);
 
     useEffect(() => {
         void loadData();
@@ -160,10 +171,11 @@ export default function AdminFeedbacksPage() {
         {
             title: "操作",
             key: "action",
-            width: 160,
+            width: 168,
+            align: "right",
             render: (_: unknown, record: FeedbackItem) => (
-                <Space size="small">
-                    <Button size="small" type="link" onClick={() => handleOpenDetail(record)}>
+                <div className="flex items-center justify-end gap-1">
+                    <Button size="small" type="text" className="admin-row-action admin-row-action-primary" onClick={() => handleOpenDetail(record)}>
                         详情回复
                     </Button>
                     <Popconfirm
@@ -173,11 +185,11 @@ export default function AdminFeedbacksPage() {
                         okText={record.archived ? "移出归档" : "归档"}
                         cancelText="取消"
                     >
-                        <Button size="small" type="text" icon={record.archived ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />} className={cn(record.archived ? "text-primary" : "text-muted-foreground hover:text-foreground")}>
+                        <Button size="small" type="text" icon={record.archived ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />} className="admin-row-action">
                             {record.archived ? "移出归档" : "归档"}
                         </Button>
                     </Popconfirm>
-                </Space>
+                </div>
             ),
         },
     ];
@@ -193,62 +205,55 @@ export default function AdminFeedbacksPage() {
     } catch {}
 
     return (
-        <AdminPageFrame title="用户反馈" scroll>
-            <div className="space-y-4">
-                <p className="text-xs text-muted-foreground">
-                    共 {total} 条 · 本页待处理 {pendingCount}，处理中 {processingCount}，已解决 {resolvedCount}
-                </p>
-
-                {/* Filter and Search Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Segmented
+        <AdminPageFrame
+            title="用户反馈"
+            description={`共 ${total} 条 · 本页待处理 ${pendingCount}，处理中 ${processingCount}，已解决 ${resolvedCount}`}
+            actions={
+                <Button icon={<RefreshCw className={cn("size-4", loading && "animate-spin")} />} loading={loading} onClick={() => void loadData()}>
+                    刷新
+                </Button>
+            }
+        >
+            <AdminDataTable<FeedbackItem>
+                toolbar={
+                    <>
+                        <AdminViewTabs<"active" | "archived" | "all">
+                            ariaLabel="反馈归档视图"
                             value={archivedTab}
-                            onChange={(v) => {
-                                setArchivedTab(v as "active" | "archived" | "all");
+                            onChange={(next) => {
+                                setArchivedTab(next);
                                 setPage(1);
                             }}
                             options={[
-                                { label: "进行中反馈", value: "active" },
+                                { label: "进行中", value: "active" },
                                 { label: "历史归档", value: "archived" },
-                                { label: "全部反馈", value: "all" },
+                                { label: "全部", value: "all" },
                             ]}
-                            className="bg-muted/40"
                         />
-                        <Input
-                            placeholder="搜索标题、内容、用户或联系方式"
-                            prefix={<Search className="size-3.5 text-muted-foreground mr-1" />}
-                            value={keyword}
-                            onChange={(e) => setKeyword(e.target.value)}
-                            onPressEnter={() => {
-                                setPage(1);
-                                void loadData();
-                            }}
+                        <AdminSearchInput
                             allowClear
-                            className="w-56 h-8 text-xs"
-                        />
-                        <Select
-                            value={typeFilter}
-                            onChange={(v) => {
-                                setTypeFilter(v);
+                            className="app-list-search"
+                            prefix={<Search className="size-4 text-foreground/40" />}
+                            placeholder="搜索标题、内容、用户或联系方式"
+                            aria-label="搜索用户反馈"
+                            value={keyword}
+                            onValueChange={(value) => {
+                                setKeyword(value);
                                 setPage(1);
                             }}
-                            className="w-28 h-8 text-xs"
-                            options={[
-                                { label: "全部类型", value: "all" },
-                                { label: "Bug 缺陷", value: "bug" },
-                                { label: "功能提议", value: "feature" },
-                                { label: "体验建议", value: "improvement" },
-                                { label: "其他意见", value: "other" },
-                            ]}
                         />
+                    </>
+                }
+                toolbarFilters={
+                    <>
                         <Select
+                            ariaLabel="反馈状态"
                             value={statusFilter}
                             onChange={(v) => {
                                 setStatusFilter(v);
                                 setPage(1);
                             }}
-                            className="w-28 h-8 text-xs"
+                            className="w-28"
                             options={[
                                 { label: "全部状态", value: "all" },
                                 { label: "待处理", value: "pending" },
@@ -257,48 +262,52 @@ export default function AdminFeedbacksPage() {
                                 { label: "已关闭", value: "closed" },
                             ]}
                         />
-                        <Button
-                            size="small"
-                            type="primary"
-                            onClick={() => {
+                        <Select
+                            ariaLabel="反馈类型"
+                            value={typeFilter}
+                            onChange={(v) => {
+                                setTypeFilter(v);
                                 setPage(1);
-                                void loadData();
                             }}
-                        >
-                            查询
-                        </Button>
-                    </div>
-
-                    <Button size="small" icon={<RefreshCw className={cn("size-3.5", loading && "animate-spin")} />} onClick={() => void loadData()}>
-                        刷新
-                    </Button>
-                </div>
-
-                {/* Feedback Table */}
-                <AdminDataTable<FeedbackItem>
-                    empty={<AdminTableEmpty title="没有匹配的反馈" />}
-                    table={{
-                        columns,
-                        dataSource: list,
-                        rowKey: "id",
-                        loading,
-                        size: "small",
-                        scroll: { x: 900 },
-                        tableLayout: "fixed",
-                        pagination: {
-                            current: page,
-                            pageSize: limit,
-                            total,
-                            showSizeChanger: true,
-                            pageSizeOptions: ["15", "30", "50"],
-                            onChange: (p, l) => {
-                                setPage(p);
-                                setLimit(l);
-                            },
-                        },
-                    }}
-                />
-            </div>
+                            className="w-28"
+                            options={[
+                                { label: "全部类型", value: "all" },
+                                { label: "Bug 缺陷", value: "bug" },
+                                { label: "功能提议", value: "feature" },
+                                { label: "体验建议", value: "improvement" },
+                                { label: "其他意见", value: "other" },
+                            ]}
+                        />
+                    </>
+                }
+                toolbarActive={hasFilters}
+                onReset={resetFilters}
+                empty={<AdminTableEmpty filtered={hasFilters} title={hasFilters ? "没有匹配的反馈" : "暂无用户反馈"} />}
+                footer={
+                    <PaginationBar
+                        alwaysShow
+                        current={page}
+                        pageSize={limit}
+                        total={total}
+                        pageSizeOptions={[15, 30, 50]}
+                        onChange={(p, l) => {
+                            setPage(l !== limit ? 1 : p);
+                            setLimit(l);
+                        }}
+                    />
+                }
+                table={{
+                    className: "app-data-table",
+                    columns,
+                    dataSource: list,
+                    rowKey: "id",
+                    loading,
+                    size: "small",
+                    scroll: { x: 900 },
+                    tableLayout: "fixed",
+                    pagination: false,
+                }}
+            />
 
             {/* Detail & Reply Drawer */}
             <AdminDrawer

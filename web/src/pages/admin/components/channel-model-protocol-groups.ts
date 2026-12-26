@@ -1,5 +1,5 @@
 import type { ModelProtocolDefinition, ProtocolCapability } from "@/lib/model-protocols";
-import type { ChannelModel, ChannelModelProtocolGroup } from "@/services/api/wallet";
+import { ChannelModel, ChannelModelProtocolGroup } from "@/services/api/admin-channels";
 
 export const protocolCapabilityLabels: Record<ProtocolCapability, string> = { text: "文本", image: "图片", video: "视频", audio: "音频" };
 export type ProtocolGroupSelection = Partial<Record<ProtocolCapability, string>>;

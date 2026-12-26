@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -29,6 +30,8 @@ const (
 	// 单条插话的字符数上限。与 ask_user 的回答、审批理由同量级 —— 插话是"补一句话"，
 	// 不是第二条提示词；真需要长文应当走新一轮。
 	cloudAgentInterjectionMaxRunes = 4000
+	// 待送队列条数上限：waiting_approval 期间调度器不 drain，避免队列无限撑大运行状态。
+	cloudAgentInterjectionPendingMax = 10
 	// 已送达/已丢弃的插话 id 只记最近这些，用于重试幂等。故意做成**有界**，
 	// 不随运行时长增长（一轮跑几十步也不会把状态撑大）。
 	cloudAgentInterjectionIDMemory = 32
@@ -128,6 +131,9 @@ func (s *Service) InterjectCloudAgent(userID, id, messageID, text string) (int, 
 			return 0, cloudAgentInterjectionConflict(ReasonAgentInterjectionRunFinished, "本轮已经结束，这条消息会作为下一轮发送")
 		}
 		err = s.repo.MutateCloudAgent(userID, id, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
+			if len(state.PendingInterjections) >= cloudAgentInterjectionPendingMax {
+				return cloudAgentInterjectionConflict(ErrorReason("agent_interjection_queue_full"), fmt.Sprintf("待送插话已达 %d 条上限，请等当前插话处理后再发送", cloudAgentInterjectionPendingMax))
+			}
 			state.PendingInterjections = append(state.PendingInterjections, cloudAgentInterjection{ID: messageID, Text: text, Source: "user", CreatedAt: time.Now()})
 			// 立刻发一条事件：用户点了发送就该在时间线上看到自己的话，
 			// 也让多标签页/多设备对齐（另一个页签靠 SSE 收到这条）。
