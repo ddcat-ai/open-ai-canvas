@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import type { WalletHistoryEntry, WalletHistoryType, WalletSummary } from "../../src/services/api/wallet";
+import type { CreditAccount, WalletHistoryEntry, WalletHistoryType, WalletSummary } from "../../src/services/api/wallet";
 
 const dom = new Window({ url: "https://canvas.example/" });
 for (const [key, value] of Object.entries({
@@ -32,7 +32,7 @@ afterAll(() => dom.happyDOM.abort());
 type WalletRequest = {
     type: WalletHistoryType;
     page: number;
-    reply: (entries: WalletHistoryEntry[], total?: number) => void;
+    reply: (entries: WalletHistoryEntry[], total?: number, accountOverrides?: Partial<CreditAccount>) => void;
     fail: (message: string) => void;
 };
 const createdAt = "2026-11-17T10:47:32+08:00";
@@ -64,10 +64,18 @@ async function renderWallet(initialTab: "income" | "history" = "history") {
                 requests.push({
                     type: request.params.type,
                     page: request.params.page,
-                    reply: (entries, total = entries.length) =>
+                    reply: (entries, total = entries.length, accountOverrides) =>
                         resolve(
                             response({
-                                account: { userId: "member", availableMicrocredits: 1_000_000, reservedMicrocredits: 0, version: 1, createdAt, updatedAt: createdAt },
+                                account: {
+                                    userId: "member",
+                                    availableMicrocredits: 1_000_000,
+                                    reservedMicrocredits: 0,
+                                    version: 1,
+                                    createdAt,
+                                    updatedAt: createdAt,
+                                    ...accountOverrides,
+                                },
                                 entries,
                                 total,
                                 page: request.params.page,
@@ -178,6 +186,112 @@ test("opening income directly uses its own empty state and retry filter", async 
         expect(document.body.textContent).toContain("还没有充值记录");
         expect(document.body.textContent).not.toContain("充值历史暂时无法读取");
         expect(document.body.textContent).not.toContain("提交生成任务后，消费与结算记录会显示在这里。");
+    } finally {
+        await modal.close();
+    }
+});
+
+test("balance card always shows total reserved and general-only source breakdown with restricted pools", async () => {
+    const modal = await renderWallet("history");
+    try {
+        await act(async () =>
+            modal.requests[0]!.reply([], 0, {
+                availableMicrocredits: 1_500_000,
+                reservedMicrocredits: 300_000,
+                giftAvailableMicrocredits: 500_000,
+                giftReservedMicrocredits: 100_000,
+                topupAvailableMicrocredits: 700_000,
+                topupReservedMicrocredits: 150_000,
+                legacyAvailableMicrocredits: 300_000,
+                legacyReservedMicrocredits: 50_000,
+                imageAvailableMicrocredits: 200_000,
+                imageReservedMicrocredits: 20_000,
+                videoAvailableMicrocredits: 400_000,
+                videoReservedMicrocredits: 40_000,
+            }),
+        );
+        expect(document.querySelector('[data-testid="wallet-balance-value"]')?.textContent).toBe("2.1");
+        const reservedText = document.querySelector('[data-testid="wallet-balance-reserved"]')?.textContent ?? "";
+        expect(reservedText).toContain("冻结 0.36");
+        expect(reservedText).toContain("通用 0.3");
+        expect(reservedText).toContain("仅图片 0.02");
+        expect(reservedText).toContain("仅视频 0.04");
+        const poolsText = document.querySelector('[data-testid="wallet-balance-pools"]')?.textContent ?? "";
+        expect(poolsText).toContain("通用 1.5");
+        expect(poolsText).toContain("仅图片 0.2");
+        expect(poolsText).toContain("仅视频 0.4");
+        const sourcesText = document.querySelector('[data-testid="wallet-credit-source-breakdown"]')?.textContent ?? "";
+        expect(sourcesText).toContain("已含于通用，勿重复计入总可用");
+        expect(sourcesText).toContain("赠送 0.5 (冻结 0.1)");
+        expect(sourcesText).toContain("充值 0.7 (冻结 0.15)");
+        expect(sourcesText).toContain("历史未拆分 0.3 (冻结 0.05)");
+        expect(sourcesText).toContain("仅拆通用冻结，不含专用冻结");
+    } finally {
+        await modal.close();
+    }
+});
+
+test("balance card distinguishes initial loading, initial error, and successful zero", async () => {
+    const modal = await renderWallet("history");
+    try {
+        expect(document.querySelector('[data-testid="wallet-balance-value"]')?.textContent).toBe("加载中…");
+        expect(document.querySelector('[data-testid="wallet-balance-loading"]')?.textContent).toBe("正在加载内容");
+        expect(document.querySelector('[data-testid="wallet-balance-error"]')).toBeNull();
+        expect(document.querySelector('[data-testid="wallet-balance-reserved"]')).toBeNull();
+
+        await act(async () => modal.requests[0]!.fail("余额服务暂不可用"));
+        expect(document.querySelector('[data-testid="wallet-balance-value"]')?.textContent).toBe("--");
+        expect(document.querySelector('[data-testid="wallet-balance-error"]')?.textContent).toContain("余额服务暂不可用");
+        expect(document.querySelector('[data-testid="wallet-balance-loading"]')).toBeNull();
+        expect(document.querySelector('[data-testid="wallet-balance-reserved"]')).toBeNull();
+
+        await clickButton("重试");
+        await act(async () =>
+            modal.requests[1]!.reply([], 0, {
+                availableMicrocredits: 0,
+                reservedMicrocredits: 0,
+                giftAvailableMicrocredits: 0,
+                giftReservedMicrocredits: 0,
+                topupAvailableMicrocredits: 0,
+                topupReservedMicrocredits: 0,
+                legacyAvailableMicrocredits: 0,
+                legacyReservedMicrocredits: 0,
+            }),
+        );
+        expect(document.querySelector('[data-testid="wallet-balance-value"]')?.textContent).toBe("0");
+        expect(document.querySelector('[data-testid="wallet-balance-reserved"]')?.textContent).toBe("冻结 0");
+        expect(document.querySelector('[data-testid="wallet-balance-error"]')).toBeNull();
+        expect(document.querySelector('[data-testid="wallet-balance-stale"]')).toBeNull();
+    } finally {
+        await modal.close();
+    }
+});
+
+test("balance card keeps last loaded snapshot with stale warning when refresh fails", async () => {
+    const modal = await renderWallet("history");
+    try {
+        await act(async () =>
+            modal.requests[0]!.reply([], 0, {
+                availableMicrocredits: 1_200_000,
+                reservedMicrocredits: 100_000,
+                giftAvailableMicrocredits: 200_000,
+                giftReservedMicrocredits: 0,
+                topupAvailableMicrocredits: 1_000_000,
+                topupReservedMicrocredits: 100_000,
+                legacyAvailableMicrocredits: 0,
+                legacyReservedMicrocredits: 0,
+            }),
+        );
+        expect(document.querySelector('[data-testid="wallet-balance-value"]')?.textContent).toBe("1.2");
+        expect(document.querySelector('[data-testid="wallet-balance-stale"]')).toBeNull();
+
+        await clickButton("刷新");
+        await act(async () => modal.requests[1]!.fail("刷新超时"));
+        expect(document.querySelector('[data-testid="wallet-balance-value"]')?.textContent).toBe("1.2");
+        expect(document.querySelector('[data-testid="wallet-balance-reserved"]')?.textContent).toBe("冻结 0.1");
+        expect(document.querySelector('[data-testid="wallet-balance-error"]')).toBeNull();
+        expect(document.querySelector('[data-testid="wallet-balance-stale"]')?.textContent).toContain("当前展示为上次结果");
+        expect(document.querySelector('[data-testid="wallet-balance-stale"]')?.textContent).toContain("刷新超时");
     } finally {
         await modal.close();
     }

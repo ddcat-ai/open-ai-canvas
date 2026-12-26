@@ -4,11 +4,12 @@ import { AdminModal } from "@/pages/admin/ui/overlays";
 import { MediaParsePanel } from "./media-parse-panel";
 import { AdminFieldTag, AdminRecordCell } from "@/pages/admin/ui/record";
 import type { ColumnsType } from "antd/es/table";
-import { CloudUpload, Edit3, Plus, RefreshCw, Search, Trash2, Shapes } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { CloudUpload, Edit3, Film, Image as ImageIcon, Link2, Plus, RefreshCw, Search, Shapes, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router";
 
 import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
-import { AdminDataTable, AdminStatusBadge } from "@/pages/admin/components/admin-ui";
+import { AdminDataTable, AdminTableEmpty } from "@/pages/admin/components/admin-ui";
 import { workbenchCategories, workbenchCategoryLabel, workbenchModeOptions } from "@/pages/workbench/workbench-catalog";
 import { uploadResourceFile } from "@/services/api/resources";
 import {
@@ -213,28 +214,63 @@ function SlotEditor({
     );
 }
 
+type WorkbenchViewTab = "image" | "video" | "parse";
+
 export default function WorkbenchToolsPage() {
-    const [showParser, setShowParser] = useState(false);
-    if (showParser) {
+    const [searchParams, setSearchParams] = useSearchParams();
+    const rawView = searchParams.get("view");
+    const activeView: WorkbenchViewTab = rawView === "video" || rawView === "parse" ? rawView : "image";
+    const setActiveView = (next: WorkbenchViewTab) => {
+        const params = new URLSearchParams(searchParams);
+        if (next === "image") params.delete("view");
+        else params.set("view", next);
+        setSearchParams(params, { replace: true });
+    };
+
+    const viewTabs = (
+        <div className="admin-workbench-view-bar">
+            <div className="admin-sub-tabs" role="tablist" aria-label="工作台工具视图">
+                <button type="button" role="tab" aria-selected={activeView === "image"} className={`admin-sub-tab ${activeView === "image" ? "is-active" : ""}`} onClick={() => setActiveView("image")}>
+                    <ImageIcon className="size-3.5" aria-hidden="true" />
+                    <span>生图工具</span>
+                </button>
+                <button type="button" role="tab" aria-selected={activeView === "video"} className={`admin-sub-tab ${activeView === "video" ? "is-active" : ""}`} onClick={() => setActiveView("video")}>
+                    <Film className="size-3.5" aria-hidden="true" />
+                    <span>视频工具</span>
+                </button>
+                <button type="button" role="tab" aria-selected={activeView === "parse"} className={`admin-sub-tab ${activeView === "parse" ? "is-active" : ""}`} onClick={() => setActiveView("parse")}>
+                    <Link2 className="size-3.5" aria-hidden="true" />
+                    <span>素材解析</span>
+                </button>
+            </div>
+        </div>
+    );
+
+    if (activeView === "parse") {
         return (
-            <AdminPageFrame title="工作台工具 · 素材解析" description="管理解析服务、按次收费和支持的平台" scroll actions={<Button onClick={() => setShowParser(false)}>返回生成工具</Button>}>
-                <MediaParsePanel />
+            <AdminPageFrame title="工作台工具" description="管理图片生成、视频生成工具及第三方素材解析服务" scroll>
+                <div className="admin-workbench-tools">
+                    {viewTabs}
+                    <MediaParsePanel />
+                </div>
             </AdminPageFrame>
         );
     }
-    return <GenerationTools onOpenParser={() => setShowParser(true)} />;
+
+    return <GenerationTools kind={activeView} viewTabs={viewTabs} />;
 }
 
-function GenerationTools({ onOpenParser }: { onOpenParser: () => void }) {
+function GenerationTools({ kind, viewTabs }: { kind: WorkbenchKind; viewTabs: ReactNode }) {
     const { message } = App.useApp();
-    const [kind, setKind] = useState<WorkbenchKind>("image");
     const [tools, setTools] = useState<WorkbenchTool[]>([]);
     const [loading, setLoading] = useState(true);
     const [query, setQuery] = useState("");
+    const [categoryFilter, setCategoryFilter] = useState("");
+    const [statusFilter, setStatusFilter] = useState<"" | "enabled" | "disabled">("");
     const [editorOpen, setEditorOpen] = useState(false);
     const [saving, setSaving] = useState(false);
     const [uploadCount, setUploadCount] = useState(0);
-    const [draft, setDraft] = useState<ToolDraft>(emptyDraft());
+    const [draft, setDraft] = useState<ToolDraft>(emptyDraft(kind));
     const [form] = Form.useForm();
     const editorBusy = saving || uploadCount > 0;
 
@@ -252,7 +288,24 @@ function GenerationTools({ onOpenParser }: { onOpenParser: () => void }) {
     useEffect(() => {
         void reload();
     }, [reload]);
-    const visibleTools = useMemo(() => tools.filter((item) => !query.trim() || `${item.name} ${item.subtitle} ${item.description}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())), [query, tools]);
+
+    const hasFilters = Boolean(query.trim() || categoryFilter || statusFilter);
+    const resetFilters = () => {
+        setQuery("");
+        setCategoryFilter("");
+        setStatusFilter("");
+    };
+    const visibleTools = useMemo(
+        () =>
+            tools.filter((item) => {
+                if (categoryFilter && item.categoryId !== categoryFilter) return false;
+                if (statusFilter === "enabled" && !item.enabled) return false;
+                if (statusFilter === "disabled" && item.enabled) return false;
+                if (!query.trim()) return true;
+                return `${item.name} ${item.subtitle} ${item.description}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+            }),
+        [categoryFilter, query, statusFilter, tools],
+    );
 
     const openEditor = async (tool?: WorkbenchTool) => {
         const next = tool ? makeDraft(tool) : emptyDraft(kind);
@@ -373,21 +426,21 @@ function GenerationTools({ onOpenParser }: { onOpenParser: () => void }) {
         {
             title: "状态",
             dataIndex: "enabled",
-            width: 120,
+            width: 112,
             align: "center",
             render: (enabled: boolean, tool) => (
                 <div className="admin-workbench-tool-status">
-                    <AdminStatusBadge label={enabled ? "已开放" : "未开放"} tone={enabled ? "success" : "neutral"} />
-                    <Switch checked={enabled} aria-label={`${enabled ? "下线" : "开放"}${tool.name}`} onChange={(checked) => void toggle(tool, checked)} />
+                    <Switch size="small" checked={enabled} aria-label={`${enabled ? "下线" : "开放"}${tool.name}`} onChange={(checked) => void toggle(tool, checked)} />
+                    <span className={`admin-workbench-status-text ${enabled ? "is-on" : ""}`}>{enabled ? "已开放" : "未开放"}</span>
                 </div>
             ),
         },
         {
             title: "操作",
-            width: 120,
+            width: 96,
             align: "center",
             render: (_, tool) => (
-                <Button size="small" icon={<Edit3 className="size-3.5" />} onClick={() => void openEditor(tool)}>
+                <Button type="text" size="small" className="admin-row-action admin-row-action-primary" icon={<Edit3 className="size-3.5" />} onClick={() => void openEditor(tool)}>
                     编辑
                 </Button>
             ),
@@ -397,36 +450,58 @@ function GenerationTools({ onOpenParser }: { onOpenParser: () => void }) {
     return (
         <AdminPageFrame
             title="工作台工具"
-            description="管理生图与视频的工具、场景输入和示例素材"
-            scroll
+            description="管理图片生成、视频生成工具及第三方素材解析服务"
             actions={
-                <div className="flex gap-2">
-                    <Button onClick={onOpenParser}>素材解析</Button>
-                    <Button type="primary" icon={<Plus className="size-4" />} onClick={() => void openEditor()}>
-                        新建工具
-                    </Button>
-                </div>
+                <Button type="primary" icon={<Plus className="size-4" />} onClick={() => void openEditor()}>
+                    新建工具
+                </Button>
             }
         >
-            <div className="admin-workbench-tools">
-                <div className="admin-workbench-tools-toolbar">
-                    <Select
-                        aria-label="工作台类型"
-                        value={kind}
-                        onChange={setKind}
-                        options={[
-                            { label: "图片生成", value: "image" },
-                            { label: "视频生成", value: "video" },
-                        ]}
-                    />
-                    <Input aria-label="搜索工作台工具" prefix={<Search className="size-4" />} placeholder="搜索名称或说明" value={query} onChange={(event) => setQuery(event.target.value)} allowClear />
-                    <Button icon={<RefreshCw className="size-4" />} loading={loading} onClick={() => void reload()}>
-                        刷新
-                    </Button>
-                </div>
+            <div className="admin-workbench-tools flex min-h-0 flex-1 flex-col">
                 <AdminDataTable
-                    table={{ className: "app-data-table", rowKey: "id", loading, pagination: false, columns, dataSource: visibleTools, tableLayout: "fixed", scroll: { x: 900 } }}
-                    empty={<div className="admin-workbench-tools-empty">当前类型还没有工具，使用“新建工具”创建首个目录项。</div>}
+                    toolbar={
+                        <>
+                            {viewTabs}
+                            <Input
+                                className="app-list-search"
+                                style={{ width: 220 }}
+                                aria-label="搜索工作台工具"
+                                prefix={<Search className="size-3.5 text-[var(--admin-text-muted)]" />}
+                                placeholder="搜索工具名称或说明…"
+                                value={query}
+                                onChange={(event) => setQuery(event.target.value)}
+                                allowClear
+                            />
+                        </>
+                    }
+                    toolbarFilters={
+                        <>
+                            <Select aria-label="筛选工具分类" style={{ width: 140 }} value={categoryFilter} onChange={setCategoryFilter} options={[{ label: "全部分类", value: "" }, ...workbenchCategories]} />
+                            <Select
+                                aria-label="筛选开放状态"
+                                style={{ width: 120 }}
+                                value={statusFilter}
+                                onChange={setStatusFilter}
+                                options={[
+                                    { label: "全部状态", value: "" },
+                                    { label: "已开放", value: "enabled" },
+                                    { label: "未开放", value: "disabled" },
+                                ]}
+                            />
+                        </>
+                    }
+                    toolbarActive={hasFilters}
+                    onReset={resetFilters}
+                    trailing={
+                        <div className="flex items-center gap-2">
+                            <span className="text-xs text-[var(--admin-text-muted)] tabular-nums">共 {visibleTools.length} 项</span>
+                            <Button icon={<RefreshCw className="size-3.5" />} loading={loading} onClick={() => void reload()}>
+                                刷新
+                            </Button>
+                        </div>
+                    }
+                    table={{ className: "app-data-table", rowKey: "id", loading, pagination: false, columns, dataSource: visibleTools, tableLayout: "fixed", scroll: { x: 860 } }}
+                    empty={<AdminTableEmpty filtered={hasFilters} title={hasFilters ? "没有匹配的工作台工具" : "当前类型还没有工具"} description={hasFilters ? "尝试更换关键词或清除筛选条件。" : "点击右上角「新建工具」创建首个目录项。"} />}
                 />
             </div>
             <AdminModal

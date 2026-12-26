@@ -121,7 +121,8 @@ func (r *Repository) LatestCloudAgentCanvasMutationForCanvas(userID, canvasID st
 		return &mutation, err
 	}
 	var runs []model.CloudAgentExecution
-	if queryErr := r.db.Where("user_id = ? AND history_compacted = ?", userID, true).Order("updated_at DESC, id DESC").Find(&runs).Error; queryErr != nil {
+	// 过渡回退路径最多检查最近 200 个归档运行，避免无画布命中时解压用户全部归档历史。
+	if queryErr := r.db.Where("user_id = ? AND history_compacted = ?", userID, true).Order("updated_at DESC, id DESC").Limit(200).Find(&runs).Error; queryErr != nil {
 		return &mutation, queryErr
 	}
 	for _, run := range runs {

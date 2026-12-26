@@ -7,101 +7,57 @@ import (
 	"net/http"
 	"sync"
 	"time"
+	"yingce/backend/internal/model"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
-	"yingce/backend/internal/app"
 	"yingce/backend/internal/ecommerceagent"
 	"yingce/backend/internal/service"
 )
 
-func ecommerceAgentFailure(c *gin.Context, err error) {
-	var ae *app.EcommerceAgentError
-	if errors.As(err, &ae) {
-		status := http.StatusBadRequest
-		if ae.Code == "INSUFFICIENT_CREDITS" {
-			status = http.StatusPaymentRequired
-		}
-		if ae.Code == "UPSTREAM_ERROR" {
-			status = http.StatusBadGateway
-		}
-		if ae.Code == "UNAVAILABLE" {
-			status = http.StatusServiceUnavailable
-		}
-		c.JSON(status, gin.H{"code": status, "data": nil, "msg": ae.Message, "reason": ae.Code})
-		return
-	}
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		fail(c, http.StatusNotFound, errors.New("项目或任务不存在"))
-		return
-	}
-	failService(c, err)
-}
-
 func RegisterEcommerceAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.POST("/agent/quote", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/agent/quote", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
 		var req ecommerceagent.Request
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		quote, err := svc.QuoteEcommerceAgent(user.ID, req)
 		if err != nil {
-			ecommerceAgentFailure(c, err)
+			failService(c, err)
 			return
 		}
 		ok(c, quote)
-	})
-	r.POST("/agent/analyze", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/agent/analyze", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
 		var req ecommerceagent.Request
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.AnalyzeEcommerceAgent(c.Request.Context(), user.ID, req)
 		if err != nil {
-			ecommerceAgentFailure(c, err)
+			failService(c, err)
 			return
 		}
 		ok(c, result)
-	})
-	r.POST("/agent/recommend", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/agent/recommend", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
 		var req ecommerceagent.Request
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.AnalyzeEcommerceAgent(c.Request.Context(), user.ID, req)
 		if err != nil {
-			ecommerceAgentFailure(c, err)
-			return
-		}
-		ok(c, gin.H{"brief": result.Brief, "recommendations": result.Recommendations, "styleLibrary": result.StyleLibrary})
-	})
-	r.POST("/agent/help-write", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
 			failService(c, err)
 			return
 		}
+		ok(c, gin.H{"brief": result.Brief, "recommendations": result.Recommendations, "styleLibrary": result.StyleLibrary})
+	}))
+	r.POST("/agent/help-write", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
 		var req struct {
 			Text     string `json:"text"`
@@ -109,45 +65,36 @@ func RegisterEcommerceAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			Language string `json:"language"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.HelpWriteEcommerceAgent(c.Request.Context(), user.ID, req.Text, req.Platform, req.Language)
 		if err != nil {
-			ecommerceAgentFailure(c, err)
-			return
-		}
-		ok(c, result)
-	})
-	r.POST("/agent/generate", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
 			failService(c, err)
 			return
 		}
+		ok(c, result)
+	}))
+	r.POST("/agent/generate", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
 		var req ecommerceagent.Request
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		view, err := svc.GenerateEcommerceAgent(c.Request.Context(), user.ID, req, func(ecommerceagent.Event) error { return nil })
 		if err != nil {
-			ecommerceAgentFailure(c, err)
-			return
-		}
-		ok(c, view)
-	})
-	r.POST("/agent/generate/stream", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
 			failService(c, err)
 			return
 		}
+		ok(c, view)
+	}))
+	r.POST("/agent/generate/stream", withUser(svc, func(c *gin.Context, user *model.User) {
+		var err error
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
 		var req ecommerceagent.Request
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		c.Header("Content-Type", "text/event-stream; charset=utf-8")
@@ -202,7 +149,7 @@ func RegisterEcommerceAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if err != nil {
 			code := "UPSTREAM_ERROR"
 			message := "生成失败"
-			var ae *app.EcommerceAgentError
+			var ae *service.EcommerceAgentError
 			if errors.As(err, &ae) {
 				code, message = ae.Code, ae.Message
 			}
@@ -211,7 +158,7 @@ func RegisterEcommerceAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			}
 			_ = write(ecommerceagent.Event{Event: "message", Answer: "ERROR: " + message, Data: gin.H{"done": true, "error": true, "code": code}})
 		}
-	})
+	}))
 	r.POST("/canvas/placeholder", func(c *gin.Context) {
 		if _, err := currentUser(c, svc); err != nil {
 			failService(c, err)
@@ -223,7 +170,7 @@ func RegisterEcommerceAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			AspectRatio string `json:"aspectRatio"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		count := req.Count
@@ -239,78 +186,53 @@ func RegisterEcommerceAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, ecommerceagent.Placeholder(count, req.AspectRatio))
 	})
-	r.POST("/canvas/save", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/canvas/save", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
 		var req struct {
 			ProjectID    string                      `json:"projectId"`
 			PosterCanvas ecommerceagent.PosterCanvas `json:"posterCanvas"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		version, err := svc.SaveEcommerceAgentCanvas(user.ID, req.ProjectID, req.PosterCanvas)
 		if err != nil {
-			ecommerceAgentFailure(c, err)
+			failService(c, err)
 			return
 		}
 		ok(c, version)
-	})
-	r.GET("/canvas/:projectId", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/canvas/:projectId", withUser(svc, func(c *gin.Context, user *model.User) {
 		view, err := svc.EcommerceAgentCanvas(user.ID, c.Param("projectId"))
 		if err != nil {
-			ecommerceAgentFailure(c, err)
-			return
-		}
-		ok(c, view)
-	})
-	r.GET("/task/:taskId", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
 			failService(c, err)
 			return
 		}
+		ok(c, view)
+	}))
+	r.GET("/task/:taskId", withUser(svc, func(c *gin.Context, user *model.User) {
 		view, err := svc.EcommerceAgentTask(user.ID, c.Param("taskId"))
 		if err != nil {
-			ecommerceAgentFailure(c, err)
-			return
-		}
-		ok(c, view)
-	})
-	r.GET("/agent/projects/:projectId/task", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
 			failService(c, err)
 			return
 		}
+		ok(c, view)
+	}))
+	r.GET("/agent/projects/:projectId/task", withUser(svc, func(c *gin.Context, user *model.User) {
 		view, err := svc.LatestEcommerceAgentProjectTask(user.ID, c.Param("projectId"))
 		if err != nil {
-			ecommerceAgentFailure(c, err)
+			failService(c, err)
 			return
 		}
 		ok(c, view)
-	})
-	r.POST("/task/:taskId/cancel", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
+	}))
+	r.POST("/task/:taskId/cancel", withUser(svc, func(c *gin.Context, user *model.User) {
+		view, err := svc.CancelEcommerceAgent(user.ID, c.Param("taskId"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		view, err := svc.CancelEcommerceAgent(user.ID, c.Param("taskId"))
-		if err != nil {
-			ecommerceAgentFailure(c, err)
-			return
-		}
 		ok(c, view)
-	})
+	}))
 }

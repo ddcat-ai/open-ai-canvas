@@ -1,4 +1,4 @@
-import type { ApiCallLog } from "@/services/api/auth";
+import { ApiCallLog } from "@/services/api/admin-api-logs";
 
 export type LogView = "troubleshoot" | "billing" | "all";
 

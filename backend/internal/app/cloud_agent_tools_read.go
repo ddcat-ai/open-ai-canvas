@@ -369,7 +369,7 @@ func cloudAgentRenderImageAnnotations(repo *repository.Repository, userID string
 	}
 	refID := "annotation-" + call.ID
 	identity := "agent-annotation:" + state.RuntimeRunID + ":" + call.ID + ":" + creationHash(call.Function.Arguments)
-	resource, err := service.UploadResourceFile(userID, "annotation-overlay.png", int64(encoded.Len()), "image", int(width), int(height), 0, bytes.NewReader(encoded.Bytes()), identity)
+	resource, err := service.UploadGeneratedResourceFile(userID, "annotation-overlay.png", int64(encoded.Len()), "image", int(width), int(height), 0, bytes.NewReader(encoded.Bytes()), identity)
 	if err != nil {
 		return nil, err
 	}

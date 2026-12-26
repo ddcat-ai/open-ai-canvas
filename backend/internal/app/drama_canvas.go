@@ -121,6 +121,9 @@ func (s *Service) DramaCanvasAssets(userID, projectID string, req DramaCanvasAss
 		if !ok || resource.Status != model.ResourceStatusReady {
 			continue
 		}
+		if err := s.repo.ResolveResourceObject(&resource); err != nil {
+			continue
+		}
 		kind := dramaResourceMediaKind(resource)
 		if kind == "" {
 			continue

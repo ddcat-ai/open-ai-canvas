@@ -39,14 +39,6 @@ func (r *Repository) BridgePairingByDeviceCodeHash(hash string) (*model.BridgePa
 	return &row, nil
 }
 
-func (r *Repository) SaveBridgePairing(session *model.BridgePairingSession) error {
-	return r.db.Save(session).Error
-}
-
-func (r *Repository) UpsertBridgeDevice(device *model.BridgeDevice) error {
-	return r.db.Save(device).Error
-}
-
 func (r *Repository) BridgeDeviceByID(id string) (*model.BridgeDevice, error) {
 	var row model.BridgeDevice
 	if err := r.db.First(&row, "id = ?", id).Error; err != nil {
@@ -302,7 +294,7 @@ func (r *Repository) ActiveBridgeAttemptsForDevice(deviceID string) ([]model.Bri
 	return rows, err
 }
 
-func (r *Repository) StaleBridgeJobsForReconcile(now time.Time, cutoff time.Time, limit int) ([]model.BridgeJob, error) {
+func (r *Repository) StaleBridgeJobsForReconcile(cutoff time.Time, limit int) ([]model.BridgeJob, error) {
 	var rows []model.BridgeJob
 	err := r.db.Where("execution_phase IN ? AND reconcile_state = ? AND updated_at <= ?",
 		[]string{"start_authorized", "starting", "submitted", "running"}, "observed", cutoff).

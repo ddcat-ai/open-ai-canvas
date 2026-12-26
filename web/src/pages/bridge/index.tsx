@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Select } from "antd";
-import { Activity, AlertTriangle, BookOpen, Check, Copy, Download, FileBox, FileText, FolderCheck, KeyRound, Laptop, LayoutGrid, Pause, Pencil, Play, Plus, RefreshCw, ShieldCheck, SlidersHorizontal, Terminal, Trash2, Wrench } from "lucide-react";
+import { Activity, AlertTriangle, BookOpen, Bot, Check, Copy, Download, FileBox, FileText, FolderCheck, KeyRound, Laptop, LayoutGrid, Pause, Pencil, Play, Plus, RefreshCw, ShieldCheck, SlidersHorizontal, Terminal, Trash2, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 
@@ -24,6 +24,7 @@ import {
     type BridgeJob,
 } from "@/services/api/bridge";
 import { useUserStore } from "@/stores/use-user-store";
+import { BridgeAgentDocsSection, BridgeCliReferenceSection } from "./bridge-cli-reference";
 import { BridgeDeviceDetailModal, BridgeJobDetailModal } from "./bridge-detail-drawers";
 import { getBridgeCommandMeta, getBridgeOsLabel, getBridgePhaseMeta, getBridgeReconcileMeta, getBridgeRoleMeta } from "./bridge-labels";
 import { BridgePairPanel } from "./bridge-pair-panel";
@@ -183,7 +184,22 @@ export default function BridgePage() {
     );
 
     const observedIds = useMemo(
-        () => ["bridge-overview", "bridge-guide", "guide-step-1", "guide-step-2", "guide-step-3", "guide-step-4", "bridge-devices", "bridge-grants", "bridge-artifacts", ...(jobs.length > 0 ? ["bridge-jobs"] : []), "bridge-scenarios", "bridge-security"],
+        () => [
+            "bridge-overview",
+            "bridge-guide",
+            "guide-step-1",
+            "guide-step-2",
+            "guide-step-3",
+            "guide-step-4",
+            "bridge-agent-docs",
+            "bridge-cli-ref",
+            "bridge-devices",
+            "bridge-grants",
+            "bridge-artifacts",
+            ...(jobs.length > 0 ? ["bridge-jobs"] : []),
+            "bridge-scenarios",
+            "bridge-security",
+        ],
         [jobs.length],
     );
 
@@ -436,6 +452,20 @@ export default function BridgePage() {
                             ))}
                         </div>
 
+                        <button type="button" className={`bridge-toc-link ${activeSection === "bridge-agent-docs" ? "is-active" : ""}`} onClick={() => scrollToSection("bridge-agent-docs")}>
+                            <span className="bridge-toc-link-main">
+                                <Bot className="size-3.5 shrink-0" aria-hidden="true" />
+                                <span>不同 Agent 对接</span>
+                            </span>
+                        </button>
+
+                        <button type="button" className={`bridge-toc-link ${activeSection === "bridge-cli-ref" ? "is-active" : ""}`} onClick={() => scrollToSection("bridge-cli-ref")}>
+                            <span className="bridge-toc-link-main">
+                                <Terminal className="size-3.5 shrink-0" aria-hidden="true" />
+                                <span>CLI 全量命令参考</span>
+                            </span>
+                        </button>
+
                         <button type="button" className={`bridge-toc-link ${activeSection === "bridge-devices" ? "is-active" : ""}`} onClick={() => scrollToSection("bridge-devices")}>
                             <span className="bridge-toc-link-main">
                                 <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
@@ -573,6 +603,16 @@ export default function BridgePage() {
                     {/* 完整使用指南 */}
                     <div id="bridge-guide" className="bridge-anchor">
                         <BridgeUsageGuide origin={origin} release={releaseQuery.data} mode={guideMode} onModeChange={setGuideMode} onOpenPreview={() => setSkillPreviewOpen(true)} onOpenPair={() => setPairModalOpen(true)} />
+                    </div>
+
+                    {/* 不同 AI Agent 对接指南 */}
+                    <div id="bridge-agent-docs" className="bridge-anchor">
+                        <BridgeAgentDocsSection origin={origin} />
+                    </div>
+
+                    {/* CLI 全量命令参考手册 */}
+                    <div id="bridge-cli-ref" className="bridge-anchor">
+                        <BridgeCliReferenceSection origin={origin} />
                     </div>
 
                     {/* 已绑定设备 */}

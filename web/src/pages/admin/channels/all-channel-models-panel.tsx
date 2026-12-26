@@ -7,7 +7,7 @@ import { useSearchParams } from "react-router";
 import { Select } from "@/components/ui/base/select";
 import { type ModelProtocolDefinition } from "@/lib/model-protocols";
 import { fetchPluginProviderCatalog } from "@/services/api/plugin-catalog";
-import { listAdminAllChannelModels, setAdminChannelModelEnabled, updateAdminAllChannelModels, type AdminChannelModelHealth, type AdminChannelModelListItem, type BatchChannelModelUpdate } from "@/services/api/wallet";
+import { listAdminAllChannelModels, setAdminChannelModelEnabled, updateAdminAllChannelModels, type AdminChannelModelHealth, type AdminChannelModelListItem, type BatchChannelModelUpdate } from "@/services/api/admin-channels";
 import { cn } from "@/lib/utils";
 import { useAdminContext } from "../admin-context";
 import type { ModelChannel } from "@/stores/use-config-store";

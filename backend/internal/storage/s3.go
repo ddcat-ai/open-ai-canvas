@@ -108,6 +108,11 @@ func putS3Object(ctx context.Context, setting Settings, objectKey string, mimeTy
 		if size >= 0 && int64(len(data)) != size {
 			return "", fmt.Errorf("%s 上传内容长度与资源记录不一致", s3ServiceName(setting))
 		}
+		// 长度未知时 Above limit 的读取结果与刚好在上限内的内容无法区分，静默截断会
+		// 让对象以不完整内容上传成功，因此这里直接拒绝。
+		if size < 0 && int64(len(data)) > maxBufferedUploadSize(setting) {
+			return "", fmt.Errorf("%s 上传内容超过缓冲上限 %d 字节且未提供长度，无法保证完整性", s3ServiceName(setting), maxBufferedUploadSize(setting))
+		}
 		seekable = bytes.NewReader(data)
 	}
 	input := &awss3.PutObjectInput{Bucket: aws.String(setting.Bucket), Key: aws.String(strings.TrimLeft(objectKey, "/")), Body: seekable}
@@ -187,17 +192,5 @@ func signedS3ObjectURL(setting Settings, objectKey string, signing objectURLSign
 }
 
 func DeleteS3Object(setting Settings, objectKey string) error {
-	setting = NormalizeSettings(setting)
-	client, err := NewS3Client(setting, transferTimeout(setting))
-	if err != nil {
-		return err
-	}
-	_, err = client.DeleteObjectWithContext(context.Background(), &awss3.DeleteObjectInput{Bucket: aws.String(setting.Bucket), Key: aws.String(strings.TrimLeft(objectKey, "/"))})
-	if requestFailure, ok := err.(awserr.RequestFailure); ok && requestFailure.StatusCode() == http.StatusNotFound {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("删除 %s 对象失败：%w", s3ServiceName(setting), err)
-	}
-	return nil
+	return DeleteOSSObjectContext(context.Background(), setting, strings.TrimLeft(strings.TrimSpace(objectKey), "/"))
 }

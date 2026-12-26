@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"gorm.io/gorm"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/production"
 	"yingce/backend/internal/repository"
@@ -75,9 +76,23 @@ func (s *Service) editPipelineReference(project *model.Project, p *model.DramaPr
 	}
 	// 正文仍是旧编号，先只解析新附件布局，再按资源身份改写正文。
 	draft.passthrough = passthrough
-	prepare := dramaSegmentPreparation{videoProfile: s.dramaVideoProfile, resource: s.repo.Resource, referencesOnly: true}
+	var lookupErr error
+	prepare := dramaSegmentPreparation{videoProfile: s.dramaVideoProfile, resource: func(id string) (*model.Resource, error) {
+		resource, err := s.repo.Resource(id)
+		if err != nil {
+			lookupErr = err
+		}
+		return resource, err
+	}, referencesOnly: true}
 	preview, _, _, err := prepare.prepare(settings, draft, next, previous, byID)
 	if err != nil {
+		// 资源读取出错属于服务端故障，不能包装成 400 并把内部错误文本返回给客户端。
+		if lookupErr != nil {
+			if errors.Is(lookupErr, gorm.ErrRecordNotFound) {
+				return BadAuthRequest("参考图片不存在或无权使用")
+			}
+			return lookupErr
+		}
 		return BadAuthRequest(err.Error())
 	}
 	labels := map[string]string{}
@@ -166,6 +181,9 @@ func (s *Service) dramaReferenceImages(userID string, images []model.DramaRefere
 			return nil, BadAuthRequest("请选择已上传的图片")
 		}
 		resource, err := s.repo.ResourceForUser(userID, id)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, BadAuthRequest("参考图片不存在或无权使用")
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -188,6 +206,9 @@ func (s *Service) dramaSegmentAudioIDs(projectID, episodeID string, index int, i
 	}
 	for _, id := range ids {
 		cast, err := s.repo.DramaCast(projectID, id)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, BadAuthRequest("参考设定不存在")
+		}
 		if err != nil {
 			return nil, err
 		}

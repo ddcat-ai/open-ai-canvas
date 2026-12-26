@@ -29,8 +29,8 @@ test("运行中不锁死输入框：Enter 排队，⌘/Ctrl+Enter 插话，都�
     expect(panel).toContain("running={running}");
 
     // 两个 SSE 事件都要处理：回显（多标签页）与未送达；未送达不再改写输入框，改由气泡上的按钮转为下一轮。
-    expect(panel).toContain('event.type === "user_interjection"');
-    expect(panel).toContain('event.type === "user_interjection_dropped"');
+    expect(panel).toContain('isAgentEvent(event, "user_interjection")');
+    expect(panel).toContain('isAgentEvent(event, "user_interjection_dropped")');
     expect(panel).not.toContain("setPrompt?.(");
     expect(panel).toContain('const requeueInterjection = (messageId: string, mode: "send" | "edit") => {');
 });

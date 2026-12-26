@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -11,51 +12,31 @@ import (
 )
 
 func RegisterAdminAnalyticsRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.GET("/admin/analytics/overview", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/analytics/overview", withUser(svc, func(c *gin.Context, user *model.User) {
 		result, err := svc.AdminAnalytics(user, analyticsQuery(c))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, result)
-	})
-	r.GET("/admin/analytics/models", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/analytics/models", withUser(svc, func(c *gin.Context, user *model.User) {
 		result, err := svc.AdminAnalytics(user, analyticsQuery(c))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"models": result.Models})
-	})
-	r.GET("/admin/analytics/users", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/analytics/users", withUser(svc, func(c *gin.Context, user *model.User) {
 		result, err := svc.AdminAnalytics(user, analyticsQuery(c))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"users": result.Users, "dau": result.KPI.DAU, "wau": result.KPI.WAU, "mau": result.KPI.MAU})
-	})
-	r.GET("/admin/analytics/export.csv", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/analytics/export.csv", withUser(svc, func(c *gin.Context, user *model.User) {
 		data, err := svc.AdminAnalyticsCSV(user, analyticsQuery(c))
 		if err != nil {
 			failService(c, err)
@@ -63,38 +44,28 @@ func RegisterAdminAnalyticsRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=usage-%s.csv", time.Now().UTC().Format("20060102-150405")))
 		c.Data(http.StatusOK, "text/csv; charset=utf-8", data)
-	})
-	r.GET("/admin/model-pricings", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/admin/model-pricings", withUser(svc, func(c *gin.Context, user *model.User) {
 		items, err := svc.AdminModelPricings(user)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"pricings": items})
-	})
+	}))
 	r.POST("/admin/model-pricings", func(c *gin.Context) {
 		saveModelPricing(c, svc, "")
 	})
 	r.PATCH("/admin/model-pricings/:id", func(c *gin.Context) {
 		saveModelPricing(c, svc, c.Param("id"))
 	})
-	r.DELETE("/admin/model-pricings/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.DELETE("/admin/model-pricings/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.DeleteModelPricing(user, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"ok": true})
-	})
+	}))
 }
 
 func saveModelPricing(c *gin.Context, svc *service.Service, id string) {
@@ -105,7 +76,7 @@ func saveModelPricing(c *gin.Context, svc *service.Service, id string) {
 	}
 	var req service.ModelPricingRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		fail(c, http.StatusBadRequest, err)
+		failBind(c, err)
 		return
 	}
 	pricing, err := svc.SaveModelPricing(user, id, req)

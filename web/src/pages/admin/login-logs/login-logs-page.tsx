@@ -1,7 +1,7 @@
 import { Alert, Button, DatePicker } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
-import { RefreshCw, RotateCcw, Search } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 
@@ -10,11 +10,10 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { listAdminLoginLogs, type LoginLog } from "@/services/api/login-logs";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminSearchInput } from "../components/admin-search-input";
-import { AdminDataTable, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
+import { AdminDataTable, AdminFilterChip, AdminFilterField, AdminFilterPopover, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
 import { loginEventLabels, loginLogDevice, loginMethodLabels, loginSourceLabels } from "./login-log-display";
 import { LoginLogDetailDrawer } from "./login-log-detail-drawer";
 import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
-import "./login-logs-page.css";
 
 export default function LoginLogsPage() {
     const [searchParams, setSearchParams] = useSearchParams();
@@ -37,7 +36,9 @@ export default function LoginLogsPage() {
     const [error, setError] = useState("");
     const [retry, setRetry] = useState(0);
     const [detailId, setDetailId] = useState<string | null>(null);
-    const filtered = Boolean(keyword || event || method || result || ip || from || to);
+    const hasDateRange = Boolean(from || to);
+    const popoverCount = Number(Boolean(method)) + Number(Boolean(ip)) + Number(hasDateRange);
+    const filtered = Boolean(keyword || event || result || popoverCount);
 
     const update = (patch: Record<string, string | number>, replace = false) => {
         const next = new URLSearchParams(searchParams);
@@ -48,6 +49,7 @@ export default function LoginLogsPage() {
         setSearchParams(next, { replace });
     };
 
+    const resetPopoverFilters = () => update({ method: "", ip: "", from: "", to: "", page: 1 });
     const resetFilters = () => update({ keyword: "", event: "", method: "", result: "", ip: "", from: "", to: "", page: 1 });
 
     useEffect(() => {
@@ -114,7 +116,7 @@ export default function LoginLogsPage() {
             width: 76,
             align: "right",
             render: (_, log) => (
-                <Button size="small" aria-label={`查看登录日志 ${log.id} 详情`} onClick={() => setDetailId(log.id)}>
+                <Button type="text" size="small" className="admin-row-action" aria-label={`查看登录日志 ${log.id} 详情`} onClick={() => setDetailId(log.id)}>
                     查看
                 </Button>
             ),
@@ -133,6 +135,7 @@ export default function LoginLogsPage() {
         >
             {error ? (
                 <Alert
+                    className="mb-3"
                     type="error"
                     showIcon
                     title="登录日志读取失败"
@@ -145,27 +148,24 @@ export default function LoginLogsPage() {
                 />
             ) : null}
             <AdminDataTable<LoginLog>
+                toolbarActive={filtered}
                 onReset={resetFilters}
                 toolbar={
-                    <div className="admin-login-log-filters">
-                        <AdminSearchInput
-                            allowClear
-                            className="admin-login-log-search"
-                            prefix={<Search className="size-4 text-foreground/40" />}
-                            value={keyword}
-                            placeholder="搜索用户昵称、账号或 ID"
-                            aria-label="搜索登录日志用户"
-                            onValueChange={(value) => update({ keyword: value, page: 1 }, true)}
-                        />
-                        <Select ariaLabel="事件类型" value={event} options={[{ value: "", label: "全部事件" }, ...Object.entries(loginEventLabels).map(([value, label]) => ({ value, label }))]} onChange={(value) => update({ event: value, page: 1 })} />
-                        <Select
-                            ariaLabel="登录方式"
-                            value={method}
-                            options={[{ value: "", label: "全部登录方式" }, ...Object.entries(loginMethodLabels).map(([value, label]) => ({ value, label }))]}
-                            onChange={(value) => update({ method: value, page: 1 })}
-                        />
+                    <AdminSearchInput
+                        allowClear
+                        className="app-list-search"
+                        prefix={<Search className="size-4 text-foreground/40" />}
+                        value={keyword}
+                        placeholder="搜索用户昵称、账号或 ID"
+                        aria-label="搜索登录日志用户"
+                        onValueChange={(value) => update({ keyword: value, page: 1 }, true)}
+                    />
+                }
+                toolbarFilters={
+                    <>
                         <Select
                             ariaLabel="登录结果"
+                            className="w-28"
                             value={result}
                             options={[
                                 { value: "", label: "全部结果" },
@@ -174,20 +174,46 @@ export default function LoginLogsPage() {
                             ]}
                             onChange={(value) => update({ result: value, page: 1 })}
                         />
-                        <AdminSearchInput allowClear value={ip} placeholder="筛选 IP" aria-label="筛选登录 IP" onValueChange={(value) => update({ ip: value, page: 1 }, true)} />
-                        <DatePicker.RangePicker
-                            className="admin-login-log-dates"
-                            showTime
-                            format="YYYY-MM-DD HH:mm:ss"
-                            aria-label="登录日志时间范围"
-                            value={[from && dayjs(from).isValid() ? dayjs(from) : null, to && dayjs(to).isValid() ? dayjs(to) : null]}
-                            placeholder={["开始时间", "结束时间"]}
-                            onChange={(dates) => update({ from: dates?.[0]?.toISOString() || "", to: dates?.[1]?.toISOString() || "", page: 1 })}
+                        <Select
+                            ariaLabel="事件类型"
+                            className="w-32"
+                            value={event}
+                            options={[{ value: "", label: "全部事件" }, ...Object.entries(loginEventLabels).map(([value, label]) => ({ value, label }))]}
+                            onChange={(value) => update({ event: value, page: 1 })}
                         />
-                        <Button type="text" className="admin-login-log-reset" disabled={!filtered} title={filtered ? "清除全部筛选条件" : "当前未应用筛选"} icon={<RotateCcw className="size-3.5" />} onClick={resetFilters}>
-                            重置
-                        </Button>
-                    </div>
+                        <AdminFilterPopover activeCount={popoverCount} onReset={resetPopoverFilters}>
+                            <AdminFilterField label="登录方式">
+                                <Select
+                                    ariaLabel="登录方式"
+                                    value={method}
+                                    options={[{ value: "", label: "全部登录方式" }, ...Object.entries(loginMethodLabels).map(([value, label]) => ({ value, label }))]}
+                                    onChange={(value) => update({ method: value, page: 1 })}
+                                />
+                            </AdminFilterField>
+                            <AdminFilterField label="登录 IP">
+                                <AdminSearchInput allowClear value={ip} placeholder="输入 IP 地址" aria-label="筛选登录 IP" onValueChange={(value) => update({ ip: value, page: 1 }, true)} />
+                            </AdminFilterField>
+                            <AdminFilterField label="时间范围">
+                                <DatePicker.RangePicker
+                                    showTime
+                                    format="YYYY-MM-DD HH:mm"
+                                    aria-label="登录日志时间范围"
+                                    value={[from && dayjs(from).isValid() ? dayjs(from) : null, to && dayjs(to).isValid() ? dayjs(to) : null]}
+                                    placeholder={["开始时间", "结束时间"]}
+                                    onChange={(dates) => update({ from: dates?.[0]?.toISOString() || "", to: dates?.[1]?.toISOString() || "", page: 1 })}
+                                />
+                            </AdminFilterField>
+                        </AdminFilterPopover>
+                    </>
+                }
+                toolbarActiveFilters={
+                    popoverCount ? (
+                        <>
+                            {method ? <AdminFilterChip label={`方式：${loginMethodLabels[method as keyof typeof loginMethodLabels] || method}`} onRemove={() => update({ method: "", page: 1 })} /> : null}
+                            {ip ? <AdminFilterChip label={`IP：${ip}`} onRemove={() => update({ ip: "", page: 1 })} /> : null}
+                            {hasDateRange ? <AdminFilterChip label="时间：自定义范围" onRemove={() => update({ from: "", to: "", page: 1 })} /> : null}
+                        </>
+                    ) : undefined
                 }
                 empty={
                     error ? (
@@ -197,7 +223,7 @@ export default function LoginLogsPage() {
                     )
                 }
                 footer={<PaginationBar alwaysShow current={page} pageSize={pageSize} total={total} onChange={(next, size) => update({ page: next, pageSize: size })} />}
-                table={{ rowKey: "id", dataSource: logs, columns, loading, pagination: false, scroll: { x: 1011 }, size: "small" }}
+                table={{ className: "app-data-table", rowKey: "id", dataSource: logs, columns, loading, pagination: false, scroll: { x: 1011 }, size: "small" }}
             />
             <LoginLogDetailDrawer id={detailId} onClose={() => setDetailId(null)} />
         </AdminPageFrame>

@@ -19,9 +19,9 @@ type Host interface {
 
 type nopHost struct{}
 
-func (nopHost) RequireAdmin(*model.User) error { return nil }
+func (nopHost) RequireAdmin(*model.User) error { return kernel.Unauthorized("请先登录") }
 func (nopHost) AppendAudit(*model.User, string, string, string, string, any) error {
-	return nil
+	return kernel.Unauthorized("请先登录")
 }
 func (nopHost) ChannelConcurrencyLimit(string) (int, error) {
 	return 0, nil
@@ -57,7 +57,7 @@ func (s *Service) requireAdmin(user *model.User) error {
 
 func (s *Service) appendAdminAudit(actor *model.User, action, targetType, targetID, summary string, metadata any) error {
 	if s == nil || s.host == nil {
-		return nil
+		return kernel.Unauthorized("请先登录")
 	}
 	return s.host.AppendAudit(actor, action, targetType, targetID, summary, metadata)
 }

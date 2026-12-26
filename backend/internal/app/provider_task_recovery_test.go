@@ -86,7 +86,7 @@ func TestVideoRecoveryReadsUpdatedResultFromOriginalPoll(t *testing.T) {
 	install := func(version, path, videoField string) PluginView {
 		t.Helper()
 		manifest := fmt.Sprintf(`{"apiVersion":"yingce.plugin/v2","id":"recovery-plugin","version":%q,"name":"Video","author":"Test","documentation":"# Video","contributes":{"providers":[{"id":"recovery-video","label":"Video","capabilities":["video"],"scopes":["admin.system-channel","canvas"],"create":{"method":"POST","path":"/create"},"poll":{"method":"GET","path":%q},"response":{"taskIdPaths":["id"],"statusPaths":["status"],"videos":{"$ref":%q}}}]}}`, version, path, videoField)
-		installed, err := svc.InstallPlugin(testPluginPackage(t, []byte(manifest)), "video.yingce-plugin")
+		installed, err := svc.InstallPluginForAdmin(admin, testPluginPackage(t, []byte(manifest)), "video.yingce-plugin")
 		if err != nil {
 			t.Fatal(err)
 		}

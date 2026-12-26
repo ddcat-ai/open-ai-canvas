@@ -4,7 +4,7 @@ import { Select } from "@/components/ui/base/select";
 import type { ModelProtocolDefinition } from "@/lib/model-protocols";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { AdminModal } from "@/pages/admin/ui/overlays";
-import { updateAdminAllChannelModels, updateAdminChannelModels, type ChannelModel } from "@/services/api/wallet";
+import { updateAdminAllChannelModels, updateAdminChannelModels, type ChannelModel } from "@/services/api/admin-channels";
 import { useUserStore } from "@/stores/use-user-store";
 import { assertBatchModelSelectionCurrent, batchChannelModelUpdates, batchDraftRequiresProtocol, batchModelGroups, type BatchModelGroupDraft, type BatchModelGroupKey, type ChannelModelBatchDraft } from "./channel-model-batch-edit";
 import { ChannelModelBatchConfig, type BatchGroupSelection } from "./channel-model-batch-config";

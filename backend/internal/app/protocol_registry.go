@@ -204,19 +204,6 @@ func (s *Service) channelProtocolMetadata(id string) (protocol.Metadata, bool) {
 	return s.protocolMetadata(id)
 }
 
-func (s *Service) canonicalProtocolID(id string) (string, bool) {
-	adapter, ok := s.protocolRegistry().Resolve(strings.TrimSpace(id))
-	if !ok {
-		return "", false
-	}
-	return adapter.Metadata().ID, true
-}
-
-func (s *Service) protocolIsSelectable(id string) bool {
-	metadata, ok := s.channelProtocolMetadata(id)
-	return ok && metadata.Enabled && metadata.UnavailableReason == ""
-}
-
 func (s *Service) Plugins() []PluginView {
 	if s.pluginRuntime == nil {
 		return []PluginView{}
@@ -252,11 +239,6 @@ func (s *Service) PluginsForUser(actor *model.User) ([]PluginView, error) {
 	return filtered, nil
 }
 
-func (s *Service) InstallPlugin(data []byte, fileName string) (PluginView, error) {
-	result, err := s.installPlugin(data, fileName)
-	return result.PluginView, err
-}
-
 func (s *Service) installPlugin(data []byte, fileName string, checks ...func(protocol.Manifest) error) (pluginInstallResult, error) {
 	if s.pluginRuntime == nil {
 		return pluginInstallResult{}, fmt.Errorf("插件运行时未初始化")
@@ -288,12 +270,35 @@ func (s *Service) InstallPluginForAdmin(actor *model.User, data []byte, fileName
 	plugin := result.PluginView
 	plugin.Management = pluginManagementFromView(plugin)
 	if !result.changed {
-		return plugin, nil
+		// 同版本同摘要的重复上传不改动注册表。只有上传来源的插件缺少平台状态时
+		// 才补写状态与审计：上一次安装可能已写入注册表，却在后续步骤失败。
+		// 内置插件和已有状态的插件保持原样，不覆盖管理员调整过的可用状态。
+		if plugin.Source != "uploaded" {
+			return plugin, nil
+		}
+		existing, err := s.repo.PluginPlatformState(plugin.Manifest.ID)
+		if err != nil {
+			return PluginView{}, fmt.Errorf("读取插件平台状态：%w", err)
+		}
+		if existing != nil {
+			return plugin, nil
+		}
 	}
 	now := time.Now()
 	state := &model.PluginPlatformState{PluginID: plugin.Manifest.ID, Available: plugin.Status == "enabled", UpdatedBy: actor.ID, CreatedAt: now, UpdatedAt: now}
 	if err := s.repo.SavePluginPlatformState(state); err != nil {
 		return PluginView{}, fmt.Errorf("保存插件平台状态：%w", err)
+	}
+	if !result.changed {
+		events, _, auditErr := s.repo.AdminAuditEvents("plugin", plugin.Manifest.ID, 50, 0)
+		if auditErr != nil {
+			return PluginView{}, fmt.Errorf("检查插件安装审计：%w", auditErr)
+		}
+		for _, event := range events {
+			if event.Action == "plugin.install" {
+				return plugin, nil
+			}
+		}
 	}
 	if err := s.appendAdminAudit(actor, "plugin.install", "plugin", plugin.Manifest.ID, "安装自定义插件", map[string]any{"fileName": fileName, "sha256": plugin.SHA256}); err != nil {
 		return PluginView{}, err
@@ -417,8 +422,27 @@ func (s *Service) UninstallPluginForAdmin(actor *model.User, id string) error {
 	if err := s.RequireAdmin(actor); err != nil {
 		return err
 	}
-	if err := s.UninstallPlugin(id); err != nil {
-		return err
+	if s.pluginRuntime == nil {
+		return fmt.Errorf("插件运行时未初始化")
+	}
+	s.pluginRuntime.mu.RLock()
+	_, exists := s.pluginRuntime.plugins[strings.TrimSpace(id)]
+	s.pluginRuntime.mu.RUnlock()
+	// 注册表卸载成功但状态清理失败时，重试会看到插件已不存在；此时跳过卸载，
+	// 继续幂等清理状态行并补写审计，否则孤儿状态永远无法清理。插件和平台状态
+	// 都不存在时仍按“插件不存在”拒绝，不为任意 ID 写卸载审计。
+	if exists {
+		if err := s.UninstallPlugin(id); err != nil {
+			return err
+		}
+	} else {
+		orphan, err := s.repo.PluginPlatformState(strings.TrimSpace(id))
+		if err != nil {
+			return fmt.Errorf("读取插件平台状态：%w", err)
+		}
+		if orphan == nil {
+			return s.UninstallPlugin(id)
+		}
 	}
 	if err := s.repo.DeleteUserPluginStates(id); err != nil {
 		return fmt.Errorf("清理用户插件状态：%w", err)

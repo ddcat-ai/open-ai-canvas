@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"yingce/backend/internal/model"
+
+	"gorm.io/gorm"
 )
 
 func validateTextCapabilityConfig(value *TextCapabilityConfig) error {
@@ -350,7 +352,10 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 	} else {
 		item, err := s.repo.ChannelModelByKey(channelID, providerChannelModelKey(taskInput.Config))
 		if err != nil {
-			return BadAuthRequest("当前系统渠道模型未配置或已停用")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return BadAuthRequest("当前系统渠道模型未配置或已停用")
+			}
+			return err
 		}
 		if item.Capability != taskInput.Mode {
 			return BadAuthRequest("系统渠道模型能力与任务类型不符")
@@ -400,12 +405,19 @@ func (s *Service) validateTextTaskReferences(input canvasGenerationInput) error 
 		return BadAuthRequest("当前系统渠道模型未配置或已停用")
 	}
 	item, err := s.repo.ChannelModelByKey(channelID, providerChannelModelKey(input.Config))
-	if err != nil || item == nil {
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return BadAuthRequest("当前系统渠道模型未配置或已停用")
+		}
+		return err
+	}
+	if item == nil {
 		return BadAuthRequest("当前系统渠道模型未配置或已停用")
 	}
 	profile, err := DecodeModelCapabilityConfig(item.CapabilityConfigJSON)
 	if err != nil {
-		return BadAuthRequest("当前文字模型能力参数无效")
+		// 存储的能力配置解析失败是服务端数据问题，不能报成用户可修正的 400。
+		return fmt.Errorf("当前文字模型能力配置无效：%w", err)
 	}
 	if profile == nil || profile.Text == nil {
 		return validateTextReferenceLimits(TextReferenceConfig{}, input)
@@ -596,9 +608,22 @@ func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInp
 	if err := validateImagePresetSelection(profile, qualityForImageValidation(selectionTier, firstNonEmpty(profile.Resolution.Default, profile.Quality.Default)), firstNonEmpty(resolvedRatio, input.Config.Size, profile.Size.Default)); err != nil {
 		return err
 	}
-	count, err := strconv.Atoi(strings.TrimSpace(input.Config.Count))
-	if err == nil && count > profile.MaxOutputs {
-		return newModelCapabilityArgumentError("count", "unsupported_value", BadAuthRequest(fmt.Sprintf("当前图片模型单次最多生成 %d 张", profile.MaxOutputs)))
+	if countText := strings.TrimSpace(input.Config.Count); countText != "" {
+		count, err := strconv.Atoi(countText)
+		if err != nil || count < 1 {
+			return newModelCapabilityArgumentError("count", "unsupported_value", BadAuthRequest("图片生成数量必须为正整数"))
+		}
+		if count > profile.MaxOutputs {
+			return newModelCapabilityArgumentError("count", "unsupported_value", BadAuthRequest(fmt.Sprintf("当前图片模型单次最多生成 %d 张", profile.MaxOutputs)))
+		}
+	}
+	// 分层规格在任务创建时按模型能力校验，不能等到 worker 执行阶段才失败。
+	if hasLayeredGenerationInput(input) {
+		probe := input
+		probe.ImageCapability = profile
+		if _, _, err := layeredGenerationRequest(probe); err != nil {
+			return newModelCapabilityArgumentError("layerCount", "unsupported_value", BadAuthRequest(err.Error()))
+		}
 	}
 	return nil
 }
@@ -1204,18 +1229,6 @@ func ratioValue(value string) float64 {
 		return 0
 	}
 	return width / height
-}
-
-func normalizeResolution(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	value = strings.TrimSuffix(value, "p")
-	if value == "2k" {
-		return "1440p"
-	}
-	if value == "4k" {
-		return "2160p"
-	}
-	return value + "p"
 }
 
 func containsCapabilityString(values []string, target string) bool {

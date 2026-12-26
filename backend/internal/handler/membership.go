@@ -1,8 +1,6 @@
 package handler
 
 import (
-	"net/http"
-
 	"github.com/gin-gonic/gin"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/service"
@@ -32,7 +30,7 @@ func registerMembershipRoutes(api, admin *gin.RouterGroup, svc *service.Service)
 			Enabled *bool `json:"enabled" binding:"required"`
 		}
 		if err := c.ShouldBindJSON(&in); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		if err := svc.SetMembershipSales(user, *in.Enabled); err != nil {
@@ -55,7 +53,7 @@ func registerMembershipRoutes(api, admin *gin.RouterGroup, svc *service.Service)
 			Group     string `json:"membershipGroup" binding:"required"`
 		}
 		if err := c.ShouldBindJSON(&in); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		card := model.MembershipCardInput{Enabled: *in.Enabled, CreditsMicrocredits: *in.Credits, Currency: in.Currency, AmountFen: in.AmountFen, MembershipGroup: in.Group}

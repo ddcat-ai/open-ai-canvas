@@ -5,7 +5,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,12 +15,18 @@ import (
 	"yingce/backend/internal/model"
 )
 
+const asyncAudioPollInterval = 2500 * time.Millisecond
+
 func runAudioTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
 	if _, ok := declarativeProtocolAdapterForContext(ctx, input.Config.InterfaceType); ok {
 		return runDeclarativeProtocolTask(ctx, input)
 	}
-	if resolved, ok := input.Metadata["resolvedCharacterVersions"].([]interface{}); ok && len(resolved) > 0 {
-		voiceKey := metadataString(input.Metadata, "resolvedCharacterVoiceKey")
+	settings, err := input.parsedSettings()
+	if err != nil {
+		return nil, fmt.Errorf("读取音频生成 metadata 失败：%w", err)
+	}
+	if len(settings.Audio.ResolvedCharacterVersions) > 0 {
+		voiceKey := settings.Audio.ResolvedCharacterVoiceKey
 		if voiceKey == "" || strings.TrimSpace(input.Config.AudioVoice) != voiceKey {
 			return nil, errors.New("角色配音缺少已解析的声音绑定")
 		}
@@ -43,9 +48,9 @@ func runAudioTask(ctx context.Context, input canvasGenerationInput) (map[string]
 	if input.Config.InterfaceType == string(model.ChannelInterfaceAsyncAudio) {
 		return runAsyncAudioTask(ctx, input, body, format)
 	}
-	data, mimeType, err := postBinary(ctx, input.Config, "/audio/speech", body)
-	if err != nil {
-		return nil, err
+	data, mimeType, postErr := postBinary(ctx, input.Config, "/audio/speech", body)
+	if postErr != nil {
+		return nil, postErr
 	}
 	mimeType, err = validateGeneratedAudio(mimeType, data, format)
 	if err != nil {
@@ -88,7 +93,7 @@ func runAsyncAudioTask(ctx context.Context, input canvasGenerationInput, body ma
 		if status == "failed" || status == "cancelled" || status == "canceled" || status == "expired" || status == "error" {
 			return nil, fmt.Errorf("异步音频生成失败（任务 %s）：%s", id, asyncAudioErrorMessage(state))
 		}
-		if err := sleepContext(ctx, 2500*time.Millisecond); err != nil {
+		if err := sleepContext(ctx, asyncAudioPollInterval); err != nil {
 			return nil, err
 		}
 	}
@@ -166,17 +171,13 @@ func asyncAudioResultURL(state map[string]interface{}) string {
 
 func asyncAudioErrorMessage(state map[string]interface{}) string {
 	_, message := providerFailureDetails(state)
-	return defaultString(message, firstNonEmptyString(stringField(state, "message"), "上游返回失败状态"))
-}
-
-func decodeProviderDataURL(value string) (string, []byte, error) {
-	header, encoded, ok := strings.Cut(value, ",")
-	if !ok || !strings.HasPrefix(header, "data:") || !strings.HasSuffix(strings.ToLower(header), ";base64") {
-		return "", nil, errors.New("data URL 格式无效")
+	message = firstNonEmpty(message, stringField(state, "message"))
+	// 上游失败文本可能带余额、密钥、tenant 等信息，写入任务错误前必须与同步路径
+	// 使用同一套 providerErrorDetail 过滤口径。
+	if detail := providerErrorDetail(message); detail != "" {
+		return detail
 	}
-	mimeType := strings.TrimSuffix(strings.TrimPrefix(header, "data:"), ";base64")
-	data, err := base64.StdEncoding.DecodeString(encoded)
-	return mimeType, data, err
+	return "上游返回失败状态"
 }
 
 func providerGeneratedFileLimit(ctx context.Context) (int64, error) {

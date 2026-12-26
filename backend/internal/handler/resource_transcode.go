@@ -13,6 +13,8 @@ import (
 
 	// 资源可能以 PNG/WebP 存储；注册解码器供 image.Decode 使用。
 	_ "image/png"
+
+	"yingce/backend/internal/imagelimit"
 )
 
 // convertibleSourceSize 限制转码读取的原件大小，与电商导出的字节中转上限保持一致。
@@ -33,7 +35,7 @@ func imageTranscodeEligible(mimeType string, size int64, targetFormat string) bo
 // transcodeImageToJPEG 把 PNG/WebP 图片字节转码为 JPEG（透明像素铺白底）。
 // 部分模型/渠道会忽略 output_format 参数仍返回 PNG，下载侧需要平台兜底兑现用户的选择。
 func transcodeImageToJPEG(body io.Reader) ([]byte, error) {
-	source, _, err := image.Decode(body)
+	source, _, err := imagelimit.DecodeLimited(body, convertibleSourceSize, imagelimit.MaxPixels)
 	if err != nil {
 		return nil, err
 	}

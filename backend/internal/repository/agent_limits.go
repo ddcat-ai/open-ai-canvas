@@ -234,6 +234,14 @@ func (r *Repository) AgentStoredBytes(userID string) (int64, error) {
 	return r.agentPayloadBytes(userID)
 }
 
+// byteLengthSQL 返回按字节计算文本列长度的方言表达式（SQLite/Postgres 的 length 默认按字符计）。
+func byteLengthSQL(dialect, column string) string {
+	if dialect == "postgres" {
+		return "octet_length(COALESCE(" + column + ", ''))"
+	}
+	return "length(CAST(COALESCE(" + column + ", '') AS BLOB))"
+}
+
 func (r *Repository) agentPayloadBytes(userID string) (int64, error) {
 	var total int64
 	for _, field := range []struct{ table, column string }{
@@ -243,10 +251,7 @@ func (r *Repository) agentPayloadBytes(userID string) (int64, error) {
 		{"cloud_agent_message_records", "message_json"},
 		{"cloud_agent_canvas_mutations", "before_json"},
 	} {
-		length := "length(CAST(COALESCE(" + field.column + ", '') AS BLOB))"
-		if r.Dialect() == "postgres" {
-			length = "octet_length(COALESCE(" + field.column + ", ''))"
-		}
+		length := byteLengthSQL(r.Dialect(), field.column)
 		var size int64
 		if err := r.db.Table(field.table).Select("COALESCE(SUM("+length+"), 0)").Where("user_id = ?", userID).Scan(&size).Error; err != nil {
 			return 0, err

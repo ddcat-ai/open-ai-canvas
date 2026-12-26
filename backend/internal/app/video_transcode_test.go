@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/binary"
 	"os"
 	"os/exec"
@@ -109,7 +110,7 @@ func TestBackfillRejudgesLegacyNoneVideos(t *testing.T) {
 	seedLegacy("legacy-h264", "avc1")
 	seedLegacy("legacy-mpeg4", "mp4v")
 
-	service.BackfillPlaybackTranscodes()
+	service.BackfillPlaybackTranscodes(context.Background())
 
 	var h264 model.Resource
 	if err := db.First(&h264, "id = ?", "legacy-h264").Error; err != nil {

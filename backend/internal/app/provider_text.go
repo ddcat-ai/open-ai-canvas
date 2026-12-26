@@ -56,6 +56,7 @@ func executeProtocolCreateRequest(ctx context.Context, input canvasGenerationInp
 		return nil, nil, errors.New("声明式文本请求体必须是 JSON 对象")
 	}
 	applyTextThinking(body, input, wire)
+	applyTextResponseFormat(body, input, wire)
 	spec.Body = body
 	if !input.StreamText {
 		data, err := executeProtocolRequest(ctx, input.Config, spec)
@@ -87,26 +88,21 @@ func executeProtocolCreateRequest(ctx context.Context, input canvasGenerationInp
 	return data, &protocol.Result{Text: text, Reasoning: stringField(parsed, "reasoning")}, nil
 }
 
+const claudeDefaultMaxOutputTokens = 8192
+
 func runLegacyTextTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
-	responseInput, err := textResponseInput(input)
-	if err != nil {
+	result, err := runResponsesTextTask(ctx, input)
+	if err == nil {
+		return result, nil
+	}
+	if !shouldFallbackTextToChat(err) {
 		return nil, err
 	}
-	body := map[string]interface{}{"model": input.Config.Model, "input": responseInput}
-	applyTextThinking(body, input, "responses")
-	applyTextOutputLimit(body, input.MaxOutputTokens, "max_output_tokens")
-	result, err := requestTextProvider(ctx, input.Config, "/responses", body, "responses", input.StreamText, input.OnTextDelta)
-	if err != nil {
-		if !shouldFallbackTextToChat(err) {
-			return nil, err
-		}
-		result, chatErr := runChatCompletionsTextTask(ctx, input)
-		if chatErr == nil {
-			return result, nil
-		}
-		return nil, fmt.Errorf("文本接口请求失败：Responses API %v；Chat Completions %v", err, chatErr)
+	chatResult, chatErr := runChatCompletionsTextTask(ctx, input)
+	if chatErr == nil {
+		return chatResult, nil
 	}
-	return providerTextTaskResult(result), nil
+	return nil, fmt.Errorf("文本接口请求失败：Responses API %v；Chat Completions %v", err, chatErr)
 }
 
 func runResponsesTextTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
@@ -116,8 +112,13 @@ func runResponsesTextTask(ctx context.Context, input canvasGenerationInput) (map
 	}
 	body := map[string]interface{}{"model": input.Config.Model, "input": responseInput}
 	applyTextThinking(body, input, "responses")
+	applyTextResponseFormat(body, input, "responses")
 	applyTextOutputLimit(body, input.MaxOutputTokens, "max_output_tokens")
 	result, err := requestTextProvider(ctx, input.Config, "/responses", body, "responses", input.StreamText, input.OnTextDelta)
+	if err != nil && shouldRetryWithoutResponseFormat(err, input) {
+		delete(body, "text")
+		result, err = requestTextProvider(ctx, input.Config, "/responses", body, "responses", input.StreamText, input.OnTextDelta)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -137,8 +138,13 @@ func runChatCompletionsTextTask(ctx context.Context, input canvasGenerationInput
 	messages = append(messages, map[string]interface{}{"role": "user", "content": userContent})
 	body := map[string]interface{}{"model": input.Config.Model, "messages": messages}
 	applyTextThinking(body, input, "chat-completion")
+	applyTextResponseFormat(body, input, "chat-completion")
 	applyTextOutputLimit(body, input.MaxOutputTokens, "max_tokens")
 	result, err := requestTextProvider(ctx, input.Config, "/chat/completions", body, "chat-completion", input.StreamText, input.OnTextDelta)
+	if err != nil && shouldRetryWithoutResponseFormat(err, input) {
+		delete(body, "response_format")
+		result, err = requestTextProvider(ctx, input.Config, "/chat/completions", body, "chat-completion", input.StreamText, input.OnTextDelta)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -146,19 +152,14 @@ func runChatCompletionsTextTask(ctx context.Context, input canvasGenerationInput
 }
 
 func runClaudeTextTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
-	if len(input.ReferenceVideos) > 0 {
-		return nil, errors.New("Claude API 当前不支持视频参考输入")
-	}
-	messages := make([]map[string]interface{}, 0, len(input.TextHistory)+1)
-	for _, message := range validatedTextHistory(input.TextHistory) {
-		messages = append(messages, message)
-	}
 	content, err := claudeTextContent(input)
 	if err != nil {
 		return nil, err
 	}
+	messages := make([]map[string]interface{}, 0, len(input.TextHistory)+1)
+	messages = append(messages, validatedTextHistory(input.TextHistory)...)
 	messages = append(messages, map[string]interface{}{"role": "user", "content": content})
-	maxTokens := 4096
+	maxTokens := claudeDefaultMaxOutputTokens
 	if input.MaxOutputTokens > 0 {
 		maxTokens = input.MaxOutputTokens
 	}
@@ -209,6 +210,35 @@ func applyTextOutputLimit(body map[string]interface{}, limit int, field string) 
 	}
 }
 
+func applyTextResponseFormat(body map[string]interface{}, input canvasGenerationInput, wire string) {
+	if strings.TrimSpace(input.TextOptions.ResponseFormat) != "json_object" {
+		return
+	}
+	// 部分中转或模型在启用思考模式与 json_object 同时传入时会冲突，或仅在支持的协议下传。
+	switch wire {
+	case protocol.TextWireChatCompletion:
+		if _, exists := body["response_format"]; !exists {
+			body["response_format"] = map[string]interface{}{"type": "json_object"}
+		}
+	case "responses":
+		if _, exists := body["text"]; !exists {
+			body["text"] = map[string]interface{}{"format": map[string]interface{}{"type": "json_object"}}
+		}
+	}
+}
+
+func shouldRetryWithoutResponseFormat(err error, input canvasGenerationInput) bool {
+	if strings.TrimSpace(input.TextOptions.ResponseFormat) != "json_object" {
+		return false
+	}
+	var httpErr providerHTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusBadRequest {
+		return false
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "response_format") || strings.Contains(lower, "json_object") || strings.Contains(lower, "text.format") || strings.Contains(lower, "structured")
+}
+
 func claudeTextContent(input canvasGenerationInput) (interface{}, error) {
 	// Claude Messages 没有视频内容块；静默丢弃会让模型在没看到视频时照样作答。
 	if len(input.ReferenceVideos) > 0 {
@@ -224,7 +254,7 @@ func claudeTextContent(input canvasGenerationInput) (interface{}, error) {
 			return nil, err
 		}
 		if strings.HasPrefix(value, "data:") {
-			mimeType, data, ok := splitDataURL(value)
+			mimeType, data, ok := parseBase64DataURL(value)
 			if !ok {
 				return nil, errors.New("Claude 参考图片 data URL 无效")
 			}
@@ -234,21 +264,6 @@ func claudeTextContent(input canvasGenerationInput) (interface{}, error) {
 		}
 	}
 	return content, nil
-}
-
-func splitDataURL(value string) (string, string, bool) {
-	if !strings.HasPrefix(value, "data:") {
-		return "", "", false
-	}
-	separator := strings.Index(value, ",")
-	if separator <= len("data:") {
-		return "", "", false
-	}
-	header := strings.TrimPrefix(value[:separator], "data:")
-	if !strings.HasSuffix(header, ";base64") {
-		return "", "", false
-	}
-	return strings.TrimSuffix(header, ";base64"), value[separator+1:], value[separator+1:] != ""
 }
 
 func textResponseInput(input canvasGenerationInput) (interface{}, error) {

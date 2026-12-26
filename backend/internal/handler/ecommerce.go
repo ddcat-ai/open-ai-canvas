@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+	"yingce/backend/internal/model"
 
 	"github.com/gin-gonic/gin"
 	"yingce/backend/internal/service"
@@ -113,12 +114,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			slog.Warn("ecommerce download interrupted", "error", err)
 		}
 	})
-	r.GET("/admin/ecommerce/categories", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/ecommerce/categories", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 		limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
 		data, err := svc.EcommerceIndustryCategories(user, c.Query("parentId"), c.Query("q"), page, limit)
@@ -128,7 +124,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		c.Header("Cache-Control", "private, no-store")
 		ok(c, data)
-	})
+	}))
 	skillAdmin.GET("/admin/ecommerce/skills", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
@@ -158,7 +154,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			Enabled *bool `json:"enabled"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		if req.Enabled == nil {
@@ -171,12 +167,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, gin.H{"enabled": *req.Enabled})
 	})
-	r.POST("/ecommerce/projects/:id/tasks", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/ecommerce/projects/:id/tasks", withUser(svc, func(c *gin.Context, user *model.User) {
 		policy, available := loadRuntimePolicy(c, svc)
 		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
@@ -184,7 +175,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
 		var req service.CreateTaskRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		req.TraceID, req.RequestID = TraceID(c), RequestID(c)
@@ -194,7 +185,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, task)
-	})
+	}))
 	r.GET("/ecommerce/agent-setting", func(c *gin.Context) {
 		if _, err := currentUser(c, svc); err != nil {
 			failService(c, err)
@@ -207,12 +198,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, setting)
 	})
-	r.GET("/ecommerce/knowledge/orchestration", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/ecommerce/knowledge/orchestration", withUser(svc, func(c *gin.Context, user *model.User) {
 		setting, err := svc.EcommerceOrchestrationSetting(user)
 		if err != nil {
 			failService(c, err)
@@ -220,13 +206,8 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		c.Header("Cache-Control", "private, no-store")
 		ok(c, setting)
-	})
-	r.PUT("/ecommerce/knowledge/orchestration", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.PUT("/ecommerce/knowledge/orchestration", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.RequireAdmin(user); err != nil {
 			failService(c, err)
 			return
@@ -234,7 +215,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
 		var req service.EcommerceOrchestrationSetting
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		setting, err := svc.UpdateEcommerceOrchestrationSetting(user, req)
@@ -243,17 +224,12 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, setting)
-	})
-	r.POST("/ecommerce/creative-directions", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/ecommerce/creative-directions", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req service.EcommerceCreativeDirectionsRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		response, err := svc.RecommendEcommerceCreativeDirectionsContext(c.Request.Context(), user.ID, req)
@@ -262,17 +238,12 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, response)
-	})
-	r.POST("/ecommerce/creative-directions/:id/select", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/ecommerce/creative-directions/:id/select", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
 		var req service.EcommerceStyleChoice
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		selection, err := svc.SelectEcommerceCreativeStyle(c.Request.Context(), user.ID, c.Param("id"), req)
@@ -281,13 +252,8 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, selection)
-	})
-	r.GET("/ecommerce/knowledge/stats", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/ecommerce/knowledge/stats", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.RequireAdmin(user); err != nil {
 			failService(c, err)
 			return
@@ -298,26 +264,16 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, stats)
-	})
-	r.POST("/ecommerce/knowledge/sync", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/ecommerce/knowledge/sync", withUser(svc, func(c *gin.Context, user *model.User) {
 		result, err := svc.SyncEcommerceKnowledge(c.Request.Context(), user)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, result)
-	})
-	r.PATCH("/ecommerce/knowledge/sources/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.PATCH("/ecommerce/knowledge/sources/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
 		var req struct {
 			Enabled *bool `json:"enabled"`
@@ -331,13 +287,8 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"enabled": *req.Enabled})
-	})
-	r.GET("/ecommerce/knowledge/entries", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/ecommerce/knowledge/entries", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, pageErr := strconv.Atoi(c.DefaultQuery("page", "1"))
 		limit, limitErr := strconv.Atoi(c.DefaultQuery("limit", "20"))
 		if pageErr != nil || limitErr != nil {
@@ -350,19 +301,14 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.PATCH("/ecommerce/knowledge/entries/:id/review", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.PATCH("/ecommerce/knowledge/entries/:id/review", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
 		var req struct {
 			Status string `json:"status"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		if err := svc.ReviewEcommerceKnowledgeEntry(user, c.Param("id"), req.Status); err != nil {
@@ -370,7 +316,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"status": req.Status})
-	})
+	}))
 	r.POST("/ecommerce/skills/prompt", requireSkillAccess(svc), func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
@@ -382,7 +328,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			SkillIDs []string `json:"skillIds"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		prompt, err := svc.EcommerceSkillPrompt(user.ID, req.SkillIDs)
@@ -392,12 +338,7 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, gin.H{"prompt": prompt})
 	})
-	r.GET("/ecommerce/projects", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/ecommerce/projects", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, pageErr := strconv.Atoi(c.DefaultQuery("page", "1"))
 		pageSize, sizeErr := strconv.Atoi(c.DefaultQuery("pageSize", "100"))
 		if pageErr != nil || sizeErr != nil || page < 1 || page > 100000 || (pageSize != 20 && pageSize != 50 && pageSize != 100) {
@@ -410,17 +351,12 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"projects": projects, "total": total, "page": page, "pageSize": pageSize})
-	})
-	r.DELETE("/ecommerce/projects", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.DELETE("/ecommerce/projects", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 80<<10)
 		var req service.DeleteEcommerceProjectsRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		deleted, err := svc.DeleteEcommerceProjects(user.ID, req)
@@ -429,39 +365,24 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"deleted": deleted})
-	})
-	r.POST("/ecommerce/projects", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/ecommerce/projects", withUser(svc, func(c *gin.Context, user *model.User) {
 		project, err := svc.CreateEcommerceProject(user.ID)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, project)
-	})
-	r.GET("/ecommerce/projects/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/ecommerce/projects/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		project, err := svc.EcommerceProjectView(user.ID, c.Param("id"), c.Query("history") == "active")
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, project)
-	})
-	r.GET("/ecommerce/projects/:id/rounds", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.GET("/ecommerce/projects/:id/rounds", withUser(svc, func(c *gin.Context, user *model.User) {
 		limit, limitErr := strconv.Atoi(c.DefaultQuery("limit", "10"))
 		before, beforeErr := strconv.Atoi(c.DefaultQuery("before", "0"))
 		if limitErr != nil || beforeErr != nil || before < 0 {
@@ -475,13 +396,8 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		c.Header("Cache-Control", "private, no-store")
 		ok(c, page)
-	})
-	r.POST("/ecommerce/projects/:id/rounds-convert", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/ecommerce/projects/:id/rounds-convert", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10)
 		var req struct {
 			Revision int64 `json:"revision"`
@@ -496,13 +412,8 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"project": project, "conversion": conversion})
-	})
-	r.PATCH("/ecommerce/projects/:id/rounds/:roundId/images/:imageId", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.PATCH("/ecommerce/projects/:id/rounds/:roundId/images/:imageId", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 256<<10)
 		var req service.EcommerceRoundImageUpdateRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -515,13 +426,8 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, round)
-	})
-	r.PUT("/ecommerce/projects/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.PUT("/ecommerce/projects/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20)
 		var req service.SaveEcommerceProjectRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -539,5 +445,5 @@ func RegisterEcommerceRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, project)
-	})
+	}))
 }

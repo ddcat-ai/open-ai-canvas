@@ -42,7 +42,7 @@ type XunHuPayProvider struct {
 
 func NewXunHuPayProvider(client *http.Client) *XunHuPayProvider {
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultPluginHTTPClient()
 	}
 	return &XunHuPayProvider{client: client, now: time.Now, nonce: randomNonce}
 }
@@ -97,7 +97,7 @@ func (p *XunHuPayProvider) CreateOrder(ctx context.Context, config Config, reque
 		params["callback_url"] = request.ReturnURL
 	}
 	var response xunhupayPayResponse
-	if err := p.call(ctx, config, xunhupayPayPath, params, &response); err != nil {
+	if err := p.call(ctx, config, xunhupayPayPath, params, &response, false); err != nil {
 		return Checkout{}, err
 	}
 	mode := xunhupayCheckoutMode(config)
@@ -133,7 +133,7 @@ func (p *XunHuPayProvider) QueryOrder(ctx context.Context, config Config, reques
 	if err != nil {
 		return Result{}, err
 	}
-	return xunhupayResult(request.MerchantOrderNo, order), nil
+	return xunhupayResult(request.MerchantOrderNo, order)
 }
 
 func (p *XunHuPayProvider) CloseOrder(ctx context.Context, config Config, request CloseRequest) (Result, error) {
@@ -144,7 +144,10 @@ func (p *XunHuPayProvider) CloseOrder(ctx context.Context, config Config, reques
 	if err != nil {
 		return Result{}, err
 	}
-	result := xunhupayResult(request.MerchantOrderNo, order)
+	result, err := xunhupayResult(request.MerchantOrderNo, order)
+	if err != nil {
+		return Result{}, err
+	}
 	if result.Paid {
 		return result, nil
 	}
@@ -207,7 +210,7 @@ func (p *XunHuPayProvider) query(ctx context.Context, config Config, merchantOrd
 		"nonce_str":       p.nonce(),
 	}
 	var envelope xunhupayQueryResponse
-	if err := p.call(ctx, config, xunhupayQueryPath, params, &envelope); err != nil {
+	if err := p.call(ctx, config, xunhupayQueryPath, params, &envelope, true); err != nil {
 		return xunhupayOrderData{}, err
 	}
 	if strings.TrimSpace(envelope.Data.Status) == "" {
@@ -216,7 +219,7 @@ func (p *XunHuPayProvider) query(ctx context.Context, config Config, merchantOrd
 	return envelope.Data, nil
 }
 
-func (p *XunHuPayProvider) call(ctx context.Context, config Config, path string, params map[string]string, output any) error {
+func (p *XunHuPayProvider) call(ctx context.Context, config Config, path string, params map[string]string, output any, requireHash bool) error {
 	params["hash"] = xunhupayHash(params, config["appSecret"])
 	payload, err := json.Marshal(params)
 	if err != nil {
@@ -243,12 +246,16 @@ func (p *XunHuPayProvider) call(ctx context.Context, config Config, path string,
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		return fmt.Errorf("解析虎皮椒响应：%w", err)
 	}
-	if envelope.Hash != "" {
+	if strings.TrimSpace(envelope.Hash) == "" {
+		if requireHash {
+			return &ProviderError{Code: "xunhupay_response_sign_missing", Message: "虎皮椒响应缺少签名"}
+		}
+	} else {
 		values, err := jsonObjectStrings(body)
 		if err != nil {
 			return fmt.Errorf("解析虎皮椒响应签名字段：%w", err)
 		}
-		if !xunhupayHashEqual(values, config["appSecret"], envelope.Hash) {
+		if !xunhupayResponseHashEqual(values, body, config["appSecret"], envelope.Hash) {
 			return errors.New("虎皮椒响应签名无效")
 		}
 	}
@@ -338,19 +345,28 @@ type xunhupayOrderData struct {
 	PaidDate      string `json:"paid_date"`
 }
 
-func xunhupayResult(merchantOrderNo string, order xunhupayOrderData) Result {
-	amount, _ := parseYuanToFen(firstNonEmpty(order.TotalFee, order.TotalAmount))
+func xunhupayResult(merchantOrderNo string, order xunhupayOrderData) (Result, error) {
+	amount, amountErr := parseYuanToFen(firstNonEmpty(order.TotalFee, order.TotalAmount))
 	status := strings.TrimSpace(order.Status)
+	paid := status == "OD"
+	closed := status == "CD"
+	if paid || closed {
+		if amountErr != nil || amount <= 0 {
+			return Result{}, &ProviderError{Code: "xunhupay_amount_invalid", Message: "虎皮椒订单金额无效"}
+		}
+	} else if amountErr != nil {
+		amount = 0
+	}
 	return Result{
 		MerchantOrderNo: firstNonEmpty(order.OutTradeOrder, merchantOrderNo),
 		ProviderTradeNo: firstNonEmpty(order.TransactionID, order.OpenOrderID),
 		ProviderStatus:  status,
 		AmountFen:       amount,
 		Currency:        "CNY",
-		Paid:            status == "OD",
-		Closed:          status == "CD",
+		Paid:            paid,
+		Closed:          closed,
 		PaidAt:          parseXunHuPayTime(order.PaidDate),
-	}
+	}, nil
 }
 
 func xunhupayGatewayOrigin(config Config) (string, error) {
@@ -407,7 +423,66 @@ func xunhupayHash(params map[string]string, secret string) string {
 
 func xunhupayHashEqual(params map[string]string, secret, actual string) bool {
 	expected := xunhupayHash(params, secret)
-	return actual != "" && strings.EqualFold(expected, strings.TrimSpace(actual))
+	return epaySafetyEquals(strings.ToLower(strings.TrimSpace(actual)), expected)
+}
+
+// xunhupayResponseHashEqual verifies response hashes that cover the nested data
+// object (either flattened into top-level scalars or serialized as canonical JSON).
+// A top-level-only hash is never accepted, so data.status/total_fee cannot be tampered.
+func xunhupayResponseHashEqual(values map[string]string, rawBody []byte, secret, actual string) bool {
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(rawBody, &envelope); err != nil {
+		return false
+	}
+	rawData, hasData := envelope["data"]
+	if !hasData || len(rawData) == 0 || string(rawData) == "null" {
+		return xunhupayHashEqual(values, secret, actual)
+	}
+
+	// Candidate 1: data scalar fields merged with top-level scalar fields.
+	flat := make(map[string]string, len(values))
+	for key, value := range values {
+		flat[key] = value
+	}
+	decoder := json.NewDecoder(bytes.NewReader(rawData))
+	decoder.UseNumber()
+	var dataObject map[string]any
+	if err := decoder.Decode(&dataObject); err == nil && len(dataObject) > 0 {
+		for key, value := range dataObject {
+			if key == "" || value == nil {
+				continue
+			}
+			switch typed := value.(type) {
+			case string:
+				flat[key] = typed
+			case json.Number:
+				flat[key] = typed.String()
+			case bool:
+				flat[key] = strconv.FormatBool(typed)
+			}
+		}
+	}
+	if xunhupayHashEqual(flat, secret, actual) {
+		return true
+	}
+
+	// Candidate 2: canonical compact JSON of data bound under the "data" key.
+	canonicalDecoder := json.NewDecoder(bytes.NewReader(rawData))
+	canonicalDecoder.UseNumber()
+	var canonicalValue any
+	if err := canonicalDecoder.Decode(&canonicalValue); err != nil {
+		return false
+	}
+	canonicalJSON, err := json.Marshal(canonicalValue)
+	if err != nil {
+		return false
+	}
+	withData := make(map[string]string, len(values)+1)
+	for key, value := range values {
+		withData[key] = value
+	}
+	withData["data"] = string(canonicalJSON)
+	return xunhupayHashEqual(withData, secret, actual)
 }
 
 func parseXunHuPayNotification(rawBody []byte) (map[string]string, error) {

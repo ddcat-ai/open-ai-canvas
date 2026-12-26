@@ -360,9 +360,13 @@ func (s *Service) UpdateDramaChapter(userID, projectID, chapterID string, req Up
 	if len(fields) == 0 {
 		return *unit, nil
 	}
-	if err := s.repo.UpdateDramaChapterSource(project.ID, unit.ID, fields); err != nil {
+	if err := s.repo.UpdateDramaChapterSource(project.ID, unit.ID, req.ExpectedUpdatedAt, fields); err != nil {
+		if errors.Is(err, repository.ErrTaskStateConflict) {
+			return model.ProjectUnit{}, NewAppError(http.StatusConflict, "章节已被其他修改更新，请重新读取后再提交")
+		}
 		return model.ProjectUnit{}, err
 	}
+	unit.UpdatedAt = time.Now()
 	return *unit, nil
 }
 

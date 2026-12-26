@@ -21,10 +21,6 @@ const (
 	colorAccent  = "#3b5bfd"
 )
 
-var funcs = template.FuncMap{
-	"upper": strings.ToUpper,
-}
-
 const layoutHTML = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -57,7 +53,7 @@ const layoutHTML = `<!DOCTYPE html>
 </body>
 </html>`
 
-var layoutTemplate = template.Must(template.New("layout").Funcs(funcs).Parse(layoutHTML))
+var layoutTemplate = template.Must(template.New("layout").Parse(layoutHTML))
 
 type layoutData struct {
 	Title        string

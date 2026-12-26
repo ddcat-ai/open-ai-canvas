@@ -50,7 +50,13 @@ func (e *taskRouteExecutor) execute(ctx context.Context, task *model.Task, attem
 		}
 		execution.result, execution.canvasOps, execution.err = e.port.processTask(withProviderSubmissionKey(ctx, attempt), *task)
 		if stateErr := e.port.refreshTaskProviderState(task); stateErr != nil {
-			return taskRouteExecutionResult{}, stateErr
+			if execution.err != nil {
+				return taskRouteExecutionResult{}, stateErr
+			}
+			// 上游已经成功返回结果。刷新任务状态失败不能让结果被丢弃，否则任务
+			// 仍停留在 running，租约过期后会被再次领取并重复调用上游。记录告警后
+			// 继续走结果落库（保存时仍由租约和状态条件保护）。
+			_ = e.port.log(task.UserID, task.ID, "warn", "刷新任务上游状态失败，继续保存生成结果", stateErr.Error())
 		}
 		var deliveryFailure *mediaRecoveryError
 		if errors.As(execution.err, &deliveryFailure) {

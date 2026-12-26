@@ -32,14 +32,29 @@ type ModelCatalogResponse struct {
 // PublicModelAvailability is the historical signal shown next to a model
 // without changing the binary current availability decision above it.
 // Rate24h is nil for no-data or insufficient-sample windows.
+// RecentResults keeps the legacy bool-only view for callers that read a single
+// channel model. RecentRuns additionally carries a snapshot-local sequence so
+// clients can merge the latest recorded runs of several channel models.
 type PublicModelAvailability struct {
 	Rate24h       *float64                         `json:"rate24h"`
 	SampleCount   int                              `json:"sampleCount24h"`
 	Trend7d       []PublicModelAvailabilityDay     `json:"trend7d"`
 	RecentResults []bool                           `json:"recentResults"`
+	RecentRuns    []PublicModelAvailabilityRun     `json:"recentRuns"`
 	DataState     PublicModelAvailabilityDataState `json:"dataState"`
 	ComputedAt    time.Time                        `json:"computedAt"`
 	DataThrough   *time.Time                       `json:"dataThrough,omitempty"`
+}
+
+// PublicModelAvailabilityRun is one recorded create outcome. Seq is a
+// snapshot-local ordinal over all runs returned by the same catalog response;
+// it increases with call time and breaks equal timestamps by the internal log
+// ID on the server. Clients sort merged runs by Seq to keep the whole-group
+// latest order without receiving user identity or raw log IDs. RecentRuns (and
+// the legacy RecentResults) are ordered oldest to newest.
+type PublicModelAvailabilityRun struct {
+	Success bool  `json:"success"`
+	Seq     int64 `json:"seq"`
 }
 
 type PublicModelAvailabilityDataState string
@@ -237,15 +252,19 @@ func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelMod
 		if !tier.Enabled || !tier.PriceConfigured || !ValidatePriceTierPrice(&tier, cm.Capability, cm.Protocol) {
 			continue
 		}
+		selector, selectorErr := model.DecodeSKUSelector(tier.SelectorJSON)
+		if selectorErr != nil {
+			return PublicChannelModel{}, fmt.Errorf("解析渠道模型 %s 价格档 %s 选择器：%w", cm.ID, tier.ID, selectorErr)
+		}
 		if normalized != nil && normalized.Image != nil && normalized.Image.Parameters != nil {
-			if validateImageParameterPriceSelector(normalized.Image.Parameters, model.DecodeSKUSelector(tier.SelectorJSON)) != nil {
+			if validateImageParameterPriceSelector(normalized.Image.Parameters, selector) != nil {
 				continue
 			}
 		}
 		publicTiers = append(publicTiers, PublicChannelModelPriceTier{
 			ImagePricing:                     tier.ImagePricing,
 			ID:                               tier.ID,
-			Selector:                         model.DecodeSKUSelector(tier.SelectorJSON),
+			Selector:                         selector,
 			Resolution:                       tier.Resolution,
 			VideoSeconds:                     tier.VideoSeconds,
 			BillingMode:                      tier.BillingMode,
@@ -288,7 +307,7 @@ func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelMod
 	return PublicChannelModel{
 		ID:               cm.ID,
 		ModelKey:         cm.ModelKey,
-		ChannelLabel:     firstNonEmpty(cm.ChannelLabel, cm.ProviderModelKey, cm.ModelKey),
+		ChannelLabel:     firstNonEmpty(cm.ChannelLabel, cm.ModelKey),
 		Tags:             cm.Tags,
 		Description:      cm.Description,
 		DisplayName:      cm.DisplayName,

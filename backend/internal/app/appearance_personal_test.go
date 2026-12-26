@@ -91,12 +91,15 @@ func TestPersonalAvatarRejectsInactiveUsersInvalidArchivesAndQuotaOverflow(t *te
 	if err := db.Create(&model.Resource{ID: "quota-filled", UserID: owner.ID, Status: model.ResourceStatusReady, Size: gigabytes(defaultRuntimePolicy().Resource.StoredFileGB)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.UploadPersonalAgentAvatarBundle(owner, header); err == nil {
-		t.Fatal("upload bypassed account storage quota")
+	if _, err := svc.UploadPersonalAgentAvatarBundle(owner, header); err != nil {
+		t.Fatalf("first upload at the limit should be allowed to cross it: %v", err)
+	}
+	_, err := svc.UploadPersonalAgentAvatarBundle(owner, header)
+	if appErr, ok := err.(*AppError); !ok || appErr.Reason != ReasonStorageCapacity {
+		t.Fatalf("second upload should fail with storage capacity error: %v", err)
 	}
 	var count int64
-	db.Model(&model.Resource{}).Where("user_id = ?", owner.ID).Count(&count)
-	if count != 1 {
-		t.Fatalf("failed uploads left resources: %d", count)
+	if err := db.Model(&model.Resource{}).Where("user_id = ?", owner.ID).Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("resources after crossing and rejection: count=%d err=%v", count, err)
 	}
 }

@@ -1,4 +1,4 @@
-import { http } from "./request";
+import { compactApiParams, http } from "./request";
 import type { ThinkingRequest } from "@/lib/text-thinking";
 
 export type CommerceKnowledgeSource = {
@@ -56,5 +56,5 @@ export const updateCommerceOrchestrationSetting = (value: CommerceOrchestrationS
 export const syncCommerceKnowledge = () => http.post<{ imported: number; duplicates: number; failed: string[] }>("/ecommerce/knowledge/sync", {});
 export const setCommerceKnowledgeSourceEnabled = (id: string, enabled: boolean) => http.patch<{ enabled: boolean }>(`/ecommerce/knowledge/sources/${encodeURIComponent(id)}`, { enabled });
 export const listCommerceKnowledgeEntries = (page: number, limit: number, status: string, keyword: string, signal?: AbortSignal) =>
-    http.get<CommerceKnowledgePage>(`/ecommerce/knowledge/entries?page=${page}&limit=${limit}&status=${encodeURIComponent(status)}&keyword=${encodeURIComponent(keyword)}`, signal ? { signal } : undefined);
+    http.get<CommerceKnowledgePage>("/ecommerce/knowledge/entries", { params: compactApiParams({ page, limit, status, keyword }), signal });
 export const reviewCommerceKnowledgeEntry = (id: string, status: "approved" | "rejected" | "pending") => http.patch<{ status: string }>(`/ecommerce/knowledge/entries/${encodeURIComponent(id)}/review`, { status });

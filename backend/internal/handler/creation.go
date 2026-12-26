@@ -49,7 +49,7 @@ func RegisterCreationRoutes(r *gin.RouterGroup, svc *service.Service) {
 			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, bodyLimit)
 			var req service.CreationRequest
 			if err = c.ShouldBindJSON(&req); err != nil {
-				fail(c, http.StatusBadRequest, err)
+				failBind(c, err)
 				return
 			}
 			var value any

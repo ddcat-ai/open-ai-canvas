@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { defaultPriceTier, priceTierPayloadFromForm, priceTierResolutionFromForm, priceTierToForm, priceTierVideoSecondsFromForm, skuSelectorFromForm } from "../src/pages/admin/components/channel-model-price-tier-form";
-import type { ChannelModelPriceTier } from "../src/services/api/wallet";
+import { ChannelModelPriceTier } from "../src/services/api/admin-pricing";
 import { validateChannelModelPrices } from "../src/pages/admin/components/channel-model-editor-form";
 
 describe("channel model price tier defaults", () => {

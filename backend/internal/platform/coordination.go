@@ -7,6 +7,7 @@ import (
 	"log"
 	"math/rand/v2"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,7 +19,19 @@ import (
 
 type localRateEntry struct {
 	started time.Time
+	window  time.Duration
 	count   int
+}
+
+const (
+	localRateMaxEntries  = 10000
+	localRateEvictBatch  = localRateMaxEntries / 100
+	localRateEvictSample = 64
+)
+
+type localRateExpiry struct {
+	key       string
+	expiresAt time.Time
 }
 
 const (
@@ -60,11 +73,12 @@ func ChannelSlotFailureDetails(err error) (string, string) {
 }
 
 type Coordinator struct {
-	redis      *redis.Client
-	instanceID string
-	localMu    sync.Mutex
-	localRate  map[string]localRateEntry
-	localSlots map[string]map[string]time.Time
+	redis              *redis.Client
+	instanceID         string
+	localMu            sync.Mutex
+	localRate          map[string]localRateEntry
+	localRateNextSweep time.Time
+	localSlots         map[string]map[string]time.Time
 }
 
 var fixedWindowScript = redis.NewScript(`
@@ -135,7 +149,8 @@ func (c *Coordinator) Allow(ctx context.Context, key string, limit int, window t
 	now := time.Now()
 	entry := c.localRate[key]
 	if entry.started.IsZero() || now.Sub(entry.started) >= window {
-		c.localRate[key] = localRateEntry{started: now, count: 1}
+		c.evictLocalRateEntriesLocked(now, window)
+		c.localRate[key] = localRateEntry{started: now, window: window, count: 1}
 		return true, nil
 	}
 	if entry.count >= limit {
@@ -144,6 +159,74 @@ func (c *Coordinator) Allow(ctx context.Context, key string, limit int, window t
 	entry.count++
 	c.localRate[key] = entry
 	return true, nil
+}
+
+// evictLocalRateEntriesLocked 在本地限流表满时为将至的新键腾出空间，绝不因容量满拒绝新用户。
+// 调用方须持有 localMu。
+func (c *Coordinator) evictLocalRateEntriesLocked(now time.Time, window time.Duration) {
+	if len(c.localRate) < localRateMaxEntries {
+		return
+	}
+	if !now.Before(c.localRateNextSweep) {
+		candidates := make([]localRateExpiry, 0, localRateMaxEntries)
+		for k, e := range c.localRate {
+			w := e.window
+			if w <= 0 {
+				w = window
+			}
+			expiresAt := e.started.Add(w)
+			if !expiresAt.After(now) {
+				delete(c.localRate, k)
+				continue
+			}
+			candidates = append(candidates, localRateExpiry{key: k, expiresAt: expiresAt})
+		}
+		if len(candidates) >= localRateMaxEntries {
+			sort.Slice(candidates, func(i, j int) bool { return candidates[i].expiresAt.Before(candidates[j].expiresAt) })
+			// 一次淘汰 1% 最早到期条目腾出余量，摊薄全表排序成本。
+			n := min(localRateEvictBatch, len(candidates))
+			for _, candidate := range candidates[:n] {
+				delete(c.localRate, candidate.key)
+			}
+			if n < len(candidates) {
+				c.localRateNextSweep = candidates[n].expiresAt
+			} else {
+				c.localRateNextSweep = time.Time{}
+			}
+		} else {
+			var nextExpiry time.Time
+			for _, candidate := range candidates {
+				if nextExpiry.IsZero() || candidate.expiresAt.Before(nextExpiry) {
+					nextExpiry = candidate.expiresAt
+				}
+			}
+			c.localRateNextSweep = nextExpiry
+		}
+	}
+	// 节流窗口内再次填满时，仅小样本挑最早到期项逐个淘汰，避免每次全表扫描。
+	for len(c.localRate) >= localRateMaxEntries {
+		var victim string
+		var victimExpiry time.Time
+		sampled := 0
+		for k, e := range c.localRate {
+			w := e.window
+			if w <= 0 {
+				w = window
+			}
+			expiresAt := e.started.Add(w)
+			if victim == "" || expiresAt.Before(victimExpiry) {
+				victim, victimExpiry = k, expiresAt
+			}
+			sampled++
+			if sampled >= localRateEvictSample {
+				break
+			}
+		}
+		if victim == "" {
+			break
+		}
+		delete(c.localRate, victim)
+	}
 }
 
 func (c *Coordinator) Acquire(ctx context.Context, scope string, limit int, ttl time.Duration) (func(), bool, error) {
@@ -348,18 +431,59 @@ func (c *Coordinator) BumpRouteCatalogVersion(ctx context.Context) error {
 
 func routeHealthKey(key string) string { return "canvas:logical-route-health:" + key }
 
+func parseRouteBlockedUntil(raw any) (time.Time, bool, error) {
+	var text string
+	switch value := raw.(type) {
+	case nil:
+		return time.Time{}, false, nil
+	case string:
+		text = value
+	case []byte:
+		text = string(value)
+	case int64:
+		return time.UnixMilli(value), true, nil
+	default:
+		text = fmt.Sprint(value)
+	}
+	milliseconds, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("无效的线路禁用时间：%w", err)
+	}
+	return time.UnixMilli(milliseconds), true, nil
+}
+
 func (c *Coordinator) RouteBlockedUntil(ctx context.Context, key string) (time.Time, error) {
-	if c == nil || c.redis == nil {
-		return time.Time{}, nil
-	}
-	value, err := c.redis.Get(ctx, routeHealthKey(key)).Int64()
-	if err == redis.Nil {
-		return time.Time{}, nil
-	}
+	blocked, err := c.RouteBlockedUntilBatch(ctx, []string{key})
 	if err != nil {
 		return time.Time{}, err
 	}
-	return time.UnixMilli(value), nil
+	return blocked[key], nil
+}
+
+// RouteBlockedUntilBatch 一次取回多条线路的禁用截止时间；未配置 Redis 时返回空集合。
+func (c *Coordinator) RouteBlockedUntilBatch(ctx context.Context, keys []string) (map[string]time.Time, error) {
+	result := make(map[string]time.Time, len(keys))
+	if c == nil || c.redis == nil || len(keys) == 0 {
+		return result, nil
+	}
+	redisKeys := make([]string, len(keys))
+	for index, key := range keys {
+		redisKeys[index] = routeHealthKey(key)
+	}
+	values, err := c.redis.MGet(ctx, redisKeys...).Result()
+	if err != nil {
+		return nil, fmt.Errorf("批量读取线路健康状态失败：%w", err)
+	}
+	for index, raw := range values {
+		until, ok, parseErr := parseRouteBlockedUntil(raw)
+		if parseErr != nil {
+			return nil, fmt.Errorf("解析线路 %s 的禁用时间失败：%w", keys[index], parseErr)
+		}
+		if ok {
+			result[keys[index]] = until
+		}
+	}
+	return result, nil
 }
 
 func (c *Coordinator) BlockRoute(ctx context.Context, key string, until time.Time) error {
@@ -387,13 +511,6 @@ func defaultWorkerConcurrencyLimit() int {
 
 func defaultChannelConcurrencyLimit() int {
 	return envInt("CANVAS_CHANNEL_CONCURRENCY", defaultChannelConcurrencyValue)
-}
-
-func effectiveChannelConcurrencyLimit(configured int) int {
-	if configured < MinChannelConcurrencyLimit || configured > MaxChannelConcurrencyLimit {
-		return defaultChannelConcurrencyLimit()
-	}
-	return configured
 }
 
 func (s *Service) AcquireChannelSlot(ctx context.Context, channelID string, fallbackScope string, ttl time.Duration) (func(), int, error) {

@@ -14,17 +14,18 @@
     min-height: 0;
     flex-direction: column;
     overflow: hidden;
-    border: 0;
+    border: 1px solid var(--admin-border);
     border-radius: var(--admin-radius-lg);
     background: var(--admin-surface);
+    box-shadow: var(--admin-card-shadow);
 }
 
 .admin-channel-sidebar-header {
     display: flex;
     flex: none;
     flex-direction: column;
-    gap: 8px;
-    padding: 12px;
+    gap: 6px;
+    padding: 10px;
     border-bottom: 1px solid var(--admin-divider);
 }
 
@@ -64,9 +65,9 @@
     display: flex;
     width: 100%;
     flex-direction: column;
-    gap: 8px;
-    padding: 8px 8px;
-    margin-bottom: 4px;
+    gap: 3px;
+    padding: 7px 8px;
+    margin-bottom: 2px;
     border: 0;
     border-radius: var(--admin-radius);
     background: transparent;

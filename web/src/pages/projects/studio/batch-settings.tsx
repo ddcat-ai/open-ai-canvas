@@ -44,9 +44,37 @@ export function BatchSettings({ projectId, production, onClose, onChanged, onAdv
                     <div className="drama-batch-row">
                         <div className="drama-batch-row-text">
                             <span>自动重试</span>
-                            <small>前两次分别等待 5、15 秒，之后每次等待 30 秒。次数用尽后，失败项进入待处理。</small>
+                            <small>模型限流或临时波动时自动退避重试（文本、图片、视频均生效），耗尽后再进入待处理。</small>
                         </div>
                         <Select aria-label="自动重试次数" value={settings.mediaRetries ?? 3} options={[1, 2, 3, 4, 5].map((v) => ({ value: v, label: `${v} 次` }))} onChange={(mediaRetries) => patch({ mediaRetries })} />
+                    </div>
+                    <div className="drama-batch-row">
+                        <div className="drama-batch-row-text">
+                            <span>模型异常自动切备用</span>
+                            <small>主模型连续波动或画幅不符时，自动切至同能力健康备用模型继续制作。</small>
+                        </div>
+                        <Switch aria-label="模型异常自动切备用" checked={!!settings.autoFallbackModel} onChange={(autoFallbackModel) => patch({ autoFallbackModel })} />
+                    </div>
+                    <div className="drama-batch-row">
+                        <div className="drama-batch-row-text">
+                            <span>安全拦截自动合规润色</span>
+                            <small>画面或视频描述触发模型安全审核时，自动改写为克制影视表达后重试一次。</small>
+                        </div>
+                        <Switch aria-label="安全拦截自动合规润色" checked={!!settings.autoSafeRewrite} onChange={(autoSafeRewrite) => patch({ autoSafeRewrite })} />
+                    </div>
+                    <div className="drama-batch-row">
+                        <div className="drama-batch-row-text">
+                            <span>主角定妆防降级锁</span>
+                            <small>主角参考图失败时不静默退回纯文字生视频，避免前后镜头换脸。</small>
+                        </div>
+                        <Switch aria-label="主角定妆防降级锁" checked={!!settings.strictCastReferences} onChange={(strictCastReferences) => patch({ strictCastReferences })} />
+                    </div>
+                    <div className="drama-batch-row">
+                        <div className="drama-batch-row-text">
+                            <span>关键帧先行（首帧图 → 视频）</span>
+                            <small>新场景首段先生成高清起幅关键帧锁定构图与人物，再由图生视频驱动动作。</small>
+                        </div>
+                        <Switch aria-label="关键帧先行" checked={!!settings.keyframeFirst} onChange={(keyframeFirst) => patch({ keyframeFirst })} />
                     </div>
                     {(
                         [

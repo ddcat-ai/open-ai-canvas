@@ -5,25 +5,13 @@ import { ChevronDown, Dice5, Image as ImageIcon, LoaderCircle, MessageSquare, Mu
 
 import { Switch } from "@/components/ui/base/switch";
 
-import {
-    configuredModelMatchesCapability,
-    defaultConfig,
-    modelOptionName,
-    normalizeRunningHubCapability,
-    resolveModelChannel,
-    useEffectiveConfig,
-    type AiConfig,
-    type RunningHubCapability,
-    type RunningHubWorkflow,
-    type RunningHubWorkflowKind,
-} from "@/stores/use-config-store";
+import { configuredModelMatchesCapability, defaultConfig, normalizeRunningHubCapability, useEffectiveConfig, type AiConfig, type RunningHubCapability, type RunningHubWorkflow, type RunningHubWorkflowKind } from "@/stores/use-config-store";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { normalizeVideoDuration, normalizeVideoResolution } from "@/lib/video-generation-options";
 import {
     defaultModelCapabilityConfig,
     modelCapabilityConfigFor,
     normalizeImageValue,
-    normalizeVideoValue,
     workflowFieldChoiceValues,
     workflowFieldCurrentValue,
     workflowFieldIsRatioChoices,
@@ -40,14 +28,13 @@ import {
     workflowVideoFieldsFromJson,
     type WorkflowVideoFieldLike,
 } from "@/lib/model-capabilities";
-import { defaultImageParamsForModel, modelCompatibilityError, modelRequestOptions, resolveCompatibleModel, resolveModelGenerationDefaults, type ModelRequirements } from "@/lib/model-selection";
+import { modelRequestOptions, resolveCompatibleModel, resolveModelGenerationDefaults, type ModelRequirements } from "@/lib/model-selection";
 import { resolveCanvasWorkflowProvider } from "@/lib/canvas/canvas-workflow";
 import { canonicalGenerationMetadata, nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
-import type { CanvasAudioSettingKey } from "./canvas-audio-settings-popover";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { workflowProviderPluginEnabled } from "@/lib/plugins/builtin/workflows";
 import { usePluginStore } from "@/stores/use-plugin-store";
-import type { CanvasGenerationMode, CanvasNodeData, CanvasNodeMetadata, CanvasVideoEditOperation, CanvasWorkspaceMode } from "@/types/canvas";
+import type { CanvasGenerationMode, CanvasNodeData, CanvasNodeMetadata, CanvasWorkspaceMode } from "@/types/canvas";
 import { Select } from "@/components/ui/base/select";
 import { mediaSettingIssues, resolvedMediaConfig } from "@/lib/media-settings";
 
@@ -69,19 +56,6 @@ type WorkflowSelectOption = {
     title?: string;
     options?: WorkflowSelectOption[];
 };
-
-const videoOperationOptions: Array<{ label: string; value: CanvasVideoEditOperation }> = [
-    { label: "文生视频", value: "text_to_video" },
-    { label: "图生视频", value: "image_to_video" },
-    { label: "全模态参考", value: "reference_to_video" },
-    { label: "视频续写", value: "extend" },
-    { label: "局部修改", value: "inpaint" },
-    { label: "元素替换", value: "replace_element" },
-    { label: "运镜调整", value: "camera_motion" },
-    { label: "风格迁移", value: "style_transfer" },
-    { label: "音频生视频", value: "audio_to_video" },
-    { label: "版本对比", value: "compare_versions" },
-];
 
 function capabilityLabel(capability: RunningHubCapability) {
     return capability === "video" ? "视频" : capability === "audio" ? "音频" : "图片";
@@ -368,7 +342,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
             {dynamicWorkflowFields.length ? <WorkflowParameterControls fields={dynamicWorkflowFields} node={node} theme={theme} onConfigChange={onConfigChange} /> : null}
 
             {capabilityError ? (
-                <div className="rounded-lg px-3 py-2 text-[var(--fs-tiny)]" style={{ background: theme.accent.danger + "18", color: theme.accent.danger }}>
+                <div className="rounded-lg px-3 py-2 text-[var(--fs-tiny)]" style={{ background: "color-mix(in srgb, var(--status-error) 12%, transparent)", color: "var(--status-error)" }}>
                     {capabilityError}
                 </div>
             ) : null}
@@ -391,14 +365,6 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
             </Button>
         </div>
     );
-}
-
-function defaultVideoOperation(inputSummary: CanvasConfigNodePanelProps["inputSummary"]): CanvasVideoEditOperation {
-    const visualInputCount = inputSummary.imageCount + inputSummary.characterCount;
-    if (inputSummary.audioCount > 0 && visualInputCount === 0 && inputSummary.videoCount === 0) return "audio_to_video";
-    if (inputSummary.videoCount > 0) return "extend";
-    if (visualInputCount > 0) return "image_to_video";
-    return "text_to_video";
 }
 
 export function WorkflowParameterControls({
@@ -551,7 +517,6 @@ export function firstWorkflowParameterError(fields: WorkflowVideoFieldLike[], va
         const randomKey = workflowFieldRandomKey(field);
         const randomEnabled = typeof values[randomKey] === "boolean" ? values[randomKey] === true : field.randomEnabled === true;
         if (randomEnabled) continue;
-        const key = workflowFieldKey(field);
         const value = workflowFieldCurrentValue(field, values) ?? "";
         const error = workflowFieldValueError(field, value);
         if (error) return `${field.label || field.fieldName}：${error}`;
@@ -610,7 +575,7 @@ function WorkflowSelectedLabel({ kind, label }: { kind: "app" | "workflow"; labe
     );
 }
 
-function buildNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mode: CanvasGenerationMode, requirements: ModelRequirements): AiConfig {
+export function buildNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mode: CanvasGenerationMode, requirements: ModelRequirements): AiConfig {
     node = { ...node, metadata: canonicalGenerationMetadata(node, mode) };
     const workflowProvider = mode === "text" ? "model" : resolveCanvasWorkflowProvider(node.metadata);
     if (workflowProvider === "model") return buildModelNodeConfig(globalConfig, node, mode, requirements);
@@ -633,7 +598,10 @@ function buildNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mode: Can
     const imageProfile = mode === "image" ? capabilityProfile.image! : undefined;
     const workflowParameters = node.metadata?.workflowParameters || {};
     const workflowOutputSize = workflowOutputSizeValue(selectedWorkflowFields, workflowParameters);
-    const workflowParameter = (source: string) => (workflowParameters[`source:${source}`] === undefined ? "" : String(workflowParameters[`source:${source}`]));
+    const workflowParameter = (source: string) => {
+        const value = workflowParameters[`source:${source}`];
+        return value === undefined || value === null ? undefined : String(value);
+    };
     const normalizedImage = imageProfile
         ? normalizeImageValue(imageProfile, {
               size: workflowOutputSize || node.metadata?.size || globalConfig.size || defaultConfig.size,
@@ -761,22 +729,4 @@ function buildModelNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mode
         count: generationDefaults.count || String(node.metadata?.count || (mode === "image" ? globalConfig.canvasImageCount || globalConfig.count : globalConfig.count) || defaultConfig.count),
     };
     return resolvedMediaConfig(result, mode);
-}
-
-function videoConfigPatch(key: keyof AiConfig, value: string) {
-    if (key === "videoSeconds") return { seconds: value };
-    if (key === "videoGenerateAudio") return { generateAudio: value };
-    if (key === "videoWatermark") return { watermark: value };
-    if (key === "videoArkPrivateAssetUpload") return { arkPrivateAssetUpload: value };
-    return { [key]: value };
-}
-
-function audioConfigPatch(key: CanvasAudioSettingKey, value: string) {
-    if (key === "audioVoice") return { audioVoice: value };
-    if (key === "audioFormat") return { audioFormat: value };
-    if (key === "audioSpeed") return { audioSpeed: value };
-    if (key === "audioLanguage") return { audioLanguage: value };
-    if (key === "audioDialect") return { audioDialect: value };
-    if (key === "audioInstructions") return { audioInstructions: value };
-    return { [key]: value };
 }

@@ -76,10 +76,10 @@ test("knowledge search aborts stale requests, ignores out-of-order responses, an
     const entriesCalls: Array<{ keyword: string; signal?: AbortSignal; res: ReturnType<typeof deferred<unknown>> }> = [];
     const reviewCalls: Array<{ url: string; res: ReturnType<typeof deferred<unknown>> }> = [];
     const statsPayload = { sourceCount: 1, entryCount: 2, approvedCount: 2, pendingCount: 0, rejectedCount: 0, expiredCount: 0, categoryCoverage: {}, domainCoverage: {}, lastSyncDuplicateCount: 0, sources: [] };
-    spyOn(http, "get").mockImplementation((url: string, config?: { signal?: AbortSignal }) => {
+    spyOn(http, "get").mockImplementation((url: string, config?: { signal?: AbortSignal; params?: Record<string, unknown> }) => {
         if (url.startsWith("/ecommerce/knowledge/stats")) return Promise.resolve(statsPayload) as never;
         const match = /[?&]keyword=([^&]*)/.exec(url);
-        const keyword = decodeURIComponent(match?.[1] || "");
+        const keyword = String(config?.params?.keyword ?? decodeURIComponent(match?.[1] || ""));
         const res = deferred<unknown>();
         entriesCalls.push({ keyword, signal: config?.signal, res });
         return res.promise as never;

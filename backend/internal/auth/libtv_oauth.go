@@ -255,11 +255,12 @@ func (s *Service) finishLibTVOAuth(code, state string, actor *model.User) (*Publ
 		return nil, err
 	}
 	s.libtvMu.Lock()
-	defer s.libtvMu.Unlock()
 	_, value, err := s.readLibTVSetting()
+	s.libtvMu.Unlock()
 	if err != nil {
 		return nil, err
 	}
+	// Token exchange and account lookup are network calls and must not hold libtvMu.
 	tokens, err := rt.exchangeToken(meta, url.Values{
 		"grant_type":    {"authorization_code"},
 		"code":          {code},
@@ -286,6 +287,13 @@ func (s *Service) finishLibTVOAuth(code, state string, actor *model.User) (*Publ
 	if accountID != "" {
 		value.AccountID = accountID
 	}
+	s.libtvMu.Lock()
+	defer s.libtvMu.Unlock()
+	_, current, err := s.readLibTVSetting()
+	if err != nil {
+		return nil, err
+	}
+	value.Enabled = current.Enabled
 	setting, err := s.persistLibTVSetting(updatedBy, value)
 	if err != nil {
 		return nil, err
@@ -295,17 +303,19 @@ func (s *Service) finishLibTVOAuth(code, state string, actor *model.User) (*Publ
 
 func (s *Service) ensureLibTVClient(actor *model.User, originHint string, rt libTVRuntime, meta libTVOAuthMetadata) (string, string, error) {
 	s.libtvMu.Lock()
-	defer s.libtvMu.Unlock()
-	_, value, err := s.readLibTVSetting()
+	_, current, err := s.readLibTVSetting()
+	s.libtvMu.Unlock()
 	if err != nil {
 		return "", "", err
 	}
 	candidates := libTVRedirectCandidates(originHint)
-	var lastErr error
 	for _, candidate := range candidates {
-		if value.ClientID != "" && value.RedirectURI == candidate.URI && strings.TrimRight(value.Issuer, "/") == strings.TrimRight(meta.Issuer, "/") {
+		if current.ClientID != "" && current.RedirectURI == candidate.URI && strings.TrimRight(current.Issuer, "/") == strings.TrimRight(meta.Issuer, "/") {
 			return candidate.URI, candidate.Mode, nil
 		}
+	}
+	var lastErr error
+	for _, candidate := range candidates {
 		registration, err := rt.registerClient(meta, candidate.URI)
 		if err != nil {
 			lastErr = err
@@ -314,13 +324,21 @@ func (s *Service) ensureLibTVClient(actor *model.User, originHint string, rt lib
 			}
 			return "", "", err
 		}
-		value.ClientID = registration.ClientID
-		value.ClientSecret = registration.ClientSecret
-		value.RedirectURI = candidate.URI
-		value.Issuer = kernel.FirstNonEmpty(registration.Issuer, meta.Issuer)
-		if _, err := s.persistLibTVSetting(actor.ID, value); err != nil {
+		s.libtvMu.Lock()
+		_, latest, err := s.readLibTVSetting()
+		if err != nil {
+			s.libtvMu.Unlock()
 			return "", "", err
 		}
+		latest.ClientID = registration.ClientID
+		latest.ClientSecret = registration.ClientSecret
+		latest.RedirectURI = candidate.URI
+		latest.Issuer = kernel.FirstNonEmpty(registration.Issuer, meta.Issuer)
+		if _, err := s.persistLibTVSetting(actor.ID, latest); err != nil {
+			s.libtvMu.Unlock()
+			return "", "", err
+		}
+		s.libtvMu.Unlock()
 		return candidate.URI, candidate.Mode, nil
 	}
 	if lastErr != nil {
@@ -411,38 +429,66 @@ func (rt libTVRuntime) exchangeToken(meta libTVOAuthMetadata, form url.Values, c
 	outbound.ApplyDefaultOutboundHeaders(req)
 	body, status, err := rt.doJSON(req, libTVOAuthMaxResponseBytes)
 	if err != nil {
-		return nil, errors.New("向 LibTV 换取授权令牌失败")
+		return nil, &libTVTokenExchangeError{status: 0, message: "向 LibTV 换取授权令牌失败"}
 	}
 	var token libTVTokenResponse
 	_ = json.Unmarshal(body, &token)
 	if status < 200 || status >= 300 || token.Error != "" || strings.TrimSpace(token.AccessToken) == "" {
 		msg := kernel.FirstNonEmpty(token.ErrorDesc, token.Error, fmt.Sprintf("换取 token 失败（HTTP %d）", status))
-		return nil, errors.New("LibTV " + msg)
+		return nil, &libTVTokenExchangeError{status: status, oauthError: strings.TrimSpace(token.Error), message: "LibTV " + msg}
 	}
 	return &token, nil
 }
 
+type libTVTokenExchangeError struct {
+	status     int
+	oauthError string
+	message    string
+}
+
+func (e *libTVTokenExchangeError) Error() string { return e.message }
+
+func isLibTVGrantRevoked(err error) bool {
+	var exchangeErr *libTVTokenExchangeError
+	if !errors.As(err, &exchangeErr) {
+		return false
+	}
+	return exchangeErr.oauthError == "invalid_grant" || exchangeErr.status == http.StatusUnauthorized
+}
+
+func libTVRefreshRetryError(cause error) error {
+	appErr := kernel.WrapAppError(http.StatusServiceUnavailable, "LibTV 令牌刷新失败，请稍后重试", cause)
+	appErr.Retryable = true
+	return appErr
+}
+
 func (s *Service) libTVAccessToken(force bool) (string, error) {
 	s.libtvMu.Lock()
-	defer s.libtvMu.Unlock()
 	_, value, err := s.readLibTVSetting()
 	if err != nil {
+		s.libtvMu.Unlock()
 		return "", err
 	}
 	if !libTVSettingConnected(value) {
+		s.libtvMu.Unlock()
 		return "", kernel.BadAuthRequest("尚未连接 LibTV 账号")
 	}
 	rt := s.libTVRuntime()
 	fresh := !force && strings.TrimSpace(value.AccessToken) != "" && (value.ExpiresAt.IsZero() || value.ExpiresAt.After(rt.now().Add(libTVAccessTokenRefreshSkew)))
 	if fresh {
-		return value.AccessToken, nil
+		token := value.AccessToken
+		s.libtvMu.Unlock()
+		return token, nil
 	}
 	if strings.TrimSpace(value.RefreshToken) == "" {
+		s.libtvMu.Unlock()
 		return "", kernel.BadAuthRequest("LibTV 授权已失效，请重新连接账号")
 	}
+	s.libtvMu.Unlock()
+
 	meta, err := rt.discoverOAuth()
 	if err != nil {
-		return "", err
+		return "", libTVRefreshRetryError(err)
 	}
 	tokens, err := rt.exchangeToken(meta, url.Values{
 		"grant_type":    {"refresh_token"},
@@ -451,18 +497,41 @@ func (s *Service) libTVAccessToken(force bool) (string, error) {
 		"resource":      {rt.resource},
 	}, value.ClientSecret)
 	if err != nil {
-		value.AccessToken = ""
-		value.RefreshToken = ""
-		value.Enabled = false
-		value.ExpiresAt = time.Time{}
-		_, _ = s.persistLibTVSetting(value.AccountID, value)
+		if !isLibTVGrantRevoked(err) {
+			return "", libTVRefreshRetryError(err)
+		}
+		s.libtvMu.Lock()
+		defer s.libtvMu.Unlock()
+		_, current, readErr := s.readLibTVSetting()
+		if readErr != nil {
+			return "", readErr
+		}
+		// Do not clear a newer token already rotated by another concurrent refresh.
+		if current.RefreshToken == value.RefreshToken {
+			current.AccessToken = ""
+			current.RefreshToken = ""
+			current.Enabled = false
+			current.ExpiresAt = time.Time{}
+			if _, persistErr := s.persistLibTVSetting("", current); persistErr != nil {
+				return "", persistErr
+			}
+		}
 		return "", kernel.BadAuthRequest("LibTV 授权已失效，请重新连接账号")
 	}
-	applyLibTVTokens(&value, tokens, rt.now())
-	if _, err := s.persistLibTVSetting("", value); err != nil {
+	s.libtvMu.Lock()
+	defer s.libtvMu.Unlock()
+	_, current, err := s.readLibTVSetting()
+	if err != nil {
 		return "", err
 	}
-	return value.AccessToken, nil
+	if current.RefreshToken != value.RefreshToken && current.RefreshToken != "" && current.AccessToken != "" && (current.ExpiresAt.IsZero() || current.ExpiresAt.After(rt.now())) {
+		return current.AccessToken, nil
+	}
+	applyLibTVTokens(&current, tokens, rt.now())
+	if _, err := s.persistLibTVSetting("", current); err != nil {
+		return "", err
+	}
+	return current.AccessToken, nil
 }
 
 func applyLibTVTokens(value *libTVSettingValue, tokens *libTVTokenResponse, now time.Time) {

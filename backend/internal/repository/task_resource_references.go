@@ -22,6 +22,8 @@ func (r *Repository) syncTaskResourceReferences(task *model.Task, protect bool) 
 			// The existing reader accepts a standalone locator as well as JSON.
 			if id := assets.ResourceID(strings.TrimSpace(source.raw)); id != "" {
 				found = []assets.DocumentResourceReference{{ResourceID: id}}
+			} else {
+				return err
 			}
 		}
 		seen := make(map[string]struct{}, len(found))
