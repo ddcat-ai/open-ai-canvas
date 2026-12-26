@@ -173,6 +173,23 @@ func uploadedResourceKind(mimeType string) string {
 	return normalizeResourceKind("", mimeType)
 }
 
+// resourceImageProbeBytes 限制原图尺寸探测只读取文件头，避免为取宽高把大文件整体读入内存。
+const resourceImageProbeBytes = 1 << 20
+
+// probeImageDimensions 以原始图片字节为准解码宽高，并把已读头部与剩余内容重新拼接，
+// 保证落盘仍是完整原图。无法解码时返回 0（未知），不回退调用方声明的预览尺寸。
+func probeImageDimensions(body io.Reader) (int, int, io.Reader, error) {
+	if body == nil {
+		return 0, 0, nil, nil
+	}
+	head, err := io.ReadAll(io.LimitReader(body, resourceImageProbeBytes))
+	if err != nil {
+		return 0, 0, nil, fmt.Errorf("读取原图文件头失败：%w", err)
+	}
+	width, height := imageDimensions(head)
+	return width, height, io.MultiReader(bytes.NewReader(head), body), nil
+}
+
 func (s *Service) ImportResourceURL(userID string, rawURL string, kind string, width int, height int, durationMs int64, uploadIdentity ...string) (*model.Resource, error) {
 	uploadKey := normalizedResourceUploadKey(uploadIdentity)
 	existing, err := s.resourceForUploadKey(userID, uploadKey)
@@ -201,12 +218,6 @@ func (s *Service) storeFetchedResource(userID string, existing *model.Resource, 
 		return nil, err
 	}
 	kind := uploadedResourceKind(mimeType)
-	if kind == "image" && (width <= 0 || height <= 0) {
-		if decodedWidth, decodedHeight := imageDimensions(data); decodedWidth > 0 && decodedHeight > 0 {
-			width = decodedWidth
-			height = decodedHeight
-		}
-	}
 	size := int64(len(data))
 	if existing != nil {
 		return s.retryStoredResource(userID, existing, kind, mimeType, size, bytes.NewReader(data))
@@ -330,11 +341,18 @@ func (s *Service) storeResourceWithWriter(userID string, kind string, fileName s
 		}
 		return nil, false, resourceUploadInProgress()
 	}
+	var err error
+	// 上传方携带的宽高可能只是画布预览尺寸，图片一律以实际字节解码结果为准。
+	if kind == "image" {
+		width, height, body, err = probeImageDimensions(body)
+		if err != nil {
+			return nil, false, err
+		}
+	}
 	now := time.Now()
 	var setting ossSettingValue
 	var storageSettingID string
 	var useOSS bool
-	var err error
 	if !forceLocal {
 		setting, storageSettingID, useOSS, err = s.activeResourceOSSSetting(userID)
 		if err != nil {
@@ -496,7 +514,12 @@ func (s *Service) retryStoredResourceMode(userID string, resource *model.Resourc
 		return nil, err
 	}
 	var etag string
-	etag, err = s.storeResourceObject(resource, "", body)
+	if kind == "image" {
+		resource.Width, resource.Height, body, err = probeImageDimensions(body)
+	}
+	if err == nil {
+		etag, err = s.storeResourceObject(resource, "", body)
+	}
 	resource.UpdatedAt = time.Now()
 	if err != nil {
 		s.releaseRetryUploadQuota(userID, reservationID, size)

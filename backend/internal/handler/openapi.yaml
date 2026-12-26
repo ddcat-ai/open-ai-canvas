@@ -5607,7 +5607,7 @@ paths:
     post:
       tags: [resources]
       summary: 批量签发当前用户资源访问描述
-      description: 每项独立返回访问描述或错误。请求 thumbnail 时按 actualVariant 区分缩略图和原件，thumbnail_processing 或 thumbnail_queue_full 表示可在 refreshAt 后复查。
+      description: 每项独立返回访问描述或错误。请求 thumbnail 时按 actualVariant 区分缩略图和原件，thumbnail_processing 或 thumbnail_queue_full 表示可在 refreshAt 后复查。access.originalWidth/originalHeight 是原图持久化的可信宽高，无论 requestedVariant 是 original 还是 thumbnail 都表示原图尺寸；图片尺寸未知时省略，客户端不能用缩略图的 naturalWidth/naturalHeight 或默认值写入原图尺寸。
       requestBody:
         required: true
         content:
@@ -5642,7 +5642,7 @@ paths:
                     }
       responses:
         "200":
-          $ref: "#/components/responses/Envelope"
+          $ref: "#/components/responses/ResourceAccessList"
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -5660,7 +5660,7 @@ paths:
         - in: query
           name: access
           schema: { type: string, enum: ["1"] }
-          description: 仅返回统一访问描述，不返回文件正文。
+          description: 仅返回统一访问描述（含原图 originalWidth/originalHeight，未知时省略），不返回文件正文。
         - in: query
           name: variant
           schema:
@@ -6231,6 +6231,23 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    ResourceAccess:
+      type: object
+      description: 资源访问描述。originalWidth/originalHeight 是原图持久化的可信宽高，只有图片资源且原图宽高都已知时出现；未知时省略，不随 requestedVariant 变化，也不得由缩略图尺寸或默认值补齐。
+      required: [resourceId, requestedVariant, actualVariant, url, delivery, issuedAt, refreshAt, revision]
+      properties:
+        resourceId: { type: string }
+        requestedVariant: { type: string, enum: [original, playback, thumbnail] }
+        actualVariant: { type: string, enum: [original, playback, thumbnail] }
+        url: { type: string }
+        delivery: { type: string, enum: [cdn, origin, platform-local, platform-proxy] }
+        issuedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        refreshAt: { type: string, format: date-time }
+        revision: { type: string }
+        fallbackReason: { type: string }
+        originalWidth: { type: integer, minimum: 1, description: 原图宽度（像素），仅图片资源且原图尺寸已知时返回 }
+        originalHeight: { type: integer, minimum: 1, description: 原图高度（像素），与 originalWidth 同时出现 }
     PublicCaptchaConfig:
       type: object
       required: [provider]
@@ -7888,6 +7905,35 @@ components:
                     required: [deleted]
                     properties:
                       deleted: { type: boolean, enum: [true] }
+    ResourceAccessList:
+      description: 批量资源访问描述；每项独立返回 access 或 error
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: "#/components/schemas/Envelope" }
+              - type: object
+                required: [data]
+                properties:
+                  code: { type: integer, enum: [0] }
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [resourceId]
+                          properties:
+                            resourceId: { type: string }
+                            access: { $ref: "#/components/schemas/ResourceAccess" }
+                            error:
+                              type: object
+                              properties:
+                                code: { type: integer }
+                                reason: { type: string }
+                                msg: { type: string }
     ModelQuote:
       description: 当前参数对应的费用报价，位于信封 data.quote
       content:
