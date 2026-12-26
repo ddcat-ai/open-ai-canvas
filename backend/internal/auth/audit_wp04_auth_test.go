@@ -460,6 +460,7 @@ func TestWP04StartVerificationLoginTimingAndErrorShape(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("expected verification email delivery did not complete")
 	}
+	waitForEmailLogCount(t, db, 1)
 
 	failingSMS := &wp04SMSStub{available: true, err: errors.New("sms upstream down")}
 	svc.SetSMSDelivery(failingSMS)
@@ -467,6 +468,9 @@ func TestWP04StartVerificationLoginTimingAndErrorShape(t *testing.T) {
 	unknownTicket, unknownErr := svc.StartVerification(context.Background(), nil, VerificationRequest{Purpose: "login", Method: "sms", Phone: "+8613800008888"})
 	if knownErr != nil || unknownErr != nil || knownTicket == nil || unknownTicket == nil {
 		t.Fatalf("SMS failure shapes differ: known=(%v,%v) unknown=(%v,%v)", knownTicket, knownErr, unknownTicket, unknownErr)
+	}
+	if waitWP04Code(t, failingSMS.getCode) == "" {
+		t.Fatal("expected async SMS delivery attempt for known account")
 	}
 }
 

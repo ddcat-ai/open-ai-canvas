@@ -196,6 +196,12 @@ func newLibTVTestService(t *testing.T, server *httptest.Server) (*Service, *gorm
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := db.AutoMigrate(&model.User{}, &model.SystemSetting{}, &model.OAuthState{}, &model.CanvasProject{}); err != nil {
 		t.Fatal(err)
 	}
