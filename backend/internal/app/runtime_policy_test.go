@@ -36,6 +36,29 @@ func TestDefaultVideoTaskTimeoutIsOneHour(t *testing.T) {
 	}
 }
 
+func TestStoryboardTaskOperationUsesStoryboardTimeout(t *testing.T) {
+	policy := defaultRuntimePolicy().Task
+	if policy.StoryboardTimeoutMinutes != 20 {
+		t.Fatalf("default storyboard timeout = %d minutes, want 20", policy.StoryboardTimeoutMinutes)
+	}
+	storyboardTask := &model.Task{Type: "canvas_text", Operation: "storyboard"}
+	if got := taskExecutionTimeout(storyboardTask, policy); got != 20*time.Minute {
+		t.Fatalf("storyboard execution timeout = %s, want 20m", got)
+	}
+	plainTextTask := &model.Task{Type: "canvas_text", Operation: "text_generation"}
+	if got := taskExecutionTimeout(plainTextTask, policy); got != 8*time.Minute {
+		t.Fatalf("plain text execution timeout = %s, want 8m", got)
+	}
+	policy.StoryboardTimeoutMinutes = 35
+	if got := taskExecutionTimeout(storyboardTask, policy); got != 35*time.Minute {
+		t.Fatalf("custom storyboard execution timeout = %s, want 35m", got)
+	}
+	policy.StoryboardTimeoutMinutes = 0
+	if got := taskExecutionTimeout(storyboardTask, policy); got != 8*time.Minute {
+		t.Fatalf("zero storyboard timeout fallback = %s, want 8m", got)
+	}
+}
+
 func TestProviderPollingDeadlineDefaultsToOneHour(t *testing.T) {
 	startedAt := time.Now()
 	deadline := providerPollingDeadline(context.Background())

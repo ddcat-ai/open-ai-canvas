@@ -396,6 +396,11 @@ func taskExecutionTimeout(task *model.Task, policy RuntimeTaskPolicy) time.Durat
 	if task == nil {
 		return time.Duration(policy.DefaultTimeoutMinutes) * time.Minute
 	}
+	// 章节与画布的分镜任务按 operation 标记，类型仍是 canvas_text；
+	// 必须在这里接到分镜预算上，否则只能吃到文本任务的较短超时。
+	if task.Operation == "storyboard" && policy.StoryboardTimeoutMinutes > 0 {
+		return time.Duration(policy.StoryboardTimeoutMinutes) * time.Minute
+	}
 	return taskExecutionTimeoutWithPolicy(task.Type, policy)
 }
 
