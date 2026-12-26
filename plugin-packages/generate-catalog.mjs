@@ -966,7 +966,7 @@ const magicHourHasFrame = gt(len(magicHourFrames), 0);
 const magicHourHasImages = gt(len(ref("request.images")), 0);
 
 add({
-  id: "magic-hour-video", providerId: "magic-hour-video", name: "Magic Hour Video", vendor: "Magic Hour", capability: "video",
+  id: "magic-hour-video", version: "2.0.1", providerId: "magic-hour-video", name: "Magic Hour Video", vendor: "Magic Hour", capability: "video",
   baseUrl: "https://api.magichour.ai", auth: bearer, params: videoParams.filter(([name]) => !["videos", "audios", "watermark"].includes(name)),
   requiresPublicMediaUrls: true, idempotentCreate: true,
   notes: "API Key 在 https://magichour.ai/developer 创建，接口文档见 https://docs.magichour.ai/api-reference。有首帧时走 /v1/image-to-video，画幅由首帧决定，不发送 aspect_ratio；无首帧时走 /v1/text-to-video。model 可填 default，由 Magic Hour 按账户选择模型。图片必须是公网可访问且路径带扩展名的 URL。当前 profile 不支持角色参考图、参考视频和参考音频。",
