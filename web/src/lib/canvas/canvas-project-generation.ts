@@ -19,6 +19,7 @@ import {
 } from "@/lib/model-capabilities";
 import { modelRequestOptions, resolveCompatibleModel, resolveModelGenerationDefaults, resolveVideoOperation, type ModelGenerationDefaults, type ModelRequirements } from "@/lib/model-selection";
 import { currentGenerationBatchLimit } from "@/lib/generation-batch-limit";
+import { sha256Hex } from "@/lib/sha256";
 import { imageMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { producedModelCandidateForGeneration } from "@/lib/canvas/produced-model";
 import { ensureMediaNodeMinimumSize } from "@/lib/canvas/canvas-node-size";
@@ -175,10 +176,8 @@ export type GenerationRetryContext = {
 };
 
 export async function createGenerationRetryContext(retryOf: string, attemptGroupId = retryOf): Promise<GenerationRetryContext> {
-    const bytes = new TextEncoder().encode(`generation-retry\0${attemptGroupId}\0${retryOf}`);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    return { retryOf, attemptGroupId, clientOperationId: `retry:${hex}` };
+    const digest = await sha256Hex(`generation-retry\0${attemptGroupId}\0${retryOf}`);
+    return { retryOf, attemptGroupId, clientOperationId: `retry:${digest}` };
 }
 
 export function createGenerationBatchRetryContexts(taskIds: readonly string[], attemptGroupId: string) {
