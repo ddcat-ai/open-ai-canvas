@@ -13,6 +13,16 @@ description: 影策后端核心持久化表与状态边界
 
 解析配置存放在 `system_settings` 的 `workbench.media-parse.v1` 项，密钥沿用站点设置加密机制。登记请求与预留通用积分在同一事务中完成。访问解析服务期间不持有数据库锁。结果写入与结算或退款在另一事务中完成。超过 5 分钟仍未完成的请求由后台回收，免费请求只记用量。
 
+## 积分来源分桶（Schema 132）
+
+版本 132 `credit_source_buckets` 为个人通用积分余额增加来源分桶。`credit_accounts` 新增非空默认 0 的 `gift_available_microcredits`、`gift_reserved_microcredits`、`topup_available_microcredits`、`topup_reserved_microcredits`、`legacy_available_microcredits`、`legacy_reserved_microcredits`；`billing_orders` 新增非空默认 0 的 `gift_reserved_microcredits`、`topup_reserved_microcredits`、`legacy_reserved_microcredits`。账户通用余额满足 `gift + topup + legacy = available_microcredits`、`gift_reserved + topup_reserved + legacy_reserved = reserved_microcredits`；在途订单（`reserved` / `running` / `uncertain`）的通用预留满足 `gift_reserved + topup_reserved + legacy_reserved = reserved_amount_microcredits - image_reserved_microcredits - video_reserved_microcredits`（缺失 `reserved_amount_microcredits` 时用 `amount_microcredits`；差额为负时通用预留按 0 计）。
+
+入账来源按真实业务分类：非会员商品的支付充值记 `topup`；会员赠送、注册奖励、签到奖励和邀请返佣记 `gift`；兑换码通用部分、管理员调账、团队划转以及无法确认来源的余额记 `legacy`。图片/视频专享兑换仍只增加对应专享池；团队资金池和成员账户的通用余额全部记入 `legacy`。
+
+通用余额扣减顺序为 `gift` → `topup` → `legacy`。预留时按同样顺序拆分并写入订单的三个来源预留字段；结算按来源消耗预留，补扣继续按来源顺序扣减可用余额，允许透支的场景只把通用池的透支差额记入 `legacy`。取消、整单退款和结算释放按订单预留的来源拆分退回到原来源，部分结算与多退少补不会把赠送余额变成充值余额。转账、管理员负向调账和兑换码同样维持分桶之和等于总额。
+
+迁移只增加列并做一次性旧数据回填：所有既有账户的通用可用/冻结余额整体迁入 `legacy_available_microcredits` / `legacy_reserved_microcredits`，不根据累计流水反推来源；未结订单（`reserved` / `running` / `uncertain`）的通用预留整体记为 `legacy_reserved_microcredits`，已结和已退款订单保持不变。回填以“该账户或订单的全部分桶列均为 0”为条件，重复执行不会覆盖已写入的分桶，迁移前后账户的可用与冻结总额不变。SQLite 与 PostgreSQL 均适用。升级前备份数据库，运行新版 `migrate-schema up` 和 `migrate-schema verify`；回退旧程序需恢复升级前备份，否则旧程序会因 Schema 版本高于自身支持范围而拒绝连接。
+
 ## 短剧集警告（Schema 127）
 
 版本 127 为 `drama_episodes` 增加 `warning` 文本列。它保存可以继续使用剧本时的非阻断诊断，例如改编台词出处待复核或部分分镜被忽略。`error` 仍只表示阻止本集继续制作的失败，调度器不会因为 `warning` 自动重试或暂停作品。升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。
@@ -32,6 +42,12 @@ description: 影策后端核心持久化表与状态边界
 `canvas_transfer_exports` 保存作者、模式、领取凭证摘要、冻结快照、资源索引、开关与过期时间；默认有效 30 天。关闭后压缩快照并释放保留引用，不删除接收方资源。`canvas_transfer_imports` 保存接收方、唯一请求标识、请求摘要、快照、稳定 ID 映射、目标及 revision、已上传文件、结果和错误原因；账号与请求标识构成唯一索引。提交在同一事务登记资产、版本、表现、资源和画布。
 
 文件访问先校验账号 Resource，再由对象解析实际位置。删除 worker 在对象锁内确认全局资源和有效保留引用，标记 deleting 后才能清理文件；失败允许重试，不重新开放领取。逻辑容量在账号内按独立对象去重，有效包独占保留仍计入作者容量；物理容量按对象去重。关闭和到期仅阻止新的领取，成功导入的账号副本持续持有文件。
+
+## 历史平台资源对象补齐（Schema 133）
+
+版本 133 `resource_objects_backfill` 重新运行幂等 `migrateResourceObjects`，为当前 `ready`、`object_key` 非空且 `object_id` 为空的受信任本地和平台位置资源建立 `resource_objects` 绑定；个人 OSS、归属不明和仍有未完成补传任务的本地文件保持未绑定，不搬动或删除文件。
+
+普通上传在 `SaveResourceWithinStorageLimit` 提交就绪状态的同一事务内，按相同归属规则建立或复用 `ResourceObject` 并写入 `resources.object_id`。容量拒绝、保存失败或上传会话消费失败都会整体回滚，不留下对象行或提前消费预留；之后的普通上传可被历史平台存储迁移候选直接扫描。升级前备份数据库，再运行新版 `migrate-schema up` 和 `migrate-schema verify`。
 
 ## 任务素材引用（Schema 124）
 
@@ -641,7 +657,7 @@ Schema 45 新增 `upload_reservations`：`id`、`user_id`、`size`、`day`、`ex
 
 `auth_sessions.reauthenticated_at` 记录当前会话的 Linux.do 重新核验时间，有效 5 分钟；`o_auth_states.reauth_user_id/reauth_session_id` 绑定发起重新核验的账号及会话。重新核验只允许原绑定的第三方身份，不创建账号或新登录会话。`auth_verifications.session_id/credential_hash` 将 `profile_email` 用途的验证码绑定到当前用户、当前会话和密码状态。密码、邮箱修改及旧会话撤销在同一事务提交；登录会话签发同时检查账号凭据，阻止并发旧密码登录在撤销之后再创建会话。升级执行 `migrate-schema up` / `verify`，禁止手工修改既有迁移记录。
 
-当前结构版本为 131。版本 131 为上传预留增加类型、跨线资格和 SQLite 账号锁表，129 增加 Yingce Bridge 编排，128 增加本地执行，127 增加短剧集告警，126 增加数据库备份任务，125 增加支付对账账单导入，124 增加任务资源引用，123 增加画布传输，122 引入资源物理对象，121 增加发现画布，120 增加短剧批处理。升级影响与回退约束见本页对应节。
+当前结构版本为 133。版本 133 补齐历史平台资源对象，132 增加积分来源分桶，131 为上传预留增加类型、跨线资格和 SQLite 账号锁表，129 增加 Yingce Bridge 编排，128 增加本地执行，127 增加短剧集告警，126 增加数据库备份任务，125 增加支付对账账单导入，124 增加任务资源引用，123 增加画布传输，122 引入资源物理对象，121 增加发现画布，120 增加短剧批处理。升级影响与回退约束见本页对应节。
 
 版本 98 的视频请求生成快照、版本 97 的渠道网站与独立 Key、版本 96 的画布统一文本节点、版本 95 的方舟可信素材绑定唯一索引与版本 94 的短剧独立风格与跨作品素材见本页对应节；版本 87 的灵感上新、版本 86 的方舟素材组与版本 85 的站点姿势库见本页首节；版本 77 的记忆文件列补齐、版本 76 的 Agent 记忆文件与技能自动发现、版本 75 的用户分组与多币种计价、版本 74 的剧情段参考图指定、版本 73 的短剧单集素材类型与版本 72 的推广中心表见本页首节；版本 61–67 的短剧自动制作表与版本 70 的作品补传表见本页首节；版本 59 `channel_model_protocol_length` 将 `channel_models.protocol` 从 `varchar(32)` 扩为 `varchar(64)`，保留既有记录并允许存储 33 字符的 MediaKit 协议 ID。版本 58 的记忆提案与恢复结构见本页首节。版本 56 `sql_perf_indexes` 为 `api_call_logs` 与 `tasks` 增加 `created_at_epoch`（Unix 秒），回填既有 `created_at` 并分别创建 `idx_api_logs_created_epoch`、`idx_tasks_created_epoch`，SQLite 时间范围查询使用裸列以命中索引；新记录通过 `BeforeCreate` 从 `created_at` 派生该值。另增加 `api_call_logs(request_kind, status, created_at)` 与 `credit_ledger_entries(user_id, type)` 复合索引。版本 55 `provider_catalog_source` 为 `model_channels` 增加 `catalog_provider_id`（最长 64 字、非空、默认空字符串、带索引），为 `channel_models` 增加 `catalog_model_key`（最长 120 字、非空、默认空字符串），记录一键接入的目录服务商与推荐模型，仅用于来源展示和“已接入”计数，不参与路由、启停或计费。版本 53 新增独立登录日志表 `login_logs`，详见本页“用户登录日志”。版本 50 新增 `canvas_mutation_receipts`，按 `(user_id, canvas_id, mutation_id)` 唯一记录画布 operations 请求摘要、确定性结果和提交 revision，供响应丢失后的幂等重放使用；receipt 与画布内容、revision 在同一事务提交。版本 49 `banner_sort_order` 为 `banner_announcements` 增加可配置的 `sort_order` 展示顺序；版本 48 `channel_proxy_url` 为 `model_channels` 增加渠道级出站代理地址 `proxy_url`，支持 `socks5://`、`http://`、`https://`；留空时沿用全局代理。代理地址只返回管理员视图，普通用户目录不暴露渠道代理或其中的认证信息。版本 42 `cloud_agent_pi_sessions` 新增 `cloud_agent_pi_sessions` 表，按运行 ID 保存 Pi 原生 JSONL 会话快照、用户 ID、乐观并发 revision 和更新时间；会话正文由 Agent runtime 管理，Go 只将其作为不透明快照读写，不替代有界控制检查点、事件日志或任务记录。版本 41 `resource_thumbnail` 为 `resources` 增加缩略图元数据。版本 40 `builtin_skill_tombstones` 新增内置技能删除记录，管理员删除平台技能后，后续启动同步不会重新创建该技能；版本 39 `skill_library_categories` 新增 `skill_library_categories` 表，并为 `user_skill_states` 增加 `library_category_id`，保存个人技能库分类及每个用户对技能的归类；分类不改变 `skills.tag` 的技能广场共享分类。版本 38 `prefixed_id_sequence_reconcile` 创建（若缺失）并校准 `id_sequences`：`CHANNEL`、`MODEL`、`PTIER`、`ATTEMPT`、`LMODEL`、`REVISION`、`ROUTE` 按对应业务表的最大有效 ID 前移，包含软删除记录，不回退已有序列、不重写业务 ID。分配新 ID 时再次校准并检查冲突；SQLite → PostgreSQL 迁移完成后也校准序列。 `cloud_agent_gemini_cache` 创建 `cloud_agent_gemini_caches`，保存用户范围内的官方 Gemini 缓存元数据；版本 37 `cloud_agent_gemini_cache_identity` 将缓存标识约束修正为 `(user_id, cache_key)`，移除旧的全局 cache_key 唯一索引。版本 35 `auth_notifications` 为认证通知与组合验证补齐 `auth_verifications`、`notification_quotas`、`sms_channels`、`sms_records` 四张表，并为 `users` 增加 `phone`、`email_verified_at`、`phone_verified_at`，为 `email_verification_codes` 增加 `attempts`；同时创建非空手机号唯一索引。版本 34 `task_media_recovery` 为 `tasks` 增加 `media_recovery_json`（text）和 `media_stage`（最长 24 字）。版本 33 `oauth_state_accepted_terms` 为 `o_auth_states` 增加非空布尔列 `accepted_terms`，默认 `false`，不替历史流程补造同意记录。
 
@@ -909,11 +925,14 @@ schema v27 为 `channel_model_price_tiers` 和 `billing_orders` 添加 `cost_con
 | 表 | 用途 | 关键边界 |
 | --- | --- | --- |
 | `resources` | 保存资源元数据和实际存储位置引用 | `user_id + upload_key` 唯一约束保证逻辑上传幂等；S3 资源必须通过 `storage_setting_id` 固定绑定创建时的位置；浏览器默认经同源接口读取 |
+| `resource_objects` | 不可变物理对象绑定，按 `provider + endpoint + bucket + object_key` 的 SHA-256 标识 | `object_id` 是实际位置权威来源，覆盖资源行上的冗余位置字段；`status=ready` 可领取、写入和删除，`migrated` 仅保留旧绑定供已在途的读取使用 |
 | `storage_locations` | 保存平台或个人 S3 位置版本、加密凭据和连接测试摘要 | Endpoint、Bucket、Region、PathStyle、PathPrefix、Provider 组成不可变位置；同位置只轮换凭据，位置变化创建新记录 |
 | `resource_deletion_jobs` | 在业务记录删除后可靠清理物理对象 | 固化资源的存储位置与对象键；删除失败保留任务并重试，S3 404 按幂等成功处理 |
 | `resource_offload_jobs` | 平台对象存储写入失败后本地兜底的生成作品补传 | 固化目标位置与对象键；切换条件更新，资源 ID 与访问链接不变，详见本页首节 |
 
 `storage_locations.value_json` 中的 Secret Key 和 Session Token 使用后端设置密钥加密。启用 S3 前，关键位置字段和凭据摘要必须与最近一次 Put、Range Get、Delete 连接测试结果一致；历史资源继续按绑定的位置读取和删除，不随当前配置切换。
+
+管理员执行历史 S3 绑定迁移时，为目标 Endpoint/Bucket 新建 `resource_objects` 行并把所有引用原 `object_id` 的资源在同一事务改为新行，保留资源 ID、所有者、对象键和画布引用；原行状态改为 `migrated`。旧行只允许已持有旧 `object_id` 的在途读取继续解析，新的领取、上传写入、克隆和删除只接受 `ready`，避免切换后继续写到旧位置。迁移不复制或删除对象，也不改写历史存储位置；来源快照、目标位置与测试摘要、有效保留引用、删除任务、缩略图和播放副本状态都会在切换事务中复核。
 
 `resources.upload_key` 保存客户端 `X-Idempotency-Key` 的 SHA-256 摘要。相同用户重复提交同一逻辑上传时复用已有资源；失败重试继续使用原对象路径，避免对象存储已经接收请求但响应丢失时产生第二份物理对象。未提供幂等标识的后台生成资源保持 `NULL`，不参与该唯一约束。
 

@@ -39,6 +39,8 @@ type VerificationConfirm struct {
 	Ticket       string          `json:"ticket"`
 	EmailCode    string          `json:"emailCode"`
 	SMSCode      string          `json:"smsCode"`
+	// AcceptedTerms 只由验证码登录校验；同结构的绑定、找回密码和注册票据不要求该字段。
+	AcceptedTerms bool `json:"acceptedTerms"`
 }
 
 func (s *Service) verificationHash(value string) (string, error) {
@@ -372,6 +374,9 @@ func (s *Service) LoginVerification(req VerificationConfirm) (result *AuthSessio
 		}
 	}()
 	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.LoginContext.IP); err != nil {
+		return nil, err
+	}
+	if err := s.requireAcceptedAgreement(req.AcceptedTerms); err != nil {
 		return nil, err
 	}
 	if id, secret, ok := strings.Cut(req.Ticket, "."); ok && len(id) <= 36 && len(secret) == 64 {

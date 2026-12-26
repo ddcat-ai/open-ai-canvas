@@ -26,6 +26,7 @@ export function observeCanvasGestureActive(doc: Document, listener: (active: boo
 export type CanvasNodeDragPreview = {
     x: number;
     y: number;
+    moved?: boolean;
     nodeIds: ReadonlySet<string>;
     guides?: { vertical?: number; horizontal?: number };
 };

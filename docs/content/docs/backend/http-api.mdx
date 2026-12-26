@@ -145,8 +145,8 @@ description: 信封、错误码与 OpenAPI
 ## 微信登录
 
 - `GET/PATCH /admin/settings/wechat`：仅管理员；读取 `data.setting`，保存 `{enabled, appId, appSecret, redirectUrl}`。读取仅返回 `hasAppSecret`；密钥留空保留。回调须为 HTTPS 且路径固定为 `/api/auth/wechat/callback`。
-- `GET /auth/wechat/start?next=...&acceptedTerms=true`：写入一次性浏览器状态 Cookie 并跳转微信官方授权页。
-- `GET /auth/wechat/callback?state=...&code=...`：校验浏览器 Cookie 与一次性 state；已有绑定签发本站会话，新身份写入注册补全 Cookie 并跳转 `/login?wechat_register=1`。敏感凭证不进入重定向 URL。
+- `GET /auth/wechat/start?next=...&acceptedTerms=true`：写入一次性浏览器状态 Cookie 并跳转微信官方授权页。主动登录要求 `acceptedTerms=true`，新账号和已绑定账号一致；标志保存在服务端 state，回调不从 query 读取。
+- `GET /auth/wechat/callback?state=...&code=...`：校验浏览器 Cookie 与一次性 state；已有绑定签发本站会话，新身份写入注册补全 Cookie 并跳转 `/login?wechat_register=1`。已有绑定登录与注册补全都要求发起授权时的 state 已记录同意；绑定和重新核验不要求该字段。敏感凭证不进入重定向 URL。
 - `GET /auth/wechat/registration`：根据 HttpOnly Cookie 返回 `{displayName, next, acceptedTerms}`，不返回身份标识或票据。`POST` 接收与普通注册相同的邮箱／短信验证码、验证 ticket、服务协议和可选推广码，创建并登录后返回 `{user, next}`；无需密码或客户端指定用户名。`DELETE` 清除浏览器中的待注册票据。
 - `GET /auth/profile/wechat/bind`：已登录用户发起绑定；原账号、原会话及身份唯一性在回调中再次校验。
 - `GET /auth/profile/wechat/start`：已登录且已绑定的用户发起五分钟身份核验；只更新原会话，不创建账号或新登录会话。
@@ -318,6 +318,20 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 ## 用户积分历史
 
 `GET /api/wallet` 使用登录 Cookie，仅返回当前用户的账户、积分策略与历史，响应为 `data={account,entries,total,page,pageSize,policy}`。`page` 从 1 开始，`pageSize` 默认 30、最大 100。
+
+`account` 的通用余额按来源拆分为赠送、实付充值和来源未明的历史余额（legacy），并分别提供可用与预扣细分：
+
+| 字段 | 含义 |
+| --- | --- |
+| `giftAvailableMicrocredits` / `giftReservedMicrocredits` | 可确认的赠送来源：会员赠送、注册/签到奖励、邀请返佣等 |
+| `topupAvailableMicrocredits` / `topupReservedMicrocredits` | 实付充值来源（非会员商品的支付充值） |
+| `legacyAvailableMicrocredits` / `legacyReservedMicrocredits` | 来源未明的历史余额、兑换码通用部分、管理员调账和团队账户通用余额 |
+| `imageAvailableMicrocredits` / `imageReservedMicrocredits` | 图片专享池可用与预扣（独立于通用池） |
+| `videoAvailableMicrocredits` / `videoReservedMicrocredits` | 视频专享池可用与预扣（独立于通用池） |
+
+来源字段是对通用 `availableMicrocredits` / `reservedMicrocredits` 的拆分，不是额外余额：`gift + topup + legacy = availableMicrocredits`，`giftReserved + topupReserved + legacyReserved = reservedMicrocredits`。计算总可用或总预扣时继续使用 `availableMicrocredits + imageAvailableMicrocredits + videoAvailableMicrocredits`（以及对应的 `reserved` 求和），不要重复累加来源字段。
+
+通用余额扣减顺序为赠送 → 充值 → legacy；订单预留记录来源拆分，结算、补扣、取消和退款都把未消费部分退回原来源。`POST /api/wallet/redeem`、`POST /api/wallet/checkin` 返回的 `account` 使用相同字段合同。管理员调账、团队划转和兑换码通用部分计入 legacy，不会冒充充值或赠送。
 
 消费历史按计费订单合并，服务端在分页前将每个 `billing_orders` 订单投影为一条 `type="billing"` 记录；该订单对应的冻结、实收和释放流水不再单独占行。充值、兑换、赠送、推广返佣及其他没有关联计费订单的积分变动仍独立展示。`total` 为合并后的记录数，按订单创建时间或独立流水创建时间倒序排列，同一时间按 ID 倒序稳定分页。
 
@@ -572,6 +586,7 @@ Agent 流式工具调用失败时，任务的 `diagnostic.agentToolStream` 可�
 
 - `POST /api/resources/access` 要求登录，请求体为 1–100 项 `{ resourceId, purpose?, variant? }`。浏览器用途包括 `display`、`copy`、`download`、`browser-process`、`ecommerce-export`，`provider-input` 由服务端使用。`variant` 支持 `original`、`playback`、`thumbnail`。每项独立返回 `access` 或结构化 `error`。
 - `display` 请求 `thumbnail` 时，就绪的派生图返回 `actualVariant=thumbnail`。JPEG、PNG 和 WebP 在首次访问时按需生成最长边 512 像素的 JPEG，每个后端实例最多同时处理两张。生成期间响应提供原图地址、`fallbackReason=thumbnail_processing` 和建议的 `refreshAt`。队列满时返回 `thumbnail_queue_full`。分镜卡片在可见时按建议时间有限次复查，再使用可用地址。尺寸和体积已足够小、超出解码限制或生成失败时使用原图。下载和模型输入使用原件。
+- 图片资源的访问描述带 `originalWidth` / `originalHeight`，来源是 `resources.width/height`（解析 `object_id` 后由 `resource_objects.width/height` 覆盖）的原图持久化尺寸，与请求的是 `original` 还是 `thumbnail` 无关。两者都已知时才返回；任一未知或资源不是图片时省略，绝不使用缩略图尺寸、默认值或 1×1 占位补齐。客户端加载缩略图时不得把 `naturalWidth/naturalHeight` 写回原图尺寸，应优先使用该字段。
 - `access.delivery` 为 `cdn`、`origin`、`platform-local` 或 `platform-proxy`。媒体配置了可用 CDN 时返回 CDN 地址；OSS 源站签名是源站直连，不等于 CDN。媒体的 `requireCDN` 开启且 CDN 鉴权不完整时失败，不静默回源。浏览器媒体的展示、复制、下载和本地处理不使用 `platform-proxy`，正文由 OSS/CDN 直接发送；`allowPrivateProxy` 允许服务端在 `provider-input` 场景读取私有媒体源站。非媒体附件始终通过平台控制响应头，不受上述媒体直连规则影响。
 - 绑定历史存储位置的资源仍使用原位置和凭据；provider、Endpoint、Bucket 与当前配置一致时，平台资源沿用管理员当前的 CDN 域名、鉴权和回退策略，个人资源沿用个人当前策略。此规则同时适用于展示、复制、下载、本地处理与模型输入，个人配置不会覆盖平台资源的 CDN 出口。
 - `expiresAt` / `refreshAt` 只描述当前授权有效期。有效期来自后台「资源与请求策略」（`provider-input` 与其余签名访问分别配置，默认均为 4 小时）；公开 CDN 可没有 `expiresAt`。签名地址不写入画布或服务端持久化内容。
@@ -580,6 +595,32 @@ Agent 流式工具调用失败时，任务的 `diagnostic.agentToolStream` 可�
 - 公共资源、画布分享、外观、公告、管理员资源和日志媒体复用同一个 HTTP 执行器。公共签名链接受自身到期时间和变体绑定限制，但已签发的外部 URL 不承诺立即撤销。
 
 当前自动签名能力：公开 CDN、七牛私有下载签名和对象存储源站签名。阿里云/腾讯云/火山引擎私有 CDN 签名尚未自动支持，不能仅填写 CDN 域名就宣称已命中 CDN。真实 CORS、Range、CDN 命中率及账单收益必须在实际云环境通过浏览器网络记录和服务端流量观测验收。
+
+## 历史 S3 资源绑定迁移
+
+平台切换 S3 存储后，历史资源仍绑定旧 Endpoint/Bucket。阶段一只处理“对象已由管理员自行复制到当前平台 S3”的绑定切换：**不复制、不覆盖目标对象、不删除旧对象**，也不自动修改 CDN 签名、业务 JSON、画布引用或资源 ID。对象复制、旧对象回收和派生文件迁移属于后续阶段，当前接口不承诺支持。
+
+三个接口都要求管理员会话，由后端校验管理员身份，不依赖前端隐藏入口。目标位置始终解析为当前启用且已通过连接测试的平台 S3 配置；请求不接受 Endpoint、Bucket、AccessKey、SecretKey 或 ObjectKey，不能指定任意目标，也不能用请求参数切换迁移目标。目标桶只按完整对象键精确 `GET`，不列举桶。
+
+响应只返回 `target` 的 `storageLocationId`、`provider`、`region`（及可选 `testedAt`），以及对象 ID、存储设置 ID、大小、资源数、验证或跳过状态、原因、消息、目标对象 ID 和资源 ID 等前端所需字段；不会向浏览器返回 Endpoint、Bucket、ObjectKey、完整对象键或任何访问凭据。服务端内部仍使用当前平台 S3 的 Endpoint/Bucket 与对象键完成探测和切换，这些字段不进入响应 JSON。
+
+| 接口 | 作用 |
+| --- | --- |
+| `GET /api/admin/storage/s3-migration/candidates?cursor=&limit=` | 只读扫描可迁移的物理对象，返回 `target`、`items`、`nextCursor`、`hasMore` 和全量 `totals`；`limit` 默认 20、最大 50 |
+| `POST /api/admin/storage/s3-migration/verify` | 只读验证当前页目标桶中的对象，请求 `{ cursor?, limit?, targetStorageLocationId? }`；不写数据库 |
+| `POST /api/admin/storage/s3-migration/switch` | 切换已验证对象的绑定，请求 `{ targetStorageLocationId, objectIds, confirmSizeOnly? }`；`objectIds` 1–50 个 |
+
+游标是物理对象 ID（`sha256(provider + endpoint + bucket + objectKey)`），按 ID 升序稳定分页；`nextCursor` 需原样回传，重复扫描和重复提交是幂等的。共享同一物理对象的多个资源作为一个整体处理，切换后保留资源 ID、归属用户、完整对象键、画布引用和业务 JSON，只更新物理对象绑定及资源行上的 provider/Endpoint/Bucket/存储设置。
+
+`items[].eligible=false` 时带稳定 `reason`，常见值包括 `source_personal_storage`（个人存储不能由平台迁移）、`source_ownership_unknown`、`export_pinned`（仍被导出包保留）、`deletion_pending`、`resource_not_ready`、`thumbnail_busy` / `playback_busy`（阶段一不迁移派生文件）、`already_target`。验证结果 `verification` 为：
+
+- `sha256_match`：来源有受信任的 SHA-256，目标返回 `x-amz-checksum-sha256` 且严格一致，`contentVerified=true`。
+- `size_only`：没有可信摘要，只能证明目标对象可读且大小一致。此时 `contentVerified=false`、`requiresConfirmation=true`，**不能表述为内容校验通过**；这些对象必须显式传 `confirmSizeOnly=true` 才能切换，审计记为 `size_only_confirmed`。
+- `size_mismatch`、`hash_mismatch`、`not_found`、`forbidden`、`timeout`、`unavailable`：分别表示大小不符、摘要不符、目标键不存在、无读取权限、超时或目标暂不可用；`forbidden` 不是“对象缺失”，也不会触发复制或回源。
+
+每个对象在事务外完成网络验证，再用独立短事务切换：事务内重新校验来源对象快照、当前平台目标位置和测试摘要，并拒绝仍被保留、删除、上传、缩略图或播放副本占用的对象。并发修改来源或目标时返回 `source_changed`、`source_busy`、`target_object_conflict` 或 `target_changed`，不写入半绑定状态。`targetChanged=true` 表示探测期间平台 S3 目标发生变化，已切换项保留，其余标记 `target_changed`，需要重新扫描。
+
+切换审计事件为 `storage.s3_migration.switch`，只记录目标/来源存储位置 ID、对象键、大小、验证结论和目标物理对象 ID，不记录密钥、签名 URL 或敏感请求头。失败对象逐项返回原因并继续处理其余对象，不因单个对象失败中断整页。
 
 ## 即梦画布导入
 
@@ -657,25 +698,27 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 
 `POST /auth/login` 保留 IP 总请求限制与十分钟账号请求限制。同一 IP 下，用户名和邮箱解析为同一用户时共享账号计数；不存在的账号仍按去除首尾空白、转小写后的输入计次。错误密码与不存在的账号使用相同的 401 响应，达到限额后均返回 429，不返回限流键或用户身份。计数仍涵盖所有登录请求，成功不清零。
 
-## 注册服务协议
+## 登录与注册服务协议
 
-`POST /auth/register` 的 JSON 请求必须携带布尔值 `acceptedTerms: true`，首次创建管理员也适用。缺省、`false` 或 `null` 均按未同意处理，在创建用户、消费验证码和创建会话前返回 HTTP 400，提示 `请先同意<协议名称>`。原有注册开放、邮箱白名单、验证码与限流校验继续生效。
+`POST /auth/login`、`POST /auth/verification/login` 和 `POST /auth/register` 的 JSON 请求必须携带布尔值 `acceptedTerms: true`，首次创建管理员也适用。缺省、`false`、`null` 或非布尔类型均按未同意处理，在创建或更新会话、更新登录时间、创建用户和消费验证码之前返回 HTTP 400，提示 `请先同意<协议名称>`。服务端在受信任入口只解析一次 JSON，并在写路径再次强校验，不能仅依赖前端掩码。复用验证码结构的找回密码与账号绑定不属于主动登录，不要求该字段。
 
-`GET /auth/linuxdo/start` 可携带 `acceptedTerms=true`，只有该精确值表示同意。服务端将标志写入一次性的 OAuth state；回调仅在新建 Linux.do 用户时要求该 state 已同意，不从回调参数重新取值。已有 Linux.do 用户可从登录页继续登录，无需传此参数；同意协议不绕过注册关闭策略。
+`GET /auth/linuxdo/start`、`GET /auth/oidc/start`、`GET /auth/wechat/start` 可携带 `acceptedTerms=true`，只有该精确值表示同意。服务端将标志写入一次性的 OAuth state；回调对新建账号和已绑定账号的主动登录都要求该 state 已同意，不从回调 query 重新取值。已登录用户绑定第三方账号和已有会话重新核验不是主动登录，仍按原语义工作，不要求协议字段。同意协议不绕过注册关闭策略。
+
+三种 OAuth 的 state 仍按原实现一次性消费并校验有效期，OIDC 与微信还绑定发起浏览器的状态 Cookie，OIDC 继续使用 PKCE 和 nonce；新增协议校验不降低此前约定的 CSRF 与重放保护。
 
 协议名称与正文由管理员在 `PATCH /admin/settings/registration` 配置，公开读取面是 `GET /auth/settings` 的 `agreementTitle`、`agreementContent`。`agreementTitle` 未配置时按当前外观品牌名生成 `<品牌名>服务协议`，因此外观改名后注册页文案同步；接口返回的标题不含书名号，由注册页补《》。`agreementContent` 支持多段文本，按空行分段渲染，留空时注册页提示“服务协议内容待补充”。
 
 读取注册配置失败（如 JSON 损坏）时，`RegistrationAgreement` 返回空标题而不是品牌名兜底标题，注册页据此隐藏协议入口并提示可重新读取，避免展示后台并不存在的协议名称；此时错误提示统一回落为“请先同意服务协议”。
 
-`PATCH /admin/settings/registration` 的两个协议字段为可选指针语义：不提交表示保留已保存内容，提交空串表示明确清空。注册开关与协议正文可以分开保存，单独切换 `enabled` 不会覆盖协议。当前只校验本次注册的同意标志，不保存长期协议版本或签署凭证。前后端需一起更新，旧客户端缺少同意标志时无法注册。
+`PATCH /admin/settings/registration` 的两个协议字段为可选指针语义：不提交表示保留已保存内容，提交空串表示明确清空。注册开关与协议正文可以分开保存，单独切换 `enabled` 不会覆盖协议。当前只校验本次登录或注册的同意标志，不保存长期协议版本或签署凭证。前后端需一起更新，旧客户端缺少同意标志时无法登录或注册。
 
 ## OIDC 登录
 
 在身份提供方创建机密客户端，开启授权码流程和 PKCE S256，在提供方登记 `https://<影策域名>/api/auth/oidc/callback`。将签发方、客户端 ID、客户端密钥和完整回调分别设为后端环境变量 `CANVAS_OIDC_ISSUER`、`CANVAS_OIDC_CLIENT_ID`、`CANVAS_OIDC_CLIENT_SECRET`、`CANVAS_OIDC_REDIRECT_URL`。官方生产 Compose 从部署环境传入这些变量。回调和登录入口使用同一 HTTPS 域名。配置生效后，`GET /auth/settings` 的 `oidcEnabled` 为 true，登录表单显示 OIDC 入口。
 
-默认按公开注册开关决定是否允许首次开户。仅员工可访问时，关闭公开注册，再将 `CANVAS_OIDC_ALLOWED_GROUP` 设为专用组的完整名称或 ID，并让提供方在签名 ID Token 的 `groups` 数组中返回该值。每次 OIDC 登录都校验组成员身份，缺少匹配组时拒绝登录。首次开户要求同意协议，创建普通用户。启用了短信和邮箱双重注册验证时，仍拒绝 OAuth 首次开户。账号按签发方和 `sub` 识别，不按邮箱合并。撤销组权限会拒绝后续 OIDC 登录。需要终止已有会话时，请同时停用影策账号。
+默认按公开注册开关决定是否允许首次开户。仅员工可访问时，关闭公开注册，再将 `CANVAS_OIDC_ALLOWED_GROUP` 设为专用组的完整名称或 ID，并让提供方在签名 ID Token 的 `groups` 数组中返回该值。每次 OIDC 登录都校验组成员身份，缺少匹配组时拒绝登录。主动登录（包括首次开户与已绑定账号）要求发起授权时的 state 已记录同意，首次开户创建普通用户。启用了短信和邮箱双重注册验证时，仍拒绝 OAuth 首次开户。账号按签发方和 `sub` 识别，不按邮箱合并。撤销组权限会拒绝后续 OIDC 登录。需要终止已有会话时，请同时停用影策账号。
 
-`GET /auth/oidc/start` 接收站内 `next` 和 `acceptedTerms=true`，将协议状态保存在一次性 OAuth state。回调匹配发起浏览器的安全 Cookie，并校验签名、签发方、受众、有效期和 nonce。发现、令牌、公钥请求沿用后端出站地址限制，要求 HTTPS，不跟随重定向，单次响应上限 1 MiB。发起和回调按 IP 限流，不把令牌写入会话 Cookie 或登录日志。
+`GET /auth/oidc/start` 接收站内 `next` 和 `acceptedTerms=true`，将协议状态保存在一次性 OAuth state；回调对新账号和已绑定账号都要求该状态为 true，不从回调 query 读取。回调匹配发起浏览器的安全 Cookie，并校验签名、签发方、受众、有效期和 nonce。发现、令牌、公钥请求沿用后端出站地址限制，要求 HTTPS，不跟随重定向，单次响应上限 1 MiB。发起和回调按 IP 限流，不把令牌写入会话 Cookie 或登录日志。
 
 ## 登录注册一体与邮箱要求
 

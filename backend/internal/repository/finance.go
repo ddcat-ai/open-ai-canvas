@@ -48,8 +48,10 @@ func (r *Repository) GrantCreditsOnce(userID string, entryType model.CreditLedge
 		if amount > 0 {
 			updated = updated.Where("available_microcredits <= ?", maxPaymentCreditBalance-amount)
 		}
+		sourceColumn := generalAvailableColumn(creditSourceForLedgerType(entryType))
 		result := updated.Updates(map[string]any{
 			"available_microcredits": gorm.Expr("available_microcredits + ?", amount),
+			sourceColumn:             gorm.Expr(sourceColumn+" + ?", amount),
 			"version":                gorm.Expr("version + 1"),
 			"updated_at":             time.Now(),
 		})

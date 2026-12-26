@@ -218,6 +218,9 @@ test("page 模式：通过 referralLink 生成的 /register?ref= 预填推广码
     expect(document.querySelector<HTMLInputElement>('input[aria-label="推广码（选填）"]')!.value).toBe("");
 
     await input("确认密码", "local-test-only-password");
+    const agreement = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(agreement.checked).toBe(false);
+    await act(async () => agreement.click());
     await submitForm();
     expect(writes[1]?.path).toBe("/auth/register");
     expect(writes[1]?.body.referralCode).toBeUndefined();
@@ -269,6 +272,9 @@ test("modal 模式：通过 referralLink 生成的 /register?ref= 跳转弹窗�
     expect(refInput!.value).toBe("WX23AB45");
 
     await input("确认密码", "local-test-only-password");
+    const agreement = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(agreement.checked).toBe(false);
+    await act(async () => agreement.click());
     await submitForm();
     expect(writes[1]?.path).toBe("/auth/register");
     expect(writes[1]?.body.referralCode).toBe("WX23AB45");

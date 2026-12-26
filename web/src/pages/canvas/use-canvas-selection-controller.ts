@@ -286,7 +286,7 @@ export function useCanvasSelectionController({
             const draggedNodeIds = new Set(dragRef.current.draggedNodeIds);
             setFrameDropTargetId(findFrameDropTargetFromIndex(frameDropIndexRef.current, draggedNodesRef.current, draggedNodeIds, latest));
         }
-        applyCanvasNodeDragPreview(containerRef.current, { ...latest, nodeIds: dragRef.current.draggedRenderNodeIdSet, guides: aligned.guides }, selectionBoundsElementRef.current);
+        applyCanvasNodeDragPreview(containerRef.current, { ...latest, moved: dragRef.current.hasMoved, nodeIds: dragRef.current.draggedRenderNodeIdSet, guides: aligned.guides }, selectionBoundsElementRef.current);
     }, [containerRef, viewportRef]);
 
     // 拖动节点时指针进入视口边缘区，画布朝该方向自动平移（越靠边越快），

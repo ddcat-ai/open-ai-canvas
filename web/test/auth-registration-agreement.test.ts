@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 const read = (path: string) => readFileSync(resolve(import.meta.dir, "../src", path), "utf8");
 
 describe("注册服务协议", () => {
-    test("一体表单确认密码后展示协议入口，默认未同意且保留注册限流", () => {
+    test("一体表单始终展示默认未勾选协议入口，并在提交和 OAuth 入口拦截未同意请求", () => {
         const source = read("components/auth/auth-login-form.tsx");
         const passwordIndex = source.indexOf('aria-label={t("auth.register.confirmPassword")}');
         const agreementIndex = source.indexOf("Checkbox checked={agreementAccepted}");
@@ -15,22 +15,33 @@ describe("注册服务协议", () => {
         expect(agreementIndex).toBeGreaterThan(passwordIndex);
         expect(submitIndex).toBeGreaterThan(agreementIndex);
         expect(source).toContain("[agreementAccepted, setAgreementAccepted] = useState(false)");
-        expect(source).toContain("(Boolean(pending) && !agreementAccepted)");
+        expect(source).toContain("const showAgreement = Boolean(settings);");
+        expect(source).toContain('t("auth.register.agree")');
         expect(source).toMatch(/if \([^\n]*retryCountdown > 0[^\n]*\) return;/);
+        // 回车与点击统一走 submit，未勾选时由 submitLogin/submitRegistration 提示并阻断请求。
+        expect(source).not.toContain("(Boolean(pending) && !agreementAccepted)");
     });
 
-    test("一体表单注册与 Linux.do 注册传递同意状态", () => {
+    test("密码登录、验证码登录、注册与三种 OAuth 入口均传递并校验同意状态", () => {
         const login = read("components/auth/auth-login-form.tsx");
-        const api = read("services/api/auth.ts");
+        const wechat = read("components/auth/wechat-registration-form.tsx");
+        const authApi = read("services/api/auth.ts");
+        const verificationApi = read("services/api/verification.ts");
 
+        expect(login).toContain("login({ username: username.trim(), password, acceptedTerms: agreementAccepted, autoRegister: canRegister, ...proof })");
+        expect(login).toContain("loginVerification({ ...verification, acceptedTerms: agreementAccepted, ...proof })");
         expect(login).toContain("acceptedTerms: agreementAccepted");
         expect(login).toContain('reason === "account_not_registered"');
         expect(login).toContain("autoRegister: canRegister");
-        // 未勾选协议时不携带同意标志，Linux.do 只能登录已绑定账号。
-        expect(login).toContain("linuxDOLoginURL(next, agreementAccepted || undefined)");
+        expect(login).toContain("href={agreementAccepted ? linuxDOLoginURL(next, true) : undefined} onClick={agreementAccepted ? undefined : warnAgreementFirst}");
+        expect(login).toContain("href={agreementAccepted ? oidcLoginURL(next, true) : undefined} onClick={agreementAccepted ? undefined : warnAgreementFirst}");
+        expect(login).toContain("href={agreementAccepted ? wechatLoginURL(next, true) : undefined} onClick={agreementAccepted ? undefined : warnAgreementFirst}");
         expect(login).toContain('message.warning(t("auth.register.agreeFirst", { title: agreement.title }))');
-        expect(api).toContain("acceptedTerms: boolean");
-        expect(api).toContain("acceptedTerms?: boolean");
+        expect(login).not.toContain("auth-form-legal");
+        expect(wechat).not.toContain("setAccepted(value.acceptedTerms)");
+        expect(authApi).toContain("login(input: { username: string; password: string; acceptedTerms: boolean; autoRegister?: boolean } & CaptchaProof)");
+        expect(verificationApi).toContain("loginVerification(input: VerificationDraft & { acceptedTerms: boolean } & CaptchaProof)");
+        expect(authApi).toContain("acceptedTerms: boolean");
     });
 
     test("协议标题与条款来自后台配置而不是硬编码常量", () => {
@@ -61,8 +72,8 @@ describe("注册服务协议", () => {
         expect(login).toContain('t("auth.register.settingsFailed")');
         expect(zhCatalog).toContain("读取注册设置失败，暂时无法确认服务协议名称与条款。");
         expect(login).toContain("onClick={onReloadSettings}");
-        // 协议入口只在拿到设置后渲染，读不到配置就不展示协议名。
-        expect(login).toContain("const showAgreement = Boolean(settings && (pending || canRegister || showOIDC));");
+        // 协议入口只在拿到设置后渲染（包括关闭公开注册时），读不到配置就不展示协议名。
+        expect(login).toContain("const showAgreement = Boolean(settings);");
         expect(login).toContain("{showAgreement ? (");
     });
 

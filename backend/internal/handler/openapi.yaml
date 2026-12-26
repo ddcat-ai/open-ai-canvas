@@ -5200,16 +5200,18 @@ paths:
       tags: [auth]
       security: []
       summary: 登录并设置会话 Cookie
+      description: "每次主动密码登录都必须提交布尔值 acceptedTerms: true；缺省、false、null 或非布尔类型在创建会话前返回 400。"
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [username, password]
+              required: [username, password, acceptedTerms]
               properties:
                 username: { type: string }
                 password: { type: string }
+                acceptedTerms: { type: boolean, description: 必须为 true；缺省、false、null 或非布尔类型均拒绝登录 }
                 autoRegister:
                   type: boolean
                   description: 一体表单提交；账号不存在且允许注册时返回 404 account_not_registered
@@ -5355,7 +5357,7 @@ paths:
       tags: [auth]
       security: []
       summary: 使用短信或邮箱验证码登录
-      description: 验证当前人机验证证明后，原子消费验证码票据并创建登录会话；不得重用发送验证码时的证明。
+      description: "验证当前人机验证证明后，原子消费验证码票据并创建登录会话；不得重用发送验证码时的证明。每次主动验证码登录同样必须提交 acceptedTerms: true。"
       requestBody:
         required: true
         content:
@@ -5364,11 +5366,12 @@ paths:
               allOf:
                 - { $ref: "#/components/schemas/CaptchaProof" }
                 - type: object
-                  required: [ticket]
+                  required: [ticket, acceptedTerms]
                   properties:
                     ticket: { type: string }
                     emailCode: { type: string }
                     smsCode: { type: string }
+                    acceptedTerms: { type: boolean, description: 必须为 true；缺省、false、null 或非布尔类型均拒绝登录 }
       responses:
         "200": { $ref: "#/components/responses/Envelope" }
         "400": { $ref: "#/components/responses/Error" }
@@ -5446,9 +5449,10 @@ paths:
       tags: [auth]
       security: []
       summary: 发起微信网站应用登录
+      description: 主动登录（新账号和已绑定账号）要求 acceptedTerms=true；标志写入服务端一次性 state，回调不从 query 读取。绑定与重新核验入口不接受该要求。
       parameters:
         - { name: next, in: query, schema: { type: string } }
-        - { name: acceptedTerms, in: query, schema: { type: boolean } }
+        - { name: acceptedTerms, in: query, schema: { type: boolean, description: 主动登录必须为 true；绑定与重新核验忽略 } }
       responses:
         "302": { description: 写入十分钟有效的 Secure HttpOnly 状态 Cookie，跳转微信官方授权页 }
         "403": { $ref: "#/components/responses/Error" }
@@ -5458,7 +5462,7 @@ paths:
       tags: [auth]
       security: []
       summary: 处理微信授权回调
-      description: 同时验证浏览器 Cookie 与一次性 state；已有身份登录，新身份进入注册补全。绑定和重新核验检查原账号与原会话。Token 不进入浏览器或重定向 URL。
+      description: 同时验证浏览器 Cookie 与一次性 state；已有身份登录和新身份注册补全都要求发起授权时的 state 已记录同意。绑定和重新核验检查原账号与原会话，不要求协议字段。Token 不进入浏览器或重定向 URL。
       parameters:
         - { name: state, in: query, required: true, schema: { type: string } }
         - { name: code, in: query, required: true, schema: { type: string } }
@@ -5533,9 +5537,10 @@ paths:
       tags: [auth]
       security: []
       summary: 发起 OIDC 登录
+      description: 主动登录（新账号和已绑定账号）要求 acceptedTerms=true；标志保存在一次性 OAuth state，回调不从 query 读取。
       parameters:
         - { name: next, in: query, schema: { type: string } }
-        - { name: acceptedTerms, in: query, schema: { type: boolean } }
+        - { name: acceptedTerms, in: query, schema: { type: boolean, description: 主动登录必须为 true } }
       responses:
         "302":
           description: 设置一次性状态 Cookie 并重定向到 OIDC 提供方
@@ -5602,7 +5607,7 @@ paths:
     post:
       tags: [resources]
       summary: 批量签发当前用户资源访问描述
-      description: 每项独立返回访问描述或错误。请求 thumbnail 时按 actualVariant 区分缩略图和原件，thumbnail_processing 或 thumbnail_queue_full 表示可在 refreshAt 后复查。
+      description: 每项独立返回访问描述或错误。请求 thumbnail 时按 actualVariant 区分缩略图和原件，thumbnail_processing 或 thumbnail_queue_full 表示可在 refreshAt 后复查。access.originalWidth/originalHeight 是原图持久化的可信宽高，无论 requestedVariant 是 original 还是 thumbnail 都表示原图尺寸；图片尺寸未知时省略，客户端不能用缩略图的 naturalWidth/naturalHeight 或默认值写入原图尺寸。
       requestBody:
         required: true
         content:
@@ -5637,7 +5642,7 @@ paths:
                     }
       responses:
         "200":
-          $ref: "#/components/responses/Envelope"
+          $ref: "#/components/responses/ResourceAccessList"
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -5655,7 +5660,7 @@ paths:
         - in: query
           name: access
           schema: { type: string, enum: ["1"] }
-          description: 仅返回统一访问描述，不返回文件正文。
+          description: 仅返回统一访问描述（含原图 originalWidth/originalHeight，未知时省略），不返回文件正文。
         - in: query
           name: variant
           schema:
@@ -6193,6 +6198,97 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /admin/storage/s3-migration/candidates:
+    get:
+      tags: [admin]
+      summary: 扫描历史平台 S3 资源绑定
+      description: |
+        仅管理员，只读。目标固定为当前启用且通过连接测试的平台 S3 位置，按 object ID 升序游标分页。
+        不读取或请求旧桶，不列举目标桶，不接受 Endpoint、Bucket、AccessKey 或 ObjectKey 参数。
+        每项返回 eligible 与跳过原因；totals 统计全部待迁移物理对象、就绪资源与字节数。
+        响应不返回 Endpoint、Bucket、ObjectKey 或任何访问凭据。
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          description: 上一次响应返回的 nextCursor（64 位十六进制对象 ID）
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: 成功信封 data 为 AdminS3MigrationScanPage
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AdminS3MigrationScanPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /admin/storage/s3-migration/verify:
+    post:
+      tags: [admin]
+      summary: 只读验证历史 S3 对象在当前目标桶中存在
+      description: |
+        仅管理员。对当前页候选逐个 GET 精确对象键并关闭响应正文；不列举桶、不下载完整内容、不写数据库。
+        有受信任来源 SHA-256 且目标返回 x-amz-checksum-sha256 时严格比较；否则只确认可读且大小一致，
+        标记 verification=size_only、contentVerified=false、requiresConfirmation=true，不能宣称内容校验通过。
+        ETag 和对象自定义元数据不会被当作 SHA-256。404、403、超时和其他不可用分别返回稳定结果。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminS3MigrationVerifyRequest" }
+      responses:
+        "200":
+          description: 成功信封 data 为 AdminS3MigrationVerifyPage；needsConfirmation 列出仅大小一致的 object ID；响应不返回 Endpoint、Bucket、ObjectKey 或凭据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AdminS3MigrationVerifyPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /admin/storage/s3-migration/switch:
+    post:
+      tags: [admin]
+      summary: 切换历史 S3 对象的平台绑定
+      description: |
+        仅管理员。不复制、不覆盖、不删除对象，只把已复制到当前平台 S3 的物理对象绑定切到目标位置。
+        每个对象重新验证后，在独立短事务内 CAS 来源快照与目标位置，再同步更新共享该 object_id 的全部资源。
+        size_only 默认跳过并列入 needsConfirmation；confirmSizeOnly=true 才允许切换且内容未验证。
+        目标位置在探测期间变化时返回 targetChanged=true，已切换项保留，其余列为 target_changed，需要重新扫描。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminS3MigrationSwitchRequest" }
+      responses:
+        "200":
+          description: 成功信封 data 为 AdminS3MigrationSwitchResult；逐个报告 switched 或 skipped 原因；响应不返回 Endpoint、Bucket、ObjectKey 或凭据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AdminS3MigrationSwitchResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
 components:
   requestBodies:
     TeamTransfer:
@@ -6226,6 +6322,23 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    ResourceAccess:
+      type: object
+      description: 资源访问描述。originalWidth/originalHeight 是原图持久化的可信宽高，只有图片资源且原图宽高都已知时出现；未知时省略，不随 requestedVariant 变化，也不得由缩略图尺寸或默认值补齐。
+      required: [resourceId, requestedVariant, actualVariant, url, delivery, issuedAt, refreshAt, revision]
+      properties:
+        resourceId: { type: string }
+        requestedVariant: { type: string, enum: [original, playback, thumbnail] }
+        actualVariant: { type: string, enum: [original, playback, thumbnail] }
+        url: { type: string }
+        delivery: { type: string, enum: [cdn, origin, platform-local, platform-proxy] }
+        issuedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        refreshAt: { type: string, format: date-time }
+        revision: { type: string }
+        fallbackReason: { type: string }
+        originalWidth: { type: integer, minimum: 1, description: 原图宽度（像素），仅图片资源且原图尺寸已知时返回 }
+        originalHeight: { type: integer, minimum: 1, description: 原图高度（像素），与 originalWidth 同时出现 }
     PublicCaptchaConfig:
       type: object
       required: [provider]
@@ -7802,6 +7915,163 @@ components:
                 - provider_request_failed
                 - model_catalog_mismatch
                 - invalid_model_selection
+    AdminS3MigrationTarget:
+      type: object
+      description: 当前启用、已通过连接测试的平台 S3 位置；由服务端解析，响应不返回 Endpoint、Bucket、对象键或凭据。
+      required: [storageLocationId, provider, region]
+      properties:
+        storageLocationId: { type: string }
+        provider: { type: string, enum: [s3] }
+        region: { type: string }
+        testedAt: { type: string, format: date-time, nullable: true }
+    AdminS3MigrationTotals:
+      type: object
+      required: [objectCount, readyResourceCount, bytes]
+      properties:
+        objectCount: { type: integer, format: int64, description: 待迁移物理对象数 }
+        readyResourceCount: { type: integer, format: int64, description: 引用这些对象的 ready 资源数 }
+        bytes: { type: integer, format: int64 }
+    AdminS3MigrationObject:
+      type: object
+      description: 待迁移物理对象摘要；响应不返回 Endpoint、Bucket、ObjectKey 或凭据。
+      required: [objectId, provider, size, resourceCount, eligible]
+      properties:
+        objectId: { type: string, description: 物理对象 ID，sha256(provider + endpoint + bucket + objectKey) }
+        provider: { type: string }
+        storageSettingId: { type: string }
+        kind: { type: string }
+        mimeType: { type: string }
+        size: { type: integer, format: int64 }
+        resourceCount: { type: integer, description: 共享该物理对象的业务资源数 }
+        eligible: { type: boolean }
+        reason:
+          type: string
+          description: 不可迁移或跳过原因，稳定机器可读值
+          enum:
+            - already_target
+            - source_not_ready
+            - source_key_missing
+            - source_local
+            - source_not_s3
+            - source_personal_storage
+            - source_ownership_unknown
+            - no_ready_resources
+            - resource_not_ready
+            - export_pinned
+            - deletion_pending
+            - thumbnail_busy
+            - playback_busy
+            - object_not_found
+            - confirmation_required
+            - target_changed
+            - source_changed
+            - source_busy
+            - target_object_conflict
+        message: { type: string, description: 面向管理员的说明；不包含密钥、签名 URL 或请求头 }
+    AdminS3MigrationScanPage:
+      type: object
+      required: [target, items, hasMore, totals]
+      properties:
+        target: { $ref: "#/components/schemas/AdminS3MigrationTarget" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AdminS3MigrationObject" }
+        nextCursor: { type: string, description: 下一页游标；不透明，按原值回传 }
+        hasMore: { type: boolean }
+        totals: { $ref: "#/components/schemas/AdminS3MigrationTotals" }
+    AdminS3MigrationVerifyRequest:
+      type: object
+      description: 只接受游标、页大小和可选的目标位置一致性期望；不接受 Endpoint、Bucket、凭据或对象键。
+      properties:
+        cursor: { type: string, description: 默认从头开始 }
+        limit: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        targetStorageLocationId:
+          type: string
+          description: 可选。与当前平台目标位置不一致时返回 409，防止旧页面写入错误目标。
+    AdminS3MigrationVerifyItem:
+      allOf:
+        - { $ref: "#/components/schemas/AdminS3MigrationObject" }
+        - type: object
+          required: [verification, readable, sizeMatched, contentVerified, requiresConfirmation]
+          properties:
+            verification:
+              type: string
+              enum: [sha256_match, size_only, size_only_confirmed, size_mismatch, hash_mismatch, not_found, forbidden, timeout, unavailable, skipped]
+            readable: { type: boolean }
+            sizeMatched: { type: boolean }
+            contentVerified: { type: boolean, description: 仅 sha256_match 为 true；size_only 永远为 false }
+            requiresConfirmation: { type: boolean, description: size_only 时为 true }
+            detail: { type: string, description: 不会把大小一致描述为内容校验通过 }
+    AdminS3MigrationVerifyCounts:
+      type: object
+      required: [contentVerified, sizeOnly, failed, skipped]
+      properties:
+        contentVerified: { type: integer }
+        sizeOnly: { type: integer }
+        failed: { type: integer }
+        skipped: { type: integer }
+    AdminS3MigrationVerifyPage:
+      type: object
+      required: [target, items, hasMore, needsConfirmation, counts]
+      properties:
+        target: { $ref: "#/components/schemas/AdminS3MigrationTarget" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AdminS3MigrationVerifyItem" }
+        nextCursor: { type: string }
+        hasMore: { type: boolean }
+        needsConfirmation:
+          type: array
+          description: 仅大小一致、需要显式 confirmSizeOnly 才可切换的对象 ID
+          items: { type: string }
+        counts: { $ref: "#/components/schemas/AdminS3MigrationVerifyCounts" }
+    AdminS3MigrationSwitchRequest:
+      type: object
+      required: [targetStorageLocationId, objectIds]
+      properties:
+        targetStorageLocationId:
+          type: string
+          description: 页面扫描时的目标位置；与当前平台目标不一致时返回 409。
+        objectIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: string, description: 64 位十六进制物理对象 ID }
+        confirmSizeOnly:
+          type: boolean
+          default: false
+          description: 仅对已确认大小一致、无受信任 SHA-256 的对象生效；不表示内容已验证。
+    AdminS3MigrationSwitchItem:
+      type: object
+      description: 单个对象的切换或跳过结果；只返回对象 ID、目标对象 ID 与资源 ID 等标识，不返回 Endpoint、Bucket 或 ObjectKey。
+      required: [objectId]
+      properties:
+        objectId: { type: string }
+        size: { type: integer, format: int64 }
+        resourceCount: { type: integer }
+        targetObjectId: { type: string }
+        resourceIds: { type: array, items: { type: string } }
+        verification: { type: string }
+        reason: { type: string, description: 与 AdminS3MigrationObject.reason 相同的稳定值 }
+        message: { type: string }
+    AdminS3MigrationSwitchResult:
+      type: object
+      description: 切换结果；响应不返回 Endpoint、Bucket、ObjectKey 或凭据，只保留目标位置 ID、对象/资源 ID、大小、资源数、验证与跳过原因等字段。
+      required: [target, switched, skipped, needsConfirmation, targetChanged]
+      properties:
+        target: { $ref: "#/components/schemas/AdminS3MigrationTarget" }
+        switched:
+          type: array
+          items: { $ref: "#/components/schemas/AdminS3MigrationSwitchItem" }
+        skipped:
+          type: array
+          items: { $ref: "#/components/schemas/AdminS3MigrationSwitchItem" }
+        needsConfirmation:
+          type: array
+          items: { type: string }
+        targetChanged:
+          type: boolean
+          description: 探测期间平台目标变化；已切换项保留，其余标记 target_changed，需要重新扫描
   responses:
     MCPCatalog:
       description: MCP 市场条目列表；空列表返回 items 数组
@@ -7883,6 +8153,35 @@ components:
                     required: [deleted]
                     properties:
                       deleted: { type: boolean, enum: [true] }
+    ResourceAccessList:
+      description: 批量资源访问描述；每项独立返回 access 或 error
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: "#/components/schemas/Envelope" }
+              - type: object
+                required: [data]
+                properties:
+                  code: { type: integer, enum: [0] }
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [resourceId]
+                          properties:
+                            resourceId: { type: string }
+                            access: { $ref: "#/components/schemas/ResourceAccess" }
+                            error:
+                              type: object
+                              properties:
+                                code: { type: integer }
+                                reason: { type: string }
+                                msg: { type: string }
     ModelQuote:
       description: 当前参数对应的费用报价，位于信封 data.quote
       content:

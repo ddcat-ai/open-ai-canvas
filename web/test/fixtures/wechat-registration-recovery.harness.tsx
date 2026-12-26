@@ -147,7 +147,13 @@ function LocationProbe() {
 function currentLocation() {
     return document.querySelector("[data-location]")!.textContent;
 }
+async function acceptAgreement() {
+    const checkbox = document.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(checkbox).toBeTruthy();
+    if (!checkbox!.checked) await act(async () => checkbox!.click());
+}
 async function showRegistration(overrides: Partial<AuthSettings> = {}, settingsFailed = false, next = "/from-form") {
+    const firstRender = !root;
     if (!root) {
         const host = document.createElement("div");
         document.body.append(host);
@@ -163,6 +169,11 @@ async function showRegistration(overrides: Partial<AuthSettings> = {}, settingsF
             </antd.ConfigProvider>,
         );
     });
+    const checkbox = document.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (checkbox && firstRender) {
+        expect(checkbox.checked).toBe(false);
+        await acceptAgreement();
+    }
 }
 async function input(label: string, value: string) {
     const node = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
@@ -345,4 +356,30 @@ test("微信补全注册支持推广码预填、编辑、清空且 rerender 不�
     expect(registrationBodies).toHaveLength(1);
     expect((registrationBodies[0] as Record<string, unknown>).referralCode).toBeUndefined();
     expect(window.sessionStorage.getItem("yingce:referral-code")).toBeNull();
+});
+
+test("微信首次补全即使后端回传 acceptedTerms=true 也默认未勾选，切换验证方式后需重新勾选", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => {
+        root!.render(
+            <antd.ConfigProvider theme={{ token: { motion: false } }}>
+                <MemoryRouter initialEntries={["/wechat/register"]}>
+                    <WechatRegistrationForm settings={{ ...settings, emailVerificationRequired: true, emailRegistration: true, smsRegistration: true }} settingsFailed={false} onReloadSettings={() => {}} next="/from-form" />
+                    <LocationProbe />
+                </MemoryRouter>
+            </antd.ConfigProvider>,
+        );
+    });
+    const checkbox = () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(checkbox().checked).toBe(false);
+    await submit();
+    expect(registrations).toBe(0);
+    await acceptAgreement();
+    expect(checkbox().checked).toBe(true);
+    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('button[role="tab"]'));
+    const otherTab = tabs.find((tab) => tab.getAttribute("aria-selected") === "false")!;
+    await act(async () => otherTab.click());
+    expect(checkbox().checked).toBe(false);
 });

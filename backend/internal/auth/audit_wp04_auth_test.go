@@ -300,16 +300,16 @@ func TestWP04DisabledAccountWrongPasswordReturnsGenericUnauthorized(t *testing.T
 	if err := db.Create(&users).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, wrongDisabled := svc.Login(LoginRequest{Username: "disableduser", Password: "wrong-password"})
-	_, wrongActive := svc.Login(LoginRequest{Username: "activeuser", Password: "wrong-password"})
-	_, unknown := svc.Login(LoginRequest{Username: "nosuchuser", Password: "wrong-password"})
+	_, wrongDisabled := svc.Login(LoginRequest{Username: "disableduser", Password: "wrong-password", AcceptedTerms: true})
+	_, wrongActive := svc.Login(LoginRequest{Username: "activeuser", Password: "wrong-password", AcceptedTerms: true})
+	_, unknown := svc.Login(LoginRequest{Username: "nosuchuser", Password: "wrong-password", AcceptedTerms: true})
 	for name, err := range map[string]error{"disabled": wrongDisabled, "active": wrongActive, "unknown": unknown} {
 		var appErr *kernel.AppError
 		if !errors.As(err, &appErr) || appErr.Status != http.StatusUnauthorized || err.Error() != "用户名、邮箱或密码不正确" {
 			t.Fatalf("%s wrong password error = %#v, want generic 401", name, err)
 		}
 	}
-	if _, err := svc.Login(LoginRequest{Username: "disableduser", Password: "correct-password"}); err == nil {
+	if _, err := svc.Login(LoginRequest{Username: "disableduser", Password: "correct-password", AcceptedTerms: true}); err == nil {
 		t.Fatal("disabled account logged in with correct password")
 	} else {
 		var appErr *kernel.AppError
@@ -332,7 +332,7 @@ func TestWP04LoginUnknownAccountTimingMatchesWrongPassword(t *testing.T) {
 		samples := make([]time.Duration, 0, 7)
 		for i := 0; i < 7; i++ {
 			start := time.Now()
-			_, _ = svc.Login(LoginRequest{Username: account, Password: "wrong-password"})
+			_, _ = svc.Login(LoginRequest{Username: account, Password: "wrong-password", AcceptedTerms: true})
 			samples = append(samples, time.Since(start))
 		}
 		for i := 0; i < len(samples); i++ {

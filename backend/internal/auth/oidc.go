@@ -158,6 +158,10 @@ func (s *Service) CompleteOIDCLogin(ctx context.Context, stateValue, code string
 	if err != nil {
 		return nil, err
 	}
+	// 未同意协议时在联系提供方之前拒绝；state 已一次性消费，不能重放。
+	if err := s.requireAcceptedAgreement(state.AcceptedTerms); err != nil {
+		return nil, err
+	}
 	ctx, cancel := oidcRequestContext(ctx)
 	defer cancel()
 	cfg := readOIDCConfig()

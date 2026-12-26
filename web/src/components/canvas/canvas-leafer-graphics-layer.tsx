@@ -320,7 +320,7 @@ function syncConnectionPath(entry: ConnectionSceneEntry, props: CanvasLeaferGrap
         strokeScaleFixed: true,
         strokeCap: "round",
         // 拖拽灰罩：拖节点期间所有连线都变淡，包括与被拖节点相连的。
-        opacity: preview && (preview.x !== 0 || preview.y !== 0) ? 0.22 : 0.8,
+        opacity: preview?.moved ? 0.22 : 0.8,
         hittable: false,
     });
 }
@@ -342,7 +342,7 @@ function collectPreviewConnectionIds(scene: UnderlayScene, preview: CanvasNodeDr
 function applyConnectionDragPreview(scene: UnderlayScene, props: CanvasLeaferGraphicsLayerProps, preview: CanvasNodeDragPreview | null) {
     const affectedConnectionIds = new Set(scene.dragPreviewConnectionIds);
     const previewIds = preview?.nodeIds || null;
-    const dragDimActive = Boolean(preview && (preview.x !== 0 || preview.y !== 0));
+    const dragDimActive = Boolean(preview?.moved);
     if (dragDimActive !== scene.dragDimActive) {
         scene.dragDimActive = dragDimActive;
         for (const connectionId of scene.connectionEntries.keys()) affectedConnectionIds.add(connectionId);

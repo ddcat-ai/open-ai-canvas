@@ -121,6 +121,17 @@
     }
   },
   {
+    "provider": "haryai-wan", "models": ["", "wan3.0-video"],
+    "video": {
+      "references":{"minImages":0,"maxImages":10,"maxImageBytes":0,"maxVideos":5,"maxVideoBytes":0,"maxTotalVideoDurationSeconds":15,"maxAudios":5,"maxAudioBytes":0,"maxTotalAudioDurationSeconds":15},
+      "duration":{"selection":"range","min":2,"max":30,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"adaptive",
+      "resolutions":["480p","720p","1080p"],"defaultResolution":"1080p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":true,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video","extend","inpaint"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
     "provider": "haryai-kling-preview", "models": ["kling-4.5-preview-cn", "kling-4.5-preview"],
     "video": {
       "references":{"minImages":0,"maxImages":2,"maxVideos":0,"maxAudios":0},

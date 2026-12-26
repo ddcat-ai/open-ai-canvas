@@ -951,6 +951,78 @@ add({
   response: atlascloudResponse("image")
 });
 
+// Magic Hour 图片/视频：POST 创建返回 id，GET /v1/{video|image}-projects/{id} 查询，完成后 downloads[].url 为结果地址。
+// 创建接口按 Idempotency-Key 去重，24 小时内同一键返回原任务，不会重复扣费。
+const magicHourResponse = (kind) => asyncResponse(kind, {
+  taskId: coalesce(ref("response.id"), ref("taskId")),
+  status: conditional({ $in: [ref("response.status"), ["draft", "rendering"]] }, "processing", coalesce(ref("response.status"), "pending")),
+  message: coalesce(ref("response.error.message"), ref("response.message")),
+  [kind + "s"]: conditional(eq(ref("response.status"), "complete"), map(ref("response.downloads"), "item", ref("item.url")))
+});
+const magicHourHeaders = { headers: { "Idempotency-Key": ref("request.extra.idempotencyKey") } };
+const magicHourFrames = mediaWithRoles("request.images", ["first_frame", ""]);
+const magicHourTailFrames = mediaWithRoles("request.images", ["last_frame"]);
+const magicHourHasFrame = gt(len(magicHourFrames), 0);
+const magicHourHasImages = gt(len(ref("request.images")), 0);
+
+add({
+  id: "magic-hour-video", version: "2.0.1", providerId: "magic-hour-video", name: "Magic Hour Video", vendor: "Magic Hour", capability: "video",
+  baseUrl: "https://api.magichour.ai", auth: bearer, params: videoParams.filter(([name]) => !["videos", "audios", "watermark"].includes(name)),
+  requiresPublicMediaUrls: true, idempotentCreate: true,
+  notes: "API Key 在 https://magichour.ai/developer 创建，接口文档见 https://docs.magichour.ai/api-reference。有首帧时走 /v1/image-to-video，画幅由首帧决定，不发送 aspect_ratio；无首帧时走 /v1/text-to-video。model 可填 default，由 Magic Hour 按账户选择模型。图片必须是公网可访问且路径带扩展名的 URL。当前 profile 不支持角色参考图、参考视频和参考音频。",
+  validations: [
+    { assert: eq(len(filter(ref("request.images"), "media", { $not: { $in: [ref("media.role"), ["first_frame", "last_frame", ""]] } })), 0), message: "Magic Hour Video 当前 profile 只支持首帧和尾帧，不支持角色参考图" },
+    { assert: and(eq(len(ref("request.videos")), 0), eq(len(ref("request.audios")), 0)), message: "Magic Hour Video 当前 profile 不支持参考视频和参考音频" },
+    { assert: lte(len(magicHourFrames), 1), message: "Magic Hour Video 只支持一张首帧图片" },
+    { assert: lte(len(magicHourTailFrames), 1), message: "Magic Hour Video 只支持一张尾帧图片" },
+    { assert: { $or: [magicHourHasFrame, eq(len(magicHourTailFrames), 0)] }, message: "Magic Hour Video 使用尾帧时必须同时提供首帧" }
+  ],
+  create: jsonCreate("/v1/text-to-video", {
+    $merge: [{
+      model: ref("request.model"),
+      end_seconds: conditional(gt(ref("request.duration"), 0), ref("request.duration"), 5),
+      resolution: omit(lower(trim(ref("request.resolution")))),
+      audio: omit(ref("request.generateAudio")),
+      style: { prompt: ref("request.prompt") },
+      aspect_ratio: omit(conditional(magicHourHasFrame, null, ref("request.aspectRatio"))),
+      assets: omit(conditional(magicHourHasFrame, {
+        image_file_path: firstMediaFieldWithRoles("request.images", ["first_frame", ""], "value"),
+        end_image_file_path: omit(firstMediaFieldWithRoles("request.images", ["last_frame"], "value"))
+      }))
+    }, coalesce(ref("request.providerOptions.magic-hour-video.body"), {})]
+  }, { ...magicHourHeaders, pathTemplate: conditional(magicHourHasFrame, "/v1/image-to-video", "/v1/text-to-video") }),
+  poll: { method: "GET", path: "/v1/video-projects/{{taskId}}" },
+  response: magicHourResponse("video")
+});
+
+add({
+  id: "magic-hour-image", providerId: "magic-hour-image", name: "Magic Hour Image", vendor: "Magic Hour", capability: "image",
+  baseUrl: "https://api.magichour.ai", auth: bearer, params: imageParams.filter(([name]) => name !== "quality"),
+  requiresPublicMediaUrls: true, idempotentCreate: true,
+  imageParameters: [
+    { name: "size", label: "画幅比例", type: "string", binding: "aspectRatio", encoding: "ratio", values: ["1:1", "16:9", "9:16"], default: "1:1" },
+    { name: "imageResolution", label: "分辨率", type: "string", binding: "resolution", values: ["640px", "1k", "2k", "4k"], default: "1k", pricing: true },
+    { name: "count", label: "生成数量", type: "integer", binding: "imageCount", min: 1, max: 4, step: 1, default: 1 }
+  ],
+  notes: "API Key 在 https://magichour.ai/developer 创建，接口文档见 https://docs.magichour.ai/api-reference。无参考图走 /v1/ai-image-generator；有参考图走 /v1/ai-image-editor，编辑接口的输出数量只接受 1、4、9、16。model 可填 default，由 Magic Hour 按账户选择模型；各模型支持的分辨率不同。参考图必须是公网可访问且路径带扩展名的 URL。当前 profile 不支持蒙版。",
+  validations: [
+    { assert: eq(len(filter(ref("request.images"), "media", eq(ref("media.role"), "mask"))), 0), message: "Magic Hour Image 当前 profile 不支持蒙版" },
+    { assert: { $or: [{ $not: magicHourHasImages }, { $in: [ref("request.imageCount"), [0, 1, 4, 9, 16]] }] }, message: "Magic Hour Image 使用参考图时，输出数量只支持 1、4、9、16" }
+  ],
+  create: jsonCreate("/v1/ai-image-generator", {
+    $merge: [{
+      model: ref("request.model"),
+      image_count: conditional(gt(ref("request.imageCount"), 0), ref("request.imageCount"), 1),
+      aspect_ratio: omit(ref("request.aspectRatio")),
+      resolution: omit(lower(trim(ref("request.resolution")))),
+      style: { prompt: ref("request.prompt") },
+      assets: omit(conditional(magicHourHasImages, { image_file_paths: map(sorted(ref("request.images")), "media", ref("media.value")) }))
+    }, coalesce(ref("request.providerOptions.magic-hour-image.body"), {})]
+  }, { ...magicHourHeaders, pathTemplate: conditional(magicHourHasImages, "/v1/ai-image-editor", "/v1/ai-image-generator") }),
+  poll: { method: "GET", path: "/v1/image-projects/{{taskId}}" },
+  response: magicHourResponse("image")
+});
+
 add({
   id: "volcengine-jimeng-video", version: "2.0.1", providerId: "volcengine-jimeng-video", name: "火山即梦 官方视频生成", vendor: "Volcengine", capability: "video",
   videoReferences: numberedImages("image-urls"),
