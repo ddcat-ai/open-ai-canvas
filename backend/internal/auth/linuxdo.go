@@ -301,6 +301,11 @@ type oauthProfile struct {
 }
 
 func (s *Service) finishOAuthLogin(state *model.OAuthState, event *model.LoginLog, profile oauthProfile, allowPrivateSignup bool) (*OAuthCallbackResult, error) {
+	// 新账号和已绑定账号的主动登录都必须带回发起授权时记录的一次性同意状态；
+	// 该状态由服务端保存，不从回调 query 重新取值。绑定与重新验证不会走到这里。
+	if err := s.requireAcceptedAgreement(state.AcceptedTerms); err != nil {
+		return nil, err
+	}
 	identity, err := s.repo.UserIdentity(profile.provider, profile.subject)
 	var user *model.User
 	if err == nil {
@@ -332,9 +337,6 @@ func (s *Service) finishOAuthLogin(state *model.OAuthState, event *model.LoginLo
 		}
 		if !registrationEnabled && !allowPrivateSignup {
 			return nil, kernel.Forbidden("管理员未开放新用户注册")
-		}
-		if !state.AcceptedTerms {
-			return nil, kernel.BadAuthRequest("请先同意" + s.AgreementTitleForMessage())
 		}
 		user, identity, err = s.newOAuthUser(profile)
 		if err != nil {

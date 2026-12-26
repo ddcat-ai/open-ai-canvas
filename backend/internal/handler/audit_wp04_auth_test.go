@@ -17,7 +17,7 @@ import (
 func TestWP04LoginAccountLimitAppliesAcrossIPs(t *testing.T) {
 	router, _, _ := profileHandlerFixture(t)
 	for i := 1; i <= 11; i++ {
-		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"username":"profile-user","password":"wrong-password"}`))
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"username":"profile-user","password":"wrong-password","acceptedTerms":true}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.RemoteAddr = fmt.Sprintf("198.51.100.%d:12345", i)
 		rec := httptest.NewRecorder()

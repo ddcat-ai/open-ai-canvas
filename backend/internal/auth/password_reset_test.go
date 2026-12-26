@@ -460,7 +460,7 @@ func TestSMSRegistrationLoginAndRebinding(t *testing.T) {
 		if err != nil || len(smsCode) != 6 {
 			t.Fatalf("send %s: %v", purpose, err)
 		}
-		return VerificationConfirm{Ticket: ticket.Ticket, SMSCode: smsCode}
+		return VerificationConfirm{Ticket: ticket.Ticket, SMSCode: smsCode, AcceptedTerms: purpose == "login"}
 	}
 	reg := code("register", firstPhone, nil)
 	created, err := s.Register(RegisterRequest{Username: "sms-user", Password: "phone-password", AcceptedTerms: true, Phone: firstPhone, Ticket: reg.Ticket, SMSCode: reg.SMSCode})

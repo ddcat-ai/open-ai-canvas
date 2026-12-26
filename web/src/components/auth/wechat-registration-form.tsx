@@ -45,7 +45,6 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
             .then((value) => {
                 if (!controller.signal.aborted) {
                     setInfo(value);
-                    setAccepted(value.acceptedTerms);
                 }
             })
             .catch((cause) => {
@@ -155,6 +154,7 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
                     onChange={(value) => {
                         setChosenMethod(value);
                         setVerification({ ...emptyVerification });
+                        setAccepted(false);
                     }}
                 />
             ) : null}

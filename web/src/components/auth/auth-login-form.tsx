@@ -62,7 +62,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const showLinuxDO = Boolean(settings?.linuxdoEnabled && !settings.smsAndEmailRegistration && !pending);
     const showOIDC = Boolean(settings?.oidcEnabled && !pending);
     const showWechat = Boolean(settings?.wechatEnabled && !pending);
-    const showAgreement = Boolean(settings && (pending || canRegister || showOIDC));
+    const showAgreement = Boolean(settings);
     const verificationRequired = Boolean(settings && (pending?.direct || registrationVerificationRequired(settings)));
     const registerMethods = settings && verificationRequired ? verificationMethods(settings, "register") : [];
     const registerMethod = chosenRegisterMethod && registerMethods.includes(chosenRegisterMethod) ? chosenRegisterMethod : registerMethods[0];
@@ -71,7 +71,21 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const showEmailField = Boolean(pending && pending.accountKind === "username" && registerMethod !== "email" && registerMethod !== "sms_email" && !settings?.firstUser);
     const emailRequired = Boolean(settings?.emailRequired);
     const captcha = useAuthCaptcha(settings?.captcha, pending ? `register:${registerMethod || "password"}` : `login:${method}`);
+    const stepKey = pending ? `register:${pending.accountKind}:${pending.direct ? "direct" : "inline"}:${registerMethod || "password"}` : `login:${method}`;
+    const prevStepKeyRef = useRef(stepKey);
+    const prevLoginMethodRef = useRef(method);
     const methodLabel = (value: LoginMethod) => (value === "password" ? t("auth.login.password") : value === "sms" ? t("auth.login.smsTab") : t("auth.login.emailTab"));
+
+    useEffect(() => {
+        if (prevStepKeyRef.current !== stepKey) {
+            prevStepKeyRef.current = stepKey;
+            setAgreementAccepted(false);
+        }
+        if (prevLoginMethodRef.current !== method) {
+            prevLoginMethodRef.current = method;
+            setVerification({ ...emptyVerification });
+        }
+    }, [stepKey, method]);
 
     useEffect(() => {
         if (retryCountdown <= 0) return;
@@ -103,6 +117,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
         setPending({ accountKind });
         setConfirmPassword("");
         setEmail(accountKind === "email" ? account : "");
+        setAgreementAccepted(false);
         // 邮箱账号直接带入验证码表单，用户只需获取验证码。
         setRegisterVerification({ ...emptyVerification, email: accountKind === "email" ? account : "" });
     };
@@ -111,15 +126,20 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
         setPending(null);
         setCreatedAccount(null);
         setConfirmPassword("");
+        setAgreementAccepted(false);
         setRegisterVerification({ ...emptyVerification });
     };
 
     const submitLogin = async () => {
+        if (!agreementAccepted) {
+            message.warning(t("auth.register.agreeFirst", { title: agreement.title }));
+            return;
+        }
         try {
-            if (method === "password") await captcha.run((proof) => login({ username: username.trim(), password, autoRegister: canRegister, ...proof }));
+            if (method === "password") await captcha.run((proof) => login({ username: username.trim(), password, acceptedTerms: agreementAccepted, autoRegister: canRegister, ...proof }));
             else {
                 if (!verification.ticket) throw new Error(t("auth.login.needCode"));
-                await captcha.run((proof) => loginVerification({ ...verification, ...proof }));
+                await captcha.run((proof) => loginVerification({ ...verification, acceptedTerms: agreementAccepted, ...proof }));
             }
             await finish(t("auth.login.success"));
         } catch (error) {
@@ -183,6 +203,10 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
             submissionRef.current = false;
             setSubmitting(false);
         }
+    };
+
+    const warnAgreementFirst = () => {
+        message.warning(t("auth.register.agreeFirst", { title: agreement.title }));
     };
 
     const registrationBlocked = verificationUnavailable;
@@ -252,6 +276,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     onChange={(value) => {
                         setChosenMethod(value);
                         setVerification({ ...emptyVerification });
+                        setAgreementAccepted(false);
                     }}
                 />
             ) : null}
@@ -312,6 +337,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                                         onChange={(value) => {
                                             setChosenRegisterMethod(value);
                                             setRegisterVerification({ ...emptyVerification, email: pending.accountKind === "email" ? username.trim() : "" });
+                                            setAgreementAccepted(false);
                                         }}
                                     />
                                 ) : null}
@@ -346,14 +372,14 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
             {showAgreement ? (
                 <div className="auth-agreement-row" data-accepted={agreementAccepted ? "true" : "false"}>
                     <Checkbox checked={agreementAccepted} onChange={(event) => setAgreementAccepted(event.target.checked)}>
-                        <span className="auth-agreement-label">{pending ? t("auth.register.agree") : t("auth.login.agreeForSignup")}</span>
+                        <span className="auth-agreement-label">{t("auth.register.agree")}</span>
                     </Checkbox>
                     <button type="button" className="auth-agreement-link" onClick={() => setAgreementOpen(true)}>
                         《{agreement.title}》
                     </button>
                 </div>
             ) : null}
-            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={registrationBlocked || retryCountdown > 0 || (Boolean(pending) && !agreementAccepted) || captcha.blocked || captcha.busy}>
+            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={registrationBlocked || retryCountdown > 0 || captcha.blocked || captcha.busy}>
                 {retryCountdown > 0 ? t("auth.register.retryIn", { seconds: retryCountdown }) : pending ? t("auth.login.createAndLogin") : canRegister && method === "password" ? t("auth.login.submitOrRegister") : t("auth.login.submit")}
             </Button>
             {!pending && (
@@ -370,6 +396,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                                 setConfirmPassword("");
                                 setRegisterVerification({ ...emptyVerification });
                                 setChosenRegisterMethod(settings?.smsAndEmailRegistration ? "sms_email" : "sms");
+                                setAgreementAccepted(false);
                                 setPending({ accountKind: "username", direct: true });
                             }}
                         >
@@ -387,31 +414,23 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     <Divider plain className="auth-scene-divider auth-form-divider">
                         {t("common.or")}
                     </Divider>
-                    {/* 新 Linux.do 账号同样需要同意协议：勾选后才携带同意标志，否则只能登录已绑定账号。 */}
+                    {/* Linux.do、OIDC、微信主动登录均要求先勾选协议；未勾选时不渲染可右键/中键跳转的 href，点击只提示。 */}
                     {showLinuxDO ? (
-                        <Button size="large" block icon={<LinuxDOIcon />} href={linuxDOLoginURL(next, agreementAccepted || undefined)}>
+                        <Button size="large" block icon={<LinuxDOIcon />} href={agreementAccepted ? linuxDOLoginURL(next, true) : undefined} onClick={agreementAccepted ? undefined : warnAgreementFirst}>
                             {t("auth.login.linuxdo")}
                         </Button>
                     ) : null}
                     {showOIDC ? (
-                        <Button size="large" block href={oidcLoginURL(next, agreementAccepted)}>
+                        <Button size="large" block href={agreementAccepted ? oidcLoginURL(next, true) : undefined} onClick={agreementAccepted ? undefined : warnAgreementFirst}>
                             {t("auth.login.oidc")}
                         </Button>
                     ) : null}
                     {showWechat ? (
-                        <Button size="large" block icon={<MessageCircle className="size-4" aria-hidden="true" />} href={wechatLoginURL(next, agreementAccepted)}>
+                        <Button size="large" block icon={<MessageCircle className="size-4" aria-hidden="true" />} href={agreementAccepted ? wechatLoginURL(next, true) : undefined} onClick={agreementAccepted ? undefined : warnAgreementFirst}>
                             {t("auth.login.wechat", { defaultValue: "使用微信登录" })}
                         </Button>
                     ) : null}
                 </>
-            ) : null}
-            {settings && !showAgreement ? (
-                <p className="auth-form-legal">
-                    {t("auth.login.agreementPrefix")}
-                    <button type="button" className="auth-form-link is-strong" onClick={() => setAgreementOpen(true)}>
-                        《{agreement.title}》
-                    </button>
-                </p>
             ) : null}
             <AuthAgreementDialog open={agreementOpen} title={agreement.title} paragraphs={agreement.paragraphs} onClose={() => setAgreementOpen(false)} />
         </form>
