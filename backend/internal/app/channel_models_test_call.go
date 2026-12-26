@@ -90,7 +90,7 @@ func (s *Service) TestAdminChannelModel(ctx context.Context, actor *model.User, 
 		}
 	case "video":
 		input.VideoCapability = profile.Video
-		input.Config.Size, input.Config.VQuality = profile.Video.DefaultRatio, profile.Video.DefaultResolution
+		input.Config.Size, input.Config.VQuality = profile.Video.DefaultRatio, videoTestResolution(profile.Video)
 		if videoDurationSupported(profile.Video) {
 			videoSeconds = profile.Video.Duration.Default
 			input.Config.VideoSeconds = strconv.Itoa(videoSeconds)
@@ -116,6 +116,14 @@ func (s *Service) TestAdminChannelModel(ctx context.Context, actor *model.User, 
 	case "audio":
 		_, err = runAudioTask(testCtx, input)
 	}
+	// 分离式回查协议提交成功后返回“继续等待”，正式任务由调度器回查。测试不创建任务，
+	// 上游已收单就证明地址、密钥、模型名和参数可用，不能当成连接失败。
+	if capability == "video" || capability == "image" {
+		var pending providerStatePendingError
+		if errors.As(err, &pending) && pending.Detached {
+			err = nil
+		}
+	}
 	if err != nil {
 		status := http.StatusBadGateway
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -124,6 +132,22 @@ func (s *Service) TestAdminChannelModel(ctx context.Context, actor *model.User, 
 		return nil, WrapAppError(status, "模型测试失败："+providerUserFacingErrorMessage(err), err)
 	}
 	return &AdminChannelModelTestResult{DurationMs: time.Since(startedAt).Milliseconds()}, nil
+}
+
+// videoTestResolution 选能力配置里最低的分辨率：测试会真实计费，只需验证能否提交。
+// 有无法比较的标签（如区分横竖的 768p竖）时保持模型默认值。
+func videoTestResolution(profile *VideoCapabilityConfig) string {
+	lowest, lowestPixels := profile.DefaultResolution, 0
+	for _, resolution := range profile.Resolutions {
+		pixels := workflowVideoResolutionPixels(resolution)
+		if pixels == 0 {
+			return profile.DefaultResolution
+		}
+		if lowestPixels == 0 || pixels < lowestPixels {
+			lowest, lowestPixels = resolution, pixels
+		}
+	}
+	return lowest
 }
 
 func imageTestDefaults(profile *ImageCapabilityConfig) (string, string) {
