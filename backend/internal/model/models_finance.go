@@ -3,20 +3,28 @@ package model
 import "time"
 
 type CreditAccount struct {
-	ID                         string    `json:"id" gorm:"primaryKey;size:80"`
-	Kind                       string    `json:"kind" gorm:"size:24;index"`
-	UserID                     string    `json:"userId,omitempty" gorm:"size:36;uniqueIndex:idx_credit_account_personal_user,where:user_id <> ''"`
-	TeamID                     string    `json:"teamId,omitempty" gorm:"size:36;index"`
-	MembershipID               string    `json:"membershipId,omitempty" gorm:"size:36;index"`
-	AvailableMicrocredits      int64     `json:"availableMicrocredits"`
-	ReservedMicrocredits       int64     `json:"reservedMicrocredits"`
-	ImageAvailableMicrocredits int64     `json:"imageAvailableMicrocredits" gorm:"not null;default:0"`
-	ImageReservedMicrocredits  int64     `json:"imageReservedMicrocredits" gorm:"not null;default:0"`
-	VideoAvailableMicrocredits int64     `json:"videoAvailableMicrocredits" gorm:"not null;default:0"`
-	VideoReservedMicrocredits  int64     `json:"videoReservedMicrocredits" gorm:"not null;default:0"`
-	Version                    int64     `json:"version"`
-	CreatedAt                  time.Time `json:"createdAt"`
-	UpdatedAt                  time.Time `json:"updatedAt"`
+	ID                    string `json:"id" gorm:"primaryKey;size:80"`
+	Kind                  string `json:"kind" gorm:"size:24;index"`
+	UserID                string `json:"userId,omitempty" gorm:"size:36;uniqueIndex:idx_credit_account_personal_user,where:user_id <> ''"`
+	TeamID                string `json:"teamId,omitempty" gorm:"size:36;index"`
+	MembershipID          string `json:"membershipId,omitempty" gorm:"size:36;index"`
+	AvailableMicrocredits int64  `json:"availableMicrocredits"`
+	ReservedMicrocredits  int64  `json:"reservedMicrocredits"`
+	// 个人通用余额按来源拆分为赠送、实付充值和来源未明的历史余额（legacy）。
+	// 三者分别求和后必须等于上面的通用可用/冻结总额；团队账户的通用余额全部记入 legacy。
+	GiftAvailableMicrocredits   int64     `json:"giftAvailableMicrocredits" gorm:"not null;default:0"`
+	GiftReservedMicrocredits    int64     `json:"giftReservedMicrocredits" gorm:"not null;default:0"`
+	TopupAvailableMicrocredits  int64     `json:"topupAvailableMicrocredits" gorm:"not null;default:0"`
+	TopupReservedMicrocredits   int64     `json:"topupReservedMicrocredits" gorm:"not null;default:0"`
+	LegacyAvailableMicrocredits int64     `json:"legacyAvailableMicrocredits" gorm:"not null;default:0"`
+	LegacyReservedMicrocredits  int64     `json:"legacyReservedMicrocredits" gorm:"not null;default:0"`
+	ImageAvailableMicrocredits  int64     `json:"imageAvailableMicrocredits" gorm:"not null;default:0"`
+	ImageReservedMicrocredits   int64     `json:"imageReservedMicrocredits" gorm:"not null;default:0"`
+	VideoAvailableMicrocredits  int64     `json:"videoAvailableMicrocredits" gorm:"not null;default:0"`
+	VideoReservedMicrocredits   int64     `json:"videoReservedMicrocredits" gorm:"not null;default:0"`
+	Version                     int64     `json:"version"`
+	CreatedAt                   time.Time `json:"createdAt"`
+	UpdatedAt                   time.Time `json:"updatedAt"`
 }
 
 type CreditLedgerEntry struct {
@@ -83,13 +91,17 @@ type BillingOrder struct {
 	ReservedAmountMicrocredits int64  `json:"reservedAmountMicrocredits"`
 	// ChargeLimitSet distinguishes an authorized zero price from an uncapped order.
 	// All Agent prices remain capped across route changes and settlement.
-	ChargeLimitSet                   bool  `json:"chargeLimitSet,omitempty" gorm:"not null;default:false"`
-	ChargeLimitMicrocredits          int64 `json:"chargeLimitMicrocredits,omitempty"`
-	UncappedAmountMicrocredits       int64 `json:"uncappedAmountMicrocredits" gorm:"not null;default:0"`
-	ActualAmountMicrocredits         int64 `json:"actualAmountMicrocredits"`
-	RefundedAmountMicrocredits       int64 `json:"refundedAmountMicrocredits"`
-	ImageReservedMicrocredits        int64 `json:"imageReservedMicrocredits" gorm:"not null;default:0"`
-	VideoReservedMicrocredits        int64 `json:"videoReservedMicrocredits" gorm:"not null;default:0"`
+	ChargeLimitSet             bool  `json:"chargeLimitSet,omitempty" gorm:"not null;default:false"`
+	ChargeLimitMicrocredits    int64 `json:"chargeLimitMicrocredits,omitempty"`
+	UncappedAmountMicrocredits int64 `json:"uncappedAmountMicrocredits" gorm:"not null;default:0"`
+	ActualAmountMicrocredits   int64 `json:"actualAmountMicrocredits"`
+	RefundedAmountMicrocredits int64 `json:"refundedAmountMicrocredits"`
+	ImageReservedMicrocredits  int64 `json:"imageReservedMicrocredits" gorm:"not null;default:0"`
+	VideoReservedMicrocredits  int64 `json:"videoReservedMicrocredits" gorm:"not null;default:0"`
+	// 在途订单的通用池预留按来源拆分，结算和退款据此把未消费部分退回原来源；三者之和等于该订单的通用预留金额。
+	GiftReservedMicrocredits         int64 `json:"giftReservedMicrocredits" gorm:"not null;default:0"`
+	TopupReservedMicrocredits        int64 `json:"topupReservedMicrocredits" gorm:"not null;default:0"`
+	LegacyReservedMicrocredits       int64 `json:"legacyReservedMicrocredits" gorm:"not null;default:0"`
 	ImageActualMicrocredits          int64 `json:"imageActualMicrocredits" gorm:"not null;default:0"`
 	VideoActualMicrocredits          int64 `json:"videoActualMicrocredits" gorm:"not null;default:0"`
 	InputTokenPriceMicrocredits      int64 `json:"inputTokenPriceMicrocredits"`

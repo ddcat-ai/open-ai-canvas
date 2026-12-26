@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"strings"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -10,12 +11,7 @@ import (
 )
 
 func RegisterTapNowRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.POST("/canvas-projects/:id/import/tapnow", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/canvas-projects/:id/import/tapnow", withUser(svc, func(c *gin.Context, user *model.User) {
 		if user == nil {
 			failService(c, service.Unauthorized("请先登录"))
 			return
@@ -23,7 +19,7 @@ func RegisterTapNowRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 		var req service.TapNowImportRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.ImportTapNow(user.ID, c.Param("id"), strings.TrimSpace(req.ShareID))
@@ -32,5 +28,5 @@ func RegisterTapNowRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
+	}))
 }

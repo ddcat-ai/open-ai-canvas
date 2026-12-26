@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 
 	"gorm.io/gorm"
 )
@@ -109,6 +110,10 @@ func (s *Service) UpdateCreditPolicy(actor *model.User, policy CreditPolicy) (Cr
 }
 
 func (s *Service) ensureSignupBonus(userID string) error {
+	return s.ensureSignupBonusWithRepo(s.repo, userID)
+}
+
+func (s *Service) ensureSignupBonusWithRepo(repo *repository.Repository, userID string) error {
 	enabled, err := s.FeatureEnabled(FeatureCredits)
 	if err != nil || !enabled {
 		return err
@@ -117,7 +122,7 @@ func (s *Service) ensureSignupBonus(userID string) error {
 	if err != nil || policy.SignupBonusMicrocredits == 0 {
 		return err
 	}
-	_, _, err = s.repo.GrantCreditsOnce(userID, model.CreditLedgerSignupBonus, policy.SignupBonusMicrocredits, "signup:"+userID, "新用户默认积分")
+	_, _, err = repo.GrantCreditsOnce(userID, model.CreditLedgerSignupBonus, policy.SignupBonusMicrocredits, "signup:"+userID, "新用户默认积分")
 	return err
 }
 

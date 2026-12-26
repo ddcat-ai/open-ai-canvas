@@ -4,7 +4,6 @@
 package feishuintegration
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -50,16 +49,6 @@ type IncomingFeedback struct {
 type CallbackResult struct {
 	Challenge string
 	Feedback  *IncomingFeedback
-}
-
-// DeduplicationKey is the value the repository should put under a unique
-// constraint before creating a feedback row. TenantKey is included because a
-// self-hosted deployment may receive callbacks from more than one Feishu app.
-func DeduplicationKey(feedback IncomingFeedback) string {
-	if tenant := strings.TrimSpace(feedback.TenantKey); tenant != "" {
-		return tenant + ":" + strings.TrimSpace(feedback.EventID)
-	}
-	return strings.TrimSpace(feedback.EventID)
 }
 
 type callbackEnvelope struct {
@@ -160,7 +149,7 @@ func ParseCallback(body []byte, headers http.Header, cfg Config) (CallbackResult
 	sender := envelope.Event.Sender.SenderID
 	return CallbackResult{Feedback: &IncomingFeedback{
 		EventID:       eventID,
-		TenantKey:     firstNonEmpty(envelope.Header.TenantKey, senderTenantKey(envelope)),
+		TenantKey:     strings.TrimSpace(envelope.Header.TenantKey),
 		MessageID:     strings.TrimSpace(message.MessageID),
 		ChatID:        strings.TrimSpace(message.ChatID),
 		SenderOpenID:  firstNonEmpty(sender.OpenID, sender.UserID, sender.UnionID),
@@ -224,12 +213,6 @@ func parseUnixSeconds(value string) int64 {
 	return unix
 }
 
-func senderTenantKey(envelope callbackEnvelope) string {
-	// Feishu currently puts tenant_key in header. Keeping this helper makes the
-	// parser tolerant of future event payloads without exposing raw JSON.
-	return ""
-}
-
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
@@ -237,11 +220,4 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-// ChallengeJSON is the exact response shape expected by Feishu URL
-// verification. It is kept here so handlers do not duplicate protocol logic.
-func ChallengeJSON(challenge string) []byte {
-	encoded, _ := json.Marshal(map[string]string{"challenge": challenge})
-	return bytes.Clone(encoded)
 }

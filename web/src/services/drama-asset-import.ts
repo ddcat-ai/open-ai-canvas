@@ -1,6 +1,7 @@
 import { listZipEntries, readZipEntry, type ZipEntry } from "@/lib/zip-entries";
 import { getDrama, getDramaEpisode, listDramaCast, setDramaCastImage, updateDramaCast, updateDramaCastLook, updateDramaSegment, updateDramaShot, type DramaCast, type DramaCastKind, type DramaShotPatch } from "@/services/api/drama";
 import { uploadResourceFile } from "@/services/api/resources";
+import { ApiError } from "@/services/api/request";
 
 // 资产包导入：浏览器按 ZIP 中央目录只读取清单与要用的图片，按设定类型与名称、集号与段号
 // 套用到当前作品。全部写入都走现有的短剧接口，归属与校验由后端负责；视频与声音样本不导入。
@@ -54,7 +55,7 @@ export type DramaAssetImportOperation =
     | { kind: "cast-image"; label: string; castId: string; entry: ZipEntry; fileName: string; mime: string }
     | { kind: "cast-text"; label: string; castId: string; look: boolean; appearance?: string; description?: string; category?: string }
     | { kind: "shot-prompt"; label: string; shotId: string; patch: DramaShotPatch }
-    | { kind: "segment-prompt"; label: string; episodeId: string; index: number; prompt: string };
+    | { kind: "segment-prompt"; label: string; episodeId: string; index: number; prompt: string; expectedRevision: number };
 
 export type DramaAssetImportPlan = { operations: DramaAssetImportOperation[]; skipped: string[] };
 
@@ -158,7 +159,8 @@ export async function planDramaAssetImport(projectId: string, pkg: DramaAssetPac
                         if (!prompt) continue;
                         const target = segments.get(segment.index);
                         if (!target) skipped.push(`第 ${source.number} 集第 ${segment.index + 1} 段：当前这一集没有该剧情段`);
-                        else if (prompt !== target.videoPrompt.trim()) operations.push({ kind: "segment-prompt", label: `第 ${source.number} 集第 ${segment.index + 1} 段视频提示词`, episodeId: row.id, index: segment.index, prompt });
+                        else if (prompt !== target.videoPrompt.trim())
+                            operations.push({ kind: "segment-prompt", label: `第 ${source.number} 集第 ${segment.index + 1} 段视频提示词`, episodeId: row.id, index: segment.index, prompt, expectedRevision: target.revision });
                     }
                 }
             }
@@ -188,11 +190,15 @@ export async function applyDramaAssetImport(projectId: string, pkg: DramaAssetPa
             } else if (operation.kind === "shot-prompt") {
                 await updateDramaShot(projectId, operation.shotId, operation.patch);
             } else {
-                await updateDramaSegment(projectId, operation.episodeId, operation.index, operation.prompt);
+                await updateDramaSegment(projectId, operation.episodeId, operation.index, operation.prompt, operation.expectedRevision);
             }
             result.succeeded++;
         } catch (error) {
-            result.failed.push({ label: operation.label, message: error instanceof Error ? error.message : "写入失败" });
+            const changed = error instanceof ApiError && error.reason === "drama_segment_changed";
+            result.failed.push({
+                label: operation.label,
+                message: changed ? "剧情段已在预览后被修改，请重新预览资产包后再导入" : error instanceof Error ? error.message : "写入失败",
+            });
         }
         done++;
         onProgress?.(done, plan.operations.length);

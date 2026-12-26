@@ -2,6 +2,7 @@ package repository
 
 import (
 	"database/sql"
+	"fmt"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"yingce/backend/internal/model"
@@ -53,6 +54,41 @@ func (r *Repository) MutateCreationConversation(userID, id string, fn func(*mode
 		}
 		return tx.Save(current).Error
 	})
+}
+
+type CreationConversationMessageStats struct {
+	Count        int64
+	PayloadBytes int64
+	MaxSequence  int64
+}
+
+// CreationConversationMessageStats 只读取消息规模，避免同步对话时把整段 payload 载入内存。
+func (r *Repository) CreationConversationMessageStats(userID, id string) (CreationConversationMessageStats, error) {
+	lengthExpr := "OCTET_LENGTH(payload_json)"
+	if r.Dialect() == "sqlite" {
+		lengthExpr = "LENGTH(CAST(payload_json AS BLOB))"
+	}
+	var stats CreationConversationMessageStats
+	err := r.db.Model(&model.CreationConversationMessage{}).
+		Select("COUNT(*) AS count, COALESCE(SUM("+lengthExpr+"), 0) AS payload_bytes, COALESCE(MAX(sequence), 0) AS max_sequence").
+		Where("user_id = ? AND conversation_id = ?", userID, id).
+		Scan(&stats).Error
+	if err != nil {
+		return stats, fmt.Errorf("读取创作对话消息统计失败：%w", err)
+	}
+	return stats, nil
+}
+
+func (r *Repository) CreationConversationMessagesByIDs(userID, id string, messageIDs []string) ([]model.CreationConversationMessage, error) {
+	rows := []model.CreationConversationMessage{}
+	if len(messageIDs) == 0 {
+		return rows, nil
+	}
+	err := r.db.Where("user_id = ? AND conversation_id = ? AND id IN ?", userID, id, messageIDs).Order("sequence, id").Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("读取创作对话消息失败：%w", err)
+	}
+	return rows, nil
 }
 
 func (r *Repository) SaveCreationConversationMessage(row *model.CreationConversationMessage, resources []string) error {

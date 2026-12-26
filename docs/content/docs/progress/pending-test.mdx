@@ -5,6 +5,46 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 
 # 待测试
 
+## yingce-bridge v2.1 全能 CLI、桌面客户端增强与模块化 Agent Skill Pack
+
+- 已实现（后端 Device API v1 与 Skill Bundle）：在 `/api/bridge/v1/*` 补齐账号与积分余额（`GET /whoami`、`GET /wallet/balance`）、画布创建/搜索/分级读取与单节点精准拉取（`GET/POST /canvases`、`GET /canvases/:id?mode=summary|full&nodeId=`）、节点增删改连线与自动无重叠排版（`POST /canvases/:id/ops` 支持 `resourceId`/`afterNodeId`/`connectFrom`/`metadata`）、短剧全流程（列表/详情/分集/定妆/创建/启停重试）、媒体资源列表/元数据/下载/multipart 上传、模型能力动态探索与实时 Schema，以及公开多文件技能包端点 `GET /api/bridge/download/skill-bundle.json`（保留 `/bridge/v1/mcp/*` 向后兼容）。
+- 已实现（Go 客户端 `cloudapi`、全量 CLI、本地 MCP 同步与 Skill 安装器）：新增统一 `cloudapi` 客户端（内置 Ed25519 签名 401 自动无感刷新旋转 Token 与 `context.json` 默认画布/短剧上下文）；CLI 全面覆盖 `account whoami|balance`、`logout`、`context`、`canvas list|create|use|get|node|connect|batch`、`drama list|get|use|episodes|episode|casts|create|start|pause|retry`、`resource list|get|download|upload`、`asset list`、`model list|schema`、`task get --wait`、`skill install|status`、`mcp-config --install`，支持全局 `--json`、`-q` 与结构化退出码（0/1/2/3/4/5），安装脚本同时安装短别名 `yc`；本地 stdio MCP（`yingce-bridge mcp`）扩展至 18 个工具与 CLI 100% 能力对齐。
+- 已实现（Tauri 桌面客户端 `yingce-bridge-desktop`）：新增 IPC 端点（`/cloud/overview` 30 秒缓存、`/agent-setup/status`、`/agent-setup/install-cli`、`/agent-setup/install-skill`、`/agent-setup/install-mcp`、`/agent-setup/test-cloud`、`/open-url` 白名单跳转，零密钥暴露给 WebView）；总览页新增账号积分余额 KPI 与云端最近画布/短剧速览（支持浏览器打开与一键复制 `yc use` 命令）；升级「Agent 与 CLI 接入」页，提供 CLI/`yc` 一键安装到 PATH、云端连通测试、本机 Claude Code / Codex CLI / Cursor / OpenClaw / Antigravity 自动检测及一键武装 Skill Pack 与 MCP，完整保留本地 MCP 工具管理。
+- [ ] 本地联调：绑定本地或线上影策后端后，实测 `yc account whoami`、`yc account balance`、`yc canvas create --title 测试 --use`、`yc canvas node add --type image --upload <本地图> --auto-layout`、`yc drama list` 与 401 Token 自动刷新。
+- [ ] 桌面客户端实机验收：启动 `yingce-bridge-desktop`，核对总览页积分余额、最近画布/短剧速览卡片及浏览器跳转，测试「Agent 与 CLI 接入」页的一键安装 PATH、安装 Skill Pack 与写入 MCP 配置。
+
+## 短剧流水线稳定性、导入体验与成片质量升级（P0 / P1 / P2）
+
+- 已实现（P0 后端稳定性与自愈）：修复 `applyBible` 与 `applyCastExtract` 解析失败返回未分类错误导致的调度死锁；文本结构化步骤（作品圣经、分集规划、剧本分镜、新设定补全、技能选章）默认下发原生 `response_format: json_object`（不支持的通道自动 400 回退）并提高输出 token 上限；新增通用 `ExtractAndRepairJSON` 确定性修复（剥离 `<think>`、多代码块识别、注释/尾逗号/未转义换行/缺逗号/截断抢救）+ 轻量 AI JSON 格式修复 + 带错反馈与关思考自动重写（`CastExtract` 与 `SkillReading` 支持优雅降级）；文本任务接入 429/5xx/超时退避自动重试；建立 `formatDramaUserError` 创作者话术翻译层，主界面待处理与暂停原因不再暴露开发态报错（原始日志仍保留在任务详情）。
+- 已实现（P0 前端导入交互重构）：重构新建短剧首屏（`web/src/pages/projects/create.tsx`）为紧凑居中一体化创作卡，移除整屏巨型虚线框与上传/粘贴互斥切换；支持直接粘贴/输入、整卡拖入文件、一键「填入示例」、右侧实时拆章字数预览与智能格式纠偏提示，以及 `⌘/Ctrl + Enter` 进入下一步。
+- 已实现（P1 容灾与质检）：新增模型/渠道滚动健康熔断器与自动切备用模型（`autoFallbackModel`）、内容安全拦截自动合规润色重试（`autoSafeRewrite`）、参考图画幅不符自动切备用图片模型、换场尾帧防雪崩、自然片尾智能清晰度最佳尾帧挑选以及零成本本地视频硬质检（缺时/黑屏/静止帧自动重抽）。
+- 已实现（P2 成片质感增强）：新增「主角定妆防降级锁」（`strictCastReferences`）、「关键帧先行（首帧图 → 视频）」（`keyframeFirst`）设置项；成片剪辑台（`FinalView`）新增「一键精修音画」（统一响度 + 柔化音频接点 + 自动裁尾帧余量）、4 套短剧字幕风格预设（经典描边白字 / 短剧爆款黄字 / 影院黑底字幕条 / 极简质感白字，预览与本机 MP4 导出同源）以及竖屏 `9:16` 平台安全区参考线开关。
+- [ ] 浏览器（明暗主题 + 桌面/窄屏）：打开 `/projects/new` 核对一体化创作卡布局、三种素材 Tab 切换、「填入示例」、拖入文件毛玻璃遮罩、右侧实时分章预览与格式纠偏提示，以及配置页的 4 项稳定护航与质感开关。
+- [ ] 真实模型联调：模拟/触发 LLM 非 JSON 返回、上游 503/429、安全词拦截，核对后台自动修复/重试与创作者侧待处理文案不暴露技术术语。
+- [ ] 成片剪辑台：在 `9:16` 短剧成片页切换「安全区」参考线、测试 4 套字幕预设预览与导出 MP4 一致性，点击「一键精修音画」并验证撤销/重做。
+- 已验证：后端 `go test ./internal/production/... ./internal`（141 通过，含架构分层守卫与通用 JSON 修复单测）、`go vet` 通过，后端短剧自愈/安全润色/尾帧/分集/重试专项测试全部通过；前端 `tsc --noEmit`、`vite build`、`eslint`（改动文件 0 报错）与 `bun test src/lib/drama/`（39 通过）全部通过。真实上游模型联调与浏览器视觉验收待人工确认。
+
+## 上传容量跨线与生成准入
+
+- [ ] 让账号容量接近上限后上传一个会使总量越线的普通文件，确认本次成功、随后新上传在预留阶段返回 `storage_capacity_exceeded`；清理后恢复。恰好填满容量不取得越线资格。
+- [ ] 用两个浏览器或两个后端实例同时上传，确认只有一个主动上传越线；同一幂等文件重试、URL 导入重试和分片续传不重复占用资格，也不重复扣日额度。
+- [ ] 容量已满时创建图片、视频、音频和时间线渲染任务，确认在扣费、入队和上游调用前拒绝；文本等不产出文件的任务仍可创建。上传失败、取消或预留过期后，容量和当日额度应释放。
+- [ ] 前端按 HTTP 403 的 `reason` 区分 `storage_capacity_exceeded`（容量已满）与 `storage_read_only`（宽限期结束），按 `quota_exceeded` 提示日额度；单文件超限和预留过期返回 400 `invalid_argument`，不要解析 `msg`。
+- 已验证：repository 包覆盖并发越线唯一性、普通与分片共享资格、精确填满、生成严格拒绝、replay 不占容量、过期释放；app 包覆盖生成任务计费前拒绝、失败释放和跨线 replay；handler 包覆盖分片预留创建与完成。
+
+## 画布原图尺寸
+
+- [ ] 以个人账号分别请求同一图片的 `original` 和 `thumbnail`，确认访问描述的 `originalWidth` / `originalHeight` 都是原图尺寸；原图尺寸未知时确认两个字段都被省略，且不会出现 512 或 1×1。
+- [ ] 验证共享官方素材与团队空间资源返回原图尺寸，他人未授权资源仍返回 404；前端改为优先使用访问描述尺寸后，确认加载缩略图不再把 `naturalWidth/naturalHeight` 写回原图尺寸。
+
+## 积分来源分桶与先赠后充值（Schema 132）
+
+- [ ] 升级后确认钱包接口账户对象返回 `gift*`、`topup*`、`legacy*` 的可用与预扣字段，三者之和等于通用可用/冻结总额，且不重复计入总余额。
+- [ ] 验证实付充值进入充值桶、会员赠送/注册/签到/返佣进入赠送桶、兑换码通用部分和管理员调账进入 legacy 桶；图片/视频专享兑换仍只进对应专享池。
+- [ ] 使用赠送 30、充值 100 的账户预留 50：消费 35 后赠送为 0、充值为 95；全取消恢复赠送 30、充值 100；补扣按剩余赠送/充值扣减，部分结算与退款按原来源退回。
+- [ ] 团队成员账户与小组公共池全部计入 legacy；个人转入团队按先赠后充扣减，团队转回个人记为 legacy。
+- [ ] 升级历史库后账户可用与冻结总额不变，历史余额和未结订单均按 legacy 保留；重复执行迁移不覆盖已写入的分桶。
+
 ## 历史 S3 资源绑定迁移（阶段一）
 
 - 已实现（仅后端 API，管理页由后续前端实现）：`GET /api/admin/storage/s3-migration/candidates`、`POST /api/admin/storage/s3-migration/verify`、`POST /api/admin/storage/s3-migration/switch`。目标固定为当前启用且通过连接测试的平台 S3，请求不接受 Endpoint、Bucket、凭据或对象键；不复制、不覆盖、不删除对象，不改 CDN 签名或业务 JSON。

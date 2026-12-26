@@ -298,16 +298,22 @@ func (s *Service) AdminAPICallLogsCSV(actor *model.User, query APICallLogQuery) 
 	return buffer.Bytes(), nil
 }
 
+const analyticsCSVExportLimit = 10_000
+
 func (s *Service) AdminAnalyticsCSV(actor *model.User, query AnalyticsQuery) ([]byte, error) {
 	if err := s.RequireAdmin(actor); err != nil {
 		return nil, err
 	}
 	filter := normalizeAnalyticsFilter(query)
-	logs, err := s.repo.AnalyticsAPICallLogs(filter)
+	logs, err := s.repo.AnalyticsAPICallLogsForExport(filter, analyticsCSVExportLimit)
 	if err != nil {
 		return nil, err
 	}
-	records, err := s.analyticsFinancialRecords(logs)
+	billableLogs, err := s.repo.AnalyticsBillableAPICallLogs(filter)
+	if err != nil {
+		return nil, err
+	}
+	records, err := s.analyticsFinancialRecords(billableLogs)
 	if err != nil {
 		return nil, err
 	}

@@ -192,17 +192,37 @@ func (r *Repository) TransferTeamCredits(actorID, teamID, membershipID, operatio
 func (r *Repository) transferTeamCredits(transfer model.CreditTransfer) (*TeamCreditTransferResult, error) {
 	ids := []string{transfer.SourceAccountID, transfer.TargetAccountID}
 	sort.Strings(ids)
+	accounts := make(map[string]*model.CreditAccount, len(ids))
 	for _, id := range ids {
-		var account model.CreditAccount
-		if err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).First(&account, "id = ?", id).Error; err != nil {
+		account := &model.CreditAccount{}
+		if err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).First(account, "id = ?", id).Error; err != nil {
 			return nil, err
 		}
+		accounts[id] = account
 	}
 	if err := r.db.Create(&transfer).Error; err != nil {
 		return nil, err
 	}
+	// 转出个人余额时按先赠后充扣减；团队余额无法证明来源，统一记入 legacy，转入个人时同样保留为 legacy。
+	sourceAccount := accounts[transfer.SourceAccountID]
+	taken, rem := allocateGeneral(generalAvailableSplit(*sourceAccount), generalReservedSplit(*sourceAccount), transfer.AmountMicrocredits)
+	if rem > 0 {
+		return nil, ErrInsufficientCredits
+	}
+	sourceUpdates := map[string]any{
+		"available_microcredits":        gorm.Expr("available_microcredits - ?", transfer.AmountMicrocredits),
+		"legacy_available_microcredits": gorm.Expr("legacy_available_microcredits + ?", -taken.Legacy),
+		"version":                       gorm.Expr("version + 1"),
+		"updated_at":                    time.Now(),
+	}
+	if taken.Gift != 0 {
+		sourceUpdates["gift_available_microcredits"] = gorm.Expr("gift_available_microcredits - ?", taken.Gift)
+	}
+	if taken.Topup != 0 {
+		sourceUpdates["topup_available_microcredits"] = gorm.Expr("topup_available_microcredits - ?", taken.Topup)
+	}
 	updated := r.db.Model(&model.CreditAccount{}).Where("id = ? AND available_microcredits >= ?", transfer.SourceAccountID, transfer.AmountMicrocredits).
-		Updates(map[string]any{"available_microcredits": gorm.Expr("available_microcredits - ?", transfer.AmountMicrocredits), "version": gorm.Expr("version + 1"), "updated_at": time.Now()})
+		Updates(sourceUpdates)
 	if updated.Error != nil {
 		return nil, updated.Error
 	}
@@ -210,7 +230,7 @@ func (r *Repository) transferTeamCredits(transfer model.CreditTransfer) (*TeamCr
 		return nil, ErrInsufficientCredits
 	}
 	updated = r.db.Model(&model.CreditAccount{}).Where("id = ? AND available_microcredits <= ?", transfer.TargetAccountID, int64(math.MaxInt64)-transfer.AmountMicrocredits).
-		Updates(map[string]any{"available_microcredits": gorm.Expr("available_microcredits + ?", transfer.AmountMicrocredits), "version": gorm.Expr("version + 1"), "updated_at": time.Now()})
+		Updates(map[string]any{"available_microcredits": gorm.Expr("available_microcredits + ?", transfer.AmountMicrocredits), "legacy_available_microcredits": gorm.Expr("legacy_available_microcredits + ?", transfer.AmountMicrocredits), "version": gorm.Expr("version + 1"), "updated_at": time.Now()})
 	if updated.Error != nil {
 		return nil, updated.Error
 	}

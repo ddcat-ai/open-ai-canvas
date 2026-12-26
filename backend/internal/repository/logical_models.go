@@ -344,13 +344,16 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 				if err := tx.Create(&model.CreditLedgerEntry{
 					ID: newRepositoryID(), UserID: order.UserID, Type: entryType,
 					AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
-					AvailableDeltaMicrocredits: -resDelta.General, ReservedDeltaMicrocredits: resDelta.General,
+					AvailableDeltaMicrocredits: -resDelta.General.total(), ReservedDeltaMicrocredits: resDelta.General.total(),
 					AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits,
 					BillingOrderID: order.ID, Model: order.Model, ChannelID: channelID, Scene: order.Scene,
 					Note: "备用供应线路价格调整",
 				}).Error; err != nil {
 					return err
 				}
+				updates["gift_reserved_microcredits"] = newRes.General.Gift
+				updates["topup_reserved_microcredits"] = newRes.General.Topup
+				updates["legacy_reserved_microcredits"] = newRes.General.Legacy
 				updates["image_reserved_microcredits"] = newRes.Image
 				updates["video_reserved_microcredits"] = newRes.Video
 			}
@@ -530,8 +533,4 @@ func (r *Repository) requireActiveLogicalModelForTask(tx *gorm.DB, task *model.T
 		return err
 	}
 	return nil
-}
-
-func (r *Repository) DeleteLogicalModelRoute(id string) error {
-	return r.db.Model(&model.LogicalModelRoute{}).Where("id = ?", id).Updates(map[string]any{"enabled": false, "weight": 0, "updated_at": time.Now()}).Error
 }

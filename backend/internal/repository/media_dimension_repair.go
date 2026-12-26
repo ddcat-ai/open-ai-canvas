@@ -53,9 +53,13 @@ func (r *Repository) UpdateUnknownResourceDimensions(userID string, id string, w
 				}
 			}
 		}
-		result := tx.Model(&model.Resource{}).
-			Where("id = ? AND user_id = ? AND status = ? AND (width <= 0 OR height <= 0)", id, userID, model.ResourceStatusReady).
-			Updates(map[string]any{"width": writeWidth, "height": writeHeight})
+		query := tx.Model(&model.Resource{}).Where("id = ? AND user_id = ? AND status = ?", id, userID, model.ResourceStatusReady)
+		if objectID == "" {
+			query = query.Where("COALESCE(object_id, '') = '' AND (width <= 0 OR height <= 0)")
+		} else {
+			query = query.Where("object_id = ? AND (width <> ? OR height <> ?)", objectID, writeWidth, writeHeight)
+		}
+		result := query.Updates(map[string]any{"width": writeWidth, "height": writeHeight})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -73,7 +77,10 @@ func (r *Repository) UnknownDimensionLocalVideoResources(afterID string, limit i
 		limit = 20
 	}
 	var resources []model.Resource
-	err := r.db.Where("id > ? AND status = ? AND provider = ? AND mime_type LIKE ? AND (width <= 0 OR height <= 0)", afterID, model.ResourceStatusReady, "local", "video/%").
+	err := r.db.Where("id > ? AND status = ? AND provider = ? AND mime_type LIKE ?", afterID, model.ResourceStatusReady, "local", "video/%").
+		Where(`(COALESCE(object_id, '') = '' AND (width <= 0 OR height <= 0)) OR EXISTS (
+			SELECT 1 FROM resource_objects o WHERE o.id = resources.object_id AND o.status = 'ready' AND o.provider = 'local' AND (o.width <= 0 OR o.height <= 0)
+		)`).
 		Order("id asc").Limit(limit).Find(&resources).Error
 	return resources, err
 }

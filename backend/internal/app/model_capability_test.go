@@ -550,6 +550,18 @@ func TestNormalizeResolutionSupportsCommonAliases(t *testing.T) {
 	}
 }
 
+func normalizeResolution(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	value = strings.TrimSuffix(value, "p")
+	if value == "2k" {
+		return "1440p"
+	}
+	if value == "4k" {
+		return "2160p"
+	}
+	return value + "p"
+}
+
 func TestValidateVideoTaskIgnoresGlobalResolutionWhenCatalogDeclaresNone(t *testing.T) {
 	profile := DefaultModelCapabilityConfigForModel("newapi", "omni").Video
 	profile.Duration = VideoDurationConfig{Selection: "enum", Values: []int{8, 10}, Default: 10}

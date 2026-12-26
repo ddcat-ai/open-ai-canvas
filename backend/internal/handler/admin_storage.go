@@ -1,23 +1,16 @@
 package handler
 
 import (
-	"fmt"
 	"net/http"
-	"strconv"
-	"strings"
 
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
 
 func RegisterAdminStorageRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.POST("/admin/resources/delete", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/admin/resources/delete", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.AdminResourceDeleteRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			failService(c, service.BadAuthRequest("删除资源请求无效"))
@@ -29,35 +22,22 @@ func RegisterAdminStorageRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
+	}))
 
-	r.GET("/admin/storage/stats", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/storage/stats", withUser(svc, func(c *gin.Context, user *model.User) {
 		stats, err := svc.AdminStorageStats(user)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"stats": stats})
-	})
+	}))
 
-	r.GET("/admin/storage/s3-migration/candidates", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
+	r.GET("/admin/storage/s3-migration/candidates", withUser(svc, func(c *gin.Context, user *model.User) {
+		limit, err := parsePositiveQueryInt(c.Query("limit"), 0)
 		if err != nil {
-			failService(c, err)
+			failBind(c, err)
 			return
-		}
-		limit := 0
-		if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
-			limit, err = strconv.Atoi(raw)
-			if err != nil {
-				fail(c, http.StatusBadRequest, fmt.Errorf("limit 无效"))
-				return
-			}
 		}
 		page, err := svc.AdminS3MigrationCandidates(c.Request.Context(), user, c.Query("cursor"), limit)
 		if err != nil {
@@ -65,17 +45,12 @@ func RegisterAdminStorageRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, page)
-	})
+	}))
 
-	r.POST("/admin/storage/s3-migration/verify", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/admin/storage/s3-migration/verify", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.AdminS3MigrationVerifyRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			failService(c, service.BadAuthRequest("验证请求无效"))
+		if err := decodeStrictJSON(c, &req, 128<<10); err != nil {
+			failBind(c, err)
 			return
 		}
 		page, err := svc.AdminS3MigrationVerify(c.Request.Context(), user, req)
@@ -84,17 +59,12 @@ func RegisterAdminStorageRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, page)
-	})
+	}))
 
-	r.POST("/admin/storage/s3-migration/switch", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/admin/storage/s3-migration/switch", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.AdminS3MigrationSwitchRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			failService(c, service.BadAuthRequest("切换请求无效"))
+		if err := decodeStrictJSON(c, &req, 128<<10); err != nil {
+			failBind(c, err)
 			return
 		}
 		result, err := svc.AdminS3MigrationSwitch(c.Request.Context(), user, req)
@@ -103,14 +73,9 @@ func RegisterAdminStorageRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
+	}))
 
-	r.GET("/admin/resources", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/resources", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, limit, err := parsePaginationQuery(c, 20)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -129,14 +94,9 @@ func RegisterAdminStorageRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
+	}))
 
-	r.GET("/admin/resources/:id/file", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/resources/:id/file", withUser(svc, func(c *gin.Context, user *model.User) {
 		delivery, err := svc.PrepareResourceDeliveryAsAdmin(user, c.Param("id"), resourceAccessOptions(c), c.GetHeader("Range"))
 		if err != nil {
 			failService(c, err)
@@ -147,5 +107,5 @@ func RegisterAdminStorageRoutes(r *gin.RouterGroup, svc *service.Service) {
 			disposition = "attachment"
 		}
 		serveResourceDelivery(c, delivery, "private, no-cache", disposition)
-	})
+	}))
 }

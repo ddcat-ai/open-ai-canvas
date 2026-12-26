@@ -127,10 +127,6 @@ func validateWorkflowMediaInputs(fields []WorkflowField, input canvasGenerationI
 	return nil
 }
 
-func runningHubNodeInfo(fields []WorkflowField, files map[string]string, input canvasGenerationInput) ([]map[string]any, error) {
-	return runningHubNodeInfoWithWorkflow(fields, files, input, nil)
-}
-
 func runningHubNodeInfoWithWorkflow(fields []WorkflowField, files map[string]string, input canvasGenerationInput, workflow map[string]interface{}) ([]map[string]any, error) {
 	items := make([]map[string]any, 0, len(fields)+3)
 	for _, field := range fields {
@@ -148,7 +144,7 @@ func runningHubNodeInfoWithWorkflow(fields []WorkflowField, files map[string]str
 		}
 		if !present {
 			if field.Required {
-				return nil, fmt.Errorf("工作流字段 %s 缺少值", firstNonEmptyString(field.ID, field.FieldName))
+				return nil, fmt.Errorf("工作流字段 %s 缺少值", firstNonEmpty(field.ID, field.FieldName))
 			}
 			continue
 		}
@@ -222,7 +218,7 @@ func isRunningHubUnsafeInternalField(workflow map[string]interface{}, field Work
 }
 
 func validateRunningHubWorkflowFieldValue(field WorkflowField, value interface{}) error {
-	fieldID := firstNonEmptyString(strings.TrimSpace(field.ID), strings.TrimSpace(field.NodeID)+"."+strings.TrimSpace(field.FieldName))
+	fieldID := firstNonEmpty(strings.TrimSpace(field.ID), strings.TrimSpace(field.NodeID)+"."+strings.TrimSpace(field.FieldName))
 	fieldType := strings.ToUpper(strings.TrimSpace(field.FieldType))
 	if fieldType == "NUMBER" || fieldType == "FLOAT" || fieldType == "INTEGER" || fieldType == "INT" || fieldType == "SLIDER" {
 		numeric, ok := workflowNumericBound(value)
@@ -378,32 +374,32 @@ func resolveWorkflowFieldValue(field WorkflowField, files map[string]string, inp
 		if field.ImageOrder > 0 {
 			index = field.ImageOrder - 1
 		}
-		var media providerMedia
+		mediaKind := ""
 		switch strings.ReplaceAll(strings.ReplaceAll(source, "_", ""), "-", "") {
 		case "referenceimage", "image", "referenceimages":
 			if index < 0 || index >= len(input.ReferenceImages) {
 				return nil, false, nil
 			}
-			media = input.ReferenceImages[index]
+			mediaKind = "image"
 		case "referencevideo", "video", "referencevideos":
 			if index < 0 || index >= len(input.ReferenceVideos) {
 				return nil, false, nil
 			}
-			media = input.ReferenceVideos[index]
+			mediaKind = "video"
 		case "referenceaudio", "audio", "referenceaudios":
 			if index < 0 || index >= len(input.ReferenceAudios) {
 				return nil, false, nil
 			}
-			media = input.ReferenceAudios[index]
+			mediaKind = "audio"
 		case "mask":
 			if input.Mask == nil {
 				return nil, false, nil
 			}
-			media = *input.Mask
+			mediaKind = "mask"
 		default:
 			return nil, false, fmt.Errorf("不支持的工作流字段来源：%s", field.Source)
 		}
-		name := files[media.ID]
+		name := files[workflowMediaFileKey(mediaKind, index)]
 		if name == "" {
 			return nil, false, errors.New("工作流参考素材尚未上传")
 		}
@@ -433,6 +429,13 @@ func resolveWorkflowFieldValue(field WorkflowField, files map[string]string, inp
 		return field.Value, true, nil
 	}
 	return nil, false, nil
+}
+
+func workflowMediaFileKey(kind string, index int) string {
+	if kind == "mask" {
+		return "mask"
+	}
+	return kind + ":" + strconv.Itoa(index)
 }
 
 func firstNonNilWorkflowValue(values ...interface{}) interface{} {
@@ -894,16 +897,6 @@ func runningHubPromptFallback(workflow map[string]interface{}, prompt string) []
 	return nil
 }
 
-func isWorkflowMediaSource(source string) bool {
-	normalized := strings.ReplaceAll(strings.ReplaceAll(strings.ToLower(strings.TrimSpace(source)), "_", ""), "-", "")
-	switch normalized {
-	case "referenceimage", "referenceimages", "image", "referencevideo", "referencevideos", "video", "referenceaudio", "referenceaudios", "audio", "mask":
-		return true
-	default:
-		return false
-	}
-}
-
 func workflowPromptCandidateScore(fieldName string, classType string, metaTitle string) int {
 	descriptor := strings.ToLower(strings.TrimSpace(fieldName + " " + metaTitle))
 	score := 0
@@ -951,14 +944,67 @@ func randomWorkflowInteger(rawMin interface{}, rawMax interface{}) (int64, error
 }
 
 func workflowIntegerBound(value interface{}, fallback int64) (int64, error) {
-	if value == nil || strings.TrimSpace(fmt.Sprint(value)) == "" {
+	if value == nil {
 		return fallback, nil
 	}
-	parsed, err := strconv.ParseInt(strings.TrimSpace(fmt.Sprint(value)), 10, 64)
-	if err != nil {
+	invalid := func() (int64, error) {
 		return 0, fmt.Errorf("工作流随机值范围不是有效整数：%v", value)
 	}
-	return parsed, nil
+	switch item := value.(type) {
+	case string:
+		text := strings.TrimSpace(item)
+		if text == "" {
+			return fallback, nil
+		}
+		parsed, err := strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			return invalid()
+		}
+		return parsed, nil
+	case json.Number:
+		parsed, err := strconv.ParseInt(strings.TrimSpace(string(item)), 10, 64)
+		if err != nil {
+			return invalid()
+		}
+		return parsed, nil
+	case float64:
+		// JSON 数字反序列化为 float64；fmt.Sprint 对 ≥1e6 的整数会输出科学计数法，
+		// 直接拼字符串解析必然失败。这里按数值本身判断是否为安全整数。
+		if math.IsNaN(item) || math.IsInf(item, 0) || item != math.Trunc(item) || math.Abs(item) > 1<<53 {
+			return invalid()
+		}
+		return int64(item), nil
+	case float32:
+		return workflowIntegerBound(float64(item), fallback)
+	case int:
+		return int64(item), nil
+	case int8:
+		return int64(item), nil
+	case int16:
+		return int64(item), nil
+	case int32:
+		return int64(item), nil
+	case int64:
+		return item, nil
+	case uint:
+		if uint64(item) > math.MaxInt64 {
+			return invalid()
+		}
+		return int64(item), nil
+	case uint8:
+		return int64(item), nil
+	case uint16:
+		return int64(item), nil
+	case uint32:
+		return int64(item), nil
+	case uint64:
+		if item > math.MaxInt64 {
+			return invalid()
+		}
+		return int64(item), nil
+	default:
+		return invalid()
+	}
 }
 
 func workflowFieldsBindPrompt(fields []WorkflowField) bool {

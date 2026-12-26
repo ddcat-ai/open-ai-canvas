@@ -147,6 +147,10 @@ func (s *Service) BackfillVideoResourceDimensions(ctx context.Context) int {
 			resource := &resources[index]
 			after = resource.ID
 			scanned++
+			if err := s.repo.ResolveResourceObject(resource); err != nil {
+				slog.Warn("video dimension backfill object read failed", "resource", resource.ID, "error", err)
+				continue
+			}
 			if !s.repairResourceDimensions(ctx, resource) {
 				continue
 			}

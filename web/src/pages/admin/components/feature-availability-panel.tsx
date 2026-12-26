@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowUpRight, Boxes, Clapperboard, Coins, CornerDownRigh
 import { Link } from "react-router";
 
 import { cn } from "@/lib/utils";
-import { getAdminFeatureAvailability, updateAdminFeatureAvailability } from "@/services/api/auth";
+import { getAdminFeatureAvailability, updateAdminFeatureAvailability } from "@/services/api/admin-settings";
 import { useUserStore, type FeatureAvailability, type HomeHallMode } from "@/stores/use-user-store";
 import { AdminStatusBadge } from "./admin-ui";
 import { InspirationFeedRow } from "./inspiration-feed-row";

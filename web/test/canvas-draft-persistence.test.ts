@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import localforage from "localforage";
 import { setActiveUserScope } from "@/lib/user-scope";
 import { apiClient } from "@/services/api/request";
-import { buildCanvasOperations, deleteCanvasProjectsWithRemoteSync, loadCanvasProjectForEditing, prepareCanvasForCloudAction, resetRemoteUserDataSync, syncRemoteUserData } from "@/services/user-data-sync";
+import { buildCanvasOperations, deleteCanvasProjectsWithRemoteSync, initializeRemoteUserDataSession, loadCanvasProjectForEditing, prepareCanvasForCloudAction, resetRemoteUserDataSync } from "@/services/user-data-sync";
 import { canvasDraftNavigationState, flushCanvasStorePersistence, useCanvasStore, withCanvasStorePersistenceSuppressed } from "@/stores/canvas/use-canvas-store";
 import { flushAssetStorePersistence, useAssetStore } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -156,17 +156,17 @@ test("explicit save retains an empty canvas and a rejected cloud submission reta
     expect(useCanvasStore.getState().projects.filter((project) => project.id === submitted)).toHaveLength(1);
 });
 
-test("remote synchronization excludes untouched drafts across repeated syncs", async () => {
-    await syncRemoteUserData(scope);
+test("session initialization excludes untouched drafts across repeated syncs", async () => {
+    await initializeRemoteUserDataSession(scope);
     const store = useCanvasStore.getState();
     const id = store.createDraftProject();
-    await syncRemoteUserData(scope);
+    await initializeRemoteUserDataSession(scope);
     expect(store.getDraftProject(id)).not.toBeNull();
-    expect(requests.every((request) => request === "get /user-data/snapshot")).toBe(true);
+    expect(requests).toEqual([]);
 });
 
 test("concurrent first cloud saves create exactly one canvas using the editor ID", async () => {
-    await syncRemoteUserData(scope);
+    await initializeRemoteUserDataSession(scope);
     const store = useCanvasStore.getState();
     const id = store.createDraftProject("Cloud draft");
     let creates = 0;

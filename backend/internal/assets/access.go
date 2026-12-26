@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"strings"
 	"time"
 
 	"yingce/backend/internal/kernel"
@@ -57,6 +58,33 @@ type ResourceAccess struct {
 	RefreshAt        time.Time       `json:"refreshAt"`
 	Revision         string          `json:"revision"`
 	FallbackReason   string          `json:"fallbackReason,omitempty"`
+	// OriginalWidth/OriginalHeight 是原图持久化的可信宽高，与请求的展开档位无关。
+	// 未知时省略（omitempty），不能由缩略图尺寸或默认值补齐。
+	OriginalWidth  int `json:"originalWidth,omitempty"`
+	OriginalHeight int `json:"originalHeight,omitempty"`
+}
+
+// OriginalImageDimensions 返回原图可信宽高：只接受图片资源且持久化宽高都有效。
+// 缩略图尺寸存放在独立字段，调用方不能拿 ThumbnailWidth/ThumbnailHeight 回填。
+func OriginalImageDimensions(resource *model.Resource) (int, int, bool) {
+	if resource == nil || (resource.Kind != "image" && !strings.HasPrefix(strings.ToLower(resource.MimeType), "image/")) {
+		return 0, 0, false
+	}
+	if resource.Width <= 0 || resource.Height <= 0 {
+		return 0, 0, false
+	}
+	return resource.Width, resource.Height, true
+}
+
+// AttachOriginalDimensions 把原图宽高写入访问描述；未知尺寸保持省略，不影响 URL/变体/缓存语义。
+func AttachOriginalDimensions(access *ResourceAccess, resource *model.Resource) *ResourceAccess {
+	if access == nil {
+		return access
+	}
+	if width, height, ok := OriginalImageDimensions(resource); ok {
+		access.OriginalWidth, access.OriginalHeight = width, height
+	}
+	return access
 }
 
 func AccessError(status int, reason, message string) *kernel.AppError {
@@ -247,7 +275,7 @@ func ResolveAccess(resource *model.Resource, setting storage.Settings, options A
 			return nil, err
 		}
 	}
-	return access, nil
+	return AttachOriginalDimensions(access, resource), nil
 }
 
 // browserCacheable 标记浏览器直接读取字节、值得复用 HTTP 缓存的用途。

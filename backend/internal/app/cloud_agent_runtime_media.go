@@ -42,49 +42,101 @@ func cloudAgentMediaCall(call cloudAgentCall) cloudAgentCall {
 }
 
 func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *cloudAgentRuntime, req CreateTaskRequest, media *cloudAgentMediaPlan) error {
-	orders, err := s.repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
+	remaining, err := s.cloudAgentRemainingBudget(run, state)
 	if err != nil {
 		return err
+	}
+	if remaining < 0 {
+		return s.failCloudAgent(run, state, "Agent 累计预算已耗尽")
+	}
+	prepared, approvalID, generationID, handled, err := s.prepareCloudAgentMediaAdmission(run, state, &req, media)
+	if handled || err != nil {
+		return err
+	}
+	task, prepare, err := s.createCloudAgentTask(run, state, &req, media, remaining, approvalID, generationID)
+	if err != nil {
+		if media != nil {
+			return s.cloudAgentMediaError(run, state, "admission", false, false, err)
+		}
+		return s.failCloudAgent(run, state, cloudAgentSafeToolError(err))
+	}
+	if err := s.finalizeCloudAgentTaskInput(run, state, &req, task, media, prepared); err != nil {
+		return s.cloudAgentAdmissionError(run, state, media, err)
+	}
+	if prepare.Order != nil {
+		task.BillingOrderID = prepare.Order.ID
+	}
+	policy, err := s.RuntimePolicy()
+	if err != nil {
+		return s.cloudAgentAdmissionError(run, state, media, err)
+	}
+	s.storageMu.Lock()
+	defer s.storageMu.Unlock()
+	err = s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+		if err := s.applyCloudAgentTaskAdmission(repo, run, state, req, media, prepared, task, prepare, policy, approvalID); err != nil {
+			return err
+		}
+		return cloudAgentSave(current, state)
+	})
+	return s.handleCloudAgentTaskMutationError(run, media, err)
+}
+
+func (s *Service) cloudAgentRemainingBudget(run *model.CloudAgentExecution, state *cloudAgentRuntime) (int64, error) {
+	orders, err := s.repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
+	if err != nil {
+		return 0, err
 	}
 	remaining := int64(math.Floor(state.Request.Budget.MaxCredits * float64(CreditScale)))
 	for _, order := range orders {
 		remaining -= order.AmountMicrocredits
 	}
-	if remaining < 0 {
-		return s.failCloudAgent(run, state, "Agent 累计预算已耗尽")
-	}
-	var prepared *cloudAgentPreparedMedia
-	approvalID, generationID := "", ""
+	return remaining, nil
+}
+
+func (s *Service) cloudAgentAdmissionError(run *model.CloudAgentExecution, state *cloudAgentRuntime, media *cloudAgentMediaPlan, err error) error {
 	if media != nil {
-		prepared = media.Prepared
-		if prepared == nil && state.Approval != nil {
-			prepared = state.Approval.Prepared
-			if state.Approval != nil {
-				approvalID = state.Approval.ID
-			}
-		}
-		if prepared == nil {
-			return s.cloudAgentMediaError(run, state, "admission", false, false, creationConflict("缺少已批准的生成准备态，请重新申请审批；未提交任务"))
-		}
-		generationID = prepared.GenerationID
-		refs, refErr := cloudAgentPreparedReferences(s.repo, run.UserID, prepared)
-		if refErr != nil {
-			return s.cloudAgentMediaError(run, state, "admission", false, false, refErr)
-		}
-		if req.Input == nil {
-			req.Input = map[string]any{}
-		}
-		for _, field := range []string{"referenceImages", "referenceVideos", "referenceAudios"} {
-			delete(req.Input, field)
-		}
-		for field, value := range refs {
-			req.Input[field] = value
-		}
+		return s.cloudAgentMediaError(run, state, "admission", false, false, err)
 	}
+	return err
+}
+
+func (s *Service) prepareCloudAgentMediaAdmission(run *model.CloudAgentExecution, state *cloudAgentRuntime, req *CreateTaskRequest, media *cloudAgentMediaPlan) (*cloudAgentPreparedMedia, string, string, bool, error) {
+	if media == nil {
+		return nil, "", "", false, nil
+	}
+	prepared := media.Prepared
+	if prepared == nil && state.Approval != nil {
+		prepared = state.Approval.Prepared
+	}
+	approvalID := ""
+	if prepared != nil && state.Approval != nil && state.Approval.Prepared != nil &&
+		(prepared == state.Approval.Prepared || (prepared.GenerationID != "" && prepared.GenerationID == state.Approval.Prepared.GenerationID)) {
+		approvalID = state.Approval.ID
+	}
+	if prepared == nil {
+		return nil, "", "", true, s.cloudAgentMediaError(run, state, "admission", false, false, creationConflict("缺少已批准的生成准备态，请重新申请审批；未提交任务"))
+	}
+	refs, err := cloudAgentPreparedReferences(s.repo, run.UserID, prepared)
+	if err != nil {
+		return nil, "", "", true, s.cloudAgentMediaError(run, state, "admission", false, false, err)
+	}
+	if req.Input == nil {
+		req.Input = map[string]any{}
+	}
+	for _, field := range []string{"referenceImages", "referenceVideos", "referenceAudios"} {
+		delete(req.Input, field)
+	}
+	for field, value := range refs {
+		req.Input[field] = value
+	}
+	return prepared, approvalID, prepared.GenerationID, false, nil
+}
+
+func (s *Service) createCloudAgentTask(run *model.CloudAgentExecution, state *cloudAgentRuntime, req *CreateTaskRequest, media *cloudAgentMediaPlan, remaining int64, approvalID, generationID string) (*model.Task, *creationTaskPreparation, error) {
 	prepare := &creationTaskPreparation{}
 	req.admission = &taskAdmission{ID: cloudAgentID(run.UserID, fmt.Sprintf("%s:task:%d", run.ID, len(state.TaskIDs))), MaxCharge: remaining, AgentRunID: run.ID, GenerationID: generationID, ApprovalID: approvalID}
 	req.creationPrepare = prepare
-	task, err := s.CreateTask(run.UserID, req)
+	task, err := s.CreateTask(run.UserID, *req)
 	// Token 计费的模型步若仅因保守预估的 maxOutputTokens（如 16k）超出剩余积分被拒，
 	// 逐档收紧本步 maxOutputTokens 适配剩余预算，避免已执行完任务的收尾回复被误杀。
 	if err != nil && media == nil && req.Operation == cloudAgentStepOperation && strings.Contains(err.Error(), "超过本轮 Agent 积分上限") {
@@ -101,23 +153,18 @@ func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *c
 			textOptions["maxOutputTokens"] = capped
 			prepare = &creationTaskPreparation{}
 			req.creationPrepare = prepare
-			task, err = s.CreateTask(run.UserID, req)
+			task, err = s.CreateTask(run.UserID, *req)
 			if err == nil || !strings.Contains(err.Error(), "超过本轮 Agent 积分上限") {
 				break
 			}
 		}
 	}
-	if err != nil {
-		if media != nil {
-			return s.cloudAgentMediaError(run, state, "admission", false, false, err)
-		}
-		return s.failCloudAgent(run, state, cloudAgentSafeToolError(err))
-	}
+	return task, prepare, err
+}
+
+func (s *Service) finalizeCloudAgentTaskInput(run *model.CloudAgentExecution, state *cloudAgentRuntime, req *CreateTaskRequest, task *model.Task, media *cloudAgentMediaPlan, prepared *cloudAgentPreparedMedia) error {
 	var input map[string]any
-	if err = json.Unmarshal([]byte(task.InputJSON), &input); err != nil {
-		if media != nil {
-			return s.cloudAgentMediaError(run, state, "admission", false, false, err)
-		}
+	if err := json.Unmarshal([]byte(task.InputJSON), &input); err != nil {
 		return err
 	}
 	if media != nil {
@@ -129,100 +176,88 @@ func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *c
 			requested = map[string]any{"videoArkPrivateAssetUpload": requested["videoArkPrivateAssetUpload"]}
 		}
 		if err := validateCloudAgentResolvedMediaOptions(requested, input); err != nil {
-			return s.cloudAgentMediaError(run, state, "admission", false, false, err)
+			return err
 		}
 	}
-	if err = s.protectTaskSecrets(input); err != nil {
-		if media != nil {
-			return s.cloudAgentMediaError(run, state, "admission", false, false, err)
-		}
+	if err := s.protectTaskSecrets(input); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(input)
 	if err != nil {
-		if media != nil {
-			return s.cloudAgentMediaError(run, state, "admission", false, false, err)
-		}
 		return err
 	}
 	task.InputJSON = string(raw)
-	if prepare.Order != nil {
-		task.BillingOrderID = prepare.Order.ID
-	}
-	policy, err := s.RuntimePolicy()
-	if err != nil {
-		if media != nil {
-			return s.cloudAgentMediaError(run, state, "admission", false, false, err)
-		}
-		return err
-	}
-	s.storageMu.Lock()
-	defer s.storageMu.Unlock()
-	err = s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-		if media != nil {
-			canvas, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
-			if err != nil {
-				return err
-			}
-			doc, err := creationDocument(canvas.PayloadJSON)
-			if err != nil {
-				return err
-			}
-			if err := validateCloudAgentPreparedAdmission(repo, run.UserID, prepared, task, prepare.Order, doc, media.Args); err != nil {
-				return err
-			}
-			if err := createCloudAgentMediaNode(repo, run.UserID, state.Request.CanvasID, media, task, policy, cloudAgentCanvasEventRecorder(run.ID, state)); err != nil {
-				return err
-			}
-		}
-		if err := s.createTaskWithStorageQuotaLocked(repo, task, prepare.Order, policy); err != nil {
+	return nil
+}
+
+func (s *Service) applyCloudAgentTaskAdmission(repo *repository.Repository, run *model.CloudAgentExecution, state *cloudAgentRuntime, req CreateTaskRequest, media *cloudAgentMediaPlan, prepared *cloudAgentPreparedMedia, task *model.Task, prepare *creationTaskPreparation, policy RuntimePolicySetting, approvalID string) error {
+	if media != nil {
+		canvas, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+		if err != nil {
 			return err
 		}
-		if media != nil && prepared != nil {
-			if approvalID != "" {
-				if err := repo.TransferCloudAgentResourceLeases(run.UserID, approvalID, "task:"+task.ID, task.ID, prepared.Quote.ExpiresAt); err != nil {
-					return err
-				}
-			} else {
-				// Auto execution has no approval owner to transfer from. Attach the
-				// resource lease directly to the billed task before it can run.
-				ids := make([]string, 0, len(prepared.ResourceSignatures))
-				for id := range prepared.ResourceSignatures {
-					ids = append(ids, id)
-				}
-				if err := repo.UpsertCloudAgentResourceLeases(run.UserID, run.ID, "task:"+task.ID, ids, prepared.Quote.ExpiresAt); err != nil {
-					return err
-				}
-			}
+		doc, err := creationDocument(canvas.PayloadJSON)
+		if err != nil {
+			return err
 		}
-		if media != nil {
-			// The prepared auto admission is single-use. Once the billed task and
-			// draft node are committed, a later retry must observe the task state,
-			// not reuse the old quote or create a second task.
-			state.AutoPreparedMedia = nil
-			state.AutoPreparedCallHash = ""
+		if err := validateCloudAgentPreparedAdmission(repo, run.UserID, prepared, task, prepare.Order, doc, media.Args); err != nil {
+			return err
 		}
-		state.TaskIDs = append(state.TaskIDs, task.ID)
-		if media != nil {
-			state.MediaTaskID = task.ID
-			state.Generations++
-			state.VideoSeconds += media.Args.Duration
-			toolName := "generate_media"
-			if state.CallIndex >= 0 && state.CallIndex < len(state.Calls) && state.Calls[state.CallIndex].Function.Name != "" {
-				toolName = state.Calls[state.CallIndex].Function.Name
-			}
-			state.event(run.ID, "generation_task_created", map[string]any{"toolName": toolName, "taskId": task.ID, "nodeId": media.Args.NodeID, "title": media.Args.Title, "mode": media.Args.Mode, "canvasId": state.Request.CanvasID, "referenceNodeIds": media.Args.ReferenceNodeIDs, "text": "媒体节点与引用连线已创建，生成任务已提交"})
+		if err := createCloudAgentMediaNode(repo, run.UserID, state.Request.CanvasID, media, task, policy, cloudAgentCanvasEventRecorder(run.ID, state)); err != nil {
+			return err
+		}
+	}
+	if err := s.createTaskWithStorageQuotaLocked(repo, task, prepare.Order, policy); err != nil {
+		return err
+	}
+	if media != nil && prepared != nil {
+		if err := transferCloudAgentPreparedLeases(repo, run, prepared, approvalID, task.ID); err != nil {
+			return err
+		}
+	}
+	if media != nil {
+		// The prepared auto admission is single-use. Once the billed task and
+		// draft node are committed, a later retry must observe the task state,
+		// not reuse the old quote or create a second task.
+		state.AutoPreparedMedia = nil
+		state.AutoPreparedCallHash = ""
+	}
+	state.TaskIDs = append(state.TaskIDs, task.ID)
+	if media != nil {
+		state.MediaTaskID = task.ID
+		state.Generations++
+		state.VideoSeconds += media.Args.Duration
+		toolName := "generate_media"
+		if state.CallIndex >= 0 && state.CallIndex < len(state.Calls) && state.Calls[state.CallIndex].Function.Name != "" {
+			toolName = state.Calls[state.CallIndex].Function.Name
+		}
+		state.event(run.ID, "generation_task_created", map[string]any{"toolName": toolName, "taskId": task.ID, "nodeId": media.Args.NodeID, "title": media.Args.Title, "mode": media.Args.Mode, "canvasId": state.Request.CanvasID, "referenceNodeIds": media.Args.ReferenceNodeIDs, "text": "媒体节点与引用连线已创建，生成任务已提交"})
+	} else {
+		state.ActiveTaskID = task.ID
+		// 压缩调用不是本轮的一步：压完还要用压缩后的上下文继续步进，步数不该被它占掉。
+		if state.ContextCompaction != nil && req.Operation == cloudAgentContextCompactionOperation {
+			state.ContextCompaction.Status = "running"
 		} else {
-			state.ActiveTaskID = task.ID
-			// 压缩调用不是本轮的一步：压完还要用压缩后的上下文继续步进，步数不该被它占掉。
-			if state.ContextCompaction != nil && req.Operation == cloudAgentContextCompactionOperation {
-				state.ContextCompaction.Status = "running"
-			} else {
-				state.Step++
-			}
+			state.Step++
 		}
-		return cloudAgentSave(current, state)
-	})
+	}
+	return nil
+}
+
+func transferCloudAgentPreparedLeases(repo *repository.Repository, run *model.CloudAgentExecution, prepared *cloudAgentPreparedMedia, approvalID, taskID string) error {
+	if approvalID != "" {
+		return repo.TransferCloudAgentResourceLeases(run.UserID, approvalID, "task:"+taskID, taskID, prepared.Quote.ExpiresAt)
+	}
+	// Auto execution has no approval owner to transfer from. Attach the
+	// resource lease directly to the billed task before it can run.
+	ids := make([]string, 0, len(prepared.ResourceSignatures))
+	for id := range prepared.ResourceSignatures {
+		ids = append(ids, id)
+	}
+	return repo.UpsertCloudAgentResourceLeases(run.UserID, run.ID, "task:"+taskID, ids, prepared.Quote.ExpiresAt)
+}
+
+func (s *Service) handleCloudAgentTaskMutationError(run *model.CloudAgentExecution, media *cloudAgentMediaPlan, err error) error {
 	if err != nil && media != nil {
 		// Rollback may have happened after checkpoint edits. Reload before recording
 		// a tool failure; never turn a stale worker revision into a second result.
@@ -495,68 +530,70 @@ func (s *Service) DecideCloudAgentApproval(userID, id, approvalID, decision, rea
 				return creationConflict("审批不存在或已过期")
 			}
 		}
-		s.storageMu.Lock()
-		err = s.repo.MutateCloudAgent(userID, id, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-			if settings != nil {
-				if err := s.updateCloudAgentMediaApproval(repo, run, &state, *settings); err != nil {
-					return err
+		err = func() error {
+			s.storageMu.Lock()
+			defer s.storageMu.Unlock()
+			return s.repo.MutateCloudAgent(userID, id, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+				if settings != nil {
+					if err := s.updateCloudAgentMediaApproval(repo, run, &state, *settings); err != nil {
+						return err
+					}
 				}
-			}
-			state.Approval.Decision = decision
-			state.Approval.Reason = reason
-			state.Decisions[approvalID] = decision
-			if settings != nil {
-				if state.DecisionSettings == nil {
-					state.DecisionSettings = map[string]string{}
+				state.Approval.Decision = decision
+				state.Approval.Reason = reason
+				state.Decisions[approvalID] = decision
+				if settings != nil {
+					if state.DecisionSettings == nil {
+						state.DecisionSettings = map[string]string{}
+					}
+					state.DecisionSettings[approvalID] = creationHash(settings)
 				}
-				state.DecisionSettings[approvalID] = creationHash(settings)
-			}
-			if decision == "approve" && state.Approval.Prepared != nil {
-				if state.DecisionPreparedHashes == nil {
-					state.DecisionPreparedHashes = map[string]string{}
+				if decision == "approve" && state.Approval.Prepared != nil {
+					if state.DecisionPreparedHashes == nil {
+						state.DecisionPreparedHashes = map[string]string{}
+					}
+					state.DecisionPreparedHashes[approvalID] = state.Approval.Prepared.Hash
 				}
-				state.DecisionPreparedHashes[approvalID] = state.Approval.Prepared.Hash
-			}
-			if decision == "reject" {
-				// Rejection is a user control-plane decision, not a failed tool
-				// invocation. Make it terminal before the scheduler can advance the
-				// pending call; no tool result, canvas mutation, generation task or
-				// follow-up model request may be produced from this decision.
-				rejectionText := "已拒绝本次操作，本次操作未执行。"
-				rejectionEndText := "本轮已结束：已拒绝本次操作"
-				if state.Approval != nil && cloudAgentMediaTool(state.Approval.Call.Function.Name) {
-					rejectionText = "已拒绝本次生成，草稿节点仍保留在画布中；未提交任务、未产生扣费。你可以继续编辑后重新申请。"
-					rejectionEndText = "本轮已结束：已拒绝本次生成"
+				if decision == "reject" {
+					// Rejection is a user control-plane decision, not a failed tool
+					// invocation. Make it terminal before the scheduler can advance the
+					// pending call; no tool result, canvas mutation, generation task or
+					// follow-up model request may be produced from this decision.
+					rejectionText := "已拒绝本次操作，本次操作未执行。"
+					rejectionEndText := "本轮已结束：已拒绝本次操作"
+					if state.Approval != nil && cloudAgentMediaTool(state.Approval.Call.Function.Name) {
+						rejectionText = "已拒绝本次生成，草稿节点仍保留在画布中；未提交任务、未产生扣费。你可以继续编辑后重新申请。"
+						rejectionEndText = "本轮已结束：已拒绝本次生成"
+					}
+					current.Status = "rejected"
+					current.FailureMessage = ""
+					state.Approval = nil
+					if state.MediaBatch != nil && state.MediaBatch.ID == approvalID {
+						// 被拒绝的批次从未提交任务；草稿节点保留在画布上，批次状态直接丢弃。
+						state.MediaBatch = nil
+					}
+					cloudAgentDropInterjections(id, rejectionEndText, &state)
+					state.event(id, "approval_decided", map[string]any{
+						"approvalId": approvalID,
+						"decision":   decision,
+						"reason":     reason,
+						"text":       rejectionText,
+					})
+					if err := repo.ReleaseCloudAgentResourceLeases(userID, approvalID); err != nil {
+						return err
+					}
+					return cloudAgentSave(current, &state)
 				}
-				current.Status = "rejected"
-				current.FailureMessage = ""
-				state.Approval = nil
-				if state.MediaBatch != nil && state.MediaBatch.ID == approvalID {
-					// 被拒绝的批次从未提交任务；草稿节点保留在画布上，批次状态直接丢弃。
-					state.MediaBatch = nil
+				current.Status = "running"
+				payload := map[string]any{"approvalId": approvalID, "decision": decision, "arguments": json.RawMessage(state.Approval.Call.Function.Arguments), "preview": state.Approval.Preview, "modelName": state.Approval.ModelName}
+				if state.Approval.Prepared != nil {
+					payload["preparedHash"] = state.Approval.Prepared.Hash
+					payload["generationId"] = state.Approval.Prepared.GenerationID
 				}
-				cloudAgentDropInterjections(id, rejectionEndText, &state)
-				state.event(id, "approval_decided", map[string]any{
-					"approvalId": approvalID,
-					"decision":   decision,
-					"reason":     reason,
-					"text":       rejectionText,
-				})
-				if err := repo.ReleaseCloudAgentResourceLeases(userID, approvalID); err != nil {
-					return err
-				}
+				state.event(id, "approval_decided", payload)
 				return cloudAgentSave(current, &state)
-			}
-			current.Status = "running"
-			payload := map[string]any{"approvalId": approvalID, "decision": decision, "arguments": json.RawMessage(state.Approval.Call.Function.Arguments), "preview": state.Approval.Preview, "modelName": state.Approval.ModelName}
-			if state.Approval.Prepared != nil {
-				payload["preparedHash"] = state.Approval.Prepared.Hash
-				payload["generationId"] = state.Approval.Prepared.GenerationID
-			}
-			state.event(id, "approval_decided", payload)
-			return cloudAgentSave(current, &state)
-		})
-		s.storageMu.Unlock()
+			})
+		}()
 		if !errors.Is(err, repository.ErrCreationConflict) {
 			break
 		}

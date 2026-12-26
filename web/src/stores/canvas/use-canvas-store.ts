@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 
+import localforage from "localforage";
 import { nanoid } from "nanoid";
 import { migrateCanvasNodeModel } from "@/lib/canvas/migrate-canvas-node-model";
 import { sameCanvasContent } from "@/lib/canvas/canvas-content";
@@ -101,7 +102,6 @@ type QueuedCanvasPersist = {
     baseRevision: number;
     state: PersistedCanvasState;
     token: number;
-    journal?: CanvasPersistenceJournal;
 };
 
 type ObservedCanvasPersist = {
@@ -147,62 +147,62 @@ function createCanvasPersistenceJournal(scope: string, name: string, previous: C
     };
 }
 
-function readCanvasPersistenceJournals(scope: string): CanvasPersistenceJournal[] {
+async function readCanvasPersistenceJournals(scope: string): Promise<CanvasPersistenceJournal[]> {
     try {
-        if (typeof window === "undefined") return [];
-        const storage = window.localStorage;
-        if (!storage) return [];
+        if (typeof window === "undefined" || typeof localforage.keys !== "function") return [];
         const prefix = canvasPersistenceJournalKey(scope, "");
         const keys = new Set([canvasPersistenceJournalKey(scope)]);
-        for (let index = 0; index < storage.length; index += 1) {
-            const key = storage.key(index);
-            if (key?.startsWith(prefix)) keys.add(key);
+        for (const key of await localforage.keys()) {
+            if (key.startsWith(prefix)) keys.add(key);
         }
-        return [...keys].flatMap((key) => {
-            const raw = storage.getItem(key);
-            if (!raw) return [];
-            try {
-                const journal = JSON.parse(raw) as CanvasPersistenceJournal;
-                return journal.version === 1 &&
-                    journal.scope === scope &&
-                    journal.name &&
-                    typeof journal.writerId === "string" &&
-                    key === canvasPersistenceJournalKey(scope, journal.writerId) &&
-                    Number.isSafeInteger(journal.token) &&
-                    Array.isArray(journal.projects) &&
-                    Array.isArray(journal.baseProjects)
-                    ? [journal]
-                    : [];
-            } catch {
-                return [];
-            }
-        });
+        const journals = await Promise.all(
+            [...keys].map(async (key) => {
+                const raw = await localforage.getItem<string>(key);
+                if (!raw) return [];
+                try {
+                    const journal = JSON.parse(raw) as CanvasPersistenceJournal;
+                    return journal.version === 1 &&
+                        journal.scope === scope &&
+                        journal.name &&
+                        typeof journal.writerId === "string" &&
+                        key === canvasPersistenceJournalKey(scope, journal.writerId) &&
+                        Number.isSafeInteger(journal.token) &&
+                        Array.isArray(journal.projects) &&
+                        Array.isArray(journal.baseProjects)
+                        ? [journal]
+                        : [];
+                } catch {
+                    return [];
+                }
+            }),
+        );
+        return journals.flat();
     } catch {
         return [];
     }
 }
 
-function writeCanvasPersistenceJournal(journal: CanvasPersistenceJournal) {
+async function writeCanvasPersistenceJournal(journal: CanvasPersistenceJournal) {
     try {
-        if (typeof window === "undefined" || !window.localStorage) return false;
+        if (typeof window === "undefined") return false;
         const serialized = JSON.stringify(journal);
         // Large media stays in IndexedDB. Oversized recovery records trigger an
         // immediate full save and remain visibly pending until that write succeeds.
         if (new TextEncoder().encode(serialized).byteLength > CANVAS_JOURNAL_MAX_BYTES) return false;
-        window.localStorage.setItem(canvasPersistenceJournalKey(journal.scope, journal.writerId), serialized);
+        await localforage.setItem(canvasPersistenceJournalKey(journal.scope, journal.writerId), serialized);
         return true;
     } catch {
         return false;
     }
 }
 
-function clearCanvasPersistenceJournal(scope: string, token: number, writerId = canvasJournalWriterId) {
+async function clearCanvasPersistenceJournal(scope: string, token: number, writerId = canvasJournalWriterId) {
     try {
         if (typeof window === "undefined") return;
         const key = canvasPersistenceJournalKey(scope, writerId);
-        const raw = window.localStorage?.getItem(key);
+        const raw = await localforage.getItem<string>(key);
         // A previous save must never clear edits made while IndexedDB was writing.
-        if (raw && (JSON.parse(raw) as CanvasPersistenceJournal).token <= token) window.localStorage.removeItem(key);
+        if (raw && (JSON.parse(raw) as CanvasPersistenceJournal).token <= token) await localforage.removeItem(key);
     } catch {
         /* The durable receipt makes a leftover journal safe to replay. */
     }
@@ -270,6 +270,7 @@ let suppressCanvasStorePersistence = 0;
 const canvasMemoryStates = new Map<string, PersistedCanvasState>();
 const observedCanvasPersists = new Map<string, ObservedCanvasPersist>();
 const queuedCanvasPersists = new Map<string, QueuedCanvasPersist>();
+const pendingCanvasJournalWrites = new Map<string, Promise<boolean>>();
 const canvasSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const canvasPersistTokens = new Map<string, number>();
 type CanvasGenerationPersistenceAttempt = {
@@ -384,7 +385,8 @@ export async function commitPendingCanvasStorePersistenceLocked(scope: string) {
         const savedDocument = { ...rebased.document, savedAt, journalTokens: { ...durable.journalTokens, [canvasJournalWriterId]: queued.token } };
         await storage.setItem(queued.name, serializeCanvasStorageDocument(savedDocument));
         committed = savedDocument;
-        clearCanvasPersistenceJournal(scope, queued.token);
+        await pendingCanvasJournalWrites.get(scope);
+        await clearCanvasPersistenceJournal(scope, queued.token);
         recordCanvasNodePersistenceCounts(durable.state.projects, savedDocument.state.projects);
         recordCanvasNodePersistenceCounts(queued.state.projects, savedDocument.state.projects);
 
@@ -643,9 +645,7 @@ export function reconcileCanvasGenerationFailure(scope: string, durableProjects:
 const failedCanvasJournalRecoveries = new Map<string, string>();
 
 async function recoverCanvasPersistenceJournalLocked(scope: string, name: string, initial: CanvasStorageDocument) {
-    const journals = readCanvasPersistenceJournals(scope)
-        .filter((journal) => journal.name === name)
-        .sort((left, right) => left.savedAt.localeCompare(right.savedAt) || left.writerId.localeCompare(right.writerId) || left.token - right.token);
+    const journals = (await readCanvasPersistenceJournals(scope)).filter((journal) => journal.name === name).sort((left, right) => left.savedAt.localeCompare(right.savedAt) || left.writerId.localeCompare(right.writerId) || left.token - right.token);
     const storage = localForageStorageForScope(scope);
     let durable = parseCanvasStorageDocument(await storage.getItem(name), initial.state.projects);
     for (const journal of journals) {
@@ -653,7 +653,7 @@ async function recoverCanvasPersistenceJournalLocked(scope: string, name: string
         await preserveLocalRebaseConflicts(scope, journal.projects, rebased.conflicts);
         const saved = { ...rebased.document, savedAt: new Date().toISOString(), journalTokens: { ...rebased.document.journalTokens, [journal.writerId]: Math.max(journal.token, durable.journalTokens?.[journal.writerId] ?? 0) } };
         await storage.setItem(name, serializeCanvasStorageDocument(saved));
-        clearCanvasPersistenceJournal(scope, journal.token, journal.writerId);
+        await clearCanvasPersistenceJournal(scope, journal.token, journal.writerId);
         recordCanvasNodePersistenceCounts(durable.state.projects, saved.state.projects);
         durable = saved;
     }
@@ -674,7 +674,7 @@ async function recoverCanvasPersistenceJournal(scope: string, name: string, init
         const projects = new Map(initial.state.projects.map((project) => [project.id, project]));
         // Keep unsaved branches visible when recovery itself cannot be persisted.
         // Journals stay intact; a later flush retries their original three-way merge.
-        for (const journal of readCanvasPersistenceJournals(scope).filter((item) => item.name === name)) {
+        for (const journal of (await readCanvasPersistenceJournals(scope)).filter((item) => item.name === name)) {
             if ((initial.journalTokens?.[journal.writerId] ?? -1) >= journal.token) continue;
             for (const project of journal.projects) projects.set(project.id, project);
         }
@@ -718,7 +718,12 @@ const canvasStorage: PersistStorage<CanvasStore> = {
         const queuedState = ordinaryCanvasPersistenceState(scope, nextState, observed?.projects ?? baseProjects);
         const journalBaseProjects = queued?.baseProjects ?? observed?.projects ?? previousState?.projects ?? [];
         const journal = createCanvasPersistenceJournal(scope, name, journalBaseProjects, queuedState.projects, token, baseRevision);
-        const journalWritten = journal ? writeCanvasPersistenceJournal(journal) : false;
+        const previousJournalWrite = pendingCanvasJournalWrites.get(scope) ?? Promise.resolve(false);
+        const journalWrite = previousJournalWrite.then(() => (journal ? writeCanvasPersistenceJournal(journal) : false));
+        pendingCanvasJournalWrites.set(scope, journalWrite);
+        void journalWrite.finally(() => {
+            if (pendingCanvasJournalWrites.get(scope) === journalWrite) pendingCanvasJournalWrites.delete(scope);
+        });
         queuedCanvasPersists.set(scope, {
             name,
             scope,
@@ -726,25 +731,29 @@ const canvasStorage: PersistStorage<CanvasStore> = {
             baseRevision,
             state: queuedState,
             token,
-            journal: journalWritten ? journal || undefined : undefined,
         });
-        markCanvasLocalPersistencePending(nextState.projects, journal && !journalWritten ? "本地快速恢复记录写入失败，正在等待完整画布保存" : undefined);
+        markCanvasLocalPersistencePending(nextState.projects);
         clearCanvasSaveTimer(scope);
-        const timer = setTimeout(
-            () => {
-                if (canvasSaveTimers.get(scope) === timer) canvasSaveTimers.delete(scope);
-                void writeQueuedCanvasPersist(scope, token).catch((error) => {
-                    // 自动保存无法把异常返回给原始状态更新调用方，但失败队列和 journal 会保留给下一次写入或显式 flush 重试。
-                    console.warn("画布本地持久化失败，已保留待写队列", { scope, error });
-                });
-            },
-            journalWritten ? 400 : 0,
-        );
-        canvasSaveTimers.set(scope, timer);
+        void journalWrite.then((journalWritten) => {
+            if (canvasPersistTokens.get(scope) !== token) return;
+            if (!journalWritten) markCanvasLocalPersistencePending(nextState.projects, "本地快速恢复记录写入失败，正在等待完整画布保存");
+            const timer = setTimeout(
+                () => {
+                    if (canvasSaveTimers.get(scope) === timer) canvasSaveTimers.delete(scope);
+                    void writeQueuedCanvasPersist(scope, token).catch((error) => {
+                        // 自动保存无法把异常返回给原始状态更新调用方，但失败队列和 journal 会保留给下一次写入或显式 flush 重试。
+                        console.warn("画布本地持久化失败，已保留待写队列", { scope, error });
+                    });
+                },
+                journalWritten ? 400 : 0,
+            );
+            canvasSaveTimers.set(scope, timer);
+        });
     },
-    removeItem: (name) => {
+    removeItem: async (name) => {
         const scope = getActiveUserScope();
-        for (const journal of readCanvasPersistenceJournals(scope)) clearCanvasPersistenceJournal(scope, journal.token, journal.writerId);
+        await pendingCanvasJournalWrites.get(scope);
+        for (const journal of await readCanvasPersistenceJournals(scope)) await clearCanvasPersistenceJournal(scope, journal.token, journal.writerId);
         return localForageStorageForScope(scope).removeItem(name);
     },
 };
@@ -756,6 +765,16 @@ export async function flushCanvasStorePersistence() {
         if (writes.length) await Promise.all(writes);
         else if (canvasStorageTails.size) await Promise.all([...canvasStorageTails.values()]);
     }
+    await Promise.all([...pendingCanvasJournalWrites.values()]);
+}
+
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+    window.addEventListener("pagehide", () => {
+        void flushCanvasStorePersistence();
+    });
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") void flushCanvasStorePersistence();
+    });
 }
 
 export const useCanvasStore = create<CanvasStore>()(

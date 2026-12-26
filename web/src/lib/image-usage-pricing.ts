@@ -1,4 +1,4 @@
-import type { ImagePricing } from "@/services/api/wallet";
+import { ImagePricing } from "@/services/api/admin-pricing";
 
 export type ImagePricingForm = {
     inputPrice: number | null;

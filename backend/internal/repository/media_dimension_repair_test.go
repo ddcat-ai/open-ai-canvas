@@ -19,6 +19,14 @@ func TestUpdateUnknownResourceDimensionsWritesCanonicalObject(t *testing.T) {
 	if object.Width != 0 || object.Height != 0 {
 		t.Fatalf("fixture bound known dimensions: %+v", object)
 	}
+	// 旧版回填仅更新资源行，权威对象仍缺尺寸。
+	if err := r.db.Model(source).Updates(map[string]any{"width": 640, "height": 360}).Error; err != nil {
+		t.Fatal(err)
+	}
+	pending, err := r.UnknownDimensionLocalVideoResources("", 10)
+	if err != nil || len(pending) != 1 || pending[0].ID != source.ID {
+		t.Fatalf("backfill did not select legacy mismatched resource: %+v, %v", pending, err)
+	}
 
 	updated, err := r.UpdateUnknownResourceDimensions("alice", source.ID, 768, 1344)
 	if err != nil || !updated {

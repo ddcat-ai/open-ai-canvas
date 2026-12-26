@@ -507,22 +507,16 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 	s.storageMu.Lock()
 	defer s.storageMu.Unlock()
 	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+		plans := make([]*cloudAgentMediaPlan, 0, len(prepared))
+		for i := range prepared {
+			plans = append(plans, prepared[i].plan)
+		}
+		if err := createCloudAgentMediaDraftBatch(repo, run.UserID, state.Request.CanvasID, plans, policy, cloudAgentCanvasEventRecorder(run.ID, state)); err != nil {
+			return err
+		}
 		resourceIDs := []string{}
 		seen := map[string]bool{}
 		for _, entry := range prepared {
-			latest, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
-			if err != nil {
-				return err
-			}
-			latestDoc, err := creationDocument(latest.PayloadJSON)
-			if err != nil {
-				return err
-			}
-			// 前面条目的草稿写入会推进画布；每条都基于事务内最新内容写自己的草稿。
-			entry.plan.Args.SnapshotHash = cloudAgentMediaContentHash(latestDoc)
-			if err := createCloudAgentMediaNode(repo, run.UserID, state.Request.CanvasID, entry.plan, nil, policy, cloudAgentCanvasEventRecorder(run.ID, state)); err != nil {
-				return err
-			}
 			for _, id := range entry.item.ResourceIDs {
 				if !seen[id] {
 					seen[id] = true
@@ -1205,43 +1199,45 @@ func (s *Service) advanceCloudAgentMediaBatchControl(run *model.CloudAgentExecut
 	if err != nil {
 		return err
 	}
-	s.storageMu.Lock()
-	err = s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-		changed := []int{}
-		if args.Action == "retry" {
-			for position, request := range args.Items {
-				index := -1
-				if request.Index != nil {
-					index = *request.Index
-				} else {
-					for candidate, item := range batch.Items {
-						if item.NodeID == request.NodeID || cloudAgentContainsString(item.PreviousNodeIDs, request.NodeID) {
-							index = candidate
+	err = func() error {
+		s.storageMu.Lock()
+		defer s.storageMu.Unlock()
+		return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+			changed := []int{}
+			if args.Action == "retry" {
+				for position, request := range args.Items {
+					index := -1
+					if request.Index != nil {
+						index = *request.Index
+					} else {
+						for candidate, item := range batch.Items {
+							if item.NodeID == request.NodeID || cloudAgentContainsString(item.PreviousNodeIDs, request.NodeID) {
+								index = candidate
+							}
 						}
 					}
+					if index < 0 || index >= len(batch.Items) {
+						return cloudAgentFieldError(fmt.Sprintf("items[%d]", position), "not_found", "条目不在本批里")
+					}
+					item := &batch.Items[index]
+					if item.Status != cloudAgentMediaBatchItemFailed && item.Status != cloudAgentMediaBatchItemSucceeded {
+						return cloudAgentFieldError(fmt.Sprintf("items[%d]", position), "invalid_value", "只有已结束的条目可以重跑")
+					}
+					if item.Attempts >= batch.MaxRetries {
+						return cloudAgentFieldError(fmt.Sprintf("items[%d]", position), "item_count", "该条目已用完批准的重试次数；需要再跑请重新申请批次")
+					}
+					if err := cloudAgentPrepareMediaBatchRetry(repo, run.UserID, state.Request.CanvasID, run.ID, item, strings.TrimSpace(request.Prompt), policy, cloudAgentCanvasEventRecorder(run.ID, state)); err != nil {
+						return err
+					}
+					changed = append(changed, index)
 				}
-				if index < 0 || index >= len(batch.Items) {
-					return cloudAgentFieldError(fmt.Sprintf("items[%d]", position), "not_found", "条目不在本批里")
-				}
-				item := &batch.Items[index]
-				if item.Status != cloudAgentMediaBatchItemFailed && item.Status != cloudAgentMediaBatchItemSucceeded {
-					return cloudAgentFieldError(fmt.Sprintf("items[%d]", position), "invalid_value", "只有已结束的条目可以重跑")
-				}
-				if item.Attempts >= batch.MaxRetries {
-					return cloudAgentFieldError(fmt.Sprintf("items[%d]", position), "item_count", "该条目已用完批准的重试次数；需要再跑请重新申请批次")
-				}
-				if err := cloudAgentPrepareMediaBatchRetry(repo, run.UserID, state.Request.CanvasID, run.ID, item, strings.TrimSpace(request.Prompt), policy, cloudAgentCanvasEventRecorder(run.ID, state)); err != nil {
-					return err
-				}
-				changed = append(changed, index)
 			}
-		}
-		batch.CallID = call.ID
-		batch.Phase = cloudAgentMediaBatchPhaseRunning
-		s.emitCloudAgentMediaBatchProgress(run.ID, state, changed...)
-		return cloudAgentSave(current, state)
-	})
-	s.storageMu.Unlock()
+			batch.CallID = call.ID
+			batch.Phase = cloudAgentMediaBatchPhaseRunning
+			s.emitCloudAgentMediaBatchProgress(run.ID, state, changed...)
+			return cloudAgentSave(current, state)
+		})
+	}()
 	if err != nil {
 		var argumentErr *cloudAgentArgumentError
 		if errors.As(err, &argumentErr) {

@@ -47,6 +47,7 @@
 | <img src="assets/bbkingBra.jpg" alt="bbkingBra API" width="160"> | 商业 | bbkingBra API | 以稳定算力，承载漫剧每一段故事 | [newapi.bobby707.xyz](https://newapi.bobby707.xyz) |
 | <img src="assets/Yuxi.jpg" alt="Yuxi AI" width="160"> | 商业 | Yuxi AI | 面向个人创作者、漫剧工作室、企业，提供稳定 Seedance 等视频模型 API，做漫剧创作者高性价比的视频供应方。 | [yuxibox.xyz](https://yuxibox.xyz) |
 | <img src="assets/yingxi-ai.svg" alt="应汐 AI" width="160"> | 企业 | 应汐 AI | 运营主体为宁波应汐网络科技有限公司，面向个人创作者、漫剧工作室与开发者，提供文本、图片及视频模型 API，服务于 AI 绘图、分镜设计与视频创作。 | [yingxi.org](https://yingxi.org) |
+| <img src="assets/routerbox.png" alt="算力魔方" width="160"> | 商业 | 算力魔方 | 视频生成最低1分1秒，文本/生图模型源头，价格超低！ | [api.routerbox.cc](https://api.routerbox.cc) |
 
 --------
 
@@ -277,7 +278,9 @@ cd docs && bun run types:check
 
 ## 许可证
 
-本项目采用 [MIT](LICENSE) 协议。项目特定代码的版权归 Open AI Canvas 贡献者所有；第三方组件按各自附带的许可证和版权声明使用。
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE)
+
+本项目采用 [MIT + No Capture License (MITNC-1.1)](LICENSE)（`LicenseRef-MITNC-1.1`，源码可用协议，详见 [the-shop/mitnc](https://github.com/the-shop/mitnc)）。MITNC-1.1 保留 MIT 风格的使用、修改、分发与商业化权利，并引入基于行为的排除规则：任何利用公共知识进行训练，随后通过不对称限制阻碍公共研究，或将前沿模型限制在少数精选人员使用的 AI 实验室将被吊销许可；公开可验证地停止此类行为连续 30 天后，许可自动恢复。项目特定代码的版权归 Open AI Canvas 贡献者所有；第三方组件按各自附带的许可证和版权声明使用。
 
 ---
 

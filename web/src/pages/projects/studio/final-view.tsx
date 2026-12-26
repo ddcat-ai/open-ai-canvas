@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { App, Button, Input, InputNumber } from "antd";
 import { createStore, useStore } from "zustand";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, CheckCheck, ChevronRight, FileVideo, Film, PanelLeftClose, PanelLeftOpen, Pause, Play, Plus, Ratio, SkipBack, SkipForward, StepBack, StepForward, Upload } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, CheckCheck, ChevronRight, FileVideo, Film, Frame, PanelLeftClose, PanelLeftOpen, Pause, Play, Plus, Ratio, SkipBack, SkipForward, StepBack, StepForward, Upload, Wand2 } from "lucide-react";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { canSplitClip, clipOffsetAt, CUT_FPS, cutFramingAt, cutLayout, cutTimecode, MIN_CUT_MS, ORIGINAL_FRAMING, sourceAt, wholeClip, type CutEdit, type CutFraming } from "@/lib/drama/episode-cut";
@@ -68,6 +68,7 @@ export function FinalView({
     const [head, setHead] = useState(0);
     const [seekSerial, setSeekSerial] = useState(0);
     const [playing, setPlaying] = useState(false);
+    const [safeZone, setSafeZone] = useState(false);
     const [framingPreview, setFramingPreview] = useState<CutFraming | null>(null);
     const [dock, setDock] = useState<"timeline" | "properties">("timeline");
     const [cueTarget, setCueTarget] = useState<{ id?: string; startMs: number; serial: number }>({ startMs: 0, serial: 0 });
@@ -332,6 +333,18 @@ export function FinalView({
                             </>
                         ) : (
                             <>
+                                <Button
+                                    size="small"
+                                    icon={<Wand2 />}
+                                    title="一键统一全集响度、柔化段间音频接点并裁去尾帧续接余量（支持撤销）"
+                                    disabled={disabled || !cut.clips.length}
+                                    onClick={() => {
+                                        change({ type: "polishDrama" });
+                                        void message.success("已应用一键精修：响度统一、接点柔化与智能呼吸剪点");
+                                    }}
+                                >
+                                    <span className="cut-action-label">一键精修音画</span>
+                                </Button>
                                 <Button size="small" icon={<Upload />} aria-label="导入视频" title="导入视频" disabled={disabled} onClick={() => videoInput.current?.click()}>
                                     <span className="cut-action-label">导入视频</span>
                                 </Button>
@@ -459,6 +472,8 @@ export function FinalView({
                                     nextClip={layout[index + 1]?.clip}
                                     framing={framing}
                                     caption={cue?.text ?? ""}
+                                    captionStyle={cut.captionStyle}
+                                    safeZone={safeZone}
                                     storageKey={editor.key}
                                     ratio={aspectRatio}
                                     position={position}
@@ -494,6 +509,19 @@ export function FinalView({
                                         <Button size="small" aria-label={playing ? "暂停预览" : "播放剪辑"} disabled={!duration || disabled} icon={playing ? <Pause /> : <Play />} onClick={togglePlayback} />
                                         <Button size="small" type="text" aria-label="下一帧" title="下一帧（→）" disabled={position >= duration || disabled} icon={<StepForward />} onClick={() => stepFrame(1)} />
                                         <Button size="small" type="text" aria-label="下一片段" disabled={!layout[index + 1] || disabled} icon={<SkipForward />} onClick={() => seek(layout[index + 1].start)} />
+                                        {aspectRatio === "9:16" && (
+                                            <Button
+                                                size="small"
+                                                type={safeZone ? "default" : "text"}
+                                                aria-pressed={safeZone}
+                                                aria-label="竖屏短剧安全区参考线"
+                                                title="显示/隐藏抖音红果等竖屏短剧安全区参考线（不导出进成片）"
+                                                icon={<Frame />}
+                                                onClick={() => setSafeZone((v) => !v)}
+                                            >
+                                                安全区
+                                            </Button>
+                                        )}
                                     </div>
                                 </div>
                             )}
@@ -581,12 +609,14 @@ export function FinalView({
                                     <CutCueTools
                                         key={`${cueTarget.serial}-${editingCue?.startMs}-${editingCue?.endMs}-${editingCue?.text ?? ""}`}
                                         cues={cues}
+                                        captionStyle={cut.captionStyle}
                                         target={cueTarget}
                                         duration={duration}
                                         position={position}
                                         disabled={disabled}
                                         filename={`${title}-第${episode.number}集`}
                                         onChange={(next) => change({ type: "captions", cues: next })}
+                                        onStyleChange={(style) => change({ type: "captionStyle", style })}
                                         onSelect={openCaptions}
                                     />
                                 ) : panel === "assets" ? (

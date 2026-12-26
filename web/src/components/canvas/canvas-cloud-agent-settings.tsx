@@ -10,7 +10,7 @@ import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { LEGACY_TEXT_THINKING_CONFIG, resolveThinkingLevel, thinkingLevelsFor } from "@/lib/text-thinking";
 import { Switch } from "@/components/ui/base/switch";
 import type { CanvasTheme } from "@/lib/canvas-theme";
-import AgentMemoryPane from "@/pages/settings/agent-memory-pane";
+import AgentMemoryPane from "@/components/settings/agent-memory-pane";
 import { useAppearancePreferencesStore, usePersonalAppearancePreferences } from "@/stores/use-appearance-preferences-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { AgentPermissionMode, AgentProfileLayer, AgentProfileScope, AgentProfileView, AgentReasoningMode } from "@/services/api/agent";
@@ -18,7 +18,7 @@ import type { Skill, SkillAgentMode } from "@/services/api/skills";
 import type { AiConfig } from "@/stores/use-config-store";
 
 const MCPManager = lazy(() => import("@/components/mcp/mcp-manager"));
-const PersonalAvatarDialog = lazy(() => import("@/pages/settings/personal-avatar-dialog").then((module) => ({ default: module.PersonalAvatarDialog })));
+const PersonalAvatarDialog = lazy(() => import("@/components/settings/personal-avatar-dialog").then((module) => ({ default: module.PersonalAvatarDialog })));
 
 /** 对话固定的技能上限；与技能商店弹窗一致，后端另有含点名在内的 16 个硬上限。 */
 export const AGENT_PINNED_SKILL_LIMIT = 8;
@@ -410,7 +410,7 @@ function ProfileWorkspace({ props, theme }: { props: AgentSettingsProps; theme: 
                 </Button>
             </div>
             {error ? (
-                <div className="mt-3 rounded-lg px-3 py-2 text-xs" style={{ background: "#d66b6b1f", color: "#d66b6b" }}>
+                <div className="mt-3 rounded-lg px-3 py-2 text-xs" style={{ background: "color-mix(in srgb, var(--status-error) 12%, transparent)", color: "var(--status-error)" }}>
                     {error}
                 </div>
             ) : null}
@@ -439,7 +439,7 @@ function scopeLabel(scope: AgentProfileScope) {
 
 function ProfileError({ message, onRetry, theme }: { message: string; onRetry: () => Promise<void>; theme: CanvasTheme }) {
     return (
-        <div className="mt-3 rounded-lg px-3 py-2 text-xs" style={{ background: "#d6a24a1f", color: theme.node.text }}>
+        <div className="mt-3 rounded-lg px-3 py-2 text-xs" style={{ background: "color-mix(in srgb, var(--status-warning) 12%, transparent)", color: theme.node.text }}>
             <div>{message}</div>
             <button type="button" className="mt-2 underline" onClick={() => void onRetry()}>
                 重新读取

@@ -6,24 +6,30 @@ import {
     Activity,
     AlertTriangle,
     ArrowRight,
+    Bot,
     CheckCircle2,
     Clapperboard,
     Clock,
     Code2,
+    Coins,
     Copy,
     Cpu,
     Database,
+    Download,
+    ExternalLink,
     Film,
     FolderOpen,
     FolderPlus,
     HardDrive,
     KeyRound,
+    Layers,
     LayoutDashboard,
     ListChecks,
     Loader2,
     Monitor,
     Pause,
     Play,
+    Plug,
     RefreshCw,
     Search,
     Shield,
@@ -212,6 +218,64 @@ type DoctorReport = {
     detectedTools?: Record<string, string>;
 };
 
+type CloudOverview = {
+    connected: boolean;
+    serverOrigin?: string;
+    error?: string;
+    wallet?: {
+        balanceCredits: number;
+        frozenCredits: number;
+        creditsEnabled: boolean;
+    };
+    canvases?: Array<{
+        id: string;
+        title: string;
+        nodeCount?: number;
+        revision?: number;
+        updatedAt?: string;
+    }>;
+    canvasTotal?: number;
+    dramas?: Array<{
+        id: string;
+        name?: string;
+        title?: string;
+        status?: string;
+        episodeCount?: number;
+        updatedAt?: string;
+    }>;
+    dramaTotal?: number;
+    context?: {
+        defaultCanvasId?: string;
+        defaultDramaId?: string;
+    };
+    fetchedAt?: string;
+};
+
+type AgentStatusItem = {
+    id: string;
+    name: string;
+    detected: boolean;
+    skillDir: string;
+    skillInstalled: boolean;
+    skillVersion?: string;
+    mcpSupported: boolean;
+    mcpConfigured: boolean;
+    mcpConfigPath?: string;
+};
+
+type AgentSetupStatus = {
+    cli?: {
+        executablePath?: string;
+        bridgeInPath?: string;
+        aliasYcInPath?: string;
+        installedDir?: string;
+        needsShellPathHint?: boolean;
+        pathHintCommand?: string;
+    };
+    agents?: AgentStatusItem[];
+    bundleVersion?: string;
+};
+
 type ExpiryPreset = "24h" | "7d" | "30d" | "never";
 
 const RUNNING_PHASES = new Set(["starting", "submitted", "running", "start_authorized"]);
@@ -315,6 +379,11 @@ export default function App() {
     const [logs, setLogs] = useState<LogEntry[]>([]);
     const [doctor, setDoctor] = useState<DoctorReport | null>(null);
     const [doctorLoading, setDoctorLoading] = useState(false);
+    const [cloudOverview, setCloudOverview] = useState<CloudOverview | null>(null);
+    const [cloudLoading, setCloudLoading] = useState(false);
+    const [agentSetup, setAgentSetup] = useState<AgentSetupStatus | null>(null);
+    const [agentBusy, setAgentBusy] = useState<string | null>(null);
+    const [cloudTestResult, setCloudTestResult] = useState<{ ok: boolean; latencyMs?: number; error?: string } | null>(null);
     const [adapters, setAdapters] = useState<AdapterConfig>({
         jianying: { enabled: false },
         rag: { enabled: false, provider: "local_folder", localDirs: [] },
@@ -379,6 +448,96 @@ export default function App() {
         }
     }, [showToast]);
 
+    const loadCloudOverview = useCallback(
+        async (force = false, withToast = false) => {
+            setCloudLoading(true);
+            try {
+                const res = await invoke<CloudOverview>("bridge_cloud_overview", { force });
+                if (res) setCloudOverview(res);
+                if (withToast) showToast(res?.connected ? "已刷新云端余额与项目" : "当前未连接云端工作台");
+            } catch (err) {
+                if (withToast) showToast(`刷新云端数据失败：${String(err)}`);
+            } finally {
+                setCloudLoading(false);
+            }
+        },
+        [showToast],
+    );
+
+    const loadAgentSetup = useCallback(async () => {
+        try {
+            const res = await invoke<AgentSetupStatus>("bridge_agent_setup_status");
+            if (res) setAgentSetup(res);
+        } catch {
+            // Older sidecar may not expose /agent-setup/status yet.
+        }
+    }, []);
+
+    const handleInstallCLI = async () => {
+        setAgentBusy("cli");
+        try {
+            const res = await invoke<{ ok?: boolean; error?: string; cli?: AgentSetupStatus["cli"] }>("bridge_install_cli");
+            if (res?.error) throw new Error(res.error);
+            await loadAgentSetup();
+            showToast(res?.cli?.needsShellPathHint ? "已安装 CLI 与 yc，请按提示将目录加入 PATH" : "已安装 yingce-bridge 与短别名 yc 到 PATH");
+        } catch (err) {
+            showToast(`安装 CLI 失败：${String(err)}`);
+        } finally {
+            setAgentBusy(null);
+        }
+    };
+
+    const handleInstallSkill = async (target: string, label: string) => {
+        setAgentBusy(`skill:${target}`);
+        try {
+            const res = await invoke<{ ok?: boolean; error?: string }>("bridge_install_skill", { target });
+            if (res?.error) throw new Error(res.error);
+            await loadAgentSetup();
+            showToast(`已为 ${label} 安装/更新完整 Skill Pack`);
+        } catch (err) {
+            showToast(`安装 Skill 失败：${String(err)}`);
+        } finally {
+            setAgentBusy(null);
+        }
+    };
+
+    const handleInstallAgentMCP = async (target: string, label: string) => {
+        setAgentBusy(`mcp:${target}`);
+        try {
+            const res = await invoke<{ ok?: boolean; error?: string; configPath?: string }>("bridge_install_mcp", { target });
+            if (res?.error) throw new Error(res.error);
+            await loadAgentSetup();
+            showToast(`已为 ${label} 写入 yingce stdio MCP 配置`);
+        } catch (err) {
+            showToast(`配置 MCP 失败：${String(err)}`);
+        } finally {
+            setAgentBusy(null);
+        }
+    };
+
+    const handleTestCloudAPI = async () => {
+        setAgentBusy("test-cloud");
+        try {
+            const res = await invoke<{ ok: boolean; latencyMs?: number; error?: string }>("bridge_test_cloud");
+            setCloudTestResult(res);
+            showToast(res.ok ? `云端 Device API 连通正常（${res.latencyMs ?? 0}ms）` : `连通测试失败：${res.error || "未知错误"}`);
+            if (res.ok) void loadCloudOverview(true, false);
+        } catch (err) {
+            setCloudTestResult({ ok: false, error: String(err) });
+            showToast(`连通测试失败：${String(err)}`);
+        } finally {
+            setAgentBusy(null);
+        }
+    };
+
+    const handleOpenCloudURL = async (url: string) => {
+        try {
+            await invoke("bridge_open_url", { url });
+        } catch (err) {
+            showToast(`打开浏览器失败：${String(err)}`);
+        }
+    };
+
     const refresh = useCallback(async () => {
         try {
             const st = await invoke<StatusPayload>("bridge_status");
@@ -426,11 +585,13 @@ export default function App() {
             if (!autoDoctorDoneRef.current) {
                 autoDoctorDoneRef.current = true;
                 void runDoctorSilently(false);
+                void loadCloudOverview(false, false);
+                void loadAgentSetup();
             }
         } catch {
             // Ignore during initial startup.
         }
-    }, [runDoctorSilently]);
+    }, [runDoctorSilently, loadCloudOverview, loadAgentSetup]);
 
     useEffect(() => {
         void refresh();
@@ -680,11 +841,11 @@ export default function App() {
     };
 
     const headerMap: Record<Tab, { title: string; desc: string }> = {
-        overview: { title: "控制台总览", desc: "查看当前登录账号、本机算力状态与实时任务动态。" },
+        overview: { title: "控制台总览", desc: "查看当前登录账号、积分余额、云端画布短剧速览与实时任务动态。" },
         tasks: { title: "任务与运行日志", desc: "追踪正在执行、等待确认与历史任务的每一步输出与回执。" },
         trust: { title: "信任范围", desc: "一次划定工作目录、命令模式与有效期；范围内网页直放，越界才回本机确认。" },
         adapters: { title: "垂类能力", desc: "一键开启剪映草稿、本地知识库与 ComfyUI 算力桥接，无需手写配置。" },
-        mcp: { title: "本地工具", desc: "连接 Blender、Playwright 或自定义工具；命令路径与密钥仅留在本机。" },
+        mcp: { title: "Agent 与 CLI 接入", desc: "一键安装 yc 命令行、为本机 AI Agent 武装 Skill Pack 与 MCP，并管理本地工具服务。" },
     };
 
     const capabilityServices = [
@@ -733,7 +894,7 @@ export default function App() {
                     <BrandMark />
                     <div className="brand-copy">
                         <span className="brand-title">影策 Bridge</span>
-                        <span className="brand-sub">v2.0.0-alpha.1</span>
+                        <span className="brand-sub">v2.1.0</span>
                     </div>
                 </div>
 
@@ -768,9 +929,9 @@ export default function App() {
                             <span>垂类能力</span>
                             {enabledAdapterCount > 0 ? <span className="nav-count">{enabledAdapterCount}</span> : null}
                         </button>
-                        <button className={`nav-item ${tab === "mcp" ? "active" : ""}`} onClick={() => setTab("mcp")}>
-                            <Wrench size={15} />
-                            <span>本地工具</span>
+                        <button className={`nav-item ${tab === "mcp" ? "active" : ""}`} onClick={() => { setTab("mcp"); void loadAgentSetup(); }}>
+                            <Bot size={15} />
+                            <span>Agent 与 CLI</span>
                             {enabledMcpCount > 0 ? <span className="nav-count">{enabledMcpCount}</span> : null}
                         </button>
                     </nav>
@@ -813,10 +974,26 @@ export default function App() {
                     </div>
                     <div className="row" style={{ flexWrap: "nowrap" }}>
                         {tab === "overview" ? (
-                            <button type="button" className="btn" disabled={doctorLoading} onClick={() => void runDoctorSilently(true)}>
-                                <RefreshCw size={13} className={doctorLoading ? "spin" : ""} />
-                                <span>{doctorLoading ? "自检中…" : "重新自检"}</span>
-                            </button>
+                            <>
+                                {status.binding?.serverOrigin ? (
+                                    <button type="button" className="btn" onClick={() => void handleOpenCloudURL(status.binding!.serverOrigin)}>
+                                        <ExternalLink size={13} />
+                                        <span>打开网页工作台</span>
+                                    </button>
+                                ) : null}
+                                <button
+                                    type="button"
+                                    className="btn"
+                                    disabled={doctorLoading || cloudLoading}
+                                    onClick={() => {
+                                        void runDoctorSilently(true);
+                                        void loadCloudOverview(true, false);
+                                    }}
+                                >
+                                    <RefreshCw size={13} className={doctorLoading || cloudLoading ? "spin" : ""} />
+                                    <span>{doctorLoading || cloudLoading ? "刷新中…" : "刷新与自检"}</span>
+                                </button>
+                            </>
                         ) : null}
                         {tab === "trust" && grant ? <span className="tag solid">信任版本 v{grant.grantRevision}</span> : null}
                         {tab === "tasks" ? (
@@ -983,14 +1160,145 @@ export default function App() {
                                     </div>
                                     <div className="kpi-val">{counts.succeeded}</div>
                                 </button>
-                                <button type="button" className="kpi-card" onClick={() => setTab("adapters")}>
+                                <button type="button" className="kpi-card" onClick={() => void loadCloudOverview(true, true)}>
                                     <div className="kpi-head">
-                                        <span className="kpi-label">已开启能力</span>
-                                        <Sparkles size={13} className="kpi-ico-muted" />
+                                        <span className="kpi-label">账号积分余额</span>
+                                        <Coins size={13} className="kpi-ico-muted" />
                                     </div>
-                                    <div className="kpi-val">{enabledAdapterCount + enabledMcpCount}</div>
+                                    <div className="kpi-val">
+                                        {cloudOverview?.wallet?.creditsEnabled
+                                            ? cloudOverview.wallet.balanceCredits.toFixed(1)
+                                            : cloudOverview?.connected
+                                              ? "不限"
+                                              : "—"}
+                                    </div>
                                 </button>
                             </section>
+
+                            {/* 云端工作台速览：最近画布 + 最近短剧 */}
+                            {status.binding ? (
+                                <div className="bento-grid">
+                                    <section className="card">
+                                        <div className="card-head">
+                                            <h2 className="card-title">
+                                                <Layers size={15} />
+                                                <span>云端最近画布</span>
+                                                {typeof cloudOverview?.canvasTotal === "number" ? <span className="tag">{cloudOverview.canvasTotal}</span> : null}
+                                            </h2>
+                                            <button type="button" className="link-btn" onClick={() => void loadCloudOverview(true, true)}>
+                                                <span>刷新</span>
+                                                <RefreshCw size={12} className={cloudLoading ? "spin" : ""} />
+                                            </button>
+                                        </div>
+                                        {!cloudOverview?.canvases || cloudOverview.canvases.length === 0 ? (
+                                            <EmptyBox
+                                                icon={<Layers size={18} />}
+                                                title={cloudOverview?.connected ? "暂无在线画布" : "等待同步云端画布"}
+                                                description="可使用 `yc canvas create --title 新画布` 或在网页端创建。"
+                                            />
+                                        ) : (
+                                            <div className="compact-list">
+                                                {cloudOverview.canvases.slice(0, 5).map((cv) => (
+                                                    <div key={cv.id} className="service-row">
+                                                        <span className="row-icon sm tone-blue">
+                                                            <Layers size={14} />
+                                                        </span>
+                                                        <div className="compact-row-body">
+                                                            <div className="compact-row-top">
+                                                                <span className="compact-row-title">{cv.title || cv.id}</span>
+                                                                <span className="tag">{cv.nodeCount ?? 0} 节点</span>
+                                                            </div>
+                                                            <div className="compact-row-sub">
+                                                                <span>{formatShortId(cv.id)}</span>
+                                                                {cv.revision ? <span> · rev {cv.revision}</span> : null}
+                                                            </div>
+                                                        </div>
+                                                        <div className="row" style={{ gap: 4, flexWrap: "nowrap" }}>
+                                                            <button
+                                                                type="button"
+                                                                className="btn ghost sm"
+                                                                title="复制 yc canvas use 命令"
+                                                                onClick={() => copyText(`yc canvas use ${cv.id}`, `已复制命令：yc canvas use ${cv.id}`)}
+                                                            >
+                                                                <Copy size={11} />
+                                                                <span>CLI</span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="btn ghost icon-only"
+                                                                title="在浏览器中打开画布"
+                                                                onClick={() => void handleOpenCloudURL(`${status.binding!.serverOrigin.replace(/\/$/, "")}/canvas/${cv.id}`)}
+                                                            >
+                                                                <ExternalLink size={12} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </section>
+
+                                    <section className="card">
+                                        <div className="card-head">
+                                            <h2 className="card-title">
+                                                <Clapperboard size={15} />
+                                                <span>短剧项目速览</span>
+                                                {typeof cloudOverview?.dramaTotal === "number" ? <span className="tag">{cloudOverview.dramaTotal}</span> : null}
+                                            </h2>
+                                            <button type="button" className="link-btn" onClick={() => setTab("mcp")}>
+                                                <span>CLI 接入</span>
+                                                <ArrowRight size={13} />
+                                            </button>
+                                        </div>
+                                        {!cloudOverview?.dramas || cloudOverview.dramas.length === 0 ? (
+                                            <EmptyBox
+                                                icon={<Clapperboard size={18} />}
+                                                title={cloudOverview?.connected ? "暂无短剧项目" : "等待同步短剧项目"}
+                                                description="支持通过 `yc drama create` 或网页新建短剧流水线。"
+                                            />
+                                        ) : (
+                                            <div className="compact-list">
+                                                {cloudOverview.dramas.slice(0, 4).map((dr) => (
+                                                    <div key={dr.id} className="service-row">
+                                                        <span className="row-icon sm tone-orange">
+                                                            <Clapperboard size={14} />
+                                                        </span>
+                                                        <div className="compact-row-body">
+                                                            <div className="compact-row-top">
+                                                                <span className="compact-row-title">{dr.name || dr.title || dr.id}</span>
+                                                                {dr.status ? <span className="tag">{dr.status}</span> : null}
+                                                            </div>
+                                                            <div className="compact-row-sub">
+                                                                <span>{formatShortId(dr.id)}</span>
+                                                                {typeof dr.episodeCount === "number" ? <span> · {dr.episodeCount} 集</span> : null}
+                                                            </div>
+                                                        </div>
+                                                        <div className="row" style={{ gap: 4, flexWrap: "nowrap" }}>
+                                                            <button
+                                                                type="button"
+                                                                className="btn ghost sm"
+                                                                title="复制 yc drama use 命令"
+                                                                onClick={() => copyText(`yc drama use ${dr.id}`, `已复制命令：yc drama use ${dr.id}`)}
+                                                            >
+                                                                <Copy size={11} />
+                                                                <span>CLI</span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="btn ghost icon-only"
+                                                                title="在浏览器中打开短剧工作台"
+                                                                onClick={() => void handleOpenCloudURL(`${status.binding!.serverOrigin.replace(/\/$/, "")}/projects/${dr.id}`)}
+                                                            >
+                                                                <ExternalLink size={12} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </section>
+                                </div>
+                            ) : null}
 
                             {/* 2-Column Bento: 实时任务 + 垂类健康 */}
                             <div className="bento-grid">
@@ -1595,9 +1903,161 @@ export default function App() {
                         </>
                     ) : null}
 
-                    {/* ==================== 5. 本地工具 ==================== */}
+                    {/* ==================== 5. Agent 与 CLI 接入 ==================== */}
                     {tab === "mcp" ? (
-                        <section className="card">
+                        <>
+                            {/* 1. 命令行工具与连通性 */}
+                            <section className="card">
+                                <div className="card-head">
+                                    <div>
+                                        <h2 className="card-title">
+                                            <Terminal size={15} />
+                                            <span>影策命令行工具（yingce-bridge / yc）</span>
+                                        </h2>
+                                        <p className="card-sub">安装到系统 PATH 后，终端与 AI Agent 可直接通过 `yc` 查询余额、编排画布节点与操控短剧流水线。</p>
+                                    </div>
+                                    <div className="row" style={{ flexWrap: "nowrap" }}>
+                                        <button type="button" className="btn sm" disabled={agentBusy === "test-cloud"} onClick={() => void handleTestCloudAPI()}>
+                                            {agentBusy === "test-cloud" ? <Loader2 size={13} className="spin" /> : <Activity size={13} />}
+                                            <span>连通性测试</span>
+                                        </button>
+                                        <button type="button" className="btn primary sm" disabled={agentBusy === "cli"} onClick={() => void handleInstallCLI()}>
+                                            {agentBusy === "cli" ? <Loader2 size={13} className="spin" /> : <Download size={13} />}
+                                            <span>一键安装到 PATH</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="list">
+                                    <div className="list-row">
+                                        <div className="list-row-main">
+                                            <span className="row-icon sm tone-blue">
+                                                <Terminal size={14} />
+                                            </span>
+                                            <div className="row-text">
+                                                <div className="row-title">
+                                                    <span>yingce-bridge &amp; 短别名 yc</span>
+                                                    <span className={`tag ${agentSetup?.cli?.bridgeInPath ? "ok" : ""}`}>
+                                                        {agentSetup?.cli?.bridgeInPath ? "yingce-bridge 已就绪" : "未在 PATH 中"}
+                                                    </span>
+                                                    <span className={`tag ${agentSetup?.cli?.aliasYcInPath ? "ok" : ""}`}>
+                                                        {agentSetup?.cli?.aliasYcInPath ? "yc 已就绪" : "yc 未就绪"}
+                                                    </span>
+                                                </div>
+                                                <span className="row-path">{agentSetup?.cli?.bridgeInPath || agentSetup?.cli?.executablePath || "点击右上角「一键安装到 PATH」创建软链接"}</span>
+                                            </div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="btn ghost sm"
+                                            onClick={() => copyText("yc account whoami && yc canvas list && yc drama list", "已复制常用 CLI 命令")}
+                                        >
+                                            <Copy size={12} />
+                                            <span>复制速查命令</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {agentSetup?.cli?.needsShellPathHint && agentSetup.cli.pathHintCommand ? (
+                                    <div className="soft-banner warn">
+                                        <AlertTriangle size={14} />
+                                        <span>请将安装目录加入 Shell PATH：<code className="mono">{agentSetup.cli.pathHintCommand}</code></span>
+                                        <button type="button" className="btn sm" onClick={() => copyText(agentSetup.cli!.pathHintCommand!, "已复制 PATH 配置命令")}>
+                                            <Copy size={11} />
+                                            <span>复制</span>
+                                        </button>
+                                    </div>
+                                ) : null}
+
+                                {cloudTestResult ? (
+                                    <div className={`soft-banner ${cloudTestResult.ok ? "ok" : "danger"}`}>
+                                        {cloudTestResult.ok ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
+                                        <span>
+                                            {cloudTestResult.ok
+                                                ? `云端 Device API 校验通过（耗时 ${cloudTestResult.latencyMs ?? 0} ms），CLI 与 MCP 凭证有效。`
+                                                : `云端 API 连通失败：${cloudTestResult.error || "请先完成账号绑定"}`}
+                                        </span>
+                                    </div>
+                                ) : null}
+                            </section>
+
+                            {/* 2. AI Agent 一键武装（Skill Pack + MCP） */}
+                            <section className="card">
+                                <div className="card-head">
+                                    <div>
+                                        <h2 className="card-title">
+                                            <Bot size={15} />
+                                            <span>本机 AI Agent 一键武装（Skill Pack v{agentSetup?.bundleVersion || "2.1.0"} + MCP）</span>
+                                        </h2>
+                                        <p className="card-sub">自动识别本机已安装的 AI 编程工具；一键安装多文件技能包并安全写入 stdio MCP，不覆盖你原有的其他配置。</p>
+                                    </div>
+                                    <div className="row" style={{ flexWrap: "nowrap" }}>
+                                        <button type="button" className="btn sm" onClick={() => void loadAgentSetup()}>
+                                            <RefreshCw size={13} />
+                                            <span>重新扫描</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn primary sm"
+                                            disabled={agentBusy === "skill:all"}
+                                            onClick={() => void handleInstallSkill("all", "全部 Agent")}
+                                        >
+                                            {agentBusy === "skill:all" ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+                                            <span>全部安装 Skill</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="list">
+                                    {(agentSetup?.agents ?? []).map((ag) => (
+                                        <div key={ag.id} className="list-row">
+                                            <div className="list-row-main">
+                                                <span className={`row-icon sm ${ag.detected ? "tone-green" : "tone-blue"}`}>
+                                                    <Bot size={14} />
+                                                </span>
+                                                <div className="row-text">
+                                                    <div className="row-title">
+                                                        <span>{ag.name}</span>
+                                                        <span className={`tag ${ag.detected ? "ok" : ""}`}>{ag.detected ? "已检测到" : "未检测到目录"}</span>
+                                                        <span className={`tag ${ag.skillInstalled ? "info" : ""}`}>
+                                                            {ag.skillInstalled ? `Skill v${ag.skillVersion || "已装"}` : "未装 Skill"}
+                                                        </span>
+                                                        {ag.mcpSupported ? (
+                                                            <span className={`tag ${ag.mcpConfigured ? "ok" : ""}`}>{ag.mcpConfigured ? "MCP 已接入" : "MCP 未配置"}</span>
+                                                        ) : null}
+                                                    </div>
+                                                    <span className="row-path">{ag.skillDir}</span>
+                                                </div>
+                                            </div>
+                                            <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
+                                                <button
+                                                    type="button"
+                                                    className="btn sm"
+                                                    disabled={agentBusy === `skill:${ag.id}`}
+                                                    onClick={() => void handleInstallSkill(ag.id, ag.name)}
+                                                >
+                                                    {agentBusy === `skill:${ag.id}` ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
+                                                    <span>{ag.skillInstalled ? "更新 Skill" : "安装 Skill"}</span>
+                                                </button>
+                                                {ag.mcpSupported ? (
+                                                    <button
+                                                        type="button"
+                                                        className="btn sm"
+                                                        disabled={agentBusy === `mcp:${ag.id}`}
+                                                        onClick={() => void handleInstallAgentMCP(ag.id, ag.name)}
+                                                    >
+                                                        {agentBusy === `mcp:${ag.id}` ? <Loader2 size={12} className="spin" /> : <Plug size={12} />}
+                                                        <span>{ag.mcpConfigured ? "重配 MCP" : "配置 MCP"}</span>
+                                                    </button>
+                                                ) : null}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </section>
+
+                            {/* 3. 本地 MCP 工具服务（原有管理能力保留） */}
+                            <section className="card">
                             <div className="card-head">
                                 <div>
                                     <h2 className="card-title">
@@ -1687,6 +2147,7 @@ export default function App() {
                                 </>
                             )}
                         </section>
+                        </>
                     ) : null}
                 </main>
             </div>

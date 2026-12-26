@@ -10,22 +10,23 @@ import (
 	"yingce/backend/internal/model"
 )
 
-func TestResourceObjectsBackfillMigration132UpgradesReadyPlatformResources(t *testing.T) {
+func TestResourceObjectsBackfillMigrationUpgradesReadyPlatformResources(t *testing.T) {
+	const backfillVersion = 133
 	var target migration
 	for _, item := range schemaMigrations {
-		if item.version == 132 {
+		if item.version == backfillVersion {
 			target = item
 			break
 		}
 	}
-	if target.version != 132 || target.name != "resource_objects_backfill" || target.checksum != "sha256:resource-objects-backfill-v132" || target.apply == nil {
+	if target.version != backfillVersion || target.name != "resource_objects_backfill" || target.checksum != "sha256:resource-objects-backfill-v133" || target.apply == nil {
 		t.Fatalf("missing or changed resource object backfill migration: version=%d migration=%+v", CurrentSchemaVersion, target)
 	}
-	if CurrentSchemaVersion < 132 {
-		t.Fatalf("supported schema version %d does not include v132", CurrentSchemaVersion)
+	if CurrentSchemaVersion < backfillVersion {
+		t.Fatalf("supported schema version %d does not include v%d", CurrentSchemaVersion, backfillVersion)
 	}
 
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "resource-objects-v132.db")), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "resource-objects.db")), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,7 @@ func TestResourceObjectsBackfillMigration132UpgradesReadyPlatformResources(t *te
 			t.Fatal(err)
 		}
 		if applied.Name != target.name || applied.Checksum != target.checksum || applied.AppliedAt.IsZero() {
-			t.Fatalf("invalid v132 ledger entry: %+v", applied)
+			t.Fatalf("invalid backfill ledger entry: %+v", applied)
 		}
 	}
 	var ledgerAfter []schemaMigration
@@ -114,7 +115,7 @@ func TestResourceObjectsBackfillMigration132UpgradesReadyPlatformResources(t *te
 	for index := range ledgerBefore {
 		before, after := ledgerBefore[index], ledgerAfter[index]
 		if before.Version != after.Version || before.Name != after.Name || before.Checksum != after.Checksum || !before.AppliedAt.Equal(after.AppliedAt) {
-			t.Fatalf("v132 changed published migration identity: before=%+v after=%+v", before, after)
+			t.Fatalf("backfill changed published migration identity: before=%+v after=%+v", before, after)
 		}
 	}
 	status, err := ReadSchemaStatus(db)

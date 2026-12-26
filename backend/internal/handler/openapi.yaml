@@ -2526,6 +2526,47 @@ paths:
                                     type: string
                                     maxLength: 500
                                     default: ""
+                                  availability:
+                                    type: object
+                                    description: |
+                                      该渠道模型最近 10 次已记录的 request_kind=create 调用结果，窗口沿用目录的 7 个 UTC 自然日；不代表最终生成任务成功率，也不改变 available 的当前路由结论。
+                                      recentResults 为兼容字段（左旧右新）；recentRuns 额外携带 seq，客户端应将当前分组真实成员去重后按 seq 合并，取全组最新 10 条。
+                                      seq 是同一响应快照内跨渠道模型单调递增的序号，同一时间戳由服务端按内部日志 ID 确定性打破平局；不返回用户、日志 ID、请求内容或密钥。
+                                    properties:
+                                      rate24h:
+                                        type: number
+                                        nullable: true
+                                      sampleCount24h:
+                                        type: integer
+                                      trend7d:
+                                        type: array
+                                        items:
+                                          type: object
+                                      recentResults:
+                                        type: array
+                                        items:
+                                          type: boolean
+                                      recentRuns:
+                                        type: array
+                                        items:
+                                          type: object
+                                          required: [success, seq]
+                                          properties:
+                                            success:
+                                              type: boolean
+                                            seq:
+                                              type: integer
+                                              format: int64
+                                      dataState:
+                                        type: string
+                                        enum: [ready, insufficient, no_data]
+                                      computedAt:
+                                        type: string
+                                        format: date-time
+                                      dataThrough:
+                                        type: string
+                                        format: date-time
+                                        nullable: true
         "401":
           $ref: "#/components/responses/Error"
   /model-catalog/quote:
@@ -5159,16 +5200,18 @@ paths:
       tags: [auth]
       security: []
       summary: 登录并设置会话 Cookie
+      description: "每次主动密码登录都必须提交布尔值 acceptedTerms: true；缺省、false、null 或非布尔类型在创建会话前返回 400。"
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [username, password]
+              required: [username, password, acceptedTerms]
               properties:
                 username: { type: string }
                 password: { type: string }
+                acceptedTerms: { type: boolean, description: 必须为 true；缺省、false、null 或非布尔类型均拒绝登录 }
                 autoRegister:
                   type: boolean
                   description: 一体表单提交；账号不存在且允许注册时返回 404 account_not_registered
@@ -5314,7 +5357,7 @@ paths:
       tags: [auth]
       security: []
       summary: 使用短信或邮箱验证码登录
-      description: 验证当前人机验证证明后，原子消费验证码票据并创建登录会话；不得重用发送验证码时的证明。
+      description: "验证当前人机验证证明后，原子消费验证码票据并创建登录会话；不得重用发送验证码时的证明。每次主动验证码登录同样必须提交 acceptedTerms: true。"
       requestBody:
         required: true
         content:
@@ -5323,11 +5366,12 @@ paths:
               allOf:
                 - { $ref: "#/components/schemas/CaptchaProof" }
                 - type: object
-                  required: [ticket]
+                  required: [ticket, acceptedTerms]
                   properties:
                     ticket: { type: string }
                     emailCode: { type: string }
                     smsCode: { type: string }
+                    acceptedTerms: { type: boolean, description: 必须为 true；缺省、false、null 或非布尔类型均拒绝登录 }
       responses:
         "200": { $ref: "#/components/responses/Envelope" }
         "400": { $ref: "#/components/responses/Error" }
@@ -5405,9 +5449,10 @@ paths:
       tags: [auth]
       security: []
       summary: 发起微信网站应用登录
+      description: 主动登录（新账号和已绑定账号）要求 acceptedTerms=true；标志写入服务端一次性 state，回调不从 query 读取。绑定与重新核验入口不接受该要求。
       parameters:
         - { name: next, in: query, schema: { type: string } }
-        - { name: acceptedTerms, in: query, schema: { type: boolean } }
+        - { name: acceptedTerms, in: query, schema: { type: boolean, description: 主动登录必须为 true；绑定与重新核验忽略 } }
       responses:
         "302": { description: 写入十分钟有效的 Secure HttpOnly 状态 Cookie，跳转微信官方授权页 }
         "403": { $ref: "#/components/responses/Error" }
@@ -5417,7 +5462,7 @@ paths:
       tags: [auth]
       security: []
       summary: 处理微信授权回调
-      description: 同时验证浏览器 Cookie 与一次性 state；已有身份登录，新身份进入注册补全。绑定和重新核验检查原账号与原会话。Token 不进入浏览器或重定向 URL。
+      description: 同时验证浏览器 Cookie 与一次性 state；已有身份登录和新身份注册补全都要求发起授权时的 state 已记录同意。绑定和重新核验检查原账号与原会话，不要求协议字段。Token 不进入浏览器或重定向 URL。
       parameters:
         - { name: state, in: query, required: true, schema: { type: string } }
         - { name: code, in: query, required: true, schema: { type: string } }
@@ -5492,9 +5537,10 @@ paths:
       tags: [auth]
       security: []
       summary: 发起 OIDC 登录
+      description: 主动登录（新账号和已绑定账号）要求 acceptedTerms=true；标志保存在一次性 OAuth state，回调不从 query 读取。
       parameters:
         - { name: next, in: query, schema: { type: string } }
-        - { name: acceptedTerms, in: query, schema: { type: boolean } }
+        - { name: acceptedTerms, in: query, schema: { type: boolean, description: 主动登录必须为 true } }
       responses:
         "302":
           description: 设置一次性状态 Cookie 并重定向到 OIDC 提供方
@@ -5561,7 +5607,7 @@ paths:
     post:
       tags: [resources]
       summary: 批量签发当前用户资源访问描述
-      description: 每项独立返回访问描述或错误。请求 thumbnail 时按 actualVariant 区分缩略图和原件，thumbnail_processing 或 thumbnail_queue_full 表示可在 refreshAt 后复查。
+      description: 每项独立返回访问描述或错误。请求 thumbnail 时按 actualVariant 区分缩略图和原件，thumbnail_processing 或 thumbnail_queue_full 表示可在 refreshAt 后复查。access.originalWidth/originalHeight 是原图持久化的可信宽高，无论 requestedVariant 是 original 还是 thumbnail 都表示原图尺寸；图片尺寸未知时省略，客户端不能用缩略图的 naturalWidth/naturalHeight 或默认值写入原图尺寸。
       requestBody:
         required: true
         content:
@@ -5596,7 +5642,7 @@ paths:
                     }
       responses:
         "200":
-          $ref: "#/components/responses/Envelope"
+          $ref: "#/components/responses/ResourceAccessList"
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -5614,7 +5660,7 @@ paths:
         - in: query
           name: access
           schema: { type: string, enum: ["1"] }
-          description: 仅返回统一访问描述，不返回文件正文。
+          description: 仅返回统一访问描述（含原图 originalWidth/originalHeight，未知时省略），不返回文件正文。
         - in: query
           name: variant
           schema:
@@ -6276,6 +6322,23 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    ResourceAccess:
+      type: object
+      description: 资源访问描述。originalWidth/originalHeight 是原图持久化的可信宽高，只有图片资源且原图宽高都已知时出现；未知时省略，不随 requestedVariant 变化，也不得由缩略图尺寸或默认值补齐。
+      required: [resourceId, requestedVariant, actualVariant, url, delivery, issuedAt, refreshAt, revision]
+      properties:
+        resourceId: { type: string }
+        requestedVariant: { type: string, enum: [original, playback, thumbnail] }
+        actualVariant: { type: string, enum: [original, playback, thumbnail] }
+        url: { type: string }
+        delivery: { type: string, enum: [cdn, origin, platform-local, platform-proxy] }
+        issuedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        refreshAt: { type: string, format: date-time }
+        revision: { type: string }
+        fallbackReason: { type: string }
+        originalWidth: { type: integer, minimum: 1, description: 原图宽度（像素），仅图片资源且原图尺寸已知时返回 }
+        originalHeight: { type: integer, minimum: 1, description: 原图高度（像素），与 originalWidth 同时出现 }
     PublicCaptchaConfig:
       type: object
       required: [provider]
@@ -8090,6 +8153,35 @@ components:
                     required: [deleted]
                     properties:
                       deleted: { type: boolean, enum: [true] }
+    ResourceAccessList:
+      description: 批量资源访问描述；每项独立返回 access 或 error
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: "#/components/schemas/Envelope" }
+              - type: object
+                required: [data]
+                properties:
+                  code: { type: integer, enum: [0] }
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [resourceId]
+                          properties:
+                            resourceId: { type: string }
+                            access: { $ref: "#/components/schemas/ResourceAccess" }
+                            error:
+                              type: object
+                              properties:
+                                code: { type: integer }
+                                reason: { type: string }
+                                msg: { type: string }
     ModelQuote:
       description: 当前参数对应的费用报价，位于信封 data.quote
       content:

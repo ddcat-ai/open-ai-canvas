@@ -2,7 +2,7 @@ import { App, Modal } from "antd";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, FolderOpen, Images, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { deleteEcommerceProjects, listEcommerceProjectPage, projectDraft, projectPlan, type EcommerceProject } from "@/services/api/ecommerce";
+import { deleteEcommerceProjects, emptyEcommerceDraft, listEcommerceProjectPage, projectDraft, projectPlan, type EcommerceProject } from "@/services/api/ecommerce";
 import { parseBackendGenerationResult } from "@/services/api/generation-task";
 import { resourceStorageKey, resolveResourceVariantUrl } from "@/services/api/resources";
 import type { GenerationTask } from "@/services/api/task-center";
@@ -18,6 +18,15 @@ const statusLabels: Record<string, string> = {
     failed: "生成失败",
     cancelled: "已取消",
 };
+
+// 历史列表要能容错显示损坏草稿；写路径仍用 projectDraft 抛错，避免覆盖用户数据。
+function safeProjectDraft(project: EcommerceProject) {
+    try {
+        return projectDraft(project);
+    } catch {
+        return emptyEcommerceDraft();
+    }
+}
 
 export function ecommerceHistoryCovers(project: EcommerceProject, tasks: Record<string, GenerationTask>): string[] {
     // Archived rounds are not embedded in the project row; the server sends a
@@ -35,7 +44,7 @@ export function ecommerceHistoryCovers(project: EcommerceProject, tasks: Record<
         const src = output?.storageKey ? resolveResourceVariantUrl(output.storageKey, "thumbnail") : task.previewKind !== "video" ? task.previewUrl || output?.dataUrl : undefined;
         return src ? [src] : [];
     });
-    const references = projectDraft(project).references;
+    const references = safeProjectDraft(project).references;
     const product = Array.isArray(references) ? references.find((reference) => reference.role === "primary" && reference.resourceId) : undefined;
     return [...new Set([...generated, ...(product ? [resolveResourceVariantUrl(resourceStorageKey(product.resourceId), "thumbnail")] : [])])];
 }
@@ -66,7 +75,7 @@ function ProjectCard({
     const [failed, setFailed] = useState<string[]>([]);
     const candidates = useMemo(() => ecommerceHistoryCovers(project, tasks), [project, tasks]);
     const cover = candidates.find((candidate) => !failed.includes(candidate));
-    const title = project.name?.trim() || projectDraft(project).productName?.trim() || "未命名商品";
+    const title = project.name?.trim() || safeProjectDraft(project).productName?.trim() || "未命名商品";
     const date = new Date(project.updatedAt);
     const updated = Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" });
     return (

@@ -9,7 +9,7 @@ import (
 
 func TestLoginModeDefaultsToModal(t *testing.T) {
 	db := newAgreementTestDB(t)
-	svc := New(repository.New(db), brandHost{name: "星野"}, nil)
+	svc := New(repository.New(db), testBrandHost{name: "星野"}, nil)
 
 	// 尚无账号时走首个管理员分支，同样要下发默认打开方式。
 	settings, err := svc.PublicAuthSettings()
@@ -46,7 +46,7 @@ func TestLoginModeDefaultsToModal(t *testing.T) {
 
 func TestLoginModeSavedAndKeptAcrossOtherUpdates(t *testing.T) {
 	db := newAgreementTestDB(t)
-	svc := New(repository.New(db), brandHost{name: "星野"}, nil)
+	svc := New(repository.New(db), testBrandHost{name: "星野"}, nil)
 	if err := db.Create(&model.User{ID: "admin", Username: "admin", Role: model.UserRoleAdmin, Status: model.UserStatusActive}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestLoginModeSavedAndKeptAcrossOtherUpdates(t *testing.T) {
 
 func TestLoginModeRejectsUnknownValue(t *testing.T) {
 	db := newAgreementTestDB(t)
-	svc := New(repository.New(db), brandHost{name: "星野"}, nil)
+	svc := New(repository.New(db), testBrandHost{name: "星野"}, nil)
 	admin := &model.User{ID: "admin", Username: "admin", Role: model.UserRoleAdmin, Status: model.UserStatusActive}
 
 	if _, err := svc.UpdateRegistrationSetting(admin, RegistrationSettingRequest{Enabled: true, LoginMode: strPtr("popup")}); err == nil {

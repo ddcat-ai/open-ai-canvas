@@ -8,6 +8,7 @@ package repository
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,33 @@ func (r *Repository) ChannelModels(channelID string, includeDisabled bool) ([]mo
 		pointers[index] = &items[index]
 	}
 	return items, r.attachChannelModelPriceTiers(pointers)
+}
+
+// ChannelModelsByChannels 一次加载多个渠道的完整模型（含价格档），供管理端列表避免逐渠道查询。
+func (r *Repository) ChannelModelsByChannels(channelIDs []string, includeDisabled bool) (map[string][]model.ChannelModel, error) {
+	grouped := make(map[string][]model.ChannelModel, len(channelIDs))
+	if len(channelIDs) == 0 {
+		return grouped, nil
+	}
+	var items []model.ChannelModel
+	query := r.db.Where("channel_id IN ?", channelIDs).Order("channel_id asc, sort_order asc, created_at asc, id asc")
+	if !includeDisabled {
+		query = query.Where("enabled = ?", true)
+	}
+	if err := query.Find(&items).Error; err != nil {
+		return nil, err
+	}
+	pointers := make([]*model.ChannelModel, len(items))
+	for index := range items {
+		pointers[index] = &items[index]
+	}
+	if err := r.attachChannelModelPriceTiers(pointers); err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		grouped[item.ChannelID] = append(grouped[item.ChannelID], item)
+	}
+	return grouped, nil
 }
 
 func (r *Repository) ChannelModelReferences(channelIDs []string) ([]model.ChannelModel, error) {
@@ -236,7 +264,11 @@ func (r *Repository) attachChannelModelPriceTiers(items []*model.ChannelModel) e
 		}
 	}
 	for index := range tiers {
-		tiers[index].Selector = model.DecodeSKUSelector(tiers[index].SelectorJSON)
+		selector, err := model.DecodeSKUSelector(tiers[index].SelectorJSON)
+		if err != nil {
+			return fmt.Errorf("解析渠道模型价格档 %s 选择器：%w", tiers[index].ID, err)
+		}
+		tiers[index].Selector = selector
 	}
 	tiersByModelID := make(map[string][]model.ChannelModelPriceTier, len(items))
 	for _, tier := range tiers {

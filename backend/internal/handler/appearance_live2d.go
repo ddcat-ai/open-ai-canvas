@@ -1,9 +1,9 @@
 package handler
 
 import (
+	"mime/multipart"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"yingce/backend/internal/model"
@@ -11,63 +11,17 @@ import (
 )
 
 func registerLive2DRoutes(r *gin.RouterGroup, svc *service.Service) {
-	upload := func(admin bool) gin.HandlerFunc {
-		return func(c *gin.Context) {
-			actor, err := currentUser(c, svc)
-			if err != nil {
-				failService(c, err)
-				return
-			}
-			if admin {
-				if err := svc.RequireAdmin(actor); err != nil {
-					failService(c, err)
-					return
-				}
-			}
-			policy, available := loadRuntimePolicy(c, svc)
-			if !available || !enforceRateLimit(c, "live2d-upload:"+actor.ID, policy.Request.ResourceUploadPerMinute, time.Minute) {
-				return
-			}
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.Live2DMaxBytes+(1<<20))
-			file, err := c.FormFile("file")
-			if c.Request.MultipartForm != nil {
-				defer c.Request.MultipartForm.RemoveAll()
-			}
-			if err != nil {
-				fail(c, http.StatusBadRequest, err)
-				return
-			}
-			var result *service.Live2DImport
-			if admin {
-				result, err = svc.UploadLive2D(actor, file)
-			} else {
-				result, err = svc.UploadPersonalLive2D(actor, file)
-			}
-			if err != nil {
-				failService(c, err)
-				return
-			}
-			ok(c, gin.H{"model": result})
-		}
-	}
-	r.POST("/admin/settings/appearance/live2d", upload(true))
-	r.POST("/appearance/live2d", upload(false))
+	r.POST("/admin/settings/appearance/live2d", appearanceUploadHandler(svc, true, "live2d-upload", service.Live2DMaxBytes, "model", func(actor *model.User, file *multipart.FileHeader) (any, error) {
+		return svc.UploadLive2D(actor, file)
+	}))
+	r.POST("/appearance/live2d", appearanceUploadHandler(svc, false, "live2d-upload", service.Live2DMaxBytes, "model", func(actor *model.User, file *multipart.FileHeader) (any, error) {
+		return svc.UploadPersonalLive2D(actor, file)
+	}))
 	serve := func(scope string) gin.HandlerFunc {
 		return func(c *gin.Context) {
-			var actor *model.User
-			if scope != "public" {
-				var err error
-				actor, err = currentUser(c, svc)
-				if err != nil {
-					failService(c, err)
-					return
-				}
-				if scope == "admin" {
-					if err := svc.RequireAdmin(actor); err != nil {
-						failService(c, err)
-						return
-					}
-				}
+			actor, allowed := appearanceScopeActor(c, svc, scope)
+			if !allowed {
+				return
 			}
 			var data []byte
 			var mime string

@@ -20,6 +20,7 @@ func uploadObjectTestRepository(t *testing.T) (*gorm.DB, *Repository) {
 	}
 	if err := db.AutoMigrate(
 		&model.UploadReservation{},
+		&model.UploadStorageLock{},
 		&model.UserDailyUploadUsage{},
 		&model.Resource{},
 		&model.ResourceObject{},
@@ -158,7 +159,7 @@ func TestSaveResourceWithinStorageLimitRollsBackObjectAndReservationOnDeniedComm
 	}
 	now := time.Now()
 	reservation := &model.UploadReservation{ID: "upload-rollback", UserID: "alice", Size: 60, Day: now.UTC().Format("2006-01-02"), ExpiresAt: now.Add(time.Hour)}
-	if err := repo.ReserveUploadSession(reservation, 1000, 1000, 4); err != nil {
+	if err := repo.ReserveGeneratedUploadReservation(reservation, 1000, 1000); err != nil {
 		t.Fatal(err)
 	}
 	resource := &model.Resource{

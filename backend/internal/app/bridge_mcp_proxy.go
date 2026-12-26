@@ -152,17 +152,45 @@ func (s *Service) BridgeMCPApplyCanvasOps(device *model.BridgeDevice, canvasID s
 			if nodeType == "" {
 				nodeType = "text"
 			}
+			pos := op["position"]
+			if pos == nil {
+				pos = computeBridgeNewNodePosition(nodes, stringValue(op["afterNodeId"]), applied)
+			}
 			node := map[string]any{
 				"id":       nodeID,
 				"type":     nodeType,
 				"title":    sanitizeBridgeText(stringValue(op["title"]), 120, "新节点"),
-				"content":  truncateRunes(stringValue(op["content"]), 8000),
-				"position": op["position"],
+				"content":  truncateRunes(stringValue(op["content"]), 32000),
+				"position": pos,
 			}
-			if node["position"] == nil {
-				node["position"] = map[string]any{"x": 120 + applied*40, "y": 120 + applied*40}
+			if resID := strings.TrimSpace(stringValue(op["resourceId"])); resID != "" {
+				res, resErr := s.repo.ResourceForUser(device.UserID, resID)
+				if resErr != nil {
+					return nil, kernel.NotFound("绑定的资源不存在或无权访问: " + resID)
+				}
+				node["resourceId"] = res.ID
+				node["mimeType"] = res.MimeType
+				if res.Width > 0 && res.Height > 0 {
+					node["width"] = res.Width
+					node["height"] = res.Height
+				}
+				if res.DurationMs > 0 {
+					node["durationMs"] = res.DurationMs
+				}
+			}
+			if meta, ok := op["metadata"].(map[string]any); ok && len(meta) > 0 {
+				node["metadata"] = meta
 			}
 			nodes = append(nodes, node)
+			if fromID := strings.TrimSpace(stringValue(op["connectFrom"])); fromID != "" {
+				conns = append(conns, map[string]any{
+					"id":     "conn_" + newID(),
+					"from":   fromID,
+					"to":     nodeID,
+					"source": fromID,
+					"target": nodeID,
+				})
+			}
 			applied++
 		case "update_node":
 			targetID := strings.TrimSpace(stringValue(op["nodeId"]))
@@ -220,6 +248,7 @@ func (s *Service) BridgeMCPApplyCanvasOps(device *model.BridgeDevice, canvasID s
 	payload["id"] = row.ID
 	payload["nodes"] = nodes
 	payload["connections"] = conns
+	payload["revision"] = row.Revision
 	payload["expectedRevision"] = row.Revision
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -309,4 +338,34 @@ func toSliceMap(v any) []map[string]any {
 		}
 	}
 	return out
+}
+
+// computeBridgeNewNodePosition 为未指定坐标的新节点计算防重叠排布位置（支持相对 afterNodeId 向右延展）。
+func computeBridgeNewNodePosition(existing []map[string]any, afterNodeID string, seq int) map[string]any {
+	if target := strings.TrimSpace(afterNodeID); target != "" {
+		for _, n := range existing {
+			if stringValue(n["id"]) == target {
+				if pos, ok := n["position"].(map[string]any); ok {
+					x, _ := pos["x"].(float64)
+					y, _ := pos["y"].(float64)
+					return map[string]any{"x": x + 380, "y": y}
+				}
+			}
+		}
+	}
+	if len(existing) == 0 {
+		return map[string]any{"x": 120 + (seq%4)*380, "y": 120 + (seq/4)*280}
+	}
+	maxX, baseY := 120.0, 120.0
+	for _, n := range existing {
+		if pos, ok := n["position"].(map[string]any); ok {
+			x, _ := pos["x"].(float64)
+			y, _ := pos["y"].(float64)
+			if x >= maxX {
+				maxX = x
+				baseY = y
+			}
+		}
+	}
+	return map[string]any{"x": maxX + 380, "y": baseY}
 }

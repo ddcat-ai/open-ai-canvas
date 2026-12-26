@@ -54,15 +54,13 @@ func TestPasswordResetRecordsSkipReasonsAndDeliveries(t *testing.T) {
 		}
 		return nil
 	})
-	for _, email := range []string{"missing@example.com", "oauth@example.com", "member@example.com", "member@example.com", "broken@example.com"} {
+	for index, email := range []string{"missing@example.com", "oauth@example.com", "member@example.com", "member@example.com", "broken@example.com"} {
 		if err := svc.SendPasswordResetEmailCode(EmailCodeRequest{Email: email}); err != nil {
 			t.Fatalf("send %s: %v", email, err)
 		}
+		waitForEmailLogCount(t, db, index+1)
 	}
-	var logs []model.EmailLog
-	if err := db.Order("created_at, id").Find(&logs).Error; err != nil {
-		t.Fatal(err)
-	}
+	logs := waitForEmailLogCount(t, db, 5)
 	got := map[string][]string{}
 	for _, entry := range logs {
 		if entry.Purpose != EmailPurposePasswordReset {

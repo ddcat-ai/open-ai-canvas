@@ -231,19 +231,17 @@ func isAutomaticVideoResolution(value string) bool {
 	}
 }
 
+const defaultSeedanceVideoDuration = 5
+
 func normalizeSeedanceDuration(value string) int {
 	if strings.TrimSpace(value) == "-1" {
 		return -1
 	}
 	seconds, err := strconv.Atoi(strings.TrimSpace(value))
 	if err != nil || seconds <= 0 {
-		return 5
+		return defaultSeedanceVideoDuration
 	}
 	return seconds
-}
-
-func normalizeSeedanceVideosDuration(value string) int {
-	return normalizeSeedanceDuration(value)
 }
 
 func normalizeSeedanceRatio(value string) string {
