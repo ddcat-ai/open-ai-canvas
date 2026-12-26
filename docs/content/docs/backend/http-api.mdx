@@ -319,6 +319,20 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 
 `GET /api/wallet` 使用登录 Cookie，仅返回当前用户的账户、积分策略与历史，响应为 `data={account,entries,total,page,pageSize,policy}`。`page` 从 1 开始，`pageSize` 默认 30、最大 100。
 
+`account` 的通用余额按来源拆分为赠送、实付充值和来源未明的历史余额（legacy），并分别提供可用与预扣细分：
+
+| 字段 | 含义 |
+| --- | --- |
+| `giftAvailableMicrocredits` / `giftReservedMicrocredits` | 可确认的赠送来源：会员赠送、注册/签到奖励、邀请返佣等 |
+| `topupAvailableMicrocredits` / `topupReservedMicrocredits` | 实付充值来源（非会员商品的支付充值） |
+| `legacyAvailableMicrocredits` / `legacyReservedMicrocredits` | 来源未明的历史余额、兑换码通用部分、管理员调账和团队账户通用余额 |
+| `imageAvailableMicrocredits` / `imageReservedMicrocredits` | 图片专享池可用与预扣（独立于通用池） |
+| `videoAvailableMicrocredits` / `videoReservedMicrocredits` | 视频专享池可用与预扣（独立于通用池） |
+
+来源字段是对通用 `availableMicrocredits` / `reservedMicrocredits` 的拆分，不是额外余额：`gift + topup + legacy = availableMicrocredits`，`giftReserved + topupReserved + legacyReserved = reservedMicrocredits`。计算总可用或总预扣时继续使用 `availableMicrocredits + imageAvailableMicrocredits + videoAvailableMicrocredits`（以及对应的 `reserved` 求和），不要重复累加来源字段。
+
+通用余额扣减顺序为赠送 → 充值 → legacy；订单预留记录来源拆分，结算、补扣、取消和退款都把未消费部分退回原来源。`POST /api/wallet/redeem`、`POST /api/wallet/checkin` 返回的 `account` 使用相同字段合同。管理员调账、团队划转和兑换码通用部分计入 legacy，不会冒充充值或赠送。
+
 消费历史按计费订单合并，服务端在分页前将每个 `billing_orders` 订单投影为一条 `type="billing"` 记录；该订单对应的冻结、实收和释放流水不再单独占行。充值、兑换、赠送、推广返佣及其他没有关联计费订单的积分变动仍独立展示。`total` 为合并后的记录数，按订单创建时间或独立流水创建时间倒序排列，同一时间按 ID 倒序稳定分页。
 
 订单记录包含 `id`、`billingOrderId`、`billingStatus`、`model`、`scene`、`note`、`createdAt`，金额单位为微积分（1000000 = 1 积分）：

@@ -4,6 +4,12 @@ export type CreditAccount = {
     userId: string;
     availableMicrocredits: number;
     reservedMicrocredits: number;
+    giftAvailableMicrocredits?: number;
+    giftReservedMicrocredits?: number;
+    topupAvailableMicrocredits?: number;
+    topupReservedMicrocredits?: number;
+    legacyAvailableMicrocredits?: number;
+    legacyReservedMicrocredits?: number;
     imageAvailableMicrocredits?: number;
     imageReservedMicrocredits?: number;
     videoAvailableMicrocredits?: number;
@@ -12,6 +18,49 @@ export type CreditAccount = {
     createdAt: string;
     updatedAt: string;
 };
+
+export type GeneralCreditSourceBreakdown =
+    | {
+          status: "ready";
+          giftAvailableMicrocredits: number;
+          giftReservedMicrocredits: number;
+          topupAvailableMicrocredits: number;
+          topupReservedMicrocredits: number;
+          legacyAvailableMicrocredits: number;
+          legacyReservedMicrocredits: number;
+      }
+    | {
+          status: "unavailable";
+          reason: "missing" | "mismatch";
+      };
+
+export function resolveGeneralCreditSources(
+    account?: Pick<
+        CreditAccount,
+        "availableMicrocredits" | "reservedMicrocredits" | "giftAvailableMicrocredits" | "giftReservedMicrocredits" | "topupAvailableMicrocredits" | "topupReservedMicrocredits" | "legacyAvailableMicrocredits" | "legacyReservedMicrocredits"
+    > | null,
+): GeneralCreditSourceBreakdown {
+    if (!account) return { status: "unavailable", reason: "missing" };
+    const { availableMicrocredits, reservedMicrocredits, giftAvailableMicrocredits, giftReservedMicrocredits, topupAvailableMicrocredits, topupReservedMicrocredits, legacyAvailableMicrocredits, legacyReservedMicrocredits } = account;
+    const fields = [giftAvailableMicrocredits, giftReservedMicrocredits, topupAvailableMicrocredits, topupReservedMicrocredits, legacyAvailableMicrocredits, legacyReservedMicrocredits];
+    if (fields.some((value) => typeof value !== "number" || !Number.isFinite(value))) {
+        return { status: "unavailable", reason: "missing" };
+    }
+    const availableSum = giftAvailableMicrocredits! + topupAvailableMicrocredits! + legacyAvailableMicrocredits!;
+    const reservedSum = giftReservedMicrocredits! + topupReservedMicrocredits! + legacyReservedMicrocredits!;
+    if (availableSum !== availableMicrocredits || reservedSum !== reservedMicrocredits) {
+        return { status: "unavailable", reason: "mismatch" };
+    }
+    return {
+        status: "ready",
+        giftAvailableMicrocredits: giftAvailableMicrocredits!,
+        giftReservedMicrocredits: giftReservedMicrocredits!,
+        topupAvailableMicrocredits: topupAvailableMicrocredits!,
+        topupReservedMicrocredits: topupReservedMicrocredits!,
+        legacyAvailableMicrocredits: legacyAvailableMicrocredits!,
+        legacyReservedMicrocredits: legacyReservedMicrocredits!,
+    };
+}
 
 export function totalAvailableMicrocredits(account?: Pick<CreditAccount, "availableMicrocredits" | "imageAvailableMicrocredits" | "videoAvailableMicrocredits"> | null): number {
     if (!account) return 0;

@@ -440,10 +440,13 @@ func creditPaymentTopup(tx *gorm.DB, order *model.PaymentOrder, referenceKey str
 	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&account).Error; err != nil {
 		return err
 	}
+	// 会员赠送与实付充值都通过支付订单入账，但前者是可确认的赠送来源，后者才是充值来源。
+	sourceColumn := generalAvailableColumn(creditSourceForLedgerType(entry.Type))
 	accountUpdate := tx.Model(&model.CreditAccount{}).
 		Where("user_id = ? AND available_microcredits <= ?", order.UserID, maxPaymentCreditBalance-order.CreditsMicrocredits).
 		Updates(map[string]any{
 			"available_microcredits": gorm.Expr("available_microcredits + ?", order.CreditsMicrocredits),
+			sourceColumn:             gorm.Expr(sourceColumn+" + ?", order.CreditsMicrocredits),
 			"version":                gorm.Expr("version + 1"), "updated_at": now,
 		})
 	if accountUpdate.Error != nil {
