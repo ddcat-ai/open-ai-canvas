@@ -163,12 +163,12 @@ test("nested admin pages return to their own parent entry", async () => {
     expect(compacted).not.toContain("currentSection?.items[0]?.path");
 });
 
-test("admin navigation keeps one sidebar entry per page inside collapsible groups", async () => {
+test("admin navigation consolidates sibling pages into flat hub groups while preloading sibling tabs", async () => {
     const [shell, router] = await Promise.all([Bun.file(new URL("../src/pages/admin/components/admin-shell.tsx", import.meta.url)).text(), Bun.file(new URL("../src/router.tsx", import.meta.url)).text()]);
     const compacted = compactSource(shell);
-    expect(compacted).toContain('className="admin-nav-group-toggle" aria-expanded={expanded}');
-    // 不再用页头页签合并页面：页签入口不易发现，切换时还会触发懒加载白屏。
-    expect(compacted).not.toContain("admin-page-tabs");
+    expect(compacted).toContain('className="admin-nav-group-label"');
+    expect(compacted).toContain('className="admin-hub-tabs-bar shrink-0"');
+    expect(compacted).toContain("preloadAdminPath(tab.path)");
     for (const path of ["/admin/logs", "/admin/login-logs", "/admin/users", "/admin/user-groups", "/admin/agent-lessons", "/admin/settings/system-update"]) {
         expect(compacted).toContain(`path: "${path}"`);
     }

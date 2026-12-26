@@ -1,74 +1,72 @@
-[data-admin-root] .admin-page-actions {
-    min-width: 0;
+[data-admin-root] .admin-sidebar-search {
+    padding: 0 10px 6px;
+}
+
+[data-admin-root] .admin-global-search {
+    display: flex;
+    width: 100%;
+    align-items: center;
 }
 
 [data-admin-root] .admin-page-actions .admin-global-search {
-    display: flex;
-    min-width: 12rem;
-    align-items: center;
-    flex: 1 1 auto;
-    width: auto;
-    max-width: 44rem;
+    width: 200px;
 }
 
-[data-admin-root] .admin-page-actions .admin-global-search .ant-select {
+[data-admin-root] .admin-global-search .ant-select {
     width: 100%;
 }
 
-[data-admin-root] .admin-page-actions .admin-global-search .ant-select-selector,
-[data-admin-root] .admin-page-actions .admin-global-search .ant-input-affix-wrapper {
-    min-height: var(--admin-control-h);
-    height: var(--admin-control-h);
+[data-admin-root] .admin-global-search .ant-select-selector,
+[data-admin-root] .admin-global-search .ant-input-affix-wrapper {
+    min-height: 32px !important;
+    height: 32px !important;
+    border-radius: var(--admin-radius) !important;
+    background: var(--admin-surface) !important;
+    border: 1px solid var(--admin-border) !important;
+    padding-inline: 10px !important;
+    box-shadow: 0 1px 2px rgba(9, 9, 11, 0.03) !important;
 }
 
-[data-admin-root] .admin-page-actions .admin-global-search .ant-input {
-    height: calc(var(--admin-control-h) - 2px);
+[data-admin-root] .admin-global-search .ant-input-affix-wrapper:hover,
+[data-admin-root] .admin-global-search .ant-input-affix-wrapper-focused {
+    border-color: var(--admin-border-strong) !important;
 }
 
-@media (min-width: 1024px) {
-    [data-admin-root] .admin-page-actions {
-        flex: 1 1 auto;
-        flex-wrap: nowrap;
-        justify-content: flex-end;
-    }
+[data-admin-root] .admin-global-search .ant-input {
+    height: 28px !important;
+    font-size: 12.5px;
+    background: transparent !important;
 }
 
-@media (max-width: 1023px) {
-    [data-admin-root] .admin-page-header {
-        gap: 10px;
-    }
-
-    [data-admin-root] .admin-page-actions {
-        width: 100%;
-        flex: 1 1 auto;
-        justify-content: flex-end;
-    }
-
-    [data-admin-root] .admin-page-actions .admin-global-search {
-        flex-basis: 100%;
-        width: 100%;
-        max-width: none;
-        order: 10;
-    }
-}
-
-[data-admin-root] .admin-page-actions .admin-page-theme-toggle {
-    width: var(--admin-control-h);
-    height: var(--admin-control-h);
-    min-height: var(--admin-control-h);
+.admin-kbd {
+    display: inline-flex;
+    height: 18px;
+    align-items: center;
+    padding: 0 5px;
+    border: 1px solid var(--admin-border);
+    border-radius: 4px;
+    background: var(--admin-surface-2);
+    color: var(--admin-text-muted);
+    font-family: var(--admin-font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1;
 }
 
 .admin-global-search-result {
     display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
     min-width: 0;
 }
 
 .admin-global-search-result strong {
     font-weight: 500;
+    color: var(--admin-text);
 }
 
 .admin-global-search-result small {
-    color: var(--admin-text-secondary);
+    color: var(--admin-text-muted);
+    font-size: 11px;
 }
