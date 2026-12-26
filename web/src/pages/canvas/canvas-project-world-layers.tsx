@@ -16,10 +16,13 @@ import { batchCellAnchor, BATCH_COLUMN_HEADER_HEIGHT, BATCH_TABLE_HEADER_HEIGHT,
 import { sortCanvasNodesByStackOrder, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { isFrameNode } from "@/lib/canvas/canvas-frame";
+import { canvasDragDimKeepNodeIds } from "@/lib/canvas/canvas-drag-dim";
+import { canvasNodeHasCommittedContent } from "@/lib/canvas/canvas-node-prompt";
+import { getNodeDefinition } from "@/lib/canvas/node-registry/node-registry";
 import { CANVAS_BATCH_PREVIEW_LIMIT, type CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
 import type { CanvasSpatialBounds } from "@/lib/canvas/canvas-spatial-index";
 import { useCanvasProgressiveNodeMount } from "./use-canvas-progressive-node-mount";
-import type { CanvasDisplayConnection, CanvasFolderStyle, CanvasFolderTheme, CanvasNodeData, Position, SelectionBox } from "@/types/canvas";
+import { CanvasNodeType, type CanvasDisplayConnection, type CanvasFolderStyle, type CanvasFolderTheme, type CanvasNodeData, type Position, type SelectionBox } from "@/types/canvas";
 
 type DragPreview = { x: number; y: number; nodeIds: Set<string> } | null;
 type NodeBounds = { left: number; top: number; width: number; height: number; count: number } | null;
@@ -67,6 +70,8 @@ type CanvasProjectWorldLayersProps = {
     batchSourceNodeIds: string[];
     batchConnectionPreview: CanvasBatchConnectionPreview | null;
     isNodeDragging: boolean;
+    /** 拖连线的源节点。 */
+    connectingNodeId: string | null;
     selectionBoundsElementRef: RefObject<HTMLDivElement | null>;
     renderCanvasNodeContent: (node: CanvasNodeData) => ReactNode;
     onConnectionSelect: (connectionId: string) => void;
@@ -144,6 +149,45 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
         batchPreviewsRef.current = next;
         return next;
     }, [visibleNodes, props.nodeById]);
+    // 拖拽灰罩：有操作对象时其余节点变灰（有引用的也灰），只保持操作对象本身
+    // 与落点目标正常。框选时先按已选中集合算，框选预览标记由 CSS 实时覆盖。
+    const dragDimKeepNodeIds = useMemo<Set<string> | null>(() => {
+        if (props.referencePickStates) return null;
+        if (props.isNodeDragging && props.dragPreview?.nodeIds.size) {
+            return canvasDragDimKeepNodeIds({ activeNodeIds: props.dragPreview.nodeIds, extraKeepNodeIds: [props.frameDropTargetId] });
+        }
+        if (props.isConnecting) {
+            const activeNodeIds = props.connectingNodeId ? [props.connectingNodeId] : props.batchSourceNodeIds;
+            if (activeNodeIds.length) {
+                return canvasDragDimKeepNodeIds({ activeNodeIds, extraKeepNodeIds: [props.connectionTargetNodeId, props.batchConnectionPreview?.targetNodeId] });
+            }
+        }
+        if (props.selectionBox) return props.selectedNodeIds;
+        return null;
+    }, [
+        props.referencePickStates,
+        props.isNodeDragging,
+        props.dragPreview,
+        props.frameDropTargetId,
+        props.isConnecting,
+        props.connectingNodeId,
+        props.batchSourceNodeIds,
+        props.connectionTargetNodeId,
+        props.batchConnectionPreview,
+        props.selectionBox,
+        props.selectedNodeIds,
+    ]);
+    // 空白节点（空图片/视频/文本等）：类型定义了素材口径但尚无已提交内容。
+    // 拖拽时与其他节点一致变暗，常驻细描边。批量表 resourceKind 恒为 null 是「不是素材」
+    // 而非「没内容」，排除；配置/背板/脚本等无素材口径的类型也不算空白。
+    const blankNodeIds = useMemo(() => {
+        const ids = new Set<string>();
+        for (const node of orderedVisibleNodes) {
+            if (node.type === CanvasNodeType.BatchTable) continue;
+            if (getNodeDefinition(node.type)?.resourceKind && !canvasNodeHasCommittedContent(node)) ids.add(node.id);
+        }
+        return ids;
+    }, [orderedVisibleNodes]);
     const framePreviewNodes = (node: CanvasNodeData) => {
         const assetFolderId = node.metadata?.folder?.assetFolderId;
         if (assetFolderId) return props.linkedFolderPreviewNodesById.get(assetFolderId) || EMPTY_CANVAS_NODES;
@@ -191,6 +235,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         childNodes={framePreviewNodes(node)}
                         scale={viewportScale}
                         isSelected={props.selectedNodeIds.has(node.id)}
+                        isDimmed={Boolean(dragDimKeepNodeIds && !dragDimKeepNodeIds.has(node.id))}
                         isDropTarget={props.frameDropTargetId === node.id}
                         onMouseDown={props.onNodeMouseDown}
                         onResize={props.onNodeResize}
@@ -208,6 +253,8 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         dragOffset={props.dragPreview?.nodeIds.has(node.id) ? props.dragPreview : undefined}
                         scale={viewportScale}
                         isSelected={props.selectedNodeIds.has(node.id)}
+                        isBlank={blankNodeIds.has(node.id)}
+                        isDimmed={Boolean(dragDimKeepNodeIds && !dragDimKeepNodeIds.has(node.id))}
                         mediaActive={activeMediaNodeId === node.id}
                         onMediaPlayRequest={setActiveMediaNodeId}
                         isRelated={props.relatedNodeIds.has(node.id)}

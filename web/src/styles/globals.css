@@ -14507,6 +14507,104 @@
         opacity: 0.72;
     }
 
+    /* 拖拽变暗：拖节点/拖连线/框选时，非操作对象盖一层半透明主题色变暗（保留颜色），松手恢复。
+       遮罩是节点自身的伪元素（跟随节点堆叠层级），不拦截指针。颜色跟随主题变量：
+       浅色用前景色低透明（盖白等效原灰罩），暗色在下方改用背景色（近黑）真压暗。 */
+    :where(.node-element:not([data-canvas-reference-state]), .canvas-frame-node:not(.canvas-folder-node), .canvas-folder-node .canvas-folder-front)::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: var(--node-z-overlay);
+        border-radius: var(--node-radius);
+        background: color-mix(in srgb, var(--foreground) 18%, transparent);
+        opacity: var(--canvas-node-dim-opacity, 0);
+        pointer-events: none;
+        transition: opacity 120ms ease;
+    }
+
+    :where(.node-element, .canvas-frame-node)[data-canvas-dimmed="true"] {
+        --canvas-node-dim-opacity: 1;
+    }
+
+    :where(.node-element, .canvas-frame-node)[data-canvas-dimmed="true"] .canvas-node-external-header {
+        opacity: 0.65;
+    }
+
+    /* 拖节点未越过阈值（只是按下）时不变暗；标记由拖拽控制器写在画布容器上，
+       避免为灰罩在拖动中增加 React 提交。拖连线/框选不带此标记，照常变暗。 */
+    [data-canvas-dim-dragging="true"]:not([data-canvas-dim-drag-moved="true"]) :where(.node-element, .canvas-frame-node)[data-canvas-dimmed="true"] {
+        --canvas-node-dim-opacity: 0;
+    }
+
+    [data-canvas-dim-dragging="true"]:not([data-canvas-dim-drag-moved="true"]) :where(.node-element, .canvas-frame-node)[data-canvas-dimmed="true"] .canvas-node-external-header {
+        opacity: 1;
+    }
+
+    .canvas-node-external-header {
+        transition: opacity 120ms ease;
+    }
+
+    /* 框选进行中以实时预览标记为准：刚框进来的恢复正常，刚移出的变暗。 */
+    :where(.node-element, .canvas-frame-node)[data-canvas-selection-preview="include"] {
+        --canvas-node-dim-opacity: 0;
+    }
+
+    :where(.node-element, .canvas-frame-node)[data-canvas-selection-preview="include"] .canvas-node-external-header {
+        opacity: 1;
+    }
+
+    :where(.node-element, .canvas-frame-node)[data-canvas-selection-preview="remove"] {
+        --canvas-node-dim-opacity: 1;
+    }
+
+    /* 空白节点常驻一圈很细很淡的描边，勾出轮廓即可，不抢眼；
+       选中框是 shell 的 outline（在描边外侧），两者共存不冲突。 */
+    .node-element[data-canvas-blank="true"]::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: var(--node-z-overlay);
+        border: 1px solid color-mix(in srgb, var(--foreground) 30%, transparent);
+        border-radius: var(--node-radius);
+        pointer-events: none;
+    }
+
+    /* 拖参考图排序时，参考架内其他参考图同样变暗（节点层面不变暗）。 */
+    .canvas-node-reference-chip::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 4;
+        border-radius: inherit;
+        background: color-mix(in srgb, var(--foreground) 18%, transparent);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 120ms ease;
+    }
+
+    .canvas-node-reference-chip[data-dimmed="true"]::after {
+        opacity: 1;
+    }
+
+    /* 浅色下空白与文本节点是白底，前景色罩单独减半调淡，避免成整块灰；暗色仍走下面背景色罩。 */
+    :root:not(.dark) .node-element:not([data-canvas-reference-state]):is([data-canvas-blank="true"], [data-node-kind="text"])::after {
+        background: color-mix(in srgb, var(--foreground) 9%, transparent);
+    }
+
+    /* 暗色主题下前景色是浅色、盖上去反而提亮，改用背景色（近黑）真压暗。 */
+    .dark :where(.node-element:not([data-canvas-reference-state]), .canvas-frame-node:not(.canvas-folder-node), .canvas-folder-node .canvas-folder-front)::after,
+    .dark .canvas-node-reference-chip::after {
+        background: color-mix(in srgb, var(--background) 45%, transparent);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :where(.node-element:not([data-canvas-reference-state]), .canvas-frame-node:not(.canvas-folder-node), .canvas-folder-node .canvas-folder-front)::after,
+        .canvas-node-reference-chip::after,
+        .canvas-node-external-header {
+            transition: none;
+        }
+    }
+
     [data-canvas-pan-state="grab"] [data-node-id] {
         cursor: grab !important;
     }

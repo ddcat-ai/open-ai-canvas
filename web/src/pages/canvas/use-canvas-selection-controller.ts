@@ -267,6 +267,10 @@ export function useCanvasSelectionController({
             alignmentContextRef.current = createNodeAlignmentContext(currentNodes, initialSelectedNodes);
             lastFrameDropCheckRef.current = 0;
             setIsNodeDragging(true);
+            // 变暗层先按已按下算好集合，CSS 用这两个 DOM 标记门控显示：
+            // 越过拖动阈值才真正变暗，单纯按下不闪，且不增加 React 提交。
+            containerRef.current?.setAttribute("data-canvas-dim-dragging", "true");
+            containerRef.current?.removeAttribute("data-canvas-dim-drag-moved");
             setDragPreview({ x: 0, y: 0, nodeIds: draggedRenderNodeIdSet });
             applyCanvasNodeDragPreview(containerRef.current, { x: 0, y: 0, nodeIds: draggedRenderNodeIdSet }, selectionBoundsElementRef.current);
         },
@@ -282,7 +286,7 @@ export function useCanvasSelectionController({
             const draggedNodeIds = new Set(dragRef.current.draggedNodeIds);
             setFrameDropTargetId(findFrameDropTargetFromIndex(frameDropIndexRef.current, draggedNodesRef.current, draggedNodeIds, latest));
         }
-        applyCanvasNodeDragPreview(containerRef.current, { ...latest, nodeIds: dragRef.current.draggedRenderNodeIdSet, guides: aligned.guides }, selectionBoundsElementRef.current);
+        applyCanvasNodeDragPreview(containerRef.current, { ...latest, moved: dragRef.current.hasMoved, nodeIds: dragRef.current.draggedRenderNodeIdSet, guides: aligned.guides }, selectionBoundsElementRef.current);
     }, [containerRef, viewportRef]);
 
     // 拖动节点时指针进入视口边缘区，画布朝该方向自动平移（越靠边越快），
@@ -324,6 +328,8 @@ export function useCanvasSelectionController({
             nodeDraggingRef.current = false;
             applyCanvasNodeDragPreview(containerRef.current, null);
             setIsNodeDragging(false);
+            containerRef.current?.removeAttribute("data-canvas-dim-dragging");
+            containerRef.current?.removeAttribute("data-canvas-dim-drag-moved");
             setDragPreview(null);
             if (dragRef.current.hasMoved) {
                 const draggedNodeIds = new Set(dragRef.current.draggedNodeIds);
@@ -366,7 +372,10 @@ export function useCanvasSelectionController({
             lastDragPointerRef.current = { x: event.clientX, y: event.clientY };
             const world = screenToCanvas(event.clientX, event.clientY);
             pendingNodeDragRef.current = { x: world.x - dragRef.current.startWorld.x, y: world.y - dragRef.current.startWorld.y };
-            if (Math.abs(event.clientX - dragRef.current.startX) > 3 || Math.abs(event.clientY - dragRef.current.startY) > 3) dragRef.current.hasMoved = true;
+            if (!dragRef.current.hasMoved && (Math.abs(event.clientX - dragRef.current.startX) > 3 || Math.abs(event.clientY - dragRef.current.startY) > 3)) {
+                dragRef.current.hasMoved = true;
+                containerRef.current?.setAttribute("data-canvas-dim-drag-moved", "true");
+            }
             if (dragRef.current.hasMoved) startEdgePan();
             // 点击时指针常有 1~3px 抖动；未越过拖动阈值前不预览位移，否则对齐吸附会把节点
             // 临时拉偏最多 7px，松手判定为点击后又弹回原位，表现为“点一下左右抖动”。

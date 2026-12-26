@@ -44,6 +44,8 @@ type UnderlayScene = LeaferScene & {
     connectionIdsByNodeId: Map<string, Set<string>>;
     dragPreview: CanvasNodeDragPreview | null;
     dragPreviewConnectionIds: Set<string>;
+    /** 拖拽灰罩是否已生效（节点真移动后），切换时需全量同步连线透明度。 */
+    dragDimActive: boolean;
 };
 
 type ConnectionSceneEntry = {
@@ -208,7 +210,7 @@ function createUnderlayScene(host: HTMLDivElement, resizeMotion: CanvasNodeResiz
     const connections = new Group({ hittable: false });
     world.add(connections);
     leafer.add(world);
-    return { leafer, world, host, resizeMotion, connections, connectionEntries: new Map(), connectionIdsByNodeId: new Map(), dragPreview: null, dragPreviewConnectionIds: new Set() };
+    return { leafer, world, host, resizeMotion, connections, connectionEntries: new Map(), connectionIdsByNodeId: new Map(), dragPreview: null, dragPreviewConnectionIds: new Set(), dragDimActive: false };
 }
 
 function createOverlayScene(host: HTMLDivElement): OverlayScene {
@@ -317,7 +319,8 @@ function syncConnectionPath(entry: ConnectionSceneEntry, props: CanvasLeaferGrap
         strokeWidth: CANVAS_CONNECTION_STROKE_WIDTH,
         strokeScaleFixed: true,
         strokeCap: "round",
-        opacity: 0.8,
+        // 拖拽灰罩：拖节点期间所有连线都变淡，包括与被拖节点相连的。
+        opacity: preview?.moved ? 0.22 : 0.8,
         hittable: false,
     });
 }
@@ -339,6 +342,11 @@ function collectPreviewConnectionIds(scene: UnderlayScene, preview: CanvasNodeDr
 function applyConnectionDragPreview(scene: UnderlayScene, props: CanvasLeaferGraphicsLayerProps, preview: CanvasNodeDragPreview | null) {
     const affectedConnectionIds = new Set(scene.dragPreviewConnectionIds);
     const previewIds = preview?.nodeIds || null;
+    const dragDimActive = Boolean(preview?.moved);
+    if (dragDimActive !== scene.dragDimActive) {
+        scene.dragDimActive = dragDimActive;
+        for (const connectionId of scene.connectionEntries.keys()) affectedConnectionIds.add(connectionId);
+    }
     collectPreviewConnectionIds(scene, preview).forEach((connectionId) => affectedConnectionIds.add(connectionId));
     scene.dragPreview = preview;
     scene.dragPreviewConnectionIds = collectPreviewConnectionIds(scene, preview);

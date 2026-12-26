@@ -62,6 +62,10 @@ type CanvasNodeProps = {
     dragOffset?: Position;
     scale: number;
     isSelected: boolean;
+    /** 拖拽变暗：非操作对象时变暗。 */
+    isDimmed?: boolean;
+    /** 空白节点（无内容）：常驻细描边；拖拽变暗与其他节点一致。 */
+    isBlank?: boolean;
     mediaActive?: boolean;
     isRelated: boolean;
     isFocusRelated: boolean;
@@ -115,6 +119,8 @@ export const CanvasNode = React.memo(function CanvasNode({
     dragOffset,
     scale,
     isSelected,
+    isDimmed = false,
+    isBlank = false,
     mediaActive = false,
     isRelated,
     isFocusRelated,
@@ -260,6 +266,8 @@ export const CanvasNode = React.memo(function CanvasNode({
         <div
             ref={nodeRef}
             data-node-id={data.id}
+            data-canvas-dimmed={isDimmed || undefined}
+            data-canvas-blank={isBlank || undefined}
             data-canvas-reference-state={referencePickState}
             data-node-kind={data.metadata?.workflowKind === "character" ? "character" : data.type}
             data-popover-anchor-container
@@ -524,6 +532,8 @@ function areCanvasNodePropsEqual(previous: CanvasNodeProps, next: CanvasNodeProp
         previous.dragOffset?.y === next.dragOffset?.y &&
         previous.scale === next.scale &&
         previous.isSelected === next.isSelected &&
+        previous.isDimmed === next.isDimmed &&
+        previous.isBlank === next.isBlank &&
         previous.mediaActive === next.mediaActive &&
         previous.isRelated === next.isRelated &&
         previous.isFocusRelated === next.isFocusRelated &&
