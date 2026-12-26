@@ -263,6 +263,100 @@ function throwIfAborted(error: unknown): void {
     if (typeof error === "object" && error !== null && (error as { code?: unknown }).code === "ERR_CANCELED") throw new DOMException("请求已取消", "AbortError");
 }
 
+export type VoiceTranscriptionResult = {
+    text: string;
+    duration?: number;
+    model?: string;
+};
+
+function voiceFilenameForBlob(blob: Blob): string {
+    const mime = (blob.type || "").split(";")[0].trim().toLowerCase();
+    switch (mime) {
+        case "audio/ogg":
+            return "voice.ogg";
+        case "audio/opus":
+            return "voice.opus";
+        case "audio/webm":
+            return "voice.webm";
+        case "audio/mp4":
+        case "audio/m4a":
+        case "audio/x-m4a":
+            return "voice.m4a";
+        case "audio/mpeg":
+        case "audio/mp3":
+            return "voice.mp3";
+        case "audio/wav":
+        case "audio/x-wav":
+        case "audio/wave":
+            return "voice.wav";
+        default:
+            return "voice.webm";
+    }
+}
+
+/** 查询当前实例是否已启用服务端语音转文字模型；未配置或异常时返回 false 以回退浏览器 Web Speech。 */
+export async function fetchVoiceTranscriptionStatus(options?: RequestOptions): Promise<boolean> {
+    try {
+        const response = await fetch("/api/audio/transcriptions/status", {
+            method: "GET",
+            credentials: "include",
+            signal: options?.signal,
+        });
+        if (!response.ok) return false;
+        const payload = (await response.json()) as { code?: number; data?: { available?: boolean } };
+        return payload.code === 0 && payload.data?.available === true;
+    } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") throw error;
+        return false;
+    }
+}
+
+/** 调用后端语音输入转文字接口（POST /api/audio/transcriptions）。 */
+export async function transcribeVoiceAudio(blob: Blob, options?: { language?: string; prompt?: string; signal?: AbortSignal }): Promise<VoiceTranscriptionResult> {
+    if (!blob || blob.size === 0) {
+        throw new Error("未录到有效语音，请重试");
+    }
+    const form = new FormData();
+    form.append("file", blob, voiceFilenameForBlob(blob));
+    if (options?.language?.trim()) form.append("language", options.language.trim());
+    if (options?.prompt?.trim()) form.append("prompt", options.prompt.trim());
+
+    let response: Response;
+    try {
+        response = await fetch("/api/audio/transcriptions", {
+            method: "POST",
+            credentials: "include",
+            body: form,
+            signal: options?.signal,
+        });
+    } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+            throw error;
+        }
+        throw new Error("语音转文字请求失败，请检查网络连接后重试");
+    }
+
+    let payload: { code?: number; msg?: string; message?: string; data?: VoiceTranscriptionResult } | null = null;
+    try {
+        payload = (await response.json()) as { code?: number; msg?: string; message?: string; data?: VoiceTranscriptionResult };
+    } catch {
+        payload = null;
+    }
+
+    if (!response.ok) {
+        const detail = payload?.msg || payload?.message || (response.status === 401 ? "请先登录后使用语音输入" : response.status === 429 ? "语音输入过于频繁，请稍后再试" : `语音转文字失败（HTTP ${response.status}）`);
+        throw new Error(detail);
+    }
+    if (payload && typeof payload.code === "number" && payload.code !== 0) {
+        throw new Error(payload.msg || payload.message || "语音转文字失败");
+    }
+    return {
+        text: (payload?.data?.text || "").trim(),
+        duration: payload?.data?.duration,
+        model: payload?.data?.model,
+    };
+}
+
 function readAxiosError(error: unknown, fallback: string) {
     return error instanceof Error ? error.message : fallback;
 }

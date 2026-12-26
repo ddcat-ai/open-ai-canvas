@@ -106,15 +106,27 @@ func (s *Service) TestAdminChannelModel(ctx context.Context, actor *model.User, 
 	})
 	testCtx = withProtocolRegistry(testCtx, release.Registry)
 	startedAt := time.Now()
-	switch capability {
-	case "text":
-		_, err = runTextTask(testCtx, input)
-	case "image":
-		_, err = runImageTask(testCtx, input)
-	case "video":
-		_, err = runVideoTask(testCtx, input)
-	case "audio":
-		_, err = runAudioTask(testCtx, input)
+	if isAudioTranscriptionProtocol(protocol) {
+		probeBytes, probeName, probeMime := normalizeAudioForTranscription(testCtx, buildSilentWAVProbe(), "probe.wav", "audio/wav")
+		_, err = s.callUpstreamAudioTranscription(testCtx, &sttUpstreamTarget{
+			ChannelID: channel.ID,
+			BaseURL:   strings.TrimSpace(channel.BaseURL),
+			APIKey:    strings.TrimSpace(channel.APIKey),
+			ProxyURL:  strings.TrimSpace(channel.ProxyURL),
+			Headers:   headers,
+			Model:     providerModelKey,
+		}, probeBytes, probeName, probeMime, "", "")
+	} else {
+		switch capability {
+		case "text":
+			_, err = runTextTask(testCtx, input)
+		case "image":
+			_, err = runImageTask(testCtx, input)
+		case "video":
+			_, err = runVideoTask(testCtx, input)
+		case "audio":
+			_, err = runAudioTask(testCtx, input)
+		}
 	}
 	// 分离式回查协议提交成功后返回“继续等待”，正式任务由调度器回查。测试不创建任务，
 	// 上游已收单就证明地址、密钥、模型名和参数可用，不能当成连接失败。
