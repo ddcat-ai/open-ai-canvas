@@ -14,7 +14,34 @@ type Recording = {
     stopping: boolean;
 };
 
-/** 样本录制只保留 MediaRecorder，不为未展示的波形创建 AudioContext 或逐帧采样。 */
+const PREFERRED_VOICE_MIME_TYPES = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+
+function pickVoiceRecordingMimeType(): string {
+    if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+        return "";
+    }
+    for (const candidate of PREFERRED_VOICE_MIME_TYPES) {
+        if (MediaRecorder.isTypeSupported(candidate)) return candidate;
+    }
+    return "";
+}
+
+function formatMicrophoneError(cause: unknown): string {
+    if (cause instanceof DOMException) {
+        if (cause.name === "NotAllowedError" || cause.name === "PermissionDeniedError") {
+            return "未获得麦克风权限，请在浏览器地址栏允许访问麦克风";
+        }
+        if (cause.name === "NotFoundError" || cause.name === "DevicesNotFoundError") {
+            return "未检测到可用麦克风设备";
+        }
+        if (cause.name === "NotReadableError" || cause.name === "TrackStartError") {
+            return "麦克风正被其他应用占用，请释放后重试";
+        }
+    }
+    return cause instanceof Error && cause.message ? cause.message : "无法访问麦克风";
+}
+
+/** 样本录制与服务端语音输入共用 MediaRecorder，不为未展示的波形创建 AudioContext 或逐帧采样。 */
 export function useVoiceRecording({ maxDuration = 60, onComplete }: UseVoiceRecordingOptions = {}) {
     const [state, setState] = useState<VoiceRecordingState>("idle");
     const [starting, setStarting] = useState(false);
@@ -89,6 +116,10 @@ export function useVoiceRecording({ maxDuration = 60, onComplete }: UseVoiceReco
 
     const start = useCallback(async () => {
         if (pending.current || active.current) return;
+        if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+            setError("当前浏览器不支持麦克风录音，请使用新版 Chrome、Edge 或 Safari");
+            return;
+        }
         const token = ++generation.current;
         pending.current = true;
         setStarting(true);
@@ -96,12 +127,34 @@ export function useVoiceRecording({ maxDuration = 60, onComplete }: UseVoiceReco
         setDuration(0);
         let stream: MediaStream | undefined;
         try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        channelCount: 1,
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                    },
+                });
+            } catch (constraintErr) {
+                if (constraintErr instanceof DOMException && constraintErr.name === "OverconstrainedError") {
+                    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                } else {
+                    throw constraintErr;
+                }
+            }
             if (!mounted.current || token !== generation.current) {
                 stream.getTracks().forEach((track) => track.stop());
                 return;
             }
-            const recorder = new MediaRecorder(stream);
+            const preferredMime = pickVoiceRecordingMimeType();
+            let recorder: MediaRecorder;
+            try {
+                const options: MediaRecorderOptions = { audioBitsPerSecond: 32_000 };
+                if (preferredMime) options.mimeType = preferredMime;
+                recorder = new MediaRecorder(stream, options);
+            } catch {
+                recorder = new MediaRecorder(stream);
+            }
             let resolve!: (blob: Blob | null) => void;
             const done = new Promise<Blob | null>((complete) => {
                 resolve = complete;
@@ -132,7 +185,7 @@ export function useVoiceRecording({ maxDuration = 60, onComplete }: UseVoiceReco
                 if (active.current) finish(active.current, false);
                 else stream?.getTracks().forEach((track) => track.stop());
                 if (mounted.current) {
-                    setError(cause instanceof Error ? cause.message : "无法访问麦克风");
+                    setError(formatMicrophoneError(cause));
                     setState("idle");
                 }
             }
