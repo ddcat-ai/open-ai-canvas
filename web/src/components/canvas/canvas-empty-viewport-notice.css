@@ -25,6 +25,22 @@
     cursor: pointer;
 }
 
+.canvas-region-notice,
+.canvas-empty-viewport-notice {
+    width: max-content;
+    max-width: calc(100% - 2 * var(--canvas-inset-x));
+}
+
+.canvas-region-notice .canvas-empty-viewport-pill,
+.canvas-empty-viewport-notice .canvas-empty-viewport-pill {
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 100%;
+    height: auto;
+    min-height: 40px;
+    font-size: var(--fs-caption);
+}
+
 .canvas-empty-viewport-close {
     display: inline-flex;
     align-items: center;

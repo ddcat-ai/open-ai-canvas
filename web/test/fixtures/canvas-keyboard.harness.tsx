@@ -39,7 +39,7 @@ async function mount(overrides: Partial<Options> = {}) {
         shouldPreferCopiedNodes: () => false,
         pasteSystemClipboard: () => false,
         deleteNodes: noop,
-        deleteConnection: noop,
+        deleteConnections: noop,
         deselectCanvas: mock(noop),
         zoomCanvasIn: noop,
         zoomCanvasOut: noop,
@@ -106,6 +106,48 @@ test("没有浮层时 Esc 仍取消画布选择", async () => {
     expect(options.setInfoNodeId).toHaveBeenCalledWith(null);
 });
 
+test("不同画布、画布外面板和输入法不争抢删除、缩放或粘贴，当前画布的浮层优先", async () => {
+    const host = document.createElement("div");
+    const second = document.createElement("div");
+    const panel = document.createElement("div");
+    host.dataset.canvasViewport = second.dataset.canvasViewport = "true";
+    document.body.append(host, second, panel);
+    const remove = mock(() => {});
+    const zoom = mock(() => {});
+    const paste = mock(() => false);
+    await mount({ canvasRef: { current: host }, deleteNodes: remove, zoomCanvasIn: zoom, pasteSystemClipboard: paste });
+    function commands(target: Element) {
+        target.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Delete", bubbles: true }) as unknown as Event);
+        target.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "+", ctrlKey: true, bubbles: true }) as unknown as Event);
+        target.dispatchEvent(new dom.ClipboardEvent("paste", { bubbles: true }) as unknown as Event);
+    }
+    commands(second);
+    commands(panel);
+    const menu = overlay("ant-dropdown");
+    host.append(menu.element);
+    commands(host);
+    menu.element.remove();
+    host.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Delete", bubbles: true, isComposing: true }) as unknown as Event);
+    expect([remove.mock.calls.length, zoom.mock.calls.length, paste.mock.calls.length]).toEqual([0, 0, 0]);
+    commands(host);
+    expect([remove.mock.calls.length, zoom.mock.calls.length, paste.mock.calls.length]).toEqual([1, 1, 1]);
+});
+
+test("选中连线时 Tab 不创建节点，清空选择后不可见的对话框不拦截 Tab", async () => {
+    const host = document.createElement("div");
+    host.dataset.canvasViewport = "true";
+    document.body.append(host);
+    overlay("ant-modal-wrap", false).element.setAttribute("role", "dialog");
+    const ids = new Set(["edge"]);
+    const create = mock(() => {});
+    await mount({ canvasRef: { current: host }, selectedNodeIdsRef: { current: new Set() }, selectedConnectionIdsRef: { current: ids }, onOpenCreateMenu: create });
+    const tab = () => host.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Tab", code: "Tab", cancelable: true, bubbles: true }) as unknown as Event);
+    expect(tab()).toBe(true);
+    ids.clear();
+    expect(tab()).toBe(false);
+    expect(create).toHaveBeenCalledTimes(1);
+});
+
 test("已关闭但未卸载的 modal/dropdown 不阻止画布 Esc", async () => {
     const options = await mount();
     overlay("ant-modal-wrap", false).element.style.display = "none";
@@ -138,6 +180,32 @@ test("可见弹出菜单优先处理 Esc；关闭后无选中可退出专注模�
     await escape();
     expect(options.exitFocusMode).toHaveBeenCalledTimes(1);
     expect(options.deselectCanvas).not.toHaveBeenCalled();
+});
+
+test("数字取景和 Option+Shift+F 使用原有命令，框选连线只发出一次批量删除", async () => {
+    const edges = { current: new Set(["a", "b"]) };
+    const deleted: string[][] = [];
+    const options = await mount({
+        selectedNodeIdsRef: { current: new Set() },
+        selectedConnectionIdsRef: edges,
+        deleteConnections: (ids) => {
+            deleted.push([...ids]);
+            edges.current = new Set();
+        },
+        zoomToActualSize: mock(() => {}),
+        fitCanvasContent: mock(() => {}),
+        fitCanvasSelection: mock(() => {}),
+        onAutoArrange: mock(() => {}),
+    });
+    for (const key of ["0", "1", "2", "3"]) document.body.dispatchEvent(new dom.KeyboardEvent("keydown", { key, metaKey: true, bubbles: true }) as unknown as Event);
+    document.body.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Ï", code: "KeyF", altKey: true, shiftKey: true, bubbles: true }) as unknown as Event);
+    document.body.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Delete", bubbles: true }) as unknown as Event);
+    expect(options.zoomToActualSize).toHaveBeenCalledTimes(2);
+    expect(options.fitCanvasContent).toHaveBeenCalledTimes(1);
+    expect(options.fitCanvasSelection).toHaveBeenCalledTimes(1);
+    expect(options.onAutoArrange).toHaveBeenCalledTimes(1);
+    expect(deleted).toEqual([["a", "b"]]);
+    expect(edges.current.size).toBe(0);
 });
 
 test("画布参考模式保留搜索、缩放、撤销和画布粘贴", async () => {

@@ -17,6 +17,14 @@ export type CanvasShortcutItem = {
 
 export const CANVAS_MODIFIER_KEY = "Ctrl / Cmd";
 
+export type CanvasShortcutAction = { action: "open-node-type-menu"; anchor: "pointer" | "viewport-center"; pointer: { x: number; y: number } | null };
+
+/** 仅消费确实可用的无修饰快捷键；不接管浏览器原生输入、浮层和重复点击。 */
+export function canvasShortcutAction(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "repeat" | "isComposing" | "defaultPrevented">): CanvasShortcutAction | null {
+    if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null;
+    return event.key === "Tab" ? { action: "open-node-type-menu", anchor: "pointer", pointer: null } : null;
+}
+
 export const CANVAS_SHORTCUT_CATEGORIES: CanvasShortcutCategory[] = [
     { id: "common", label: "常用", description: "搜索、保存与界面" },
     { id: "navigation", label: "视图与导航", description: "平移、缩放与定位" },
@@ -77,24 +85,16 @@ export const CANVAS_SHORTCUTS: CanvasShortcutItem[] = [
         id: "zoom-wheel",
         category: "navigation",
         title: "缩放画布",
-        description: "Ctrl+滚轮或触控板捏合，以鼠标所在位置为中心缩放",
-        keys: [["Ctrl", "滚轮"], ["触控板捏合"]],
+        description: "按住 Ctrl 或 Cmd 滚动滚轮，或用触控板捏合，缩放时保持指针下的位置不变",
+        keys: [[CANVAS_MODIFIER_KEY, "滚轮"], ["触控板捏合"]],
         keywords: ["放大", "缩小", "zoom"],
-    },
-    {
-        id: "resize-selected-image",
-        category: "navigation",
-        title: "等比例调整选中图片大小",
-        description: "单选一张未锁定的图片，按住 Ctrl 滚动滚轮；只改变画布上的显示尺寸，原图像素不变。触控板捏合仍缩放画布",
-        keys: [["Ctrl", "滚轮"]],
-        keywords: ["图片", "节点", "大小", "比例"],
     },
     {
         id: "zoom-controls",
         category: "navigation",
         title: "精确调整缩放",
-        description: "使用画布缩放滑杆调整比例",
-        keys: [["缩放滑杆"]],
+        description: "点击当前倍率，输入 5% 到 800% 的百分比，按 Enter 确认或 Esc 取消",
+        keys: [["缩放百分比", "Enter"]],
         keywords: ["比例", "zoom"],
     },
     {
@@ -122,10 +122,34 @@ export const CANVAS_SHORTCUTS: CanvasShortcutItem[] = [
         keywords: ["100%", "适应", "居中", "缩放", "fit"],
     },
     {
+        id: "add-node-menu",
+        category: "common",
+        title: "在指针位置添加节点",
+        description: "没有选中节点或连线时，按 Tab 在指针位置打开菜单。指针在画布外时从视口中心添加",
+        keys: [["Tab"]],
+        keywords: ["新建", "添加", "类型", "create", "insert"],
+    },
+    {
+        id: "hand-tool",
+        category: "navigation",
+        title: "切换抓手与选择工具",
+        description: "H 抓手平移，V 选择；工具快捷键避开输入、浮层与修饰键",
+        keys: [["H"], ["V"]],
+        keywords: ["抓手", "移动", "选择", "hand", "move"],
+    },
+    {
+        id: "auto-arrange",
+        category: "editing",
+        title: "自动整理节点",
+        description: "避开输入、只读、浮层与待确认操作；Ctrl/Cmd、Meta、Alt+Ctrl 等组合不触发",
+        keys: [["Alt / Option", "Shift", "F"]],
+        keywords: ["整理", "布局", "排列", "layout", "arrange"],
+    },
+    {
         id: "box-select",
         category: "selection",
         title: "框选多个节点",
-        description: "空白处左键拖动默认框选；Shift 追加、Command/Ctrl 切换、Alt 移除",
+        description: "空白处左键拖动，起点位移超过 5 屏幕像素才框选；Shift 追加、Command/Ctrl 切换、Alt 移除；只框住连线采样点时选择连线",
         keys: [["空白处左键拖动"], ["Shift", "拖动"], [CANVAS_MODIFIER_KEY, "拖动"], ["Alt", "拖动"]],
         keywords: ["多选", "范围", "selection"],
     },
@@ -219,9 +243,17 @@ export const CANVAS_SHORTCUTS: CanvasShortcutItem[] = [
         id: "escape",
         category: "editing",
         title: "取消当前操作",
-        description: "取消选择、关闭浮层或退出专注模式",
+        description: "取消未提交的拖动或框选；焦点不在输入和浮层时关闭菜单或清除画布选择",
         keys: [["Esc"]],
         keywords: ["关闭", "退出", "cancel"],
+    },
+    {
+        id: "grid-snap",
+        category: "navigation",
+        title: "网格吸附与对齐辅助线",
+        description: "拖动时每 12 世界单位分轴吸附；按住 Alt 暂时关闭吸附，不吸附时仍可对齐。距离严格小于 8 世界单位时显示辅助线",
+        keys: [["Alt", "临时关闭"]],
+        keywords: ["网格", "吸附", "约束", "辅助线", "snap", "grid"],
     },
     {
         id: "import-media",

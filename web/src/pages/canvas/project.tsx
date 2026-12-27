@@ -72,6 +72,10 @@ import { CanvasFileDropOverlay } from "@/components/canvas/canvas-file-drop-over
 import { CanvasUploadModal } from "@/components/canvas/canvas-upload-modal";
 import { CanvasPanoramaConfigModal } from "@/components/canvas/canvas-panorama-config-modal";
 import { CanvasViewport } from "@/components/canvas/canvas-viewport";
+import { CanvasInteractionContext, useCanvasInteractionPreferences } from "@/components/canvas/canvas-interaction-preferences";
+import { canvasNavigableNodes } from "@/lib/canvas/canvas-content-fit";
+import { getCanvasNodesBounds } from "@/lib/canvas/canvas-viewport";
+import { arrangeViewportForBounds } from "@/lib/canvas/canvas-node-arrangement";
 import { CanvasCollaborationLayer } from "@/components/canvas/canvas-collaboration-layer";
 import { Minimap } from "@/components/canvas/canvas-mini-map";
 import { CanvasNodePromptPanel, type CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
@@ -83,7 +87,7 @@ import { useCanvasCreateCommands } from "@/components/canvas/use-canvas-create-c
 import { AssetPickerModal, assetPickerSelectionToInsertPayloads, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { getProject, listCharacters, type ProjectAsset } from "@/services/api/projects";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
-import { CanvasEmptyViewportNotice } from "@/components/canvas/canvas-empty-viewport-notice";
+import { CanvasArrangementNotice, CanvasEmptyViewportNotice, CanvasRegionNotice } from "@/components/canvas/canvas-empty-viewport-notice";
 import { persistCanvasAgentCameraFollow, readCanvasAgentCameraFollow } from "@/lib/canvas/canvas-agent-camera-follow";
 import { CanvasShareModal } from "@/components/canvas/canvas-share-modal";
 import { CanvasScriptEditor, CanvasScriptNodeContent } from "@/components/canvas/canvas-script-node";
@@ -202,7 +206,6 @@ import { useCanvasUpload } from "./use-canvas-upload";
 import { useCanvasProjectAssetPicker } from "./use-canvas-project-asset-picker";
 import { useCanvasViewportController } from "./use-canvas-viewport-controller";
 import { useCanvasEmptyViewportNotice } from "./use-canvas-empty-viewport-notice";
-import { isNodeHiddenByCollapsedFrame } from "@/lib/canvas/canvas-frame";
 import "./canvas-agent-focus.css";
 import {
     CanvasNodeType,
@@ -272,6 +275,7 @@ function CanvasViewportPage() {
     const [searchParams, setSearchParams] = useSearchParams();
     const projectId = params.id || "";
     const canvasStorageScope = getActiveUserScope();
+    const interaction = useCanvasInteractionPreferences(canvasStorageScope);
     const containerRef = useRef<HTMLDivElement>(null);
     const didInitialCenterRef = useRef(false);
     const assetHandoffRef = useRef("");
@@ -363,6 +367,8 @@ function CanvasViewportPage() {
     const [scriptScrollTopById, setScriptScrollTopById] = useState<Record<string, number>>({});
     const [batchScrollById, setBatchScrollById] = useState<Record<string, BatchScroll>>({});
     const [previsNodeId, setPrevisNodeId] = useState<string | null>(null);
+    const [cutCanvasId, setCutCanvasId] = useState<string | null>(null);
+    const cutOpen = cutCanvasId === projectId && Boolean(projectId);
     const [dramaPrevisEntry, setDramaPrevisEntry] = useState<{ nodeId: string; mode: "layout" | "animate" } | null>(null);
     const [libTVImportOpen, setLibTVImportOpen] = useState(false);
     const [titleEditing, setTitleEditing] = useState(false);
@@ -404,7 +410,8 @@ function CanvasViewportPage() {
     useEffect(() => {
         didInitialCenterRef.current = false;
         setNodeStackOrder([]);
-    }, [projectId]);
+        setCutCanvasId(null);
+    }, [projectId, canvasStorageScope]);
 
     useEffect(() => {
         const nodeIds = new Set(nodes.map((node) => node.id));
@@ -764,7 +771,13 @@ function CanvasViewportPage() {
         return () => resizeObserver.disconnect();
     }, [projectLoaded]);
 
+    const navigableNodes = useMemo(() => canvasNavigableNodes(nodes), [nodes]);
     const {
+        dismissFitRegions,
+        fitRegions,
+        interruptNavigation,
+        navigateViewport,
+        showRegion,
         fitCanvasContent,
         fitCanvasSelection,
         focusCanvasImageNode,
@@ -781,6 +794,8 @@ function CanvasViewportPage() {
         zoomCanvasOut,
         zoomToActualSize,
     } = useCanvasViewportController({
+        projectId,
+        navigableNodes,
         agentFocus,
         agentFollowCamera,
         containerRef,
@@ -796,8 +811,8 @@ function CanvasViewportPage() {
     });
 
     const emptyViewportNotice = useCanvasEmptyViewportNotice({
-        enabled: projectLoaded && canvasView === "canvas",
-        nodes: nodes.filter((node) => !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes)),
+        enabled: projectLoaded && canvasView === "canvas" && !fitRegions,
+        nodes: navigableNodes,
         viewport,
         size,
         onReturnToNode: returnToCanvasNode,
@@ -1145,6 +1160,9 @@ function CanvasViewportPage() {
     const {
         alignSelectedNodes,
         autoArrangeCanvasNodes,
+        hasArrangePreview,
+        keepArrangePreview,
+        restoreArrangePreview,
         arrangeSelectedNodes,
         spreadSelectedNodes,
         copyNodesToClipboard,
@@ -1155,6 +1173,7 @@ function CanvasViewportPage() {
         createReferenceGroup,
         createStoryboardGroup,
         deleteConnection,
+        deleteConnections,
         deleteNodes,
         duplicateNode,
         hasCopiedNodes,
@@ -1169,6 +1188,25 @@ function CanvasViewportPage() {
         extractNodeMediaVersion,
     } = useCanvasNodeOperations({
         projectId,
+        canAutoArrange: () =>
+            projectLoaded &&
+            canvasView === "canvas" &&
+            !clearConfirmOpen &&
+            !cutOpen &&
+            !previsNodeId &&
+            !annotationNodeId &&
+            !cropNodeId &&
+            !regionEditNodeId &&
+            !referencePickSession &&
+            !nodeDraggingRef.current &&
+            !connectingParams &&
+            !batchConnectionPreview &&
+            !selectionBox,
+        commitArrangeSnapshot: commitHistoryNow,
+        requestArrangeViewport: (arrangedNodes) => {
+            const bounds = getCanvasNodesBounds(canvasNavigableNodes(arrangedNodes));
+            if (bounds) navigateViewport(arrangeViewportForBounds(bounds, size));
+        },
         defaultDrawingEngine,
         nodesRef,
         connectionsRef,
@@ -1314,8 +1352,7 @@ function CanvasViewportPage() {
     const handleSelectedNodeClick = useCallback(
         (node: CanvasNodeData) => {
             setVideoDraftFinalNodeId((current) => (current === node.id ? current : null));
-            // Selection is transient, but the LibTV-style paint order survives
-            // deselection so a clicked lower node stays above its neighbours.
+            // 清空选区时保留最近点击的节点层级，避免重叠节点再次被挡住。
             if (node.type !== CanvasNodeType.Frame) bringNodeToFront(node.id);
             if (node.type === CanvasNodeType.Drawing) {
                 setDialogNodeId(null);
@@ -1389,6 +1426,11 @@ function CanvasViewportPage() {
 
     const { cancelSelectionBox, deselectCanvas, dragPreview, frameDropTargetId, handleCanvasMouseDown, handleNodeMouseDown, isNodeDragging, nodeDraggingRef, selectionBoundsElementRef, selectionBox } = useCanvasSelectionController({
         containerRef,
+        projectId,
+        enabled: projectLoaded && canvasView === "canvas" && !cutOpen && !previsNodeId && !annotationNodeId && !cropNodeId && !regionEditNodeId && !referencePickSession,
+        scriptScrollTopById,
+        batchScrollById,
+        snapToGrid: interaction.snapToGrid,
         nodesRef,
         viewportRef,
         selectedNodeIdsRef,
@@ -1730,9 +1772,7 @@ function CanvasViewportPage() {
         },
         [commitCanvasReference, handleRemoveNodeReference, message, referencePickStates, referencePickTargetId, resourceReferenceByNodeId],
     );
-    // dragPreview is published on the same pointer-down frame as isNodeDragging.
-    // Treat either signal as moving so floating editors disappear before the
-    // first preview transform is painted and never affect drag layout.
+    // 只有跨过拖动阈值后才收起浮层，普通点按不闪动。
     const isCanvasNodeMoving = isNodeDragging || Boolean(dragPreview?.nodeIds.size);
     const deferDragOverlays = useDeferredValue(isCanvasNodeMoving);
     const dramaAdoptNode = drama.adoptNodeId ? nodeById.get(drama.adoptNodeId) || null : null;
@@ -1963,9 +2003,24 @@ function CanvasViewportPage() {
         clearCanvasFiles();
     }, [clearCanvasFiles, deselectCanvas, nodesRef, removeNodeDrawingCaches, setEmotionNodeId]);
 
+    const fullscreenOpen = Boolean(previsNodeId && activePrevisScene) || cutOpen;
     useCanvasKeyboard({
-        // 资产视图覆盖画布时，删除、粘贴、撤销等画布快捷键不能作用到看不见的节点上。
-        enabled: projectLoaded && canvasView === "canvas",
+        // 全屏工作台自己处理播放、撤销和删除，不能让画布的捕获监听器先消费按键。
+        enabled: projectLoaded && canvasView === "canvas" && !fullscreenOpen,
+        canvasRef: containerRef,
+        onAutoArrange: autoArrangeCanvasNodes,
+        onKeepArrangement: hasArrangePreview ? keepArrangePreview : undefined,
+        allowCanvasMutations: !annotationNodeId && !previsNodeId,
+        hasPendingConfirmation: () => clearConfirmOpen || hasArrangePreview,
+        isNodeInteractionActive: () => nodeDraggingRef.current || Boolean(connectingParams || batchConnectionPreview || selectionBox),
+        onOpenCreateMenu: (pointer) => {
+            const rect = containerRef.current?.getBoundingClientRect();
+            if (!rect || contextMenu || selectedConnectionIdsRef.current.size) return;
+            const inside = pointer && pointer.x >= rect.left && pointer.x <= rect.right && pointer.y >= rect.top && pointer.y <= rect.bottom;
+            const x = inside ? pointer.x : rect.left + rect.width / 2;
+            const y = inside ? pointer.y : rect.top + rect.height / 2;
+            setContextMenu({ type: "canvas", x, y, position: screenToCanvas(x, y), createOpen: true });
+        },
         nodesRef,
         selectedNodeIdsRef,
         selectedConnectionId,
@@ -1992,7 +2047,7 @@ function CanvasViewportPage() {
         shouldPreferCopiedNodes,
         pasteSystemClipboard,
         deleteNodes,
-        deleteConnection,
+        deleteConnections,
         deselectCanvas,
         onExitReferencePick: referencePickTargetId ? closeReferencePick : undefined,
         zoomCanvasIn,
@@ -2799,7 +2854,13 @@ function CanvasViewportPage() {
         },
         [openNodeTaskDetails],
     );
-    const viewCanvasNodeImage = useCallback((node: CanvasNodeData) => setPreviewNodeId(node.id), []);
+    const viewCanvasNodeImage = useCallback(
+        (node: CanvasNodeData) => {
+            if (node.type === CanvasNodeType.Image) focusCanvasImageNode(node.id);
+            else if (node.type !== CanvasNodeType.Script) setPreviewNodeId(node.id);
+        },
+        [focusCanvasImageNode],
+    );
     const editCanvasPrevis = useCallback((node: CanvasNodeData) => openPrevisWorkbench(node.id), [openPrevisWorkbench]);
     const storyboardAssetNode = nodes.find((node) => node.id === storyboardAssetTarget?.nodeId);
     const storyboardAssetRow = storyboardAssetNode?.metadata?.storyboard?.rows.find((row) => row.id === storyboardAssetTarget?.rowId);
@@ -3268,7 +3329,10 @@ function CanvasViewportPage() {
                                     <CanvasGestureRenderWindow containerRef={containerRef} viewport={viewport} size={size} query={queryGesturePreview} connections={displayConnections} filterConnections={filterSceneConnections}>
                                         {(gestureNodes, visibleDisplayConnections) => (
                                             <CanvasViewport
-                                                interactive
+                                                interactive={canvasView === "canvas"}
+                                                zoomProfile={interaction.zoomProfile}
+                                                dotSpacing={interaction.dotSpacing}
+                                                onInterruptNavigation={interruptNavigation}
                                                 containerRef={containerRef}
                                                 viewport={viewport}
                                                 appearance={canvasAppearance}
@@ -3404,47 +3468,49 @@ function CanvasViewportPage() {
                                     {emptyCanvasState}
 
                                     {!focusMode || focusDockRevealed ? (
-                                        <CanvasToolbar
-                                            selectedCount={selectedNodeIds.size}
-                                            workspaceMode={workspaceMode}
-                                            canvasTool={canvasTool}
-                                            onToolChange={setCanvasTool}
-                                            isProjectLinked={Boolean(shortDramaEnabled && currentProject?.projectId)}
-                                            canUndo={historyState.canUndo}
-                                            canRedo={historyState.canRedo}
-                                            appearance={canvasAppearance}
-                                            backgroundMode={backgroundMode}
-                                            showImageInfo={showImageInfo}
-                                            onAddImage={() => createNode(CanvasNodeType.Image)}
-                                            onAddVideo={() => createNode(CanvasNodeType.Video)}
-                                            onAddAudio={() => createNode(CanvasNodeType.Audio)}
-                                            onAddText={() => createNode(CanvasNodeType.Text)}
-                                            onChooseStyle={() => setStylePickerOpen(true)}
-                                            onAddScript={() => createNode(CanvasNodeType.Script)}
-                                            onAddFrame={() => createNode(CanvasNodeType.Frame)}
-                                            onAddFolder={createFolder}
-                                            onAddDrawing={() => createNode(CanvasNodeType.Drawing)}
-                                            onAddExtensionNode={(type) => createNode(type)}
-                                            onAddWorkflow={() => createNode(CanvasNodeType.Config)}
-                                            onOpenPrevis={() => createPrevisShot("empty")}
-                                            onUndo={undoCanvas}
-                                            onRedo={redoCanvas}
-                                            onUpload={() => handleUploadRequest()}
-                                            onDelete={() => deleteNodes(new Set(selectedNodeIds))}
-                                            onClear={() => setClearConfirmOpen(true)}
-                                            onDeselect={deselectCanvas}
-                                            onAppearanceChange={applyCanvasAppearance}
-                                            onSaveAppearanceDefault={saveCanvasAppearanceDefault}
-                                            onBackgroundModeChange={setBackgroundMode}
-                                            onShowImageInfoChange={setShowImageInfo}
-                                            onOpenWorkspace={() => setWorkspaceOpen((value) => !value)}
-                                            onOpenMyAssets={() => {
-                                                openAssetsAtPosition();
-                                            }}
-                                            onOpenProjectCharacters={() => openCharacterLibrary()}
-                                            onOpenPoseLibrary={() => openPoseLibrary()}
-                                            compact={dramaCanvas}
-                                        />
+                                        <CanvasInteractionContext.Provider value={interaction}>
+                                            <CanvasToolbar
+                                                selectedCount={selectedNodeIds.size}
+                                                workspaceMode={workspaceMode}
+                                                canvasTool={canvasTool}
+                                                onToolChange={setCanvasTool}
+                                                isProjectLinked={Boolean(shortDramaEnabled && currentProject?.projectId)}
+                                                canUndo={historyState.canUndo}
+                                                canRedo={historyState.canRedo}
+                                                appearance={canvasAppearance}
+                                                backgroundMode={backgroundMode}
+                                                showImageInfo={showImageInfo}
+                                                onAddImage={() => createNode(CanvasNodeType.Image)}
+                                                onAddVideo={() => createNode(CanvasNodeType.Video)}
+                                                onAddAudio={() => createNode(CanvasNodeType.Audio)}
+                                                onAddText={() => createNode(CanvasNodeType.Text)}
+                                                onChooseStyle={() => setStylePickerOpen(true)}
+                                                onAddScript={() => createNode(CanvasNodeType.Script)}
+                                                onAddFrame={() => createNode(CanvasNodeType.Frame)}
+                                                onAddFolder={createFolder}
+                                                onAddDrawing={() => createNode(CanvasNodeType.Drawing)}
+                                                onAddExtensionNode={(type) => createNode(type)}
+                                                onAddWorkflow={() => createNode(CanvasNodeType.Config)}
+                                                onOpenPrevis={() => createPrevisShot("empty")}
+                                                onUndo={undoCanvas}
+                                                onRedo={redoCanvas}
+                                                onUpload={() => handleUploadRequest()}
+                                                onDelete={() => deleteNodes(new Set(selectedNodeIds))}
+                                                onClear={() => setClearConfirmOpen(true)}
+                                                onDeselect={deselectCanvas}
+                                                onAppearanceChange={applyCanvasAppearance}
+                                                onSaveAppearanceDefault={saveCanvasAppearanceDefault}
+                                                onBackgroundModeChange={setBackgroundMode}
+                                                onShowImageInfoChange={setShowImageInfo}
+                                                onOpenWorkspace={() => setWorkspaceOpen((value) => !value)}
+                                                onOpenMyAssets={() => {
+                                                    openAssetsAtPosition();
+                                                }}
+                                                onOpenProjectCharacters={() => openCharacterLibrary()}
+                                                onOpenPoseLibrary={() => openPoseLibrary()}
+                                                compact={dramaCanvas}
+                                            />
+                                        </CanvasInteractionContext.Provider>
                                     ) : null}
                                 </div>
                             </div>
@@ -3675,24 +3741,47 @@ function CanvasViewportPage() {
                                 onDelete={(node) => deleteNodes(new Set([node.id]))}
                             />
 
-                            {emptyViewportNotice.visible ? <CanvasEmptyViewportNotice onReturnToNearestNode={emptyViewportNotice.returnToNearestNode} onDismiss={emptyViewportNotice.dismiss} /> : null}
+                            {canvasView === "canvas" &&
+                                (hasArrangePreview ? (
+                                    <CanvasArrangementNotice onKeep={keepArrangePreview} onRestore={restoreArrangePreview} />
+                                ) : fitRegions ? (
+                                    <CanvasRegionNotice fit={fitRegions} onNavigate={showRegion} onDismiss={dismissFitRegions} />
+                                ) : emptyViewportNotice.visible ? (
+                                    <CanvasEmptyViewportNotice onReturnToNearestNode={emptyViewportNotice.returnToNearestNode} onDismiss={emptyViewportNotice.dismiss} />
+                                ) : null)}
 
-                            {isMiniMapOpen && !focusMode ? <Minimap nodes={nodes} viewport={viewport} viewportSize={size} canvasContainerRef={containerRef} onViewportPreviewChange={previewViewport} onViewportChange={handleViewportChange} /> : null}
-
-                            {!focusMode ? (
+                            {!focusMode && canvasView === "canvas" ? (
                                 <CanvasOverlayLayerContainer
                                     overlayId="asset-tray"
                                     fallbackZIndex="var(--z-panel)"
-                                    className="canvas-workspace-zoom-controls absolute bottom-[calc(var(--canvas-inset-y)+var(--space-16))] left-[var(--canvas-inset-x)] flex items-end gap-2 lg:bottom-[var(--canvas-inset-y)]"
+                                    className="canvas-workspace-zoom-controls absolute flex items-end gap-2"
                                     onMouseDown={(event) => event.stopPropagation()}
                                     onPointerDown={(event) => event.stopPropagation()}
                                     onWheel={(event) => event.stopPropagation()}
                                 >
+                                    <Minimap
+                                        open={isMiniMapOpen}
+                                        nodes={navigableNodes}
+                                        viewport={viewport}
+                                        viewportSize={size}
+                                        canvasContainerRef={containerRef}
+                                        onNavigate={navigateViewport}
+                                        onViewportPreviewChange={previewViewport}
+                                        onViewportChange={handleViewportChange}
+                                        locked={Boolean(annotationNodeId || cropNodeId || regionEditNodeId)}
+                                    />
                                     <CanvasZoomControls
                                         scale={viewport.k}
                                         containerRef={containerRef}
+                                        onShowAssets={() => changeCanvasView("assets")}
                                         onScaleChange={setZoomScale}
                                         onFitContent={fitCanvasContent}
+                                        onFitSelection={fitCanvasSelection}
+                                        hasSelection={selectedNodeIds.size > 0}
+                                        gridSnapEnabled={interaction.snapToGrid}
+                                        onToggleGridSnap={(snapToGrid) => interaction.update({ snapToGrid })}
+                                        isMoveToolActive={canvasTool === "move"}
+                                        onMoveToolChange={(active) => setCanvasTool(active ? "move" : "box-select")}
                                         onAutoArrange={autoArrangeCanvasNodes}
                                         hideNodeConnections={hideNodeConnections}
                                         onHideNodeConnectionsChange={setHideNodeConnections}
