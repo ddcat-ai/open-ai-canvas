@@ -62,7 +62,13 @@ type TaskClientContext struct {
 	ArtifactType     string `json:"artifactType,omitempty"`
 }
 
-// TaskBillingSummary 是任务列表展示的计费摘要。冻结额与实收分列：只有已结算订单才有实收。
+// TaskDetail 保持单条任务原有的扁平响应，订单只暴露与任务列表一致的金额和状态。
+type TaskDetail struct {
+	*model.Task
+	Billing *TaskBillingSummary `json:"billing,omitempty"`
+}
+
+// TaskBillingSummary 是任务列表与详情的计费摘要。只有已结算订单才有实收。
 type TaskBillingSummary struct {
 	// AmountMicrocredits 是下单时的冻结额（预授权），不是实际扣费；与 ReservedMicrocredits 相同。
 	AmountMicrocredits   int64 `json:"amountMicrocredits"`
@@ -86,37 +92,31 @@ func taskBillingSummary(order model.BillingOrder) *TaskBillingSummary {
 	return summary
 }
 
-func taskSummariesForOutput(tasks []model.Task) []TaskSummary {
-	return taskSummariesForOutputWithBilling(tasks, nil)
+func taskOrderInScope(owner string, order model.BillingOrder) bool {
+	if order.ID == "" || order.UserID == "" {
+		return false
+	}
+	// 团队任务的内容归团队，付款人是发起成员。
+	if teamID, team := model.TeamIDFromContentKey(owner); team {
+		return teamID != "" && order.TeamID == teamID
+	}
+	return order.TeamID == "" && order.UserID == owner
 }
 
-func taskSummariesForOutputWithBilling(tasks []model.Task, orders map[string]model.BillingOrder) []TaskSummary {
+func taskSummariesForOutput(tasks []model.Task) []TaskSummary {
 	result := make([]TaskSummary, 0, len(tasks))
 	for _, task := range tasks {
-		summary := taskSummaryForOutput(task)
-		if order, ok := orders[task.ID]; ok {
-			summary.Billing = taskBillingSummary(order)
-			if summary.ProviderRequestID == "" {
-				summary.ProviderRequestID = order.ProviderRequestID
-			}
-		}
-		result = append(result, summary)
+		result = append(result, taskSummaryForOutput(task))
 	}
 	return result
 }
 
-func taskBillingTaskIDs(tasks []model.Task) []string {
+func taskBillingOrderIDs(tasks []model.Task) []string {
 	ids := make([]string, 0, len(tasks))
-	seen := map[string]struct{}{}
 	for _, task := range tasks {
-		if task.BillingOrderID == "" {
-			continue
+		if task.BillingOrderID != "" {
+			ids = append(ids, task.BillingOrderID)
 		}
-		if _, ok := seen[task.ID]; ok {
-			continue
-		}
-		seen[task.ID] = struct{}{}
-		ids = append(ids, task.ID)
 	}
 	return ids
 }

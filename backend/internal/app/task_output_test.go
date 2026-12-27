@@ -197,6 +197,100 @@ func TestTaskSummaryExposesSafeFailedError(t *testing.T) {
 	}
 }
 
+func TestTaskDetailCurrentBilling(t *testing.T) {
+	db := newSQLiteTestDB(t)
+	if err := db.AutoMigrate(&model.Task{}, &model.BillingOrder{}, &model.ApiCallLog{}); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{repo: repository.New(db)}
+	task := model.Task{ID: "video", UserID: "owner", BillingOrderID: "current", Status: model.TaskStatusFailed,
+		InputJSON: `{"mode":"video","config":{"apiKey":"hidden"}}`, MediaStage: "download", MediaRecoveryJSON: "private"}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	orders := []model.BillingOrder{
+		{ID: task.BillingOrderID, TaskID: task.ID, UserID: task.UserID, IdempotencyKey: "current", Status: model.BillingStatusUncertain,
+			AmountMicrocredits: 480000, ProviderRequestID: "upstream", ResolutionNote: "internal"},
+		{ID: "previous", TaskID: task.ID, UserID: task.UserID, IdempotencyKey: "previous", Status: model.BillingStatusRefunded},
+	}
+	if err := db.Create(&orders).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Task("another-user", task.ID); err == nil {
+		t.Fatal("task was visible outside its owner scope")
+	}
+	detail, err := svc.Task(task.UserID, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Billing == nil || detail.Billing.Status != model.BillingStatusUncertain || detail.Billing.ReservedMicrocredits != 480000 || detail.Billing.ChargedMicrocredits != nil {
+		t.Fatalf("unexpected pending billing: %+v", detail.Billing)
+	}
+	encoded, err := json.Marshal(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"id":"video"`, `"billing":`, `"canRecoverMedia":true`, `"providerRequestId":"upstream"`} {
+		if !strings.Contains(string(encoded), field) {
+			t.Fatalf("missing %s in %s", field, encoded)
+		}
+	}
+	for _, field := range []string{"hidden", "private", "internal", "chargedMicrocredits"} {
+		if strings.Contains(string(encoded), field) {
+			t.Fatalf("unexpected %s in %s", field, encoded)
+		}
+	}
+	if err := db.Model(&orders[0]).Updates(map[string]any{"status": model.BillingStatusSettled, "actual_amount_microcredits": 300000, "refunded_amount_microcredits": 180000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	detail, err = svc.Task(task.UserID, task.ID)
+	if err != nil || detail.Billing == nil || detail.Billing.ChargedMicrocredits == nil || *detail.Billing.ChargedMicrocredits != 300000 || detail.Billing.RefundedMicrocredits != 180000 {
+		t.Fatalf("unexpected settled detail: %+v, %v", detail, err)
+	}
+	list, err := svc.Tasks(task.UserID, 10)
+	if err != nil || len(list) != 1 || list[0].Billing == nil || list[0].Billing.ChargedMicrocredits == nil || *list[0].Billing.ChargedMicrocredits != 300000 || list[0].ProviderRequestID != "upstream" {
+		t.Fatalf("list did not use the same current order as the detail: %+v, %v", list, err)
+	}
+}
+
+func TestTaskDetailBillingScope(t *testing.T) {
+	db := newSQLiteTestDB(t)
+	if err := db.AutoMigrate(&model.Task{}, &model.BillingOrder{}, &model.ApiCallLog{}); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{repo: repository.New(db)}
+	for _, tc := range []struct {
+		id, owner, payer, team, linkedTask string
+		visible                            bool
+	}{
+		{"no-order", "owner", "", "", "", false},
+		{"other-task", "owner", "owner", "", "different", false},
+		{"other-owner", "owner", "other", "", "other-owner", false},
+		{"other-team", model.TeamContentKey("team"), "member", "another", "other-team", false},
+		{"team-task", model.TeamContentKey("team"), "member", "team", "team-task", true},
+	} {
+		task := model.Task{ID: tc.id, UserID: tc.owner, ProjectID: tc.id}
+		if tc.linkedTask != "" {
+			task.BillingOrderID = "order-" + tc.id
+			order := model.BillingOrder{ID: task.BillingOrderID, UserID: tc.payer, TeamID: tc.team, TaskID: tc.linkedTask, IdempotencyKey: tc.id, ProviderRequestID: "provider-id", Status: model.BillingStatusReserved}
+			if err := db.Create(&order).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+		detail, err := svc.Task(task.UserID, task.ID)
+		if err != nil || (detail.Billing != nil) != tc.visible || (detail.ProviderRequestID != "") != tc.visible {
+			t.Fatalf("%s: unexpected billing scope: %+v, %v", tc.id, detail, err)
+		}
+		list, err := svc.TasksWithOptions(task.UserID, TaskListOptions{ProjectID: task.ProjectID})
+		if err != nil || len(list) != 1 || (list[0].Billing != nil) != tc.visible || (list[0].ProviderRequestID != "") != tc.visible {
+			t.Fatalf("%s: unexpected list scope: %+v, %v", tc.id, list, err)
+		}
+	}
+}
+
 func TestTaskSummaryListProjectsSafeFailedErrors(t *testing.T) {
 	db := newSQLiteTestDB(t)
 	if err := database.MigrateSchema(db); err != nil {

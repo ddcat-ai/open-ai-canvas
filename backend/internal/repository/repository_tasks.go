@@ -39,6 +39,25 @@ func (r *Repository) TaskForUser(userID string, id string) (*model.Task, error) 
 	return &task, nil
 }
 
+// 详情也供生成轮询使用。只关联任务当前绑定的订单，避免每次轮询多查一次或读到重试前的订单。
+func (r *Repository) TaskWithBillingForUser(userID, id string) (*model.Task, *model.BillingOrder, error) {
+	var row struct {
+		model.Task
+		Order *model.BillingOrder `gorm:"embedded;embeddedPrefix:linked_"`
+	}
+	err := r.db.Model(&model.Task{}).
+		Select(`tasks.*, b.id AS linked_id, b.user_id AS linked_user_id, b.team_id AS linked_team_id,
+			b.status AS linked_status, b.provider_request_id AS linked_provider_request_id,
+			b.amount_microcredits AS linked_amount_microcredits, b.actual_amount_microcredits AS linked_actual_amount_microcredits,
+			b.refunded_amount_microcredits AS linked_refunded_amount_microcredits`).
+		Joins("LEFT JOIN billing_orders b ON b.id = tasks.billing_order_id AND b.task_id = tasks.id AND b.id <> ''").
+		Where("tasks.id = ? AND tasks.user_id = ?", id, userID).Take(&row).Error
+	if err != nil {
+		return nil, nil, err
+	}
+	return &row.Task, row.Order, nil
+}
+
 func (r *Repository) ActiveTaskCountForUser(userID string) (int64, error) {
 	var count int64
 	err := r.db.Model(&model.Task{}).Where("user_id = ? AND status IN ?", userID, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning}).Count(&count).Error

@@ -292,7 +292,7 @@ func (s *Service) TasksWithOptions(userID string, options TaskListOptions) ([]Ta
 	if err != nil {
 		return nil, err
 	}
-	orders, err := s.repo.BillingOrdersByTaskIDs(userID, taskBillingTaskIDs(tasks))
+	orders, err := s.repo.BillingOrdersByIDs(taskBillingOrderIDs(tasks))
 	if err != nil {
 		return nil, err
 	}
@@ -308,29 +308,40 @@ func (s *Service) TasksWithOptions(userID string, options TaskListOptions) ([]Ta
 	if err != nil {
 		return nil, err
 	}
-	for index := range tasks {
-		if strings.TrimSpace(tasks[index].ProviderRequestID) != "" {
-			continue
+	summaries := make([]TaskSummary, 0, len(tasks))
+	for _, task := range tasks {
+		summary := taskSummaryForOutput(task)
+		if order, ok := orders[task.BillingOrderID]; ok && order.TaskID == task.ID && taskOrderInScope(userID, order) {
+			summary.Billing = taskBillingSummary(order)
+			if strings.TrimSpace(summary.ProviderRequestID) == "" {
+				summary.ProviderRequestID = strings.TrimSpace(order.ProviderRequestID)
+			}
 		}
-		if order, ok := orders[tasks[index].ID]; ok && strings.TrimSpace(order.ProviderRequestID) != "" {
-			tasks[index].ProviderRequestID = strings.TrimSpace(order.ProviderRequestID)
-			continue
+		if strings.TrimSpace(summary.ProviderRequestID) == "" {
+			summary.ProviderRequestID = providerRequestIDs[task.ID]
 		}
-		tasks[index].ProviderRequestID = providerRequestIDs[tasks[index].ID]
+		summaries = append(summaries, summary)
 	}
-	return taskSummariesForOutputWithBilling(tasks, orders), nil
+	return summaries, nil
 }
 
-func (s *Service) Task(userID string, id string) (*model.Task, error) {
-	task, err := s.repo.TaskForUser(userID, id)
+func (s *Service) Task(userID string, id string) (*TaskDetail, error) {
+	task, order, err := s.repo.TaskWithBillingForUser(userID, id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, kernel.WrapAppError(404, "任务不存在", err)
 		}
 		return nil, err
 	}
-	s.hydrateTaskProviderRequestID(task)
-	return taskForOutput(*task), nil
+	var billing *TaskBillingSummary
+	if order != nil && taskOrderInScope(userID, *order) {
+		billing = taskBillingSummary(*order)
+		if strings.TrimSpace(task.ProviderRequestID) == "" {
+			task.ProviderRequestID = strings.TrimSpace(order.ProviderRequestID)
+		}
+	}
+	s.hydrateTaskProviderRequestIDFromLog(task)
+	return &TaskDetail{Task: taskForOutput(*task), Billing: billing}, nil
 }
 
 func (s *Service) hydrateTaskProviderRequestID(task *model.Task) {
@@ -342,6 +353,10 @@ func (s *Service) hydrateTaskProviderRequestID(task *model.Task) {
 			task.ProviderRequestID = strings.TrimSpace(order.ProviderRequestID)
 		}
 	}
+	s.hydrateTaskProviderRequestIDFromLog(task)
+}
+
+func (s *Service) hydrateTaskProviderRequestIDFromLog(task *model.Task) {
 	if task.ProviderRequestID == "" {
 		if providerRequestID, err := s.repo.LatestProviderRequestIDForTask(task.ID); err == nil {
 			task.ProviderRequestID = providerRequestID
