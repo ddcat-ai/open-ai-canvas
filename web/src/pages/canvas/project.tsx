@@ -125,6 +125,7 @@ import { buildImageToPrevisAgentPrompt, buildImageToPrevisDisplayText } from "@/
 import type { CloudAgentMessagePresentation } from "@/services/cloud-agent-conversations";
 import { CanvasConnectionCreateMenu, CanvasNodePanelOverlay } from "@/components/canvas/canvas-workspace-overlays";
 import { CanvasOverlayLayerContainer, CanvasOverlayLayerProvider } from "@/components/canvas/canvas-overlay-layer";
+import { CanvasFullscreenLayer } from "@/components/canvas/canvas-fullscreen-layer";
 import { CanvasLeaferGraphicsLayer } from "@/components/canvas/canvas-leafer-graphics-layer";
 import {
     CanvasDramaEmptyState,
@@ -228,6 +229,7 @@ import { ART_CRITIQUE_NODE_TYPE } from "@/lib/art-critique/contracts";
 import { copyImageToSystemClipboard } from "./canvas-clipboard";
 
 const CanvasPrevisWorkbench = lazy(() => import("@/components/canvas/previs/canvas-previs-workbench").then((module) => ({ default: module.CanvasPrevisWorkbench })));
+const CanvasCutEditor = lazy(() => import("./canvas-cut-editor"));
 const CanvasDrawingEditorModal = lazy(() => import("@/components/canvas/canvas-drawing-editor-modal").then((module) => ({ default: module.CanvasDrawingEditorModal })));
 
 const CanvasTextEditorModal = lazy(() => import("@/components/canvas/canvas-text-editor-modal").then((module) => ({ default: module.CanvasTextEditorModal })));
@@ -501,36 +503,37 @@ function CanvasViewportPage() {
         [cleanupAssetImages, getHistoryCleanupContext],
     );
 
-    const { loadError, retryLoad, addedSkills, agentFocus, clearCanvasFiles, createAndOpenProject, currentProject, deleteCurrentProject, renameCurrentProject, saveCanvasProject, persistLocalEdits, updateProject } = useCanvasProjectLifecycle({
-        projectId,
-        projectLoaded,
-        nodes,
-        connections,
-        chatSessions,
-        activeChatId,
-        canvasAppearance,
-        backgroundMode,
-        showImageInfo,
-        viewport,
-        nodesRef,
-        connectionsRef,
-        chatSessionsRef,
-        activeChatIdRef,
-        viewportRef,
-        historyPausedRef,
-        setNodes,
-        setConnections,
-        setChatSessions,
-        setActiveChatId,
-        setCanvasAppearance,
-        setBackgroundMode,
-        setShowImageInfo,
-        setViewport,
-        setProjectLoaded,
-        resetHistory,
-        cleanupAssetImages,
-        cleanupCanvasFiles,
-    });
+    const { loadError, retryLoad, addedSkills, agentFocus, clearCanvasFiles, createAndOpenProject, navigateCanvas, currentProject, deleteCurrentProject, renameCurrentProject, saveCanvasProject, persistLocalEdits, updateProject } =
+        useCanvasProjectLifecycle({
+            projectId,
+            projectLoaded,
+            nodes,
+            connections,
+            chatSessions,
+            activeChatId,
+            canvasAppearance,
+            backgroundMode,
+            showImageInfo,
+            viewport,
+            nodesRef,
+            connectionsRef,
+            chatSessionsRef,
+            activeChatIdRef,
+            viewportRef,
+            historyPausedRef,
+            setNodes,
+            setConnections,
+            setChatSessions,
+            setActiveChatId,
+            setCanvasAppearance,
+            setBackgroundMode,
+            setShowImageInfo,
+            setViewport,
+            setProjectLoaded,
+            resetHistory,
+            cleanupAssetImages,
+            cleanupCanvasFiles,
+        });
 
     const openAgent = useCallback(() => {
         if (workspaceTeamId) {
@@ -2070,9 +2073,9 @@ function CanvasViewportPage() {
 
     const finishTitleEditing = useCallback(() => {
         const nextTitle = titleDraft.trim();
-        if (nextTitle) renameCurrentProject(nextTitle);
+        if (nextTitle && nextTitle !== currentProject?.title) renameCurrentProject(nextTitle);
         setTitleEditing(false);
-    }, [renameCurrentProject, titleDraft]);
+    }, [currentProject?.title, renameCurrentProject, titleDraft]);
 
     const pasteAtPosition = useCallback(
         (position: Position) => {
@@ -3184,6 +3187,10 @@ function CanvasViewportPage() {
 
     const projectHeading = (
         <CanvasProjectHeading
+            scope={canvasStorageScope}
+            activeId={projectId}
+            ready={!isCanvasNodeMoving && !connectingParams && !batchConnectionPreview && !selectionBox}
+            onNavigate={navigateCanvas}
             view={canvasView}
             onViewChange={changeCanvasView}
             title={currentProject?.title || "未命名画布"}
@@ -3196,7 +3203,7 @@ function CanvasViewportPage() {
             canUndo={historyState.canUndo}
             canRedo={historyState.canRedo}
             onCreateProject={createAndOpenProject}
-            onDeleteProject={deleteCurrentProject}
+            onDeleteProject={() => modal.confirm({ title: "删除当前画布？", content: `将删除「${currentProject?.title || "未命名画布"}」及其画布内容。`, okText: "删除", okButtonProps: { danger: true }, cancelText: "取消", onOk: deleteCurrentProject })}
             onSave={() => void saveCanvasProject()}
             onImportImage={() => handleUploadRequest()}
             onUndo={undoCanvas}
@@ -3208,7 +3215,7 @@ function CanvasViewportPage() {
                     ? {
                           ...canvasContext,
                           projectId: currentProject.projectId,
-                          projectName: drama.summary?.project.name || linkedProjectQuery.data?.project.name || currentProject.title,
+                          projectName: drama.summary?.project.name || linkedProjectQuery.data?.project.name || "未命名项目",
                           ...(drama.active ? { kind: "drama" as const } : {}),
                       }
                     : undefined
@@ -3220,21 +3227,23 @@ function CanvasViewportPage() {
         <CanvasNodeResizeMotionProvider key={projectId} nodes={candidateNodes}>
             <a
                 href="#canvas-main"
+                inert={fullscreenOpen}
                 className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[var(--z-toast)] focus:rounded-md focus:border focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-lg"
             >
                 跳转到画布主内容
             </a>
             <main
                 id="canvas-main"
+                inert={fullscreenOpen}
                 data-project-sidebar={!focusMode && drama.summary ? "" : undefined}
                 tabIndex={-1}
                 className={`relative flex h-full min-h-0 overflow-clip outline-none ${!focusMode && !dramaCanvas ? `canvas-main-with-workspace ${workspaceOpen ? "canvas-workspace-expanded" : ""}` : ""}`}
-                style={{ background: resolvedCanvasAppearance.background, color: theme.node.text }}
+                data-canvas-theme={colorTheme}
+                style={{ background: `var(--canvas-frame, ${resolvedCanvasAppearance.background})`, color: theme.node.text }}
             >
                 {!focusMode && !dramaCanvas ? (
                     <CanvasWorkspacePanel
-                        key={projectId}
-                        heading={projectHeading}
+                        key={`${canvasStorageScope}:${projectId}`}
                         open={workspaceOpen}
                         onOpen={() => setWorkspaceOpen(true)}
                         onInsertAssets={handleProjectAssetsInsert}
@@ -3243,7 +3252,15 @@ function CanvasViewportPage() {
                         selectedNodeIds={selectedNodeIds}
                         onClose={() => setWorkspaceOpen(false)}
                         onAssets={() => openAssetsAtPosition()}
+                        onOpenCharacters={() => openCharacterLibrary()}
                         onProjectAssets={currentProject?.projectId ? () => openProjectAssets() : undefined}
+                        actions={{
+                            commands: freeformCreateCommands,
+                            showAssets: () => changeCanvasView("assets"),
+                            search: () => setNodeSearchOpen(true),
+                            openShot: editCanvasPrevis,
+                            openEditor: () => setCutCanvasId(projectId),
+                        }}
                         onCancelTask={cancelCanvasTask}
                         onFocus={(nodeId) => revealCanvasNode(nodeId)}
                     />
@@ -3261,34 +3278,33 @@ function CanvasViewportPage() {
                     />
                 ) : null}
                 <CanvasOverlayLayerProvider>
-                    <div className="canvas-editor-shell relative flex min-w-0 flex-1" data-previs-open={previsNodeId && activePrevisScene ? "" : undefined}>
+                    <div className="canvas-editor-shell relative flex min-w-0 flex-1">
+                        {!focusMode ? (
+                            <CanvasTopBar
+                                projectHeading={projectHeading}
+                                view={canvasView}
+                                onViewChange={changeCanvasView}
+                                onImportLibTV={() => setLibTVImportOpen(true)}
+                                onImportTapNow={() => setTapNowImportOpen(true)}
+                                onImportJimeng={() => setJimengImportOpen(true)}
+                                onImportCanvas={
+                                    !transferAccess.allowed
+                                        ? undefined
+                                        : () => {
+                                              commitHistoryNow();
+                                              useCanvasTransferStore
+                                                  .getState()
+                                                  .openImport({ target: { canvasId: projectId, revision: currentProject?.revision, x: (size.width / 2 - viewport.x) / viewport.k, y: (size.height / 2 - viewport.y) / viewport.k } });
+                                          }
+                                }
+                                onShare={workspaceTeamId ? undefined : () => setShareModalOpen(true)}
+                                shortcutRequestNonce={shortcutRequestNonce}
+                                onOpenSearch={() => setNodeSearchOpen(true)}
+                                onEnterFocusMode={enterFocusMode}
+                                shortDramaGuide={shortDramaGuide}
+                            />
+                        ) : null}
                         <section data-canvas-editor className="relative min-w-0 flex-1 flex flex-col min-h-0 overflow-clip">
-                            {!focusMode ? (
-                                <CanvasTopBar
-                                    projectHeading={dramaCanvas ? projectHeading : undefined}
-                                    view={canvasView}
-                                    onViewChange={changeCanvasView}
-                                    onImportLibTV={() => setLibTVImportOpen(true)}
-                                    onImportTapNow={() => setTapNowImportOpen(true)}
-                                    onImportJimeng={() => setJimengImportOpen(true)}
-                                    onImportCanvas={
-                                        !transferAccess.allowed
-                                            ? undefined
-                                            : () => {
-                                                  commitHistoryNow();
-                                                  useCanvasTransferStore
-                                                      .getState()
-                                                      .openImport({ target: { canvasId: projectId, revision: currentProject?.revision, x: (size.width / 2 - viewport.x) / viewport.k, y: (size.height / 2 - viewport.y) / viewport.k } });
-                                              }
-                                    }
-                                    onShare={workspaceTeamId ? undefined : () => setShareModalOpen(true)}
-                                    shortcutRequestNonce={shortcutRequestNonce}
-                                    onOpenSearch={() => setNodeSearchOpen(true)}
-                                    onEnterFocusMode={enterFocusMode}
-                                    shortDramaGuide={shortDramaGuide}
-                                />
-                            ) : null}
-
                             <CanvasNodeSearchModal open={nodeSearchOpen} nodes={nodes} onClose={() => setNodeSearchOpen(false)} onFocus={(nodeId) => revealCanvasNode(nodeId)} />
 
                             {!focusMode && shortDramaGuide ? (
@@ -4116,34 +4132,6 @@ function CanvasViewportPage() {
                                 onVideoInputModeChange={(storyboardVideoInputMode) => activeScriptNode && handleConfigNodeChange(activeScriptNode.id, { storyboardVideoInputMode })}
                             />
 
-                            {previsNodeId && activePrevisScene ? (
-                                <Suspense
-                                    fallback={
-                                        <div className="fixed inset-0 z-[var(--z-toast)] grid place-items-center px-5" style={{ background: theme.canvas.background, color: theme.node.text }}>
-                                            <WorkspaceState icon="loading" title="正在加载世界引擎" description="准备场景、镜头与空间控制。" />
-                                        </div>
-                                    }
-                                >
-                                    <CanvasPrevisWorkbench
-                                        open
-                                        canvasId={projectId}
-                                        scene={activePrevisScene}
-                                        imageNodes={nodes.filter((node) => node.type === CanvasNodeType.Image && Boolean(node.metadata?.content || node.metadata?.storageKey))}
-                                        initialMode={dramaPrevisEntry?.nodeId === previsNodeId ? dramaPrevisEntry.mode : undefined}
-                                        onClose={() => {
-                                            setPrevisNodeId(null);
-                                            setDramaPrevisEntry(null);
-                                        }}
-                                        onChange={savePrevisScene}
-                                        onApply={applyPrevisOutput}
-                                        onAddToCanvas={addPrevisToCanvas}
-                                        onDeleteImageNode={(nodeId) => deleteNodes(new Set([nodeId]))}
-                                        onFlush={() => flushCanvasStorePersistence()}
-                                        onboardingScope={previsOnboardingScope}
-                                    />
-                                </Suspense>
-                            ) : null}
-
                             <CanvasProjectMediaDialogs
                                 cropNode={cropNode}
                                 annotationNode={annotationNode}
@@ -4260,6 +4248,31 @@ function CanvasViewportPage() {
                     </div>
                 </CanvasOverlayLayerProvider>
             </main>
+            {previsNodeId && activePrevisScene ? (
+                <CanvasFullscreenLayer title="世界引擎" description="准备场景、镜头与空间控制。">
+                    <CanvasPrevisWorkbench
+                        open
+                        canvasId={projectId}
+                        scene={activePrevisScene}
+                        imageNodes={nodes.filter((node) => node.type === CanvasNodeType.Image && Boolean(node.metadata?.content || node.metadata?.storageKey))}
+                        initialMode={dramaPrevisEntry?.nodeId === previsNodeId ? dramaPrevisEntry.mode : undefined}
+                        onClose={() => {
+                            setPrevisNodeId(null);
+                            setDramaPrevisEntry(null);
+                        }}
+                        onChange={savePrevisScene}
+                        onApply={applyPrevisOutput}
+                        onAddToCanvas={addPrevisToCanvas}
+                        onDeleteImageNode={(nodeId) => deleteNodes(new Set([nodeId]))}
+                        onFlush={() => flushCanvasStorePersistence()}
+                        onboardingScope={previsOnboardingScope}
+                    />
+                </CanvasFullscreenLayer>
+            ) : cutOpen ? (
+                <CanvasFullscreenLayer title="在线剪辑" description="正在读取画布素材和本机剪辑稿。">
+                    <CanvasCutEditor key={`${canvasStorageScope}:${projectId}`} canvasId={projectId} title={currentProject?.title || "画布"} nodes={nodes} onClose={() => setCutCanvasId(null)} onAddToCanvas={(file) => handleUploadFiles([file])} />
+                </CanvasFullscreenLayer>
+            ) : null}
         </CanvasNodeResizeMotionProvider>
     );
 }

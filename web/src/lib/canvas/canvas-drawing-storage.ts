@@ -162,8 +162,10 @@ export async function removeCanvasDrawing(projectId: string, drawingId: string) 
     await Promise.all([drawingStore.removeItem(drawingKey(projectId, drawingId)), drawingPreviewStore.removeItem(drawingKey(projectId, drawingId)), drawingRenderStore.removeItem(drawingKey(projectId, drawingId))]);
 }
 
-export async function cloneCanvasDrawing(projectId: string, sourceDrawingId: string, targetDrawingId: string) {
+export async function cloneCanvasDrawing(projectId: string, sourceDrawingId: string, targetDrawingId: string, targetProjectId = projectId) {
+    const session = captureUserSession();
     const [source, preview, render] = await Promise.all([loadCanvasDrawing(projectId, sourceDrawingId), loadCanvasDrawingPreview(projectId, sourceDrawingId), loadCanvasDrawingRender(projectId, sourceDrawingId)]);
+    assertCurrentUserSession(session);
     if (!source) return null;
     const renderDraft = render
         ? ({
@@ -177,7 +179,7 @@ export async function cloneCanvasDrawing(projectId: string, sourceDrawingId: str
               url: render.url,
           } satisfies CanvasDrawingRenderDraft)
         : undefined;
-    return saveCanvasDrawing(projectId, targetDrawingId, source.engine, source.snapshot, null, preview || undefined, renderDraft);
+    return saveCanvasDrawing(targetProjectId, targetDrawingId, source.engine, source.snapshot, null, preview || undefined, renderDraft);
 }
 
 export function summarizeCanvasDrawing(engine: CanvasDrawingEngine, snapshot: unknown) {

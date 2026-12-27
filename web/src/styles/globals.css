@@ -2052,6 +2052,13 @@
         --canvas-dock-popover-offset: 46px;
     }
 
+    .app-user-workspace.app-spatial-workspace .canvas-main-with-workspace {
+        --canvas-topbar-h: 48px;
+        --canvas-topbar-offset: 48px;
+        --canvas-workspace-base: var(--background);
+        --canvas-workspace-outline: var(--border);
+    }
+
     /* 画布编辑器和管理后台不继承用户端的圆角卡片外壳。 */
     .app-user-workspace .app-workspace-sidebar {
         background: var(--workspace-sidebar);
@@ -2256,6 +2263,19 @@
         box-shadow: var(--dock-shadow);
     }
 
+    @media (min-width: 768px) {
+        .canvas-main-with-workspace .canvas-topbar {
+            color: var(--dock-command-active-text);
+        }
+
+        .canvas-main-with-workspace .canvas-topbar > .canvas-topbar-cluster {
+            backdrop-filter: none;
+            background: transparent;
+            border: 0;
+            box-shadow: none;
+        }
+    }
+
     /* 顶部操作区复用底部 FloatingDock 的命令状态，保持两组浮层在不同主题下有同一套反馈。 */
     .canvas-topbar-action {
         border-color: transparent;
@@ -2267,11 +2287,8 @@
             opacity var(--motion-instant) ease-out;
     }
 
-    .canvas-topbar-action:hover:not(:disabled) {
-        background: var(--dock-command-hover) !important;
-    }
-
-    .canvas-topbar-action:hover:not(:disabled) .app-workspace-credit-gift {
+    .canvas-topbar-action:not(.canvas-topbar-share):hover:not(:disabled) {
+        background: var(--dock-command-hover);
     }
 
     .canvas-topbar-project-cluster {
