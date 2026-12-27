@@ -28,6 +28,30 @@ function createNodeContext(node: CanvasNodeData): ToolContext {
 }
 
 describe("canvas node toolbar model", () => {
+    test("图片的版本历史收在更多中，视频保留主工具条入口，两者都打开原节点", () => {
+        for (const type of [CanvasNodeType.Image, CanvasNodeType.Video]) {
+            const node: CanvasNodeData = {
+                id: "versioned",
+                type,
+                title: "版本",
+                position: { x: 0, y: 0 },
+                width: 512,
+                height: 286,
+                metadata: { content: "current", mediaVersions: [{ id: "previous", number: 1, source: "upload", createdAt: "2026-01-01T00:00:00Z", media: { content: "previous" } }] },
+            };
+            const ctx = createNodeContext(node);
+            const received: CanvasNodeData[] = [];
+            ctx.handlers.onNodeVersions = (target) => {
+                received.push(target);
+            };
+            const tool = resolveToolbarTools("node-hover", ctx, null).find((item) => item.id === "mediaVersions")!;
+            expect(tool).toBeDefined();
+            expect(resolveNodeToolbarPlacement(tool, ctx).group).toBe(type === CanvasNodeType.Image ? "more" : "workspace");
+            tool.run(ctx);
+            expect(received).toEqual([node]);
+        }
+    });
+
     test("audio separation is available only with an editable audio handler", () => {
         const node: CanvasNodeData = { id: "audio", type: CanvasNodeType.Audio, title: "音频", position: { x: 0, y: 0 }, width: 320, height: 180, metadata: { storageKey: "resource:audio" } };
         const ctx = createNodeContext(node);

@@ -327,6 +327,41 @@ test("关闭旧菜单后可重新异步选择素材，旧请求返回不影响�
     }
 });
 
+test("节点工具条预设按按钮上下更宽的一侧限制高度，窗口变矮时重新计算", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const page = document.documentElement;
+    const originalHeight = Object.getOwnPropertyDescriptor(page, "clientHeight");
+    let height = 700;
+    Object.defineProperty(page, "clientHeight", { configurable: true, get: () => height });
+    try {
+        await act(async () =>
+            root.render(
+                <ConfigProvider theme={{ token: { motion: false } }}>
+                    <CanvasNineGridPicker toolbar onSelect={() => {}} />
+                </ConfigProvider>,
+            ),
+        );
+        const trigger = host.querySelector("button")!;
+        trigger.getBoundingClientRect = () => new dom.DOMRect(400, 220, 100, 32) as unknown as DOMRect;
+        await act(async () => trigger.click());
+        const menu = document.querySelector<HTMLElement>(".canvas-node-toolbar-menu")!.closest<HTMLElement>(".ant-dropdown")!;
+        const available = () => menu.style.getPropertyValue("--canvas-toolbar-menu-height");
+        expect(available()).toBe(`${700 - 252 - 24}px`);
+        height = 420;
+        await act(async () => {
+            dom.dispatchEvent(new dom.Event("resize"));
+        });
+        expect(available()).toBe(`${220 - 24}px`);
+    } finally {
+        await act(async () => root.unmount());
+        if (originalHeight) Object.defineProperty(page, "clientHeight", originalHeight);
+        else Reflect.deleteProperty(page, "clientHeight");
+        host.remove();
+    }
+});
+
 test("提示词预设回显当前选项，改选四视图只提交一次并收起菜单", async () => {
     const host = document.createElement("div");
     document.body.append(host);

@@ -290,15 +290,18 @@ export function CanvasNodePromptPanel({
     const activeReferenceCount = resolvedMentionReferences.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool").length;
     const canPickReferences = Boolean(onAddReference && !node.metadata?.locked);
     const hasShelf = activeReferenceCount > 0 || canPickReferences;
+    const imageComposer = mode === "image";
     const monochromeAccent = theme.node.activeStroke;
-    const composerTokens = {
-        "--canvas-composer-surface": theme.node.panel,
-        "--canvas-composer-control-surface": theme.toolbar.itemHover,
-        "--canvas-composer-control-hover": theme.toolbar.activeBg,
-        "--canvas-composer-shadow": theme.node.shadow,
-        "--canvas-composer-edge": theme.node.stroke,
-        "--cn-text": theme.node.text,
-    } as CSSProperties;
+    const composerTokens = imageComposer
+        ? undefined
+        : ({
+              "--canvas-composer-surface": theme.node.panel,
+              "--canvas-composer-control-surface": theme.toolbar.itemHover,
+              "--canvas-composer-control-hover": theme.toolbar.activeBg,
+              "--canvas-composer-shadow": theme.node.shadow,
+              "--canvas-composer-edge": theme.node.stroke,
+              "--cn-text": theme.node.text,
+          } as CSSProperties);
     const promptBounds = promptEditorBounds(false, hasShelf, fontSize);
     const expandedPromptBounds = promptEditorBounds(true, hasShelf, fontSize);
     const shelfHeight = hasShelf ? PROMPT_REFERENCE_SHELF_HEIGHT : 0;
@@ -526,7 +529,7 @@ export function CanvasNodePromptPanel({
                 <CanvasPortraitTexturePopover value={node.metadata?.portraitTexture} placement={expanded ? "topRight" : "topLeft"} autoAdjustOverflow={expanded} onChange={(portraitTexture) => onConfigChange(node.id, { portraitTexture })} />
             ) : (
                 <div className="canvas-node-composer-mode">
-                    <span className="canvas-node-composer-mode-icon" style={{ color: monochromeAccent }}>
+                    <span className="canvas-node-composer-mode-icon" style={{ color: imageComposer ? "currentColor" : monochromeAccent }}>
                         <GenerationModeIcon mode={mode} />
                     </span>
                     <span className="canvas-node-composer-mode-title truncate">{modeDisplayName(mode)}生成</span>
@@ -951,7 +954,7 @@ export function CanvasNodePromptPanel({
                                 ? "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent py-2 text-[var(--fs-body-lg)] leading-6 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"
                                 : "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent py-2 text-[var(--fs-body)] leading-5 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"
                         }
-                        style={{ color: theme.node.text, outline: "none", boxShadow: "none", fontSize, lineHeight: 1.6 }}
+                        style={{ color: "var(--cn-text)", outline: "none", boxShadow: "none", fontSize, lineHeight: 1.6 }}
                         placeholder={selectedPresetPlaceholder || (mode === "image" && layeredGenerationEnabled ? "描述画面，模型会一次生成背景与透明前景图层" : promptPlaceholder(mode, hasImageContent, hasTextContent))}
                         aria-label={`${modeDisplayName(mode)}提示词`}
                     />
@@ -1000,7 +1003,7 @@ export function CanvasNodePromptPanel({
             onClose={() => setPromptOptimizerOpen(false)}
             onApply={(nextPrompt) => updatePrompt(nextPrompt)}
         >
-            <div className="canvas-node-composer" style={composerTokens} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
+            <div className="canvas-node-composer" data-composer-mode={mode} style={composerTokens} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
                 {renderComposerHeader(false)}
 
                 {renderPromptEditor(false)}
@@ -1022,14 +1025,15 @@ export function CanvasNodePromptPanel({
                         setExpandedPromptOpen(false);
                     }}
                     styles={{
-                        container: { borderRadius: "var(--canvas-composer-radius)", background: theme.node.panel, boxShadow: theme.node.shadow },
+                        container: { borderRadius: "var(--canvas-composer-radius)", background: imageComposer ? "var(--popover)" : theme.node.panel, boxShadow: theme.node.shadow },
                         body: { minHeight: 0 },
                     }}
                 >
                     <div
                         ref={expandedModalRef}
                         className="relative flex min-h-0 flex-col"
-                        style={{ ...composerTokens, color: theme.node.text, maxHeight: `calc(100dvh - ${PROMPT_EDITOR_VIEWPORT_MARGIN}px)`, ...(expandedModalSize ? { height: expandedModalSize.height } : null) }}
+                        data-composer-mode={mode}
+                        style={{ ...composerTokens, color: "var(--cn-text)", maxHeight: `calc(100dvh - ${PROMPT_EDITOR_VIEWPORT_MARGIN}px)`, ...(expandedModalSize ? { height: expandedModalSize.height } : null) }}
                     >
                         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
                             <div className="shrink-0 pr-8">{renderComposerHeader(true)}</div>

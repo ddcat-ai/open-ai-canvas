@@ -17,6 +17,7 @@ import { generationErrorMessage } from "@/lib/generation-error";
 import { generationTaskShowsProgress, generationTaskStageLabel } from "@/lib/generation-task-display";
 import { navigateToSettings } from "@/lib/settings-navigation";
 import { canvasThemes } from "@/lib/canvas-theme";
+import { canvasNodePalette } from "@/lib/canvas/canvas-node-presentation";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { STORYBOARD_COMPOSER_MIN_HEIGHT, STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardTableHeight } from "@/lib/canvas/canvas-storyboard-layout";
@@ -89,7 +90,10 @@ export function CanvasScriptNodeContent({
     onScrollTopChange: (scrollTop: number) => void;
     workspaceMode?: CanvasWorkspaceMode;
 }) {
-    const theme = canvasThemes[useActiveTheme()];
+    const themeName = useActiveTheme();
+    const theme = canvasThemes[themeName];
+    const palette = canvasNodePalette(themeName);
+    const dividerColor = palette.divider;
     const effectiveConfig = useEffectiveConfig();
     const generationConfig = buildGenerationConfig(effectiveConfig, node, "text");
     const simpleMode = workspaceMode === "simple";
@@ -180,8 +184,8 @@ export function CanvasScriptNodeContent({
     }, []);
 
     return (
-        <div className="relative flex h-full w-full flex-col overflow-visible" style={{ color: theme.node.text }} onDoubleClick={(event) => event.stopPropagation()}>
-            <div className="relative flex h-10 shrink-0 items-center gap-2 rounded-t-[16px] border-b px-4" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
+        <div className="canvas-script-node relative flex h-full w-full flex-col overflow-visible" style={{ color: theme.node.text }} onDoubleClick={(event) => event.stopPropagation()}>
+            <div className="canvas-script-header relative flex h-10 shrink-0 items-center gap-2 border-b px-4" style={{ borderColor: dividerColor, background: palette.surface }}>
                 <Clapperboard className="size-4" />
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={node.title || "分镜脚本"}>
                     {node.title || "分镜脚本"}
@@ -236,16 +240,16 @@ export function CanvasScriptNodeContent({
                     <GenerationBatchDetails batch={batch} rows={rows} onRetryItem={(itemId) => onRetryBatchItem(batch.id, itemId)} />
                 </Modal>
             ) : null}
-            <StoryboardMiniPipeline pipeline={pipeline} theme={theme} rows={rows} />
-            <div className="storyboard-header-gutter grid h-9 shrink-0 items-center border-b text-xs font-semibold" style={{ borderColor: theme.node.stroke, color: theme.node.muted, gridTemplateColumns: SCRIPT_GRID_TEMPLATE }}>
-                <HeaderCell borderColor={theme.node.stroke} align="center">
+            <StoryboardMiniPipeline pipeline={pipeline} theme={theme} rows={rows} surfaceColor={palette.surface} dividerColor={dividerColor} />
+            <div className="storyboard-header-gutter grid h-9 shrink-0 items-center border-b text-xs font-semibold" style={{ borderColor: dividerColor, color: theme.node.muted, gridTemplateColumns: SCRIPT_GRID_TEMPLATE }}>
+                <HeaderCell borderColor={dividerColor} align="center">
                     序号
                 </HeaderCell>
-                <HeaderCell borderColor={theme.node.stroke} align="center">
+                <HeaderCell borderColor={dividerColor} align="center">
                     时长
                 </HeaderCell>
-                <HeaderCell borderColor={theme.node.stroke}>视频提示词</HeaderCell>
-                <HeaderCell borderColor={theme.node.stroke}>台词/旁白</HeaderCell>
+                <HeaderCell borderColor={dividerColor}>视频提示词</HeaderCell>
+                <HeaderCell borderColor={dividerColor}>台词/旁白</HeaderCell>
                 <span className="px-3">关联资产</span>
             </div>
             <div
@@ -265,8 +269,8 @@ export function CanvasScriptNodeContent({
             >
                 {rows.length ? (
                     rows.map((row) => (
-                        <div key={row.id} className="canvas-script-compact-row relative grid border-b" style={{ height: STORYBOARD_ROW_HEIGHT, borderColor: theme.node.stroke, gridTemplateColumns: SCRIPT_GRID_TEMPLATE }}>
-                            <div className="flex flex-col items-center justify-center gap-0.5 border-r tabular-nums" style={{ color: theme.node.muted, borderColor: theme.node.stroke }}>
+                        <div key={row.id} className="canvas-script-compact-row relative grid border-b" style={{ height: STORYBOARD_ROW_HEIGHT, borderColor: dividerColor, gridTemplateColumns: SCRIPT_GRID_TEMPLATE }}>
+                            <div className="flex flex-col items-center justify-center gap-0.5 border-r tabular-nums" style={{ color: theme.node.muted, borderColor: dividerColor }}>
                                 <div className="flex items-center gap-0.5">
                                     <span className="text-sm">{row.shotNumber}</span>
                                     <Dropdown trigger={["click"]} menu={{ items: [{ key: "delete", label: "删除镜头", icon: <Trash2 className="size-3.5" />, danger: true, disabled: rows.length <= 1, onClick: () => onRemoveRow(row.id) }] }}>
@@ -288,9 +292,9 @@ export function CanvasScriptNodeContent({
                                     </span>
                                 ) : null}
                             </div>
-                            <CompactDurationInput value={row.durationSeconds} borderColor={theme.node.stroke} onChange={(durationSeconds) => onUpdateRow(row.id, { durationSeconds })} />
-                            <CompactInput value={row.videoMotionPrompt} placeholder="描述视频运动、镜头和动作" onChange={(value) => onUpdateRow(row.id, { videoMotionPrompt: value })} borderColor={theme.node.stroke} />
-                            <CompactInput value={row.dialogue} placeholder="台词或旁白" onChange={(value) => onUpdateRow(row.id, { dialogue: value })} borderColor={theme.node.stroke} />
+                            <CompactDurationInput value={row.durationSeconds} borderColor={dividerColor} onChange={(durationSeconds) => onUpdateRow(row.id, { durationSeconds })} />
+                            <CompactInput value={row.videoMotionPrompt} placeholder="描述视频运动、镜头和动作" onChange={(value) => onUpdateRow(row.id, { videoMotionPrompt: value })} borderColor={dividerColor} />
+                            <CompactInput value={row.dialogue} placeholder="台词或旁白" onChange={(value) => onUpdateRow(row.id, { dialogue: value })} borderColor={dividerColor} />
                             <div className="flex h-full min-w-0 items-center px-3">
                                 <StoryboardAssetsCell bindings={row.assetBindings || []} nodes={nodes} onEdit={() => onEditAssets(row.id)} disabled={node.metadata?.locked} />
                             </div>
@@ -315,7 +319,7 @@ export function CanvasScriptNodeContent({
                     </button>
                 )}
             </div>
-            <div className="flex h-9 shrink-0 items-center justify-center border-b" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
+            <div className="flex h-9 shrink-0 items-center justify-center border-b" style={{ borderColor: dividerColor, background: palette.surface }}>
                 <button
                     type="button"
                     className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-medium outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10"
@@ -330,14 +334,14 @@ export function CanvasScriptNodeContent({
                     添加行
                 </button>
             </div>
-            <div className="relative grid shrink-0 grid-rows-[minmax(0,1fr)_28px] gap-2 rounded-b-[16px] p-2" style={{ height: composerHeight, background: theme.node.panel }}>
+            <div className="canvas-script-composer relative grid shrink-0 grid-rows-[minmax(0,1fr)_28px] gap-2 p-2" style={{ height: composerHeight, background: palette.surface }}>
                 <CanvasResourceMentionTextarea
                     rows={1}
                     references={mentionReferences}
                     aria-label="分镜剧情与项目设定"
                     containerClassName="h-full min-h-0 overflow-hidden"
                     className="thin-scrollbar h-full min-h-0 w-full touch-pan-y resize-none overflow-y-auto overflow-x-hidden overscroll-contain rounded-md border bg-transparent px-3 py-2 text-sm leading-5 outline-none transition placeholder:opacity-45 focus:ring-1"
-                    style={{ borderColor: theme.node.stroke, color: theme.node.text, "--tw-ring-color": theme.node.muted } as CSSProperties}
+                    style={{ borderColor: dividerColor, color: theme.node.text, "--tw-ring-color": theme.node.muted } as CSSProperties}
                     value={prompt}
                     readOnly={Boolean(node.metadata?.locked)}
                     placeholder="输入剧本或剧情，以及总时长等要求，自动拆分为镜头"
@@ -409,7 +413,7 @@ export function CanvasScriptNodeContent({
                         icon={<Send className="size-4" />}
                         disabled={!prompt.trim() || node.metadata?.status === "loading"}
                         loading={node.metadata?.status === "loading"}
-                        style={{ background: theme.toolbar.itemHover, borderColor: theme.node.stroke, color: theme.node.text }}
+                        style={{ background: theme.toolbar.itemHover, borderColor: dividerColor, color: theme.node.text }}
                         onMouseDown={(event) => event.stopPropagation()}
                         onClick={submitPrompt}
                     />
@@ -433,7 +437,7 @@ export function CanvasScriptNodeContent({
 function CompactInput({ value, placeholder, borderColor, onChange }: { value: string; placeholder: string; borderColor: string; onChange: (value: string) => void }) {
     return (
         <textarea
-            className="thin-scrollbar h-full w-full resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words border-r bg-transparent px-4 py-2 text-xs leading-5 outline-none transition placeholder:opacity-35 focus:bg-black/[0.02] dark:focus:bg-white/[0.025]"
+            className="canvas-script-row-input thin-scrollbar h-full w-full resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words border-r bg-transparent px-4 py-2 text-xs leading-5 outline-none transition"
             style={{ borderColor }}
             value={value}
             placeholder={placeholder}
@@ -452,7 +456,7 @@ function CompactDurationInput({ value, borderColor, onChange }: { value: number;
                 min={1}
                 max={60}
                 value={value}
-                className="w-9 bg-transparent text-right outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                className="canvas-script-row-input w-9 bg-transparent text-right outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
                 aria-label="镜头时长（秒）"
                 onChange={(event) => onChange(Math.max(1, Math.min(60, Number(event.target.value) || 1)))}
                 onMouseDown={(event) => event.stopPropagation()}
@@ -493,11 +497,11 @@ function RowHandle({
             type="button"
             aria-label={title || `${side === "left" ? "输入" : "输出"}连接点`}
             title={title || `${side === "left" ? "引入参考" : "连接到图片、视频或生成节点"}`}
-            className={`canvas-connection-handle absolute z-[var(--node-z-handle)] flex -translate-y-1/2 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 ${side === "left" ? "left-0 -translate-x-1/2" : "right-0 translate-x-1/2"}`}
-            style={{ top, width: 32, height: 32, transform: CANVAS_SCREEN_CONTROL_SCALE, "--tw-ring-color": theme.accent.primary } as CSSProperties}
+            className={`canvas-connection-handle canvas-script-row-handle absolute z-[var(--node-z-handle)] flex -translate-y-1/2 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 ${side === "left" ? "left-0 -translate-x-1/2" : "right-0 translate-x-1/2"}`}
+            style={{ top, width: 32, height: 32, transform: CANVAS_SCREEN_CONTROL_SCALE, "--tw-ring-color": theme.accent.primary, "--canvas-script-row-handle": color } as CSSProperties}
             onPointerDown={onPointerDown}
         >
-            <span className="block size-2.5 rounded-full border-2 shadow-sm transition-opacity duration-150 hover:opacity-80" style={{ boxSizing: "border-box", borderColor: theme.node.panel, background: color }} />
+            <span className="canvas-node-connection-dot" aria-hidden="true" />
         </button>
     );
 }

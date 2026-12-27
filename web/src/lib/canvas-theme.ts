@@ -1,13 +1,13 @@
 export type CanvasColorTheme = "light" | "dark";
 export type CanvasBackgroundMode = "dots" | "lines" | "blank";
 export const DEFAULT_CANVAS_COLOR_THEME: CanvasColorTheme = "dark";
-export const CANVAS_CONNECTION_STROKE_WIDTH = 1.4;
+export const CANVAS_CONNECTION_STROKE_WIDTH = 1;
 
 export const canvasThemes = {
     light: {
         connection: {
-            stroke: "#a3a3a3",
-            beam: "#404040",
+            stroke: "#676767",
+            beam: "#161616",
         },
         canvas: {
             background: "#FFFFFF",
@@ -77,11 +77,11 @@ export const canvasThemes = {
     },
     dark: {
         connection: {
-            stroke: "#737373",
+            stroke: "#949494",
             beam: "#e5e5e5",
         },
         canvas: {
-            background: "#000000",
+            background: "#1A1A1A",
             dot: "rgba(255,255,255,.32)",
             line: "rgba(255,255,255,.32)",
             selectionFill: "rgba(255,255,255,.12)",

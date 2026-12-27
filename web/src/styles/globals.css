@@ -11742,10 +11742,6 @@
         box-shadow: inset 0 0 0 var(--stroke-1) var(--control-focus-ring);
     }
 
-    .node-element[data-node-kind="image"]:not([data-thumbnail]) {
-        --node-radius: clamp(var(--r-lg), calc(var(--r-md) * var(--canvas-live-inverse-scale, 1)), calc(var(--r-lg) * 2));
-    }
-
     .canvas-node-badges {
         --badge-scale: 1;
         --badge-inset: calc(var(--space-2) * var(--badge-scale));
@@ -11756,7 +11752,7 @@
     }
 
     .node-element[data-node-kind="image"] .canvas-node-badges:not([data-compact]) {
-        --badge-scale: clamp(1, var(--canvas-live-inverse-scale, 1), 2.5);
+        --badge-scale: clamp(0.125, var(--canvas-live-inverse-scale, 1), 2.5);
         transform: scale(var(--badge-scale));
     }
 
@@ -11779,20 +11775,12 @@
         transform-origin: center;
         outline: var(--node-ring-width) solid transparent;
         outline-offset: var(--node-ring-width);
-        transition:
-            transform var(--motion-dur-slow-calc) var(--motion-ease-out),
-            outline-color var(--motion-dur-fast-calc) var(--motion-ease-out);
-    }
-
-    @media (hover: hover) {
-        .node-element:hover > .canvas-node-shell:is([data-node-state="idle"], [data-node-state="related"]) {
-            outline-color: color-mix(in srgb, var(--node-focus) 32%, transparent);
-        }
+        transition: transform var(--motion-dur-slow-calc) var(--motion-ease-out);
     }
 
     .canvas-node-shell:is([data-node-state="selected"], [data-node-state="focus"], [data-node-state="target"]) {
-        outline-width: calc(2 * var(--node-ring-width));
-        outline-offset: calc(2 * var(--node-ring-width));
+        outline-width: var(--node-ring-width);
+        outline-offset: 0;
         outline-color: var(--node-focus);
     }
 
@@ -11862,12 +11850,25 @@
         position: relative;
         container-type: inline-size;
         overflow: hidden;
-        border: var(--stroke-1) solid var(--canvas-composer-edge);
         border-radius: var(--canvas-composer-radius);
-        background: color-mix(in srgb, var(--canvas-composer-surface) 94%, var(--cn-text));
+        background: var(--canvas-composer-panel-bg, color-mix(in srgb, var(--canvas-composer-surface) 94%, var(--cn-text)));
         color: var(--cn-text);
         box-shadow: var(--canvas-composer-shadow);
         padding: var(--space-3) var(--space-4);
+    }
+
+    .canvas-node-composer:not([data-composer-mode="image"]) {
+        border: var(--stroke-1) solid var(--canvas-composer-edge);
+    }
+
+    /* 放大编辑器挂在工作区外，和节点面板共用浮层主题。 */
+    [data-composer-mode="image"] {
+        --canvas-composer-surface: var(--popover);
+        --canvas-composer-panel-bg: var(--canvas-composer-surface);
+        --canvas-composer-shadow: var(--panel-shadow);
+        --canvas-composer-footer-hover: var(--canvas-composer-control-hover);
+        --cn-text: var(--text-primary);
+        --cn-muted: var(--text-secondary);
     }
 
     /* 摄像机控制覆盖在提示词编辑区上方，不参与编辑区的尺寸计算。 */
@@ -12968,12 +12969,20 @@
         flex: none;
     }
 
-    .canvas-node-composer-header-tools:not(:empty) + .canvas-node-composer-window-tools::before {
+    :where([data-composer-mode]:not([data-composer-mode="image"])) .canvas-node-composer-header-tools:not(:empty) + .canvas-node-composer-window-tools::before {
         content: "";
         width: var(--stroke-1);
         height: var(--space-4);
         margin-inline-end: var(--space-2);
         background: var(--canvas-composer-edge);
+    }
+
+    [data-composer-mode="image"] :is(.canvas-node-composer-header-tools, .canvas-node-composer-window-tools, .canvas-node-composer-send-tools) {
+        color: var(--cn-muted);
+    }
+
+    [data-composer-mode="image"] :is(.canvas-node-composer-header-action, .canvas-node-composer-mode-icon, .canvas-node-reference-add) > svg {
+        stroke-width: 1.75;
     }
 
     .canvas-node-composer-mode {
@@ -13235,6 +13244,16 @@
         background: transparent;
     }
 
+    [data-composer-mode="image"] .canvas-node-composer-editor [data-placeholder]::after,
+    [data-composer-mode="image"] .canvas-node-composer-editor textarea::placeholder {
+        color: var(--cn-muted);
+        opacity: 1;
+    }
+
+    [data-composer-mode="image"] [data-placeholder]:has(.canvas-resource-inline-mention)::after {
+        margin-inline-start: var(--space-1);
+    }
+
     .canvas-node-composer-camera-panel {
         position: absolute;
         right: var(--space-3);
@@ -13297,6 +13316,11 @@
         padding-bottom: var(--space-2);
     }
 
+    [data-composer-mode="image"] .canvas-node-composer-references {
+        color: var(--cn-muted);
+        font-size: var(--fs-label);
+    }
+
     .canvas-node-composer-references-track {
         display: flex;
         min-width: 0;
@@ -13324,13 +13348,14 @@
     .canvas-node-reference-add {
         height: var(--canvas-reference-chip-size);
         background: var(--canvas-composer-control-surface);
-    }
-
-    .canvas-node-reference-add {
         display: grid;
         place-items: center;
         color: color-mix(in srgb, var(--cn-text) 65%, transparent);
         transition: background-color var(--motion-instant) ease-out;
+    }
+
+    [data-composer-mode="image"] :is(.canvas-node-reference-chip, .canvas-node-reference-add, .canvas-node-reference-preview) {
+        border-radius: var(--r-lg);
     }
 
     .canvas-node-reference-add > svg {
@@ -13431,6 +13456,10 @@
         pointer-events: none;
     }
 
+    [data-composer-mode="image"] .canvas-node-reference-order {
+        border-radius: var(--r-full);
+    }
+
     .canvas-node-reference-preview {
         position: relative;
         display: block;
@@ -13448,6 +13477,11 @@
     .canvas-node-reference-preview:focus-visible {
         outline: var(--stroke-2) solid var(--control-focus-ring);
         outline-offset: var(--stroke-1);
+    }
+
+    /* 覆盖 Ant Design 的全局按钮重置，让缩略图沿预览按钮的圆角裁切。 */
+    [data-composer-mode="image"] .canvas-node-reference-preview {
+        overflow: hidden !important;
     }
 
     .canvas-node-reference-preview-hint {
@@ -13593,6 +13627,10 @@
         padding-top: var(--space-1);
     }
 
+    [data-composer-mode="image"] .canvas-node-composer-footer {
+        padding-top: var(--space-2);
+    }
+
     .canvas-node-composer-model {
         min-width: 0;
         max-width: min(220px, 100%);
@@ -13605,6 +13643,11 @@
         color: var(--cn-text);
         font-size: var(--fs-body);
         padding-inline: var(--space-1) var(--space-2);
+    }
+
+    [data-composer-mode="image"] .canvas-node-composer-footer .canvas-node-composer-model-trigger {
+        background: transparent !important;
+        color: var(--cn-text) !important;
     }
 
     .canvas-node-composer-output-tools {
@@ -13636,7 +13679,7 @@
     }
 
     .canvas-node-composer-footer :is(.canvas-node-composer-settings-trigger.ant-btn, .canvas-node-composer-camera-tools-trigger, .canvas-node-composer-model-trigger):is(:hover, :focus-visible, [aria-expanded="true"], [aria-pressed="true"]) {
-        background: transparent !important;
+        background: var(--canvas-composer-footer-hover, transparent) !important;
         color: var(--cn-text) !important;
     }
 
@@ -13889,6 +13932,14 @@
         transform: translateY(-0.08em);
     }
 
+    [data-composer-mode="image"] .canvas-resource-inline-mention {
+        gap: var(--space-1);
+        border-radius: var(--r-md);
+        padding-inline: calc(var(--space-1) + var(--space-half));
+        font-size: 0.875em;
+        font-weight: 400;
+    }
+
     .canvas-resource-inline-skill-icon {
         display: inline-grid;
         width: var(--canvas-mention-chip-preview-size);
@@ -13933,6 +13984,12 @@
         border: 1px solid color-mix(in srgb, var(--canvas-skill-mention-color, var(--workspace-accent)) 68%, transparent);
         background: transparent;
         color: var(--canvas-skill-mention-color, var(--workspace-accent));
+    }
+
+    [data-composer-mode="image"] .canvas-resource-inline-mention.is-skill {
+        border: 0;
+        background: color-mix(in srgb, var(--canvas-skill-mention-color) 10%, transparent);
+        color: color-mix(in srgb, var(--canvas-skill-mention-color) 32%, var(--cn-text));
     }
 
     .canvas-resource-inline-preview {
@@ -14541,7 +14598,7 @@
     }
 
     .canvas-node-external-header {
-        transition: opacity 120ms ease;
+        transition: opacity var(--motion-dur-fast-calc) var(--motion-ease-out);
     }
 
     /* 框选进行中以实时预览标记为准：刚框进来的恢复正常，刚移出的变暗。 */
@@ -14620,19 +14677,21 @@
         transform-origin: 0 0;
     }
 
-    [data-canvas-viewport-interacting="true"] .canvas-world-layer {
+    [data-canvas-viewport-interacting="true"] .canvas-world-layer,
+    [data-canvas-viewport-interacting="true"] [data-canvas-grid-spacing="adaptive"] {
         will-change: transform;
     }
 
-    [data-canvas-viewport-interacting="true"] :where(.canvas-connection-comet, .canvas-connection-draft) {
-        animation: none !important;
+    [data-canvas-viewport-interacting="true"] .canvas-connection-comet {
+        visibility: hidden;
+        animation-play-state: paused;
     }
 
     [data-canvas-viewport-interacting="true"] :where(.canvas-node-toolbar, [data-canvas-node-panel]) {
         will-change: transform;
     }
 
-    [data-canvas-viewport-interacting="true"] :where(.canvas-node-toolbar, .canvas-node-toolbar-dock, [data-canvas-node-panel], [data-canvas-node-panel] .canvas-floating-panel, [data-canvas-node-panel] .canvas-node-panel-placement-change) {
+    [data-canvas-viewport-interacting="true"] :where(.canvas-node-toolbar, [data-canvas-node-panel], [data-canvas-node-panel] .canvas-floating-panel, [data-canvas-node-panel] .canvas-node-panel-placement-change) {
         animation-play-state: paused !important;
         filter: none !important;
         backdrop-filter: none !important;
@@ -14642,8 +14701,7 @@
        生成中显示媒体类型和阶段进度，失败时按下一步动作分类。
        颜色取画布主题（组件内联 --canvas-gen-*），强调色取 --status-loading，跟随皮肤。 */
     .canvas-gen-state {
-        /* 按屏幕尺寸收起信息，缩放手势期间沿用已提交倍率，避免逐帧重新排版。 */
-        --canvas-gen-scale: clamp(1, var(--canvas-live-inverse-scale, 1), 2.5);
+        /* 用节点尺寸决定内容密度，缩放只由世界层合成，容器查询不随视口倍率变化。 */
         --canvas-gen-accent: var(--status-loading);
         --canvas-gen-tone: var(--canvas-gen-accent);
         --gen-steps-ink: var(--canvas-gen-ink);
@@ -14656,9 +14714,8 @@
         z-index: 0;
         isolation: isolate;
         display: flex;
-        width: calc(100% / var(--canvas-gen-scale));
-        height: calc(100% / var(--canvas-gen-scale));
-        transform: scale(var(--canvas-gen-scale));
+        width: 100%;
+        height: 100%;
         min-height: 0;
         flex-direction: column;
         align-items: center;
@@ -15092,7 +15149,7 @@
 
     /* 新作品出现：只在本次会话里亲眼看到“生成中 → 完成”的节点上播放一次（canvas-node.tsx useGenerationReveal）。
        图片等真正解码可见（data-canvas-image-ready）才开始，避免动画在图片加载前就已播完。 */
-    .canvas-node-shell[data-generation-reveal="true"] img:not([data-canvas-image-ready="false"]) {
+    .canvas-node-shell[data-generation-reveal="true"] .canvas-node-media-surface img:not([data-canvas-image-ready="false"]) {
         animation: canvas-media-reveal 680ms var(--motion-ease-out) both;
     }
     .canvas-image-reveal-sweep {
@@ -15206,7 +15263,7 @@
             opacity: 0.45;
             transform: none;
         }
-        .canvas-node-shell[data-generation-reveal="true"] img:not([data-canvas-image-ready="false"]) {
+        .canvas-node-shell[data-generation-reveal="true"] .canvas-node-media-surface img:not([data-canvas-image-ready="false"]) {
             animation-name: canvas-media-fade;
         }
     }
@@ -15215,7 +15272,7 @@
     .no-motion .generation-phase-steps-fill,
     .no-motion .canvas-node-status-chip,
     .no-motion .canvas-node-status-chip-dot,
-    .no-motion .canvas-node-shell[data-generation-reveal="true"] img {
+    .no-motion .canvas-node-shell[data-generation-reveal="true"] .canvas-node-media-surface img {
         animation: none;
     }
     .no-motion .canvas-node-shell[data-generation-reveal="true"] .canvas-image-reveal-sweep {

@@ -27,8 +27,10 @@ describe("canvas node stack order", () => {
         expect(projectSource).toContain("bringNodeToFront(node.id)");
         expect(projectSource).toContain("onNodeBringToFront: handleNodeBringToFront");
         expect(projectSource).toContain("const handleNodeBringToFront = useCallback");
-        expect(selectionControllerSource).toContain("onNodeBringToFront?.(nodeId)");
-        expect(selectionControllerSource).toContain("so dragging also survives deselection");
+        const mouseDown = selectionControllerSource.slice(selectionControllerSource.indexOf("const handleNodeMouseDown"));
+        expect(mouseDown.indexOf("onNodeBringToFront?.(nodeId)")).toBeGreaterThanOrEqual(0);
+        expect(mouseDown.indexOf("onNodeBringToFront?.(nodeId)")).toBeLessThan(mouseDown.indexOf("selectNodes(next)"));
+        expect(mouseDown.indexOf("onNodeBringToFront?.(nodeId)")).toBeLessThan(mouseDown.indexOf("clickedNode?.metadata?.locked"));
         expect(projectSource).toContain("onDeselect: handleCanvasDeselect");
         expect(worldLayersSource).toContain("sortCanvasNodesByStackOrder");
         expect(worldLayersSource).toContain("props.nodeStackOrder");

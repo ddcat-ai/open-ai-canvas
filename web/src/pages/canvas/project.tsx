@@ -3286,6 +3286,7 @@ function CanvasViewportPage() {
                                                 <CanvasNodeActionContext.Provider value={canvasNodeActions}>
                                                     <CanvasNodeGraphContext.Provider value={nodeGraphContext}>
                                                         <CanvasProjectWorldLayers
+                                                            containerRef={containerRef}
                                                             connectionApproach={connectionApproach}
                                                             isConnecting={Boolean(connectingParams || batchConnectionPreview)}
                                                             projectId={projectId}

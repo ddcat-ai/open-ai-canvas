@@ -4,7 +4,7 @@
     display: flex;
     flex-direction: column;
     width: min(calc(14rem * var(--tool-menu-columns) + 2rem), calc(100vw - 24px));
-    max-height: calc(100dvh - 26px);
+    max-height: var(--canvas-toolbar-menu-height, calc(100dvh - 26px));
     overflow: hidden;
     border: var(--stroke-1) solid var(--border);
     border-radius: var(--r-lg);

@@ -19,8 +19,7 @@
 
 .canvas-node-toolbar-menu-actions .ant-dropdown-menu {
     width: 100%;
-    /* Include the split menu border and the dropdown's measured vertical padding. */
-    max-height: min(calc(25rem - 2px), calc(100dvh - 26px));
+    max-height: min(calc(25rem - 2px), var(--canvas-toolbar-menu-height, calc(100dvh - 26px)));
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;

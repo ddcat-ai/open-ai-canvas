@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { MenuProps } from "antd";
 import { ChevronDown, Grid3x3, Ratio } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import { CanvasAnchoredDropdown as Dropdown } from "./canvas-anchored-dropdown";
 import { getNineGridMenuItems } from "./canvas-image-toolbar-tools";
 import { TOOL_ICON_MAP } from "./canvas-mention-chips";
 import { CanvasToolMenuOption, CanvasToolMenuSurface } from "./canvas-tool-menu";
+import { useCanvasToolMenu } from "./use-canvas-tool-menu";
 
 export function CanvasNineGridPicker({
     open,
@@ -31,9 +32,8 @@ export function CanvasNineGridPicker({
     const { t } = useTranslation();
     const [internalOpen, setInternalOpen] = useState(false);
     const [inspectedId, setInspectedId] = useState<number>();
-    const triggerRef = useRef<HTMLButtonElement>(null);
-    const panelRef = useRef<HTMLDivElement>(null);
     const actualOpen = open ?? internalOpen;
+    const { triggerRef, menuRef: panelRef, toolbarProps } = useCanvasToolMenu(actualOpen, toolbar);
     const setOpen = (next: boolean) => {
         if (!next) setInspectedId(undefined);
         setInternalOpen(next);
@@ -78,12 +78,11 @@ export function CanvasNineGridPicker({
             open={actualOpen}
             onOpenChange={setOpen}
             trigger={["click"]}
-            placement={toolbar ? "top" : "bottomLeft"}
+            placement={toolbar ? "bottom" : "bottomLeft"}
             autoFocus
-            // 节点二级菜单：工具条模式固定向上、面板模式固定向下展开，可超出屏幕，不翻转/移位遮盖节点。
-            autoAdjustOverflow={false}
-            align={{ offset: [0, 0], overflow: { adjustX: false, adjustY: false, shiftX: shiftIntoViewport, shiftY: shiftIntoViewport } }}
-            styles={{ root: { padding: 8 } }}
+            autoAdjustOverflow={toolbar}
+            align={toolbar ? toolbarProps.align : { offset: [0, 0], overflow: { adjustX: false, adjustY: false, shiftX: shiftIntoViewport, shiftY: shiftIntoViewport } }}
+            styles={toolbar ? toolbarProps.styles : { root: { padding: 8 } }}
             menu={{ items, selectable: false, "aria-label": label }}
             popupRender={(menu) => (
                 <div

@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
+import { CanvasNode } from "../src/components/canvas/canvas-node";
 import { canvasNodeRenderPadding } from "../src/lib/canvas/canvas-render-budget";
 import { videoMetadata } from "../src/lib/canvas/canvas-generation-task-sync";
 import { canvasNodeVideoPreviewReference, canvasNodeVideoPreviewUrl, canvasVideoAssetPreviewUrl } from "../src/lib/canvas/canvas-media-preview";
@@ -34,9 +37,38 @@ function node(id: string, type: CanvasNodeType): CanvasNodeData {
 }
 
 describe("canvas dimension header rendering", () => {
-    test("tracks live viewport scale without React width commits", () => {
-        expect(canvasNodeSource).toContain("calc(var(--canvas-node-width) * var(--canvas-live-scale, 1))");
-        expect(canvasNodeSource).toContain('"--canvas-node-width": `${node.width}px`');
+    test.each([
+        [0.25, 2],
+        [0.5, 2],
+        [1, 1],
+        [2, 0.5],
+    ])("keeps width and transform on the same live title scale at zoom %f", (scale, compensation) => {
+        const noop = () => {};
+        const data = { ...node("image", CanvasNodeType.Image), metadata: { storageKey: "resource:image", naturalWidth: 1280, naturalHeight: 714 } };
+        const markup = renderToStaticMarkup(
+            createElement(CanvasNode, {
+                data,
+                scale,
+                isSelected: true,
+                isRelated: false,
+                isFocusRelated: false,
+                isConnectionTarget: false,
+                showImageInfo: true,
+                onMouseDown: noop,
+                onHoverStart: noop,
+                onHoverEnd: noop,
+                onConnectStart: noop,
+                onResize: noop,
+                onContentChange: noop,
+                onContextMenu: noop,
+            }),
+        );
+        const header = markup.match(/<div [^>]*class="canvas-node-external-header"[^>]*>/)?.[0] ?? "";
+        const liveScale = `var(--canvas-title-scale, ${compensation})`;
+        expect(header).toContain(`--canvas-title-scale:${compensation}`);
+        expect(header).toContain(`width:calc(100% / ${liveScale})`);
+        expect(header).toContain(`transform:scale(${liveScale})`);
+        expect(markup).toContain("1280 × 714");
     });
 });
 

@@ -15,7 +15,19 @@ export function storyboardStepState(stage: StoryboardPipelineStage): "done" | "c
     return "idle";
 }
 
-export function StoryboardMiniPipeline({ pipeline, theme, rows }: { pipeline: CanvasStoryboardPipelineProgress; theme: (typeof canvasThemes)[keyof typeof canvasThemes]; rows: StoryboardRow[] }) {
+export function StoryboardMiniPipeline({
+    pipeline,
+    theme,
+    rows,
+    surfaceColor = theme.node.fill,
+    dividerColor = theme.node.stroke,
+}: {
+    pipeline: CanvasStoryboardPipelineProgress;
+    theme: (typeof canvasThemes)[keyof typeof canvasThemes];
+    rows: StoryboardRow[];
+    surfaceColor?: string;
+    dividerColor?: string;
+}) {
     const steps: Array<{ key: string; label: string; state: "done" | "current" | "error" | "idle"; hint: string }> = [
         { key: "script", label: "分镜", state: rows.length > 0 ? "done" : "idle", hint: rows.length > 0 ? `${rows.length} 个镜头` : "待添加镜头" },
         { key: "images", label: "分镜图（可选）", state: storyboardStepState(pipeline.images), hint: pipelineStatusLabel(pipeline.images) },
@@ -30,13 +42,13 @@ export function StoryboardMiniPipeline({ pipeline, theme, rows }: { pipeline: Ca
     return (
         <div
             className="flex h-9 shrink-0 items-center justify-center overflow-hidden border-b px-4"
-            style={{ borderColor: theme.node.stroke, background: theme.node.fill }}
+            style={{ borderColor: dividerColor, background: surfaceColor }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
         >
             {steps.map((step, index) => (
                 <Fragment key={step.key}>
-                    {index > 0 ? <span className="mx-2 h-px min-w-3.5 flex-1 max-w-20" style={{ background: theme.node.stroke }} /> : null}
+                    {index > 0 ? <span className="mx-2 h-px min-w-3.5 flex-1 max-w-20" style={{ background: dividerColor }} /> : null}
                     <span
                         className="flex items-center gap-2 whitespace-nowrap text-[var(--fs-tiny)]"
                         title={step.hint}
