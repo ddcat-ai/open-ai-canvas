@@ -40,6 +40,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
 import { CanvasImagePreview } from "./canvas-image-preview";
 import { agentAttachmentReferences, type CloudAgentChatAttachment } from "./canvas-cloud-agent-attachments";
+import { VoiceRecordingButton } from "@/components/conversation/voice-recording-button";
 
 export const MIN_AGENT_PROMPT_HEIGHT = 60;
 
@@ -683,6 +684,7 @@ export function AgentChatComposer({
                                 </>
                             ) : null}
                             {left}
+                            <VoiceRecordingButton className="!h-7 !w-7 !min-w-7" disabled={disabled} onTranscribed={(text) => handlePromptChange(prompt.trim() ? `${prompt} ${text}` : text)} />
                         </div>
                         <div className="agent-composer-submit flex items-center gap-2">
                             {submitAccessory}

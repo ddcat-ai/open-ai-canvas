@@ -185,7 +185,8 @@ func (s *Service) publicSystemChannelCatalog(access *userGroupAccess, intent *Mo
 
 		publicModels := make([]PublicChannelModel, 0, len(channelModels))
 		for _, cm := range channelModels {
-			if !cm.Enabled {
+			// 语音转文字（STT）模型供语音输入接口自动解析，不混入前台音频生成（TTS）模型列表。
+			if !cm.Enabled || isAudioTranscriptionProtocol(cm.Protocol) {
 				continue
 			}
 
