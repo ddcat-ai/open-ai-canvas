@@ -8,8 +8,8 @@ for (const [key, value] of Object.entries({ window: dom, document: dom.document,
 }
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { CutPictureLane } = await import("../../src/pages/projects/studio/cut-picture-lane");
-const { CutTimedBlock } = await import("../../src/pages/projects/studio/cut-track-block");
+const { CutPictureLane } = await import("../../src/components/cut/cut-picture-lane");
+const { CutTimedBlock } = await import("../../src/components/cut/cut-track-block");
 
 const clip = wholeClip({ id: "film", name: "本集成片", origin: "episode", durationMs: 6000 }, "first");
 const layout = cutLayout([

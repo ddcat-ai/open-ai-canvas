@@ -1,4 +1,4 @@
-export type CutAsset = { id: string; origin: "episode" | "file"; name: string; durationMs: number; contentDurationMs?: number; segmentIndex?: number; posterId?: string };
+export type CutAsset = { id: string; origin: "episode" | "file"; name: string; durationMs: number; contentDurationMs?: number; segmentIndex?: number; posterId?: string; still?: boolean };
 export type CutFraming = { scale: number; panX: number; panY: number };
 export type CutFramingKey = { sourceMs: number; framing: CutFraming };
 export type CutClip = {
@@ -49,6 +49,10 @@ export type CutEdit =
     | { type: "overlay"; overlay: CutOverlay | null };
 
 export const MIN_CUT_MS = 100;
+export function formatClock(ms: number) {
+    const seconds = Math.max(0, Math.round(ms / 100) / 10);
+    return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
+}
 export const CUT_FPS = 30;
 export const CUT_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 export const ORIGINAL_FRAMING: CutFraming = { scale: 1, panX: 0, panY: 0 };
@@ -161,7 +165,7 @@ export function initialCutOutMs(durationMs: number, contentDurationMs = 0) {
 }
 
 export function wholeClip(asset: CutAsset, id: string): CutClip {
-    return { id, asset, inMs: 0, outMs: initialCutOutMs(asset.durationMs, asset.contentDurationMs), volume: 1, caption: "" };
+    return { id, asset, inMs: 0, outMs: initialCutOutMs(asset.durationMs, asset.contentDurationMs), volume: asset.still ? 0 : 1, caption: "" };
 }
 
 export function cutLayout(clips: CutClip[]) {

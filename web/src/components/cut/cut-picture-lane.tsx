@@ -1,7 +1,6 @@
 import { useState, type PointerEvent } from "react";
 import { Volume2, VolumeX } from "lucide-react";
-import { CUT_FPS, MIN_CUT_MS, cutTimecode, type cutLayout, type CutClip, type CutEdit } from "@/lib/drama/episode-cut";
-import { formatClock } from "../drama-shared";
+import { CUT_FPS, MIN_CUT_MS, cutTimecode, formatClock, type cutLayout, type CutClip, type CutEdit } from "@/lib/drama/episode-cut";
 import { CutFilmstrip } from "./cut-filmstrip";
 import { snapCutTime, useCutTrackDrag, type CutDragPoint } from "./cut-track-drag";
 

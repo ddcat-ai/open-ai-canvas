@@ -14,15 +14,15 @@ import { saveDramaFinal, type DramaEpisodeDetail } from "@/services/api/drama";
 import { uploadResourceFile } from "@/services/api/resources";
 import { downloadResource, formatClock, MediaThumb, useResourceMediaUrl } from "../drama-shared";
 import { JianyingDraftPanel } from "./asset-transfer";
-import { CutPreview } from "./cut-preview";
+import { CutPreview } from "@/components/cut/cut-preview";
 import { CutStart } from "./cut-start";
-import { CutTaskProgress } from "./cut-task-progress";
-import { CutCueTools } from "./cut-cue-tools";
-import { CutOverlayTools, CutPictureTools } from "./cut-picture-tools";
-import { CutTimeline } from "./cut-timeline";
-import { CutAudioTools } from "./cut-audio-tools";
+import { CutTaskProgress } from "@/components/cut/cut-task-progress";
+import { CutCueTools } from "@/components/cut/cut-cue-tools";
+import { CutOverlayTools, CutPictureTools } from "@/components/cut/cut-picture-tools";
+import { CutTimeline } from "@/components/cut/cut-timeline";
+import { CutAudioTools } from "@/components/cut/cut-audio-tools";
 import { useEpisodeCut } from "./use-episode-cut";
-import "./episode-cut.css";
+import "@/components/cut/episode-cut.css";
 
 export function FinalView({
     projectId,

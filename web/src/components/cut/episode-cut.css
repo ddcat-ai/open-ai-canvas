@@ -437,6 +437,7 @@
     color: white;
 }
 .cut-frame video,
+.cut-frame img,
 .cut-frame canvas,
 .cut-placeholder {
     position: absolute;
@@ -766,13 +767,15 @@
     display: flex;
     overflow: hidden;
 }
-.cut-filmstrip > img,
+.cut-filmstrip > span,
 .cut-filmstrip > .cached-resource-image-shell {
     flex: 1;
     width: 0;
     min-width: 0;
     height: 100%;
-    object-fit: cover;
+    background-size: auto 100%;
+    background-position: center;
+    background-repeat: repeat-x;
 }
 .cut-block[aria-pressed="true"] {
     box-shadow: inset 0 0 0 2px var(--control-selected-border);

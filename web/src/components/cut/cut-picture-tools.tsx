@@ -108,7 +108,7 @@ export function CutPictureTools({ clip, framing, sourceMs, disabled, onChange, o
     );
 }
 
-export function CutOverlayTools({ overlay, duration, disabled, onImport, onChange }: { overlay?: CutOverlay | null; duration: number; disabled: boolean; onImport: () => void; onChange: (edit: CutEdit) => void }) {
+export function CutOverlayTools({ overlay, duration, disabled, onImport, onChange, mediaLabel = "视频" }: { overlay?: CutOverlay | null; duration: number; disabled: boolean; onImport: () => void; onChange: (edit: CutEdit) => void; mediaLabel?: string }) {
     const update = (patch: Partial<CutOverlay>) => {
         if (overlay) onChange({ type: "overlay", overlay: { ...overlay, ...patch } });
     };
@@ -175,10 +175,10 @@ export function CutOverlayTools({ overlay, duration, disabled, onImport, onChang
                             </button>
                         ))}
                     </div>
-                    <p>叠加视频使用静音，超出主轨的部分会裁去。</p>
+                    <p>{!overlay.asset.still && "叠加视频使用静音。"}超出主轨的部分会裁去。</p>
                     <div className="cut-actions">
                         <Button size="small" disabled={disabled} onClick={onImport}>
-                            替换视频
+                            替换画中画
                         </Button>
                         <Button type="text" size="small" disabled={disabled} onClick={() => onChange({ type: "overlay", overlay: null })}>
                             移除画中画
@@ -187,9 +187,9 @@ export function CutOverlayTools({ overlay, duration, disabled, onImport, onChang
                 </>
             ) : (
                 <>
-                    <p>在播放头位置叠加第二个视频。</p>
+                    <p>在播放头位置叠加{mediaLabel}。</p>
                     <Button icon={<Upload />} disabled={disabled} onClick={onImport}>
-                        导入画中画视频
+                        导入画中画{mediaLabel}
                     </Button>
                 </>
             )}

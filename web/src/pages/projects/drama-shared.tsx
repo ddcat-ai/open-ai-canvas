@@ -1,8 +1,8 @@
-import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useState, type CSSProperties } from "react";
 import { Input, InputNumber, Select } from "antd";
 import { AlertTriangle } from "lucide-react";
 
-import { CachedResourceImage } from "@/components/cached-resource-image";
+export { MediaThumb } from "@/components/media-thumb";
 import type { DramaSoundMode } from "@/services/api/drama";
 import { getResourceAccess, resolveResourceAccessURL, resourceFileUrl, type ResourceAccessVariant } from "@/services/api/resources";
 import type { DramaEpisodeRow, DramaEpisodeStage, DramaMediaMode, DramaMediaStatus, DramaNovelDialogueMode, DramaSourceFormat, DramaVideoContinuity } from "@/services/api/drama";
@@ -219,10 +219,7 @@ export function formatDuration(ms: number) {
     return minutes ? `${minutes}分${String(seconds % 60).padStart(2, "0")}秒` : `${seconds}秒`;
 }
 
-export function formatClock(ms: number) {
-    const seconds = Math.max(0, ms / 1000);
-    return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
-}
+export { formatClock } from "@/lib/drama/episode-cut";
 
 export function formatCount(value: number) {
     if (value >= 10_000) return `${(value / 10_000).toFixed(value >= 100_000 ? 0 : 1)}万`;
@@ -236,39 +233,6 @@ export function aspectRatioValue(aspect: string) {
 
 export function resourceUrl(id?: string) {
     return id ? resourceFileUrl(id) : "";
-}
-
-/** 加载失败后的自动重试间隔：访问地址过期、缩略图尚未生成或解码排队超时多是暂时的。 */
-const THUMB_RETRY_DELAYS_MS = [1500, 5000];
-
-/**
- * 资源缩略图。加载失败会自动重试两次，之后显示 failed（缺省为 fallback）；
- * loading 是加载中的占位（缺省为 fallback）。
- */
-export function MediaThumb({ resourceId, alt, className, fallback, loading, failed }: { resourceId?: string; alt: string; className?: string; fallback?: ReactNode; loading?: ReactNode; failed?: ReactNode }) {
-    const [retry, setRetry] = useState({ resourceId, attempt: 0 });
-    const attempt = retry.resourceId === resourceId ? retry.attempt : 0;
-    if (!resourceId) return <>{fallback ?? null}</>;
-    const pending = loading ?? fallback ?? null;
-    const delay = THUMB_RETRY_DELAYS_MS[attempt];
-    const failure =
-        delay === undefined ? (
-            (failed ?? fallback ?? null)
-        ) : (
-            <ThumbRetry delayMs={delay} onRetry={() => setRetry({ resourceId, attempt: attempt + 1 })}>
-                {pending}
-            </ThumbRetry>
-        );
-    return <CachedResourceImage key={`${resourceId}:${attempt}`} storageKey={`resource:${resourceId}`} alt={alt} className={className} variant="thumbnail" fallback={failure} loadingFallback={pending} draggable={false} />;
-}
-
-function ThumbRetry({ delayMs, onRetry, children }: { delayMs: number; onRetry: () => void; children: ReactNode }) {
-    const [handler] = useState(() => onRetry);
-    useEffect(() => {
-        const timer = window.setTimeout(handler, delayMs);
-        return () => window.clearTimeout(timer);
-    }, [delayMs, handler]);
-    return <>{children}</>;
 }
 
 export function mediaBusy(status: DramaMediaStatus) {

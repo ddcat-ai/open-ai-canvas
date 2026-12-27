@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from "react";
 import type { CutClip } from "@/lib/drama/episode-cut";
 import { cutLocalThumbnails } from "@/services/drama-cut-media";
-import { MediaThumb } from "../drama-shared";
+import { MediaThumb } from "@/components/media-thumb";
 
 export const CutFilmstrip = memo(function CutFilmstrip({ clip, storageKey }: { clip: CutClip; storageKey: string }) {
     const [images, setImages] = useState<{ timeMs: number; url: string }[]>([]);
@@ -44,7 +44,7 @@ export const CutFilmstrip = memo(function CutFilmstrip({ clip, storageKey }: { c
                 images
                     .slice(from)
                     .filter((frame) => frame.timeMs < clip.outMs)
-                    .map((frame) => <img key={frame.url} src={frame.url} alt="" draggable={false} />)
+                    .map((frame) => <span key={frame.url} aria-hidden="true" style={{ backgroundImage: `url("${frame.url}")` }} />)
             )}
         </span>
     );
