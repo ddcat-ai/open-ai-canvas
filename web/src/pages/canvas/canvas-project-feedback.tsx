@@ -73,17 +73,6 @@ export function CanvasUploadStatusToast({ status, theme }: { status: CanvasUploa
     );
 }
 
-export function TaskDetailItem({ label, value }: { label: string; value: string }) {
-    return (
-        <div className="min-w-0">
-            <div className="text-[var(--fs-tiny)] opacity-50">{label}</div>
-            <div className="mt-1 truncate text-xs font-medium" title={value}>
-                {value}
-            </div>
-        </div>
-    );
-}
-
 export function CanvasOperationChangeToast({ change, theme, onView, onUndo, onClose }: { change: CanvasOperationChange; theme: CanvasTheme; onView: () => void; onUndo: () => void; onClose: () => void }) {
     const { t } = useTranslation();
     return (

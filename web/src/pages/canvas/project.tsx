@@ -147,7 +147,7 @@ import { deriveStoryboardPipelineProgress } from "@/lib/canvas/canvas-storyboard
 import { CanvasOperationChangeToast, CanvasUploadStatusToast } from "./canvas-project-feedback";
 import { getGenerationCount, videoDraftFinalResolutions } from "@/lib/canvas/canvas-project-generation";
 import { canvasReferenceImageDimensions } from "@/lib/canvas/canvas-reference-image-size";
-import { cancelGenerationTask } from "@/services/api/task-center";
+import { cancelGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { CanvasProjectHeading, CanvasTopBar, type CanvasProjectView } from "./canvas-project-top-bar";
 import { useCanvasTransferStore } from "@/stores/canvas/use-canvas-transfer-store";
 import { createCanvasTransferHistory } from "@/lib/canvas/canvas-transfer-history";
@@ -161,6 +161,7 @@ import { CanvasProjectMediaDialogs } from "./canvas-project-media-dialogs";
 import { CanvasImageCollageDialog } from "./canvas-image-collage-dialog";
 import { CanvasProjectSelectionToolbar } from "./canvas-project-selection-toolbar";
 import { CanvasProjectStatusDialogs } from "./canvas-project-status-dialogs";
+import { canvasTaskDetailKey } from "./canvas-task-details";
 import { CanvasProjectWorldLayers } from "./canvas-project-world-layers";
 import { CanvasNodeActionContext, type CanvasNodeActionContextValue } from "@/components/canvas/canvas-node-action-context";
 import { bringCanvasNodeToFront, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
@@ -638,22 +639,22 @@ function CanvasViewportPage() {
     // 每帧新对象会让所有节点跟着重渲染，错题本里多条崩溃都出在画布高频更新。
     const nodeGraphContext = useMemo<CanvasNodeGraphContextValue>(() => ({ getUpstreamNodes: (nodeId: string) => getContextResourceNodes(nodeId, nodes, connections) }), [connections, nodes]);
 
-    const { applyGenerationTaskResult, bindGenerationTask, finishGenerationRequest, openNodeTaskDetails, resyncGenerationTaskNode, runningNodeId, setRunningNodeId, setTaskDetail, startGenerationRequest, taskDetail, taskDetailLoading, taskDetailLogs } =
-        useCanvasGeneration({
-            projectId,
-            domainProjectId: linkedProjectId,
-            projectLoaded,
-            nodes,
-            nodesRef,
-            setNodes,
-        });
+    const { applyGenerationTaskResult, bindGenerationTask, closeTaskDetails, finishGenerationRequest, openNodeTaskDetails, resyncGenerationTaskNode, runningNodeId, setRunningNodeId, startGenerationRequest, taskDetail } = useCanvasGeneration({
+        projectId,
+        domainProjectId: linkedProjectId,
+        projectLoaded,
+        nodes,
+        nodesRef,
+        setNodes,
+    });
 
     const cancelCanvasTask = useCallback(
-        (task: import("@/services/api/task-center").GenerationTask) => {
+        (task: GenerationTask) => {
             if (!canCancelGenerationTask(task)) {
                 message.info("第三方请求已提交，任务将继续创作，不能取消");
                 return;
             }
+            const detailKey = canvasTaskDetailKey(task.id);
             modal.confirm({
                 title: "取消生成任务？",
                 content: "任务会立即停止本地执行；如果已经提交到上游，系统会继续核对取消结果和积分状态。",
@@ -661,7 +662,7 @@ function CanvasViewportPage() {
                 okButtonProps: { danger: true },
                 cancelText: "继续等待",
                 onOk: async () => {
-                    const latestTask = taskDetail?.id === task.id ? taskDetail : task;
+                    const latestTask = queryClient.getQueryData<GenerationTask>(detailKey) ?? task;
                     if (!canCancelGenerationTask(latestTask)) {
                         message.info("第三方请求已提交，任务将继续创作，不能取消");
                         return;
@@ -670,7 +671,8 @@ function CanvasViewportPage() {
                         const next = await cancelGenerationTask(task.id);
                         const node = nodesRef.current.find((item) => item.metadata?.taskId === task.id);
                         if (node) bindGenerationTask(node.id, next);
-                        setTaskDetail((current) => (current?.id === task.id ? next : current));
+                        queryClient.setQueryData<GenerationTask>(detailKey, (current) => current && next);
+                        void queryClient.invalidateQueries({ queryKey: detailKey });
                         await queryClient.invalidateQueries({ queryKey: ["canvas-active-tasks", projectId] });
                         message.success("任务已取消");
                     } catch (error) {
@@ -679,7 +681,7 @@ function CanvasViewportPage() {
                 },
             });
         },
-        [bindGenerationTask, message, modal, nodesRef, projectId, queryClient, setTaskDetail, taskDetail],
+        [bindGenerationTask, message, modal, nodesRef, projectId, queryClient],
     );
 
     useEffect(() => {
@@ -4069,11 +4071,8 @@ function CanvasViewportPage() {
                             />
 
                             <CanvasProjectStatusDialogs
-                                theme={theme}
                                 task={taskDetail}
-                                taskLogs={taskDetailLogs}
-                                taskLoading={taskDetailLoading}
-                                onCloseTask={() => setTaskDetail(null)}
+                                onCloseTask={closeTaskDetails}
                                 onCancelTask={cancelCanvasTask}
                                 superResolveNode={superResolveNode}
                                 onCloseSuperResolve={() => setSuperResolveNodeId(null)}
