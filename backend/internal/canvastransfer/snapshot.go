@@ -329,7 +329,7 @@ func ValidateSnapshot(snapshot Snapshot) error {
 				return fmt.Errorf("外链媒体须先保存为本站素材")
 			}
 		}
-		if (field == "voiceProfileId" || field == "providerVoiceId" || field == "privateModelId") && value != "" {
+		if ((field == "voiceProfileId" || field == "providerVoiceId" || field == "privateModelId") && value != "") || (field == "audioVoice" && strings.HasPrefix(value, "profile:")) {
 			return fmt.Errorf("个人音色或私有模型不能转交，请先替换")
 		}
 		return nil

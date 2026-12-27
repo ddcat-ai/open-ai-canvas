@@ -481,6 +481,11 @@ func validateProviderKind(provider ManifestProvider) error {
 }
 
 func validateProviderOperations(provider ManifestProvider, backend string) error {
+	if provider.Voices != nil {
+		if err := validateVoiceOperations(provider); err != nil {
+			return fmt.Errorf("provider %q voices: %w", provider.ID, err)
+		}
+	}
 	if err := validateProviderNamedOperation(provider.ID, "create operation", &provider.Create, false); err != nil {
 		return err
 	}
@@ -718,6 +723,7 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	manifest.Metadata.VideoModes = provider.VideoModes
 	manifest.Metadata.VideoOutputs = provider.VideoOutputs
 	manifest.Metadata.VideoDrafts = provider.VideoDrafts
+	manifest.Metadata.Voices = provider.Voices
 	manifest.Metadata.Create = operationSummary(provider.Create)
 	manifest.Metadata.Agent = operationSummaryPtr(provider.Agent)
 	manifest.Metadata.Poll = operationSummaryPtr(provider.Poll)

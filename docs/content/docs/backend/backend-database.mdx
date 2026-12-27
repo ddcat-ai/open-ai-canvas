@@ -5,6 +5,15 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 供应商音色绑定
+
+独立迁移 `yingceSchemaMigrations` v7 增加 `voice_provider_bindings`，主迁移版本不变。升级前备份数据库和设置加密密钥，按部署流程执行 `migrate-schema up` 与 `verify`。SQLite 迁往 PostgreSQL 的复制与验证清单包含该表。旧版本可能拒绝新迁移记录，回滚时需使用匹配的备份。回滚本地库不会撤销供应商已创建的音色或费用。
+
+- `voice_profiles` 继续保存用户、名称和试听资源。托管档案的 `provider` 为 `managed`，`voice_key` 为 `profile:<本地档案 ID>`。原有上传样本与内置声音不迁移。
+- `voice_provider_bindings.profile_id` 使用创建任务 ID。向上游提交创建前先占位，此时 `remote_id` 为空，不能选用。成功后用一个事务写入远端 ID、首次激活期限和档案。同一渠道、协议和非空远端 ID 的组合唯一。执行结果不明时保留占位，避免重复创建。
+- `connection_ref` 沿用任务的渠道连接指纹。更换地址、请求头、密钥或设置加密密钥会影响已有音色匹配。切换前应核对渠道和上游账号。
+- `system_settings` 中 `voice-price:<渠道模型 ID>` 保存设计和克隆的按次价格，单位为微积分。订单和任务沿用现有表。
+
 ## 素材解析记录
 
 独立迁移 `yingceSchemaMigrations` v6 创建 `media_parse_logs`。升级时执行 `migrate-schema up` 和 `verify`，主迁移版本不变。SQLite 迁往 PostgreSQL 时，复制和校验步骤均包含该表。

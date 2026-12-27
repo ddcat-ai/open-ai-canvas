@@ -5,6 +5,21 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 个人音色库
+
+使用登录态访问下列接口。模型选择 `selection` 传 `logicalModelId`，或同时传系统渠道的 `channelId` 和 `model`。写入和上游核对需带上列表返回的 `targetId`。目标渠道模型发生变化时重新打开音色库。
+
+| 路径 | 合同 |
+| --- | --- |
+| `GET /api/voice-profiles/library` | 将模型选择字段作为查询参数。返回系统音色、本人档案、试听资源 ID、激活期限和创建限制。缺少 `targetId` 表示当前协议未提供该能力。 |
+| `POST /api/voice-profiles/sync` | 传 `selection` 与 `targetId`。按协议分页查询并核对本人尚未激活的绑定，不导入同一渠道其他用户的音色。 |
+| `PUT /api/voice-profiles/rates` | 管理员传 `selection`、`targetId` 与 `rates`。每种支持的操作须明确设置非负微积分价格，0 表示免费。 |
+| `POST /api/voice-profiles/operations` | 传 `selection`、`targetId`、`submissionId`、`maxChargeMicrocredits`、`action`、`name` 和 `previewText`。设计用 `design` 和 `description`，克隆用 `clone`、本人音频 `resourceId` 和 `consent=true`。返回 `taskId`。 |
+
+重复提交同一标识与相同内容返回原任务。任务类型为 `voice_profile`，成功结果包含 `voiceProfileId`。若仅保存试听失败，结果另含 `previewError`，音色创建仍结算。供应商明确拒绝时退款，无法确认创建结果时保留待核对订单。创建任务不能通过通用重试接口重新提交。
+
+正式朗读使用 `canvas_audio` 任务。在 `input.config` 传 `voiceProfileId` 或声明允许的系统 `audioVoice`。使用本人档案时，报价和执行受原渠道约束，不允许换渠道重试。自定义渠道继续使用自己的音色参数。
+
 ## 素材解析
 
 ![工作台工具中的素材解析服务地址、积分价格和使用限制](/images/workbench-media-parse-admin.png)

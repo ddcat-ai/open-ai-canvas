@@ -433,6 +433,10 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 	if requestErr != nil || statusCode < 200 || statusCode >= 300 {
 		status = model.ApiCallStatusFailed
 		errorCode, errorText = providerRequestErrorDetails(requestErr)
+	} else if metadata.VoiceCreation != nil && (metadata.RequestKind == "create" || metadata.RequestKind == "upload") {
+		if _, err := metadata.VoiceCreation.DecodeResponse(responseBody); err != nil {
+			status, errorCode, errorText = model.ApiCallStatusFailed, "voice_response", err.Error()
+		}
 	} else if businessCode, businessMessage, failed := providerResponseBusinessFailure(responseBody); failed {
 		status = model.ApiCallStatusFailed
 		errorCode = businessCode
@@ -457,9 +461,13 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 		APIFormat: apiFormat, Method: req.Method, Path: req.URL.Path, Model: metadata.Model,
 		Status: status, StatusCode: statusCode, DurationMs: time.Since(startedAt).Milliseconds(),
 		ErrorCode: errorCode, Error: errorText, ConcurrencyLimit: metadata.ConcurrencyLimit, UpstreamURL: req.URL.Scheme + "://" + req.URL.Host + req.URL.Path,
-		ProviderRequestID: metadata.ProviderRequestID, RequestContentType: req.Header.Get("Content-Type"), RequestBody: requestPayloadForLog(req), ResponseBody: SanitizeAPICallPayload(responseBody, ""),
+		ProviderRequestID: metadata.ProviderRequestID, RequestContentType: req.Header.Get("Content-Type"),
 	}
-	if requestKind == "create" {
+	if !metadata.PrivateVoice {
+		callLog.RequestBody = requestPayloadForLog(req)
+		callLog.ResponseBody = SanitizeAPICallPayload(responseBody, "")
+	}
+	if requestKind == "create" && !metadata.PrivateVoice {
 		callLog.GenerationContentJSON = metadata.GenerationContentJSON
 	}
 	channelSlotFailure := false
@@ -493,6 +501,9 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 		}
 	}
 	callLog.Error = withUserVisibleLogError(requestErr, callLog.Error)
+	if metadata.PrivateVoice && status == model.ApiCallStatusFailed {
+		callLog.Error = "私有音色请求失败"
+	}
 	if err := metadata.Service.LogAPICall(callLog); err != nil {
 		if !channelSlotFailure && metadata.Billing != nil {
 			if uncertainErr := metadata.Billing.MarkBillingUncertain(metadata.BillingOrderID, "上游调用日志写入失败，费用状态待核对"); uncertainErr != nil {

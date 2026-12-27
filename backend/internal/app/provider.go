@@ -99,6 +99,7 @@ type providerConfig struct {
 	VideoWatermark        string                  `json:"videoWatermark"`
 	ArkPrivateAssetUpload string                  `json:"videoArkPrivateAssetUpload"`
 	AudioVoice            string                  `json:"audioVoice"`
+	VoiceProfileID        string                  `json:"voiceProfileId,omitempty"`
 	AudioMode             string                  `json:"audioMode"`
 	AudioFormat           string                  `json:"audioFormat"`
 	AudioSpeed            string                  `json:"audioSpeed"`
@@ -373,7 +374,7 @@ func (s *Service) dispatchCanvasGenerationTask(ctx context.Context, userID, prom
 	case "video":
 		return runVideoTask(ctx, input)
 	case "audio":
-		return runAudioTask(ctx, input)
+		return s.runVoiceSynthesis(ctx, userID, input)
 	default:
 		return nil, fmt.Errorf("不支持的生成模式：%s", input.Mode)
 	}

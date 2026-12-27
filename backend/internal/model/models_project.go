@@ -202,6 +202,19 @@ type VoiceProfile struct {
 	UpdatedAt            time.Time `json:"updatedAt"`
 }
 
+// VoiceProviderBinding 仅供服务端解析。提交创建前用任务 ID 占位，避免租约恢复时再次付费创建。
+type VoiceProviderBinding struct {
+	ProfileID      string  `gorm:"primaryKey;size:36"`
+	ChannelID      string  `gorm:"size:36;not null;uniqueIndex:idx_channel_remote_voice,priority:1,where:remote_id IS NOT NULL"`
+	Provider       string  `gorm:"size:64;not null;uniqueIndex:idx_channel_remote_voice,priority:2,where:remote_id IS NOT NULL"`
+	ConnectionRef  string  `gorm:"size:64;not null"`
+	RemoteID       *string `json:"-" gorm:"size:256;uniqueIndex:idx_channel_remote_voice,priority:3,where:remote_id IS NOT NULL"`
+	Source         string  `gorm:"size:16;not null"`
+	ActivateBefore *time.Time
+	ActivatedAt    *time.Time
+	CreatedAt      time.Time
+}
+
 type CharacterVoiceBinding struct {
 	ID             string    `json:"id" gorm:"primaryKey;size:36"`
 	AssetVersionID string    `json:"assetVersionId" gorm:"uniqueIndex;size:36"`

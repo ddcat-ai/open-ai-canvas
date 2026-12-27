@@ -14,6 +14,7 @@ function audioTransport(config: AiConfig) {
 }
 
 export async function requestAudioGeneration(config: AiConfig, prompt: string, options?: RequestOptions): Promise<Blob> {
+    if (config.audioVoice?.startsWith("profile:")) throw new Error("已保存的音色只能通过原系统渠道提交朗读任务");
     const requestConfig = resolveModelRequestConfig(config, config.model || config.audioModel);
     const model = requestConfig.model.trim();
     assertAudioConfig(requestConfig, model);

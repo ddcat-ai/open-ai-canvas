@@ -183,6 +183,9 @@ func (s *Service) switchTaskToNextRoute(task *model.Task, attempts []model.Route
 	if err := json.Unmarshal([]byte(decrypted), &input); err != nil {
 		return nil, BadAuthRequest("任务输入格式无效，无法恢复模型服务")
 	}
+	if config, _ := input["config"].(map[string]any); input["mode"] == "audio" && voiceReference(config) != "" {
+		return nil, ModelRouteUnavailable("音色所属渠道暂不可用，未切换渠道")
+	}
 	if metadata, _ := input["metadata"].(map[string]any); metadataString(metadata, "videoDraftProviderTaskId") != "" {
 		return nil, ModelRouteUnavailable("原样片的渠道暂不可用，请稍后重试")
 	}

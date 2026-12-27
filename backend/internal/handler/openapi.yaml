@@ -5905,6 +5905,78 @@ paths:
           $ref: "#/components/responses/Envelope"
         "403":
           $ref: "#/components/responses/Error"
+  /voice-profiles/library:
+    get:
+      tags: [models]
+      summary: 获取个人音色、系统音色和当前渠道的创建能力与单价
+      description: 使用 logicalModelId 或 channelId 与 model 组合。不支持音色管理时不返回 targetId。
+      parameters:
+        - { in: query, name: logicalModelId, schema: { type: string } }
+        - { in: query, name: channelId, schema: { type: string } }
+        - { in: query, name: model, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
+  /voice-profiles/sync:
+    post:
+      tags: [models]
+      summary: 核对本人已有音色的激活状态并返回最新音色库
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VoiceTarget' }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
+  /voice-profiles/rates:
+    put:
+      tags: [models]
+      summary: 管理员设置渠道模型的音色创建价格，单位为微积分
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/VoiceTarget' }
+                - type: object
+                  required: [rates]
+                  properties:
+                    rates:
+                      type: object
+                      properties:
+                        design: { type: integer, format: int64, minimum: 0, nullable: true }
+                        clone: { type: integer, format: int64, minimum: 0, nullable: true }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '403': { $ref: '#/components/responses/Error' }
+  /voice-profiles/operations:
+    post:
+      tags: [models, tasks]
+      summary: 提交设计或克隆，返回 data.taskId
+      description: design 要求 description。clone 要求本人音频 resourceId 和 consent 为 true。通过任务接口查询结果 voiceProfileId 与可选 previewError。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/VoiceTarget' }
+                - type: object
+                  required: [submissionId, action, name, previewText, maxChargeMicrocredits]
+                  properties:
+                    submissionId: { type: string, minLength: 16, maxLength: 100 }
+                    action: { type: string, enum: [clone, design] }
+                    name: { type: string, maxLength: 160 }
+                    previewText: { type: string }
+                    maxChargeMicrocredits: { type: integer, format: int64, minimum: 0 }
+                    description: { type: string }
+                    resourceId: { type: string }
+                    consent: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
   /tasks:
     servers: *workspaceContentServers
     get:
@@ -6322,6 +6394,22 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    VoiceTarget:
+      type: object
+      required: [selection, targetId]
+      properties:
+        targetId: { type: string, description: 从音色库获得的目标渠道模型标识 }
+        selection:
+          oneOf:
+            - type: object
+              required: [logicalModelId]
+              properties:
+                logicalModelId: { type: string }
+            - type: object
+              required: [channelId, model]
+              properties:
+                channelId: { type: string }
+                model: { type: string }
     ResourceAccess:
       type: object
       description: 资源访问描述。originalWidth/originalHeight 是原图持久化的可信宽高，只有图片资源且原图宽高都已知时出现；未知时省略，不随 requestedVariant 变化，也不得由缩略图尺寸或默认值补齐。

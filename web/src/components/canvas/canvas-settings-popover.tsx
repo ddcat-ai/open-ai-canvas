@@ -14,13 +14,15 @@ type SettingsPopoverProps = {
     placement?: CanvasSettingsPlacement;
     buttonClassName?: string;
     width?: number;
+    open?: boolean;
     onOpenChange?: (open: boolean) => void;
     getPopupContainer?: (trigger: HTMLElement) => HTMLElement;
     autoAdjustOverflow?: boolean;
 };
 
-export function CanvasSettingsPopover({ label, summary, children, placement = "topLeft", buttonClassName, width = 356, onOpenChange, getPopupContainer, autoAdjustOverflow = true }: SettingsPopoverProps) {
-    const [open, setOpen] = useState(false);
+export function CanvasSettingsPopover({ label, summary, children, placement = "topLeft", buttonClassName, width = 356, open: controlledOpen, onOpenChange, getPopupContainer, autoAdjustOverflow = true }: SettingsPopoverProps) {
+    const [localOpen, setOpen] = useState(false);
+    const open = controlledOpen ?? localOpen;
     const popoverRef = usePopoverAnchorAlign(open);
     const id = useId();
     const theme = canvasThemes[useActiveTheme()];

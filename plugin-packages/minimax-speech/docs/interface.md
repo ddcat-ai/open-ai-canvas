@@ -20,6 +20,12 @@
 
 依据：[MiniMax 同步语音合成 API](https://platform.minimax.cn/docs/api-reference/speech-t2a-http)。
 
+## 音色管理
+
+系统渠道使用 `voices` 声明。克隆先以 `purpose=voice_clone` 上传授权录音，保留数字文件 ID 后请求复刻。设计直接返回音色 ID 和十六进制试听。未正式使用的音色仅从本地档案选取，首次合成前不会出现在上游列表。
+
+参考 [快速复刻](https://platform.minimax.cn/docs/api-reference/voice-cloning-clone)、[音色设计](https://platform.minimax.cn/docs/api-reference/voice-design-design) 和 [音色管理](https://platform.minimax.cn/docs/guides/speech-voice-management)。
+
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
 
@@ -30,9 +36,9 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "minimax-speech",
   "name": "MiniMax 语音合成",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "MiniMax / 影策",
-  "description": "MiniMax 同步文字转语音协议。",
+  "description": "MiniMax 文字转语音、音色设计、快速复刻与列表核对。",
   "permissions": [
     "generation.run",
     "media.read"
@@ -98,6 +104,139 @@
             "description": "可通过 minimax-speech.voice 指定音色 ID。"
           }
         ],
+        "voices": {
+          "system": {
+            "male-qn-qingse": "青涩青年",
+            "male-qn-jingying": "精英青年",
+            "male-qn-badao": "霸道青年",
+            "male-qn-daxuesheng": "青年大学生",
+            "female-shaonv": "少女",
+            "female-yujie": "御姐",
+            "female-chengshu": "成熟女性",
+            "female-tianmei": "甜美女性"
+          },
+          "activationHours": 168,
+          "successPath": "base_resp.status_code",
+          "successValue": "0",
+          "clone": {
+            "sample": {
+              "formats": [
+                "mp3",
+                "wav",
+                "m4a"
+              ],
+              "maxBytes": 20971520,
+              "minSeconds": 10,
+              "maxSeconds": 300
+            },
+            "previewLimit": 1000,
+            "upload": {
+              "method": "POST",
+              "path": "/v1/files/upload",
+              "contentType": "multipart/form-data",
+              "kinds": [
+                "audio"
+              ],
+              "body": {
+                "purpose": "voice_clone"
+              },
+              "files": [
+                {
+                  "name": "file",
+                  "source": {
+                    "$ref": "media.value"
+                  },
+                  "filename": {
+                    "$ref": "media.name"
+                  },
+                  "mimeType": {
+                    "$ref": "media.mimeType"
+                  }
+                }
+              ],
+              "id": {
+                "$ref": "response.file.file_id"
+              }
+            },
+            "uploadIdType": "int64",
+            "create": {
+              "method": "POST",
+              "path": "/v1/voice_clone",
+              "contentType": "application/json",
+              "body": {
+                "file_id": {
+                  "$ref": "media.uploadId"
+                },
+                "voice_id": {
+                  "$ref": "request.allocatedVoiceId"
+                },
+                "text": {
+                  "$ref": "request.previewText"
+                },
+                "model": {
+                  "$ref": "request.model"
+                }
+              }
+            },
+            "response": {
+              "voiceId": {
+                "$ref": "request.allocatedVoiceId"
+              },
+              "preview": {
+                "$ref": "response.demo_audio"
+              },
+              "encoding": "url"
+            }
+          },
+          "design": {
+            "previewLimit": 500,
+            "create": {
+              "method": "POST",
+              "path": "/v1/voice_design",
+              "contentType": "application/json",
+              "body": {
+                "prompt": {
+                  "$ref": "request.description"
+                },
+                "preview_text": {
+                  "$ref": "request.previewText"
+                }
+              }
+            },
+            "response": {
+              "voiceId": {
+                "$ref": "response.voice_id"
+              },
+              "preview": {
+                "$ref": "response.trial_audio"
+              },
+              "encoding": "hex"
+            }
+          },
+          "list": {
+            "create": {
+              "method": "POST",
+              "path": "/v1/get_voice",
+              "contentType": "application/json",
+              "body": {
+                "voice_type": {
+                  "$ref": "request.collection"
+                },
+                "page_size": 100,
+                "cursor": {
+                  "$ref": "request.cursor"
+                }
+              }
+            },
+            "collections": {
+              "clone": "voice_cloning",
+              "design": "voice_generation"
+            },
+            "itemIdPath": "voice_id",
+            "hasMorePath": "has_more",
+            "nextCursorPath": "next_cursor"
+          }
+        },
         "create": {
           "method": "POST",
           "path": "/v1/t2a_v2",

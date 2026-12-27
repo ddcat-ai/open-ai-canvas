@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"log"
+	"maps"
 	"math"
 	"sort"
 	"strconv"
@@ -204,6 +205,30 @@ func (s *Service) resolveLogicalModel(access *userGroupAccess, logicalModelID st
 	cached, ok := snapshot.Models[strings.TrimSpace(logicalModelID)]
 	if !ok {
 		return nil, BadAuthRequest("所选模型不可用")
+	}
+	if intent.Capability == "audio" && access != nil {
+		if id := voiceReference(intent.Options); id != "" {
+			intent.voiceProfileID = id
+		}
+		if intent.voiceProfileID != "" {
+			voice, err := s.ownedVoice(access.userID, intent.voiceProfileID)
+			if err != nil {
+				return nil, err
+			}
+			var routes []cachedLogicalRoute
+			for _, route := range cached.Routes {
+				if route.ChannelModel.ChannelID == voice.ChannelID && string(route.ChannelModel.Protocol) == voice.Protocol {
+					routes = append(routes, route)
+				}
+			}
+			if len(routes) == 0 {
+				return nil, InvalidModelSelection("此模型没有音色所属渠道，请重新选择音色")
+			}
+			cached.Routes = routes
+			intent.Options = maps.Clone(intent.Options)
+			delete(intent.Options, "audioVoice")
+			delete(intent.Options, "voiceProfileId")
+		}
 	}
 	intent = resolveModelRequestIntent(cached.ProductSpec, intent, cached.Defaults)
 	if parameters := cached.ProductSpec.ImageParameters; parameters != nil {

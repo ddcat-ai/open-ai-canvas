@@ -92,7 +92,7 @@ export function TaskListRow({
             ) : null}
             <div className="task-center-row-actions">
                 {failed ? (
-                    <Tooltip title={retryBlocked ? t("library.tasks.row.retryBlocked") : task.canRecoverMedia ? t("library.tasks.row.retrySaveHint") : t("library.tasks.row.retryTask")}>
+                    <Tooltip title={task.type === "voice_profile" ? "请回到音色库核对创建结果" : retryBlocked ? t("library.tasks.row.retryBlocked") : task.canRecoverMedia ? t("library.tasks.row.retrySaveHint") : t("library.tasks.row.retryTask")}>
                         <Button
                             type="text"
                             size="small"

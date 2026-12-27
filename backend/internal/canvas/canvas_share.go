@@ -416,7 +416,7 @@ func publicCanvasNodeWithBuilder(value any, buildURL func(string) string, preser
 	metadata, _ := node["metadata"].(map[string]any)
 	publicMetadata := map[string]any{}
 	for key, value := range metadata {
-		if !publicCanvasMetadataKeys[key] {
+		if !publicCanvasMetadataKeys[key] || (key == "audioVoice" && strings.HasPrefix(kernel.StringValue(value), "profile:")) {
 			continue
 		}
 		publicMetadata[key] = scrubPublicCanvasValue(value)

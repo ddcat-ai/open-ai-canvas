@@ -94,6 +94,8 @@ type providerAnalyticsContext struct {
 	RequestKind           string
 	ProviderRequestID     string
 	ProtocolReceipt       *protocolHTTPReceipt
+	PrivateVoice          bool
+	VoiceCreation         *protocol.ManifestVoices
 	ConcurrencyLimit      int
 	GenerationContentJSON string
 }
@@ -117,6 +119,7 @@ func withProviderAnalytics(ctx context.Context, service *Service, task model.Tas
 		Config providerConfig `json:"config"`
 	}
 	if json.Unmarshal([]byte(task.InputJSON), &input) == nil {
+		metadata.PrivateVoice = task.Type == voiceTaskType || input.Config.VoiceProfileID != "" || strings.HasPrefix(input.Config.AudioVoice, "profile:")
 		metadata.ChannelID = firstNonEmpty(input.Config.ChannelID, systemChannelIDFromBaseURL(input.Config.BaseURL))
 		metadata.Model = firstNonEmpty(input.Config.ChannelModelKey, input.Config.Model, metadata.Model)
 		metadata.VideoSeconds, _ = strconv.Atoi(input.Config.VideoSeconds)

@@ -13,6 +13,11 @@ import {
 } from "@/lib/generation-task-display";
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 
+test("音色任务只有排队时可取消", () => {
+    expect(canCancelGenerationTask({ type: "voice_profile", status: "queued", stage: "等待创建音色" })).toBe(true);
+    expect(canCancelGenerationTask({ type: "voice_profile", status: "running", stage: "后端接管任务" })).toBe(false);
+});
+
 describe("作品保存阶段", () => {
     test("分别表达生成、下载、上传和登记，不把保存失败当成生成失败", () => {
         expect(mediaDeliverySummary("failed", "download")).toBe("生成成功 · 下载失败");

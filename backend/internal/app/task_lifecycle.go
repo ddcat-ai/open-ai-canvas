@@ -39,6 +39,9 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 	if err != nil {
 		return nil, err
 	}
+	if task.Type == voiceTaskType {
+		return nil, BadAuthRequest("音色创建不可直接重试，请先在音色库核对结果")
+	}
 	if task.MediaRecoveryJSON != "" {
 		return nil, BadAuthRequest("作品已生成，请使用重试保存，不要重复生成")
 	}
@@ -75,6 +78,9 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 		return nil, err
 	}
 	if err := s.prepareLogicalTaskRetry(task, billingInput); err != nil {
+		return nil, err
+	}
+	if err := s.validateVoiceSelection(userID, billingInput); err != nil {
 		return nil, err
 	}
 	if err := s.requireCustomChannelsForTaskInput(billingInput); err != nil {
@@ -166,6 +172,9 @@ func (w *taskLifecycleCoordinator) cancelTaskWithCommit(userID, id string, inten
 	task, err := s.repo.TaskForUser(userID, id)
 	if err != nil {
 		return nil, err
+	}
+	if task.Type == voiceTaskType && task.Status == model.TaskStatusRunning {
+		return nil, BadAuthRequest("音色创建已开始，无法撤销供应商请求")
 	}
 	if onQueuedCancel != nil && task.Status != model.TaskStatusQueued {
 		return nil, repository.ErrTaskStateConflict
