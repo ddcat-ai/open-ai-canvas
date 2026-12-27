@@ -101,7 +101,7 @@ describe("canvas selection semantics", () => {
         expect(projectSource).toContain('useState<CanvasToolMode>("box-select")');
         const pointerMoveBody = controllerSource.slice(controllerSource.indexOf("const handlePointerMove"), controllerSource.indexOf("const finishSelection"));
         expect(pointerMoveBody).not.toContain("setSelectedNodeIds(");
-        expect(controllerSource).toContain("updateSelectionPreview(screenToCanvas(clientX, clientY), true)");
+        expect(controllerSource).toContain("updateSelectionPreview(session, point, true)");
         expect(canvasSource).toContain('"canvas-cursor-select"');
         expect(canvasSource).not.toContain('"cursor-crosshair"');
         expect(graphicsSource).toContain('fill: "transparent"');

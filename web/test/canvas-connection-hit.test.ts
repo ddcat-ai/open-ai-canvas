@@ -46,3 +46,41 @@ test("script headers without row ports block fall-through to the node behind", (
     expect(result.nodeId).toBeNull();
     expect(result.isNearNode).toBe(true);
 });
+
+test("G11 world-space port boundary includes the exact 80-unit circle at every zoom", () => {
+    const target = { ...front, position: { x: 300, y: 350 }, width: 100, height: 100 };
+    const base = { ...options, nodes: [target], bodyNodeId: null, allowPortSnap: true, radius: 80 };
+    for (const [k, screenRadius] of [
+        [0.25, 20],
+        [0.5, 40],
+        [1, 80],
+        [4, 320],
+    ]) {
+        const atOffset = (pixels: number) => resolveCanvasConnectionTarget({ ...base, point: { x: 300 - pixels / k, y: 400 } });
+        expect(atOffset(screenRadius)).toMatchObject({ nodeId: target.id, snappedPoint: { x: 300, y: 400 } });
+        expect(atOffset(screenRadius + 0.01).nodeId).toBeNull();
+    }
+    expect(resolveCanvasConnectionTarget({ ...base, current: { nodeId: target.id, handleType: "source" }, point: { x: 250, y: 400 } }).nodeId).toBeNull();
+});
+
+test("port search selects the nearest valid target and keeps a farther valid port over an invalid near one", () => {
+    const near = { ...front, id: "near", position: { x: 130, y: 0 }, width: 10, height: 100 };
+    const far = { ...front, id: "far", position: { x: 180, y: 0 }, width: 10, height: 100 };
+    const result = resolveCanvasConnectionTarget({ ...options, nodes: [near, far], bodyNodeId: null, point: { x: 70, y: 50 }, radius: 120, allowPortSnap: true, canConnect: (node) => node.id !== "near" });
+    expect(result.nodeId).toBe("far");
+    const rejected = resolveCanvasConnectionTarget({ ...options, nodes: [near], bodyNodeId: null, point: { x: 70, y: 50 }, radius: 80, allowPortSnap: true, canConnect: () => false });
+    expect(rejected).toMatchObject({ nodeId: null, rejectedNodeId: "near", isNearNode: true });
+    const allRejected = resolveCanvasConnectionTarget({ ...options, nodes: [far, near], bodyNodeId: null, point: { x: 70, y: 50 }, radius: 120, allowPortSnap: true, canConnect: () => false });
+    expect(allRejected.rejectedNodeId).toBe(near.id);
+    expect(allRejected.snappedPoint).toBeUndefined();
+});
+
+test("a visible body owns its pins and blocks a nearer geometric port on another node", () => {
+    const other = { ...front, id: "other", position: { x: 800, y: 0 } };
+    expect(resolveCanvasConnectionTarget({ ...options, nodes: [front, other], point: { x: 390, y: 350 }, allowPortSnap: true, radius: 80, bodyNodeId: front.id }).nodeId).toBe(front.id);
+    expect(resolveCanvasConnectionTarget({ ...options, nodes: [front, other], point: { x: 390, y: 350 }, allowPortSnap: true, radius: 80, bodyNodeId: front.id, canConnect: () => false })).toMatchObject({
+        nodeId: null,
+        rejectedNodeId: front.id,
+        isNearNode: true,
+    });
+});

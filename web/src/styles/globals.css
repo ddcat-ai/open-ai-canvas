@@ -15248,15 +15248,6 @@
         animation: canvas-task-progress-shimmer 1.4s linear infinite;
     }
 
-    /* 聚焦与拖线共用水滴电流；各层同速前进，保持圆头和渐细拖尾对齐。 */
-    .canvas-connection-comet {
-        animation: canvas-connection-comet 1.5s var(--motion-ease-linear) infinite;
-    }
-
-    .canvas-connection-draft {
-        animation: canvas-connection-flow 0.9s var(--motion-ease-linear) infinite;
-    }
-
     @keyframes canvas-panel-in {
         from {
             opacity: 0;
@@ -15282,22 +15273,6 @@
 
     .canvas-node-panel-placement-change {
         animation: canvas-node-panel-placement-blur 180ms var(--motion-ease-out) both;
-    }
-
-    @keyframes canvas-connection-flow {
-        to {
-            stroke-dashoffset: -44;
-        }
-    }
-
-    /* 归一化路径长度为 300；位移恰好一个光束周期，首尾无缝衔接。 */
-    @keyframes canvas-connection-comet {
-        from {
-            stroke-dashoffset: var(--canvas-beam-offset);
-        }
-        to {
-            stroke-dashoffset: calc(var(--canvas-beam-offset) - 100px);
-        }
     }
 
     .canvas-node-info-modal .ant-modal-header {
@@ -15585,11 +15560,6 @@
         transform: none !important;
         transition-duration: 0.01ms !important;
     }
-
-    .canvas-connection-comet,
-    .canvas-connection-draft {
-        animation: none;
-    }
 }
 
 /* 章节编辑区用清晰边界区分工具栏与正文，同时保留连续写作空间。 */
@@ -15705,7 +15675,7 @@
     }
 }
 
-html[data-theme-switching="true"] :where(.canvas-node-shell, .aceternity-comet-card, .aceternity-floating-panel, .canvas-connection-comet, .canvas-connection-draft) {
+html[data-theme-switching="true"] :where(.canvas-node-shell, .aceternity-comet-card, .aceternity-floating-panel) {
     animation: none !important;
     transition: none !important;
 }

@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from "react";
-import { canvasConnectionTilt } from "@/lib/canvas/canvas-connection-tilt";
+import { canvasConnectionGlareStyle, canvasConnectionTilt } from "@/lib/canvas/canvas-connection-tilt";
 
 /** Track captured connection pointers without re-rendering the node's media. */
 export function useCanvasConnectionTilt(nodeRef: RefObject<HTMLDivElement | null>, shellRef: RefObject<HTMLDivElement | null>, initial: ReturnType<typeof canvasConnectionTilt>) {
@@ -11,6 +11,7 @@ export function useCanvasConnectionTilt(nodeRef: RefObject<HTMLDivElement | null
         const shell = shellRef.current;
         if (!node || !shell || !active) return;
         const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+        const writesReduced = () => reducedMotion.matches || Boolean(node.closest(".no-motion"));
         let frame: number | null = null;
         let pointer: { x: number; y: number } | null = null;
         const write = (tilt: NonNullable<typeof initial>) => {
@@ -28,38 +29,40 @@ export function useCanvasConnectionTilt(nodeRef: RefObject<HTMLDivElement | null
         const update = () => {
             frame = null;
             if (!pointer) return;
-            if (reducedMotion.matches || node.closest(".no-motion")) {
-                clear();
-                return;
-            }
             // Measure the flat outer node: measuring the rotating shell feeds its
             // transformed bounds back into the next angle and causes edge jitter.
             const rect = node.getBoundingClientRect();
             const tilt = canvasConnectionTilt({ position: { x: rect.left, y: rect.top }, width: rect.width, height: rect.height }, pointer);
-            if (tilt) write(tilt);
-            else clear();
+            const glare = canvasConnectionGlareStyle({ position: { x: rect.left, y: rect.top }, width: rect.width, height: rect.height }, pointer);
+            if (tilt && glare) {
+                shell.style.setProperty("--connection-tilt-x", writesReduced() ? "0deg" : `${tilt.rotateX}deg`);
+                shell.style.setProperty("--connection-tilt-y", writesReduced() ? "0deg" : `${tilt.rotateY}deg`);
+                shell.style.setProperty("--connection-glare-x", glare.glareX);
+                shell.style.setProperty("--connection-glare-y", glare.glareY);
+            } else clear();
         };
         const syncMotionPreference = () => {
-            if (reducedMotion.matches || node.closest(".no-motion")) {
+            if (pointer) {
                 if (frame !== null) window.cancelAnimationFrame(frame);
                 frame = null;
-                clear();
+                update();
                 return;
             }
-            if (pointer) {
-                if (frame === null) frame = window.requestAnimationFrame(update);
-                return;
-            }
-            write({ rotateX, rotateY, glareX, glareY });
+            if (writesReduced()) {
+                shell.style.setProperty("--connection-glare-x", glareX);
+                shell.style.setProperty("--connection-glare-y", glareY);
+                shell.style.setProperty("--connection-tilt-x", "0deg");
+                shell.style.setProperty("--connection-tilt-y", "0deg");
+            } else write({ rotateX, rotateY, glareX, glareY });
         };
         syncMotionPreference();
         const move = (event: PointerEvent) => {
             if (!event.isPrimary) return;
             pointer = { x: event.clientX, y: event.clientY };
-            if (reducedMotion.matches || node.closest(".no-motion")) {
+            if (writesReduced()) {
                 if (frame !== null) window.cancelAnimationFrame(frame);
                 frame = null;
-                clear();
+                update();
                 return;
             }
             if (frame === null) frame = window.requestAnimationFrame(update);

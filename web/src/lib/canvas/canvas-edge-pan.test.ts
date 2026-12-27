@@ -19,7 +19,7 @@ test("连线拖到右边缘朝右平移，越靠边越快", () => {
 });
 
 test("左上边缘朝左上平移，超出容器继续加速但有上限", () => {
-    assert.deepEqual(canvasEdgePanDelta({ x: -100, y: -100 }, rect), { x: 24, y: 24 });
+    assert.deepEqual(canvasEdgePanDelta({ x: -100, y: -100 }, rect), { x: 12, y: 12 });
 });
 
 test("小容器守卫：轴向不超过两倍边缘区不平移", () => {

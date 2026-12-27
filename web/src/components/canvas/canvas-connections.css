@@ -1,0 +1,80 @@
+@layer components {
+    .canvas-connection-flow > path {
+        animation: canvas-connection-flow 3s linear infinite;
+    }
+    .canvas-connection-visible {
+        transition:
+            stroke 200ms ease,
+            stroke-width 200ms ease;
+    }
+    @keyframes canvas-connection-flow {
+        0% {
+            stroke-dashoffset: 42px;
+            opacity: 0;
+        }
+        15%,
+        72% {
+            opacity: 1;
+        }
+        88%,
+        100% {
+            stroke-dashoffset: -300px;
+            opacity: 0;
+        }
+    }
+    /* SVG 的 pointer-events: stroke 独立于 visibility。避免透明命中路径随缩放重绘整个节点层。 */
+    [data-canvas-viewport-interacting="true"] path[data-connection-id] {
+        visibility: hidden;
+    }
+    [data-canvas-viewport-interacting="true"] .canvas-connection-flow:not(.canvas-connection-flow-persistent),
+    [data-canvas-node-dragging="true"] .canvas-connection-flow:not(.canvas-connection-flow-persistent) {
+        visibility: hidden;
+        animation-play-state: paused;
+    }
+    [data-canvas-viewport-interacting="true"] .canvas-connection-flow:not(.canvas-connection-flow-persistent) > path,
+    [data-canvas-node-dragging="true"] .canvas-connection-flow:not(.canvas-connection-flow-persistent) > path {
+        animation-play-state: paused;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .canvas-connection-flow > path {
+            animation: none !important;
+        }
+        .canvas-connection-visible {
+            transition: none;
+        }
+        .canvas-connection-flow {
+            display: none;
+        }
+        [data-connection-scissors] {
+            opacity: 1 !important;
+        }
+    }
+}
+
+[data-connection-scissors][data-connection-scissors-exit="enter"] {
+    animation: canvas-connection-scissors-in 200ms var(--motion-ease-out, ease-out) both;
+}
+[data-connection-scissors][data-connection-scissors-exit="exit"] {
+    animation: canvas-connection-scissors-out 150ms var(--motion-ease-out, ease-out) both;
+}
+@keyframes canvas-connection-scissors-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+@keyframes canvas-connection-scissors-out {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    [data-connection-scissors] {
+        animation: none !important;
+    }
+}

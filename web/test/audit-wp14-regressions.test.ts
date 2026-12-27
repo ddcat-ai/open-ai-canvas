@@ -71,8 +71,11 @@ test("设置与连线：语义 token 与共享的贝塞尔路径", () => {
     expect(settings).toContain("var(--status-error)");
     expect(settings).toContain("var(--status-warning)");
     const connections = source("src/components/canvas/canvas-connections.tsx");
-    expect(connections.match(/function bezierConnectionPath\(/g)?.length).toBe(1);
-    expect(connections.match(/C \$\{startX \+ controlOffset\}/g)?.length).toBe(1);
+    const paths = source("src/lib/canvas/canvas-connection-path.ts");
+    expect(connections).toContain('from "@/lib/canvas/canvas-connection-path"');
+    expect(source("src/pages/canvas/use-canvas-selection-controller.ts")).toContain('from "@/lib/canvas/canvas-connection-path"');
+    expect((connections + paths).match(/function bezierConnectionPath\(/g)?.length).toBe(1);
+    expect(paths.match(/C \$\{startX \+ controlOffset\}/g)?.length).toBe(1);
 });
 
 test("批量表：删除无调用方的导出并共用列上限常量", () => {

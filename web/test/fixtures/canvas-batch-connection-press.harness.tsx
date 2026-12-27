@@ -222,7 +222,7 @@ const isNodePart = (part: Part) => !BACKGROUND_PARTS.has(part) && !OTHER_PARTS.h
 
 // 落点的世界坐标；客户端坐标 = 世界坐标 × 缩放（视口原点在 0,0）。
 function worldPoint(part: Part, k: number) {
-    const radius = 56 / k; // 与控制器的 CONNECTION_SNAP_RADIUS 相同
+    const radius = 80; // 世界坐标端口热区，不随 k 变化。
     switch (part) {
         case "videoCard":
             return { x: 1200, y: 112 };

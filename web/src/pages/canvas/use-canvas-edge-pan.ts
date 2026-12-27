@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 
-import { canvasEdgePanDelta } from "@/lib/canvas/canvas-edge-pan";
+import { CANVAS_EDGE_PAN_MAX_FRAME_SECONDS, canvasEdgePanVelocity } from "@/lib/canvas/canvas-edge-pan";
 import { applyCanvasLiveViewport } from "@/lib/canvas/canvas-live-viewport";
 import type { Position, ViewportTransform } from "@/types/canvas";
 
@@ -16,44 +16,69 @@ type UseCanvasEdgePanOptions = {
 };
 
 /**
- * 拖拽边缘自动平移：指针进入视口 48px 边缘区后 rAF 逐帧平移画布，
- * 越靠边越快。拖节点与拖连线共用同一套逻辑；松手/取消时调用 stop，
- * 并用 takePanned 判断是否需要把平移后的视口提交回 React 状态。
+ * 边缘 80px 内按速度积分平移视口；首次采样只建立时钟，
+ * 并裁剪异常帧间隔。取消必须停止帧链及未提交计时。
  */
 export function useCanvasEdgePan({ containerRef, viewportRef, isActive, getPointer, onPan }: UseCanvasEdgePanOptions) {
     const frameRef = useRef<number | null>(null);
     const pannedRef = useRef(false);
+    const lastTickRef = useRef<number | null>(null);
+    const accumulatedRef = useRef({ x: 0, y: 0 });
     const optionsRef = useRef({ isActive, getPointer, onPan });
     optionsRef.current = { isActive, getPointer, onPan };
 
     const stop = useCallback(() => {
         if (frameRef.current) cancelAnimationFrame(frameRef.current);
         frameRef.current = null;
+        lastTickRef.current = null;
     }, []);
 
     const start = useCallback(() => {
         if (frameRef.current) return;
-        // 指针不在边缘区时不启动循环，避免无谓的 rAF 抢占拖拽预览刷新帧；
-        // 指针移入边缘区后下一次 pointermove 会再次调用 start。
         const pointer = optionsRef.current.getPointer();
         const container = containerRef.current;
-        if (!pointer || !container) return;
-        const delta = canvasEdgePanDelta(pointer, container.getBoundingClientRect());
-        if (delta.x === 0 && delta.y === 0) return;
-        const tick = () => {
+        if (!pointer || !container || !optionsRef.current.isActive()) return;
+        const velocity = canvasEdgePanVelocity(pointer, container.getBoundingClientRect());
+        if (velocity.x === 0 && velocity.y === 0) return;
+        accumulatedRef.current = { x: 0, y: 0 };
+        const tick = (time?: number) => {
             frameRef.current = null;
             const { isActive, getPointer, onPan } = optionsRef.current;
-            const pointer = getPointer();
+            const now = typeof time === "number" ? time : performance.now();
             const container = containerRef.current;
-            if (!isActive() || !pointer || !container) return;
-            const delta = canvasEdgePanDelta(pointer, container.getBoundingClientRect());
-            if (delta.x === 0 && delta.y === 0) return;
-            const current = viewportRef.current;
-            const next = { x: current.x + delta.x, y: current.y + delta.y, k: current.k };
-            viewportRef.current = next;
-            pannedRef.current = true;
-            applyCanvasLiveViewport(container, next);
-            onPan(pointer);
+            const pointer = getPointer();
+            if (!isActive() || !pointer || !container) {
+                lastTickRef.current = null;
+                return;
+            }
+            const previous = lastTickRef.current;
+            lastTickRef.current = now;
+            if (previous === null) {
+                frameRef.current = requestAnimationFrame(tick);
+                return;
+            }
+            const velocity = canvasEdgePanVelocity(pointer, container.getBoundingClientRect());
+            if (velocity.x === 0 && velocity.y === 0) {
+                accumulatedRef.current = { x: 0, y: 0 };
+                frameRef.current = requestAnimationFrame(tick);
+                return;
+            }
+            const seconds = Math.max(0, Math.min((now - previous) / 1000, CANVAS_EDGE_PAN_MAX_FRAME_SECONDS));
+            const accumulated = accumulatedRef.current;
+            accumulated.x += velocity.x * seconds;
+            accumulated.y += velocity.y * seconds;
+            const dx = Math.trunc(accumulated.x),
+                dy = Math.trunc(accumulated.y);
+            accumulated.x -= dx;
+            accumulated.y -= dy;
+            if (dx !== 0 || dy !== 0) {
+                const current = viewportRef.current;
+                const next = { x: current.x + dx, y: current.y + dy, k: current.k };
+                viewportRef.current = next;
+                pannedRef.current = true;
+                applyCanvasLiveViewport(container, next);
+                onPan(pointer);
+            }
             frameRef.current = requestAnimationFrame(tick);
         };
         frameRef.current = requestAnimationFrame(tick);

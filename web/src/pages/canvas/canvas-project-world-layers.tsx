@@ -10,7 +10,7 @@ import { CanvasNode } from "@/components/canvas/canvas-node";
 import type { CanvasReferencePickState } from "@/components/canvas/canvas-reference-picker";
 import { useCanvasVisualNode } from "@/components/canvas/canvas-node-resize-motion";
 import type { CanvasConnectionApproach } from "@/lib/canvas/canvas-connection-tilt";
-import { CANVAS_SCREEN_CONTROL_SCALE, registerCanvasScreenControl } from "@/lib/canvas/canvas-live-viewport";
+import { CANVAS_SCREEN_CONTROL_SCALE, canvasScreenStrokeWidth, registerCanvasScreenControl } from "@/lib/canvas/canvas-live-viewport";
 import type { CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-connection";
 import { batchCellAnchor, BATCH_COLUMN_HEADER_HEIGHT, BATCH_TABLE_HEADER_HEIGHT, parseBatchCellHandle, type BatchScroll } from "@/lib/canvas/canvas-batch-references";
 import { sortCanvasNodesByStackOrder, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
@@ -198,6 +198,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
     return (
         <>
             <svg
+                ref={registerCanvasScreenControl}
                 className="absolute overflow-visible"
                 viewBox={`${props.connectionLayerBounds.left} ${props.connectionLayerBounds.top} ${props.connectionLayerBounds.width} ${props.connectionLayerBounds.height}`}
                 style={{ left: props.connectionLayerBounds.left, top: props.connectionLayerBounds.top, width: props.connectionLayerBounds.width, height: props.connectionLayerBounds.height, pointerEvents: "none", zIndex: 0 }}
@@ -218,9 +219,9 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                             visualMode="hover-only"
                             // 拖动预览由 Leafer 图形层逐帧同步；隐藏这层静态 SVG 描边，避免两套位置叠出残影。
                             hideVisual={props.isNodeDragging}
-                            onSelect={() => props.onConnectionSelect(connection.id)}
-                            onDelete={() => props.onConnectionDelete(connection.id)}
-                            onContextMenu={(event) => props.onConnectionContextMenu(event, connection.id)}
+                            onSelect={props.onConnectionSelect}
+                            onDelete={props.onConnectionDelete}
+                            onContextMenu={props.onConnectionContextMenu}
                         />
                     ))}
             </svg>
@@ -345,6 +346,7 @@ const BatchConnectionTails = memo(function BatchConnectionTails(props: CanvasPro
                 return (
                     <svg
                         key={tableId}
+                        ref={registerCanvasScreenControl}
                         data-batch-cell-connections={tableId}
                         className="pointer-events-none absolute overflow-hidden"
                         viewBox={`${node.position.x} ${top} ${node.width} ${height}`}
@@ -378,7 +380,7 @@ function BatchConnectionTail({ item, top, scroll, fromScrollTop, fromBatchScroll
     const path = canvasConnectionPath(item.connection, from, to, fromScrollTop, 0, fromBatchScroll, scroll);
     return (
         <g>
-            <path d={path.pathD} fill="none" stroke={theme.connection.stroke} strokeWidth={CANVAS_CONNECTION_STROKE_WIDTH} strokeOpacity={0.8} vectorEffect="non-scaling-stroke" />
+            <path d={path.pathD} fill="none" stroke={theme.connection.stroke} strokeWidth={canvasScreenStrokeWidth(CANVAS_CONNECTION_STROKE_WIDTH)} strokeOpacity={0.8} />
             {active ? <CanvasConnectionBeam pathD={path.pathD} color={theme.connection.beam} /> : null}
             <circle cx={cell.x} cy={cell.y} r={3} fill={theme.connection.beam} fillOpacity={active ? 1 : 0.65} />
             {active && cell.clipped ? (
