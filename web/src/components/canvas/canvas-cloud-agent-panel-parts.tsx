@@ -11,7 +11,7 @@ import { agentAvatarClipForState, agentAvatarStateForRunStatus, agentCopy, isAge
 import { type CSSProperties, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 import { useAgentLauncherPosition } from "./use-agent-launcher-position";
-import { resolveAgentLauncherAvatarHeight } from "@/lib/canvas/agent-launcher-position";
+import { AGENT_LAUNCHER_COMPACT_VIEWPORT_WIDTH, AGENT_LAUNCHER_LABEL_CLEARANCE, resolveAgentLauncherAvatarHeight } from "@/lib/canvas/agent-launcher-position";
 import { matchPath, useLocation } from "react-router";
 import { workspacePagePath } from "@/lib/workspace-routes";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -158,8 +158,13 @@ export const AgentLauncher = memo(function AgentLauncher({
     const keepsAvatarSize = largeAvatar && !collapsed;
     const height = capsule ? 40 : compactOrb ? 48 : collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? resolveAgentLauncherAvatarHeight(appearance.avatarHeight, aspectRatio, viewport, inCanvasEditor) : 76;
     const width = capsule ? Math.min(180, 52 + Array.from(capsuleText).length * 14) : compactOrb ? 48 : collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? Math.round(height * aspectRatio) : 76;
-    const compactParser = inParser && viewport.width < 768 && collapsed;
-    const { position, dragging, handlers } = useAgentLauncherPosition(onOpen, width, height, inCanvasEditor, minRight, compactParser ? 20 : undefined);
+    const compactParser = inParser && viewport.width < AGENT_LAUNCHER_COMPACT_VIEWPORT_WIDTH && collapsed;
+    const reserveLabel = inCanvasEditor && viewport.width >= AGENT_LAUNCHER_COMPACT_VIEWPORT_WIDTH && !themeCapsule && appearance.launcherLabel;
+    const { position, dragging, handlers } = useAgentLauncherPosition(onOpen, width, height, inCanvasEditor, {
+        minRight,
+        minBottom: reserveLabel ? AGENT_LAUNCHER_LABEL_CLEARANCE : 0,
+        defaultBottom: compactParser ? 20 : undefined,
+    });
     const { onClick, onKeyDown, onDoubleClick, ...pointerHandlers } = handlers;
     // 大形象的外框大多是透明像素：外框不接收指针，只有身体热区可点、可拖，透明处的点击落到下面的页面。
     // 键盘聚焦与激活仍在按钮上；小圆球和默认 76px 入口整块可点。
@@ -361,21 +366,16 @@ export function AgentHeader({
         },
     ];
     return (
-        <header data-agent-drag-handle className="agent-panel-header flex shrink-0 items-center gap-3">
-            <div className="min-w-0 flex-1">
-                <button type="button" className="agent-panel-title-button" onClick={onHistory} aria-label={`历史对话，当前：${title}`} title="切换历史对话">
-                    <span className="agent-panel-mark" aria-hidden="true">
-                        <Clapperboard className="size-4" />
-                    </span>
-                    <span className="agent-panel-title">{title}</span>
-                    <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
-                </button>
-            </div>
-            <span className="agent-panel-status" role="status">
+        <header data-agent-drag-handle className="canvas-agent-frame-head agent-panel-header flex shrink-0 items-center gap-2" style={{ color: theme.node.text }}>
+            <button type="button" className="canvas-agent-frame-title agent-panel-title-button" onClick={onHistory} aria-label={`历史对话，当前：${title}`} title="切换对话历史">
+                <span className="truncate agent-panel-title">{title}</span>
+                <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+            </button>
+            <span className="canvas-agent-frame-status agent-panel-status" role="status">
                 <span className="agent-panel-status-dot" style={{ color: statusColor }} data-live={live ? "" : undefined} aria-hidden="true" />
                 {statusLabel}
             </span>
-            <div className="agent-header-actions flex items-center gap-0.5" style={{ color: theme.node.muted }}>
+            <div className="agent-header-actions canvas-agent-frame-actions flex items-center gap-0.5" style={{ color: `color-mix(in srgb, ${theme.node.muted} 65%, ${theme.node.text})` }}>
                 <Button type="text" shape="circle" icon={<MessageSquarePlus className="size-4" />} onClick={onNew} aria-label="新建对话" title="新建对话" />
                 {/* 不常用的入口收进「更多」：设置、恢复默认大小、导出调试记录，以及快捷键说明。 */}
                 <Dropdown trigger={["click"]} placement="bottomRight" menu={{ items: moreItems }}>

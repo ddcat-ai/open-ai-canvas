@@ -3,11 +3,13 @@ import { AGENT_LAUNCHER_POSITION_KEY, clampAgentLauncherPosition, moveAgentLaunc
 
 const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
 
+type LauncherInsets = { minRight?: number; minBottom?: number; defaultBottom?: number };
+
 /**
  * 入口的拖拽、点击与键盘移动。指针处理器（onPointer*）可以挂在入口按钮上，也可以挂在按钮内的身体热区上
  * （大形象外框不接收指针）；指针捕获落在挂处理器的元素上，因此该元素必须能被命中。
  */
-export function useAgentLauncherPosition(onOpen: () => void, width = 76, height = 76, inCanvasEditor = true, minRight = 0, defaultBottom?: number) {
+export function useAgentLauncherPosition(onOpen: () => void, width = 76, height = 76, inCanvasEditor = true, { minRight = 0, minBottom = 0, defaultBottom }: LauncherInsets = {}) {
     const size = { width, height };
     const preference = useRef<string | null>(null);
     const restore = () => {
@@ -22,7 +24,8 @@ export function useAgentLauncherPosition(onOpen: () => void, width = 76, height 
         }
         return restore();
     });
-    const shown = position.right < minRight ? clampAgentLauncherPosition({ ...position, right: minRight }, viewport(), size) : position;
+    // 滚动条和形象下方的标签只影响显示位置，不改写用户保存的锚点。
+    const shown = position.right < minRight || position.bottom < minBottom ? clampAgentLauncherPosition({ right: Math.max(position.right, minRight), bottom: Math.max(position.bottom, minBottom) }, viewport(), size) : position;
     const [dragging, setDragging] = useState(false);
     const gestureRef = useRef<(AgentLauncherGesture & { pointerId: number }) | null>(null);
     const suppressClick = useRef(false);

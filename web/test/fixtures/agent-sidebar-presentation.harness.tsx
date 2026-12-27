@@ -400,14 +400,22 @@ test("历史恢复、执行与审批阶段不展示原欢迎页", async () => {
     expect(host.querySelector(".agent-welcome")).toBeNull();
 });
 
-test("真实停靠 hook 默认宽屏侧栏，窄屏和非画布自动使用浮窗", async () => {
+test("真实停靠 hook 默认浮窗，显式停靠后宽屏侧栏、窄屏和非画布回退浮窗", async () => {
     await render(<SidebarFixture />);
     const layout = () => host.querySelector('[data-testid="sidebar"]')?.getAttribute("data-layout");
-    expect(layout()).toBe("docked");
+    // 默认偏好是浮窗，窄屏（320 / 700）也保持浮窗，保护可用画布。
+    expect(layout()).toBe("floating");
+    await viewport(320);
+    expect(layout()).toBe("floating");
     await viewport(700);
     expect(layout()).toBe("floating");
-    await viewport(1280);
+    // 826 仍可停靠：显式选择停靠后生效，宽屏保持。
+    await viewport(826);
+    await act(async () => useGlobalAgentStore.getState().setDocked(true));
     expect(layout()).toBe("docked");
+    await viewport(1440);
+    expect(layout()).toBe("docked");
+    // 离开画布回退浮窗，回到画布恢复显式停靠偏好。
     await act(async () => useGlobalAgentStore.getState().setCanvas(null));
     expect(layout()).toBe("floating");
     await act(async () => useGlobalAgentStore.getState().setCanvas(canvas));
@@ -436,11 +444,13 @@ test("标题历史、新建、更多停靠与关闭均可点击，切换和开�
     expect(historyClicks).toBe(1);
     expect(newClicks).toBe(1);
     await type("第二行镜头还没发送");
+    await viewport(1280);
+    await menu("停靠到画布右侧");
+    expect(host.querySelector('[data-testid="sidebar"]')?.getAttribute("data-layout")).toBe("docked");
+    expect(editorText()).toBe("第二行镜头还没发送");
     await menu("改为浮动窗口");
     expect(host.querySelector('[data-testid="sidebar"]')?.getAttribute("data-layout")).toBe("floating");
     expect(editorText()).toBe("第二行镜头还没发送");
-    await menu("停靠到画布右侧");
-    expect(host.querySelector('[data-testid="sidebar"]')?.getAttribute("data-layout")).toBe("docked");
     await click("收起 Agent");
     expect(host.querySelector('[aria-label="Agent 输入"]')).toBeNull();
     await click("重新打开 Agent");

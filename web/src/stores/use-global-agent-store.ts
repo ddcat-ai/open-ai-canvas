@@ -63,6 +63,8 @@ type GlobalAgentStore = {
     prefillRequest: AgentPrefillRequest | null;
     /** 本机 UI 偏好：在画布里是否停靠到右侧，以及停靠宽度。账号切换不影响。 */
     dock: AgentPanelDockPreference;
+    /** 左侧工作区展开时需要的最小空间。随页面释放，不写入停靠偏好。 */
+    canvasWorkspaceMinWidth: number;
     openAgent: () => void;
     closeAgent: () => void;
     setCanvas: (canvas: AgentCanvasContext | null) => void;
@@ -143,6 +145,7 @@ export const useGlobalAgentStore = create<GlobalAgentStore>()((set, get) => ({
     pageActivity: null,
     prefillRequest: null,
     dock: readDockPreference(),
+    canvasWorkspaceMinWidth: 0,
     openAgent: () => set({ open: true }),
     closeAgent: () => set({ open: false }),
     setPage: (page) =>
@@ -184,5 +187,5 @@ export const useGlobalAgentStore = create<GlobalAgentStore>()((set, get) => ({
         set({ dock });
         persistDockPreference(dock);
     },
-    reset: () => set({ open: false, canvas: null, page: null, pageActivity: null, prefillRequest: null }),
+    reset: () => set({ open: false, canvas: null, canvasWorkspaceMinWidth: 0, page: null, pageActivity: null, prefillRequest: null }),
 }));

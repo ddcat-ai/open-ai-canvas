@@ -146,6 +146,7 @@ import { AgentConnectorsBar, type AgentMCPDestination } from "./canvas-cloud-age
 import { AgentOutboxTray, type AgentOutboxPrimaryAction } from "./canvas-cloud-agent-outbox";
 import { useAgentPanelLayout } from "./use-agent-panel-layout";
 import { useAgentPanelDock } from "./use-agent-panel-dock";
+import { EmptyCanvasAgentLauncher } from "./canvas-agent-launcher-entry";
 import { useAgentReasoningPreference } from "./use-agent-reasoning-preference";
 import "./canvas-cloud-agent.css";
 import { appendAgentError, appendUniqueMessage, applyAgentEvent, positiveNumber, type ApprovalState } from "./canvas-cloud-agent-events";
@@ -2822,6 +2823,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
 
     const studioLauncherStatus = approval ? "待审批" : running ? statusLabel : "";
     const studioLauncherLabel = `${open ? "收起" : "打开"}小影助手${studioLauncherStatus ? `（${studioLauncherStatus}）` : ""}`;
+    const canvasEmpty = Boolean(canvasId && nodeCount === 0 && !messages.length && !prompt);
 
     return (
         <>
@@ -2851,6 +2853,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                     </Button>,
                     launcherHost,
                 )
+            ) : canvasEmpty ? (
+                !open && <EmptyCanvasAgentLauncher theme={theme} onOpen={onOpen} />
             ) : (
                 <AgentLauncher theme={theme} statusColor={statusColor} approvalPending={Boolean(approval)} reducedMotion={Boolean(reducedMotion)} status={status} hidden={open} onOpen={onOpen} />
             )}
@@ -2858,16 +2862,19 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 {open ? (
                     <motion.aside
                         ref={panelElementRef}
-                        initial={reducedMotion ? { opacity: 0 } : dock.active ? { opacity: 0, x: 24 } : { opacity: 0, y: 20, scale: 0.975 }}
+                        initial={reducedMotion ? { opacity: 0 } : dock.active ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.96 }}
                         animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-                        exit={reducedMotion ? { opacity: 0 } : dock.active ? { opacity: 0, x: 24 } : { opacity: 0, y: 12, scale: 0.985 }}
-                        transition={{ duration: reducedMotion ? 0 : 0.26, ease: [0.16, 1, 0.3, 1] }}
+                        exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.96 }}
+                        transition={{ duration: reducedMotion ? 0 : 0.28, ease: [0.2, 0, 0, 1] }}
                         className={`canvas-agent-panel fixed z-[calc(var(--z-toast)+1)] flex min-w-0 flex-col overflow-hidden${dock.active ? " is-docked" : ""}`}
                         style={
                             { ...panelLayout.style, "--agent-surface-base": theme.node.panel, "--agent-ink": theme.node.text, "--agent-accent": theme.accent.primary, "--agent-shadow-color": theme.spatial.shadow } as CSSProperties &
                                 Record<`--${string}`, string>
                         }
                         aria-label="Agent 工作台"
+                        data-agent-dock-right={dock.active || undefined}
+                        data-agent-placement={dock.active ? "docked" : "floating"}
+                        data-topbar-offset="48"
                         data-popover-anchor-container
                         data-canvas-no-zoom
                         data-canvas-wheel-scroll
@@ -2898,14 +2905,12 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                             />
                         ) : (
                             <>
-                                <div data-agent-resize="north" className="absolute inset-x-5 top-0 z-10 hidden h-2 cursor-n-resize touch-none sm:block" />
-                                <div data-agent-resize="west" className="absolute bottom-5 left-0 top-5 z-10 hidden w-2 cursor-w-resize touch-none sm:block" />
                                 <button
                                     type="button"
                                     aria-label="调整 Agent 面板大小"
                                     title="拖动调整宽高，也可用方向键调整"
                                     data-agent-resize="northwest"
-                                    className="agent-panel-resize-corner absolute left-1 top-2 z-10 hidden size-5 cursor-nw-resize touch-none place-items-center rounded-md opacity-60 transition-opacity hover:opacity-100 focus-visible:outline focus-visible:outline-2 sm:grid"
+                                    className="agent-panel-resize-corner absolute bottom-0 right-0 z-10 hidden size-7 cursor-nwse-resize touch-none place-items-center opacity-60 transition-opacity hover:opacity-100 focus-visible:outline focus-visible:outline-2 sm:grid"
                                     onKeyDown={panelLayout.onResizeKeyDown}
                                     style={{ color: theme.node.muted }}
                                 >
@@ -3012,13 +3017,20 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                     <AgentHeader
                                         theme={theme}
                                         hasMessages={messages.length > 0}
+                                        conversationTitle={selectedHistory?.title}
                                         statusLabel={statusLabel}
                                         statusColor={statusColor}
                                         live={running}
-                                        conversationTitle={selectedHistory?.title}
+                                        docked={dock.active}
+                                        onToggleDock={dock.available ? () => setDocked(!dock.active) : undefined}
+                                        onCollapse={onCollapse}
                                         onNew={newConversation}
                                         onHistory={() => setView("history")}
-                                        exporting={exporting}
+                                        onSettings={() => {
+                                            setSettingsSection(undefined);
+                                            setView("settings");
+                                        }}
+                                        onResetLayout={panelLayout.reset}
                                         onExport={() => {
                                             if (exporting) return;
                                             setExporting(true);
@@ -3038,14 +3050,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                                 .catch((cause) => setMessages((current) => appendAgentError(current, `export-${Date.now()}`, cause, "导出失败")))
                                                 .finally(() => setExporting(false));
                                         }}
-                                        onSettings={() => {
-                                            setSettingsSection(undefined);
-                                            setView("settings");
-                                        }}
-                                        onResetLayout={panelLayout.reset}
-                                        docked={dock.active}
-                                        onToggleDock={dock.available ? () => setDocked(!dock.active) : undefined}
-                                        onCollapse={onCollapse}
+                                        exporting={exporting}
                                     />
                                     {cloudHistoryError || (canvasId && !cloudHistoryReady) ? (
                                         <div role="status" className="flex items-center justify-between gap-2 px-5 py-2 text-xs" style={{ color: theme.node.muted }}>
