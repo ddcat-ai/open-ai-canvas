@@ -29,7 +29,7 @@ export const CANVAS_APPEARANCE_PRESETS: ReadonlyArray<{ id: CanvasAppearancePres
     { id: "pink", label: "粉色", values: { baseTheme: "light", backgroundColor: "#F3DCE5", backgroundBrightness: 0, gridColor: "#000000", gridOpacity: 23 } },
     { id: "sand", label: "米色", values: { baseTheme: "light", backgroundColor: "#EEE5D8", backgroundBrightness: 0, gridColor: "#000000", gridOpacity: 23 } },
     { id: "mint", label: "浅绿", values: { baseTheme: "light", backgroundColor: "#DFE9E6", backgroundBrightness: 0, gridColor: "#000000", gridOpacity: 23 } },
-    { id: "dark", label: "经典深色", values: { baseTheme: "dark", backgroundColor: "#000000", backgroundBrightness: 0, gridColor: "#FFFFFF", gridOpacity: 32 } },
+    { id: "dark", label: "经典深色", values: { baseTheme: "dark", backgroundColor: canvasThemes.dark.canvas.background, backgroundBrightness: 0, gridColor: "#FFFFFF", gridOpacity: 32 } },
     { id: "slate", label: "柔和深灰", values: { baseTheme: "dark", backgroundColor: "#101418", backgroundBrightness: 0, gridColor: "#CFD8E3", gridOpacity: 30 } },
 ];
 

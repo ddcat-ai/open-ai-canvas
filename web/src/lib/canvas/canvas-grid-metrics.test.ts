@@ -22,3 +22,11 @@ test("平移跟随 offset 并按间距取模对齐不跳动", () => {
     assert.equal(c.offsetX, a.offsetX);
     assert.equal(c.offsetY, a.offsetY);
 });
+
+test("点阵低倍率下保持最小屏幕间距，平移仍按实际间距取模", () => {
+    const metrics = canvasGridMetrics({ x: -81, y: 0, k: 0.05 }, 36, 24);
+    assert.equal(metrics.spacing, 24);
+    assert.equal(metrics.offsetX, 23);
+    assert.deepEqual(canvasGridMetrics({ x: -57, y: 0, k: 0.5 }, 36, 24), metrics);
+    assert.equal(canvasGridMetrics({ x: 0, y: 0, k: 1 }, 36, 24).spacing, 36);
+});

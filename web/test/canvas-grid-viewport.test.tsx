@@ -28,7 +28,7 @@ function renderGrid(mode: CanvasBackgroundMode, viewport: ViewportTransform, the
 }
 
 describe("canvas screen-space background", () => {
-    const baseByMode = { lines: 32, dots: 24 } as const;
+    const baseByMode = { lines: 32, dots: 36 } as const;
 
     for (const mode of ["lines", "dots"] as const) {
         test(`${mode} keeps stable screen-space geometry across zoom and pan`, () => {
@@ -36,7 +36,7 @@ describe("canvas screen-space background", () => {
                 for (const viewport of viewports) {
                     const markup = renderGrid(mode, viewport, theme);
                     const base = baseByMode[mode];
-                    const { spacing, offsetX, offsetY } = canvasGridMetrics(viewport, base);
+                    const { spacing, offsetX, offsetY } = canvasGridMetrics(viewport, base, mode === "dots" ? 24 : 0);
                     expect(markup).not.toBeNull();
                     expect(markup).toContain(`data-canvas-grid-base="${base}"`);
                     expect(markup).toContain(`top:-${CANVAS_GRID_BLEED}px`);
@@ -44,7 +44,10 @@ describe("canvas screen-space background", () => {
                     expect(markup).toContain(`background-size:${spacing}px ${spacing}px`);
                     expect(markup).toContain(`transform:translate3d(${offsetX}px, ${offsetY}px, 0)`);
                     expect(markup).not.toContain("var(--canvas-");
-                    if (mode === "dots") expect(markup).toContain("1px, transparent 1.4px");
+                    if (mode === "dots") {
+                        expect(markup).toContain('data-canvas-grid-min="24"');
+                        expect(markup).toContain("0.75px, transparent 1.25px");
+                    }
                 }
             }
         });
@@ -52,6 +55,22 @@ describe("canvas screen-space background", () => {
 
     test("blank mode renders no grid at any viewport", () => {
         for (const viewport of viewports) expect(renderGrid("blank", viewport)).toBeNull();
+    });
+
+    test("live dot spacing agrees with the committed grid on both sides of the minimum", () => {
+        const grid = { isConnected: true, dataset: { canvasGridBase: "36", canvasGridMin: "24" }, style: { backgroundSize: "", transform: "" } };
+        const container = Object.assign(new EventTarget(), {
+            style: { getPropertyValue: () => "1" },
+            dataset: { canvasViewportInteracting: "true" },
+            querySelector: (selector: string) => (selector === "[data-canvas-grid-layer]" ? grid : null),
+        });
+        for (const viewport of viewports) {
+            applyCanvasLiveViewport(container as unknown as HTMLDivElement, viewport, false);
+            const markup = renderGrid("dots", viewport);
+            expect(markup).toContain(`background-size:${grid.style.backgroundSize}`);
+            expect(markup).toContain(`transform:${grid.style.transform}`);
+            expect(parseFloat(grid.style.backgroundSize)).toBeGreaterThanOrEqual(24);
+        }
     });
 
     test("live updates transform the world and grid without mutating inherited canvas variables", () => {

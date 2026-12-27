@@ -1,5 +1,12 @@
 import type { CanvasNodeData, ViewportTransform } from "@/types/canvas";
 
+export const CANVAS_MIN_SCALE = 0.05;
+export const CANVAS_MAX_SCALE = 8;
+
+export function clampCanvasScale(scale: number) {
+    return Number.isNaN(scale) ? 1 : Math.min(CANVAS_MAX_SCALE, Math.max(CANVAS_MIN_SCALE, scale));
+}
+
 export type CanvasBounds = {
     left: number;
     top: number;
@@ -21,8 +28,10 @@ export function unobscuredCanvasArea(size: CanvasViewportSize, overlay?: CanvasB
     const right = Math.min(size.width, overlay.right);
     const bottom = Math.min(size.height, overlay.bottom);
     const candidates = [
-        { ...full, right: left }, { ...full, left: right },
-        { ...full, bottom: top }, { ...full, top: bottom },
+        { ...full, right: left },
+        { ...full, left: right },
+        { ...full, bottom: top },
+        { ...full, top: bottom },
     ].filter((area) => area.right - area.left >= 160 && area.bottom - area.top >= 160);
     return candidates.sort((a, b) => (b.right - b.left) * (b.bottom - b.top) - (a.right - a.left) * (a.bottom - a.top))[0] ?? full;
 }
@@ -54,9 +63,30 @@ export function getCanvasNodesBounds(nodes: CanvasNodeData[]): CanvasBounds | nu
     return { left, top, right, bottom };
 }
 
+// 图片标题占用世界坐标中的 24 个单位，浮动工具条始终按屏幕像素预留。
+export function viewportForCanvasImage(
+    node: Pick<CanvasNodeData, "position" | "width" | "height">,
+    size: CanvasViewportSize,
+    measured: { width?: number; height?: number; toolbarHeight?: number; topInset?: number; bottomInset?: number } = {},
+): ViewportTransform {
+    const width = Math.max(1, node.width, measured.width || 0);
+    const height = Math.max(1, node.height, measured.height || 0);
+    const top = measured.topInset ?? 0;
+    const available = Math.max(1, size.height - top - (measured.bottomInset ?? 0));
+    const toolbar = (measured.toolbarHeight || 49) + 10;
+    const title = 24;
+    const k = Math.max(CANVAS_MIN_SCALE, Math.min((size.width - 160) / width, (available - toolbar) / (height + title), 2));
+    const gap = Math.max(0, (available - toolbar - (height + title) * k) / 2);
+    return {
+        x: size.width / 2 - (node.position.x + width / 2) * k,
+        y: top + gap + toolbar + (title - node.position.y) * k,
+        k,
+    };
+}
+
 export function viewportForBounds(bounds: CanvasBounds, viewportSize: CanvasViewportSize, options: { padding?: number; minScale?: number; maxScale?: number } = {}): ViewportTransform {
     const padding = options.padding ?? 96;
-    const minScale = options.minScale ?? 0.05;
+    const minScale = options.minScale ?? CANVAS_MIN_SCALE;
     const maxScale = options.maxScale ?? 1;
     const boundsWidth = Math.max(1, bounds.right - bounds.left);
     const boundsHeight = Math.max(1, bounds.bottom - bounds.top);
@@ -74,18 +104,20 @@ export function viewportForBounds(bounds: CanvasBounds, viewportSize: CanvasView
 }
 
 export function viewportAtScale(viewport: ViewportTransform, viewportSize: CanvasViewportSize, scale: number): ViewportTransform {
-    const k = Math.min(2, Math.max(0.05, scale));
-    const centerWorldX = (viewportSize.width / 2 - viewport.x) / viewport.k;
-    const centerWorldY = (viewportSize.height / 2 - viewport.y) / viewport.k;
-    return {
-        x: viewportSize.width / 2 - centerWorldX * k,
-        y: viewportSize.height / 2 - centerWorldY * k,
-        k,
-    };
+    return viewportAtAnchor(viewport, viewportSize.width / 2, viewportSize.height / 2, scale);
+}
+
+export function viewportAtAnchor(viewport: ViewportTransform, x: number, y: number, scale: number): ViewportTransform {
+    const k = clampCanvasScale(scale);
+    if (k === viewport.k || !Number.isFinite(x) || !Number.isFinite(y) || Number.isNaN(scale)) return viewport;
+    const ratio = k / viewport.k;
+    return { x: x - (x - viewport.x) * ratio, y: y - (y - viewport.y) * ratio, k };
 }
 
 export function interpolateViewport(from: ViewportTransform, to: ViewportTransform, progress: number): ViewportTransform {
-    const t = 1 - Math.pow(1 - Math.min(1, Math.max(0, progress)), 3);
+    if (progress <= 0) return from;
+    if (progress >= 1) return to;
+    const t = progress * progress * (3 - 2 * progress);
     return {
         x: from.x + (to.x - from.x) * t,
         y: from.y + (to.y - from.y) * t,

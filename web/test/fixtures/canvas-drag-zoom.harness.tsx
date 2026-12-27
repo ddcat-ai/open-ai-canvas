@@ -33,6 +33,58 @@ const { buildCanvasSpatialIndex, canvasNodeBounds } = await import("@/lib/canvas
 const { CanvasNodeType } = await import("@/types/canvas");
 const noop = () => {};
 
+test("仅框中连线时，松手清除旧单选不会抹掉已预览的多选连线", async () => {
+    const nodes: CanvasNodeData[] = [100, 400].map((x) => ({ id: String(x), type: CanvasNodeType.Text, title: "镜头", position: { x, y: 100 }, width: 100, height: 80 }));
+    const edges = { current: new Set<string>() };
+    function Harness() {
+        const containerRef = useRef<HTMLDivElement>(null);
+        const controller = useCanvasSelectionController({
+            containerRef,
+            nodesRef: useRef(nodes),
+            viewportRef: useRef({ x: 0, y: 0, k: 1 }),
+            selectedNodeIdsRef: useRef(new Set<string>()),
+            historyPausedRef: useRef(false),
+            screenToCanvas: (x, y) => ({ x, y }),
+            setNodes: noop,
+            setSelectedNodeIds: noop,
+            setSelectedConnectionId: () => {
+                edges.current = new Set();
+            },
+            connectionsRef: useRef([{ id: "edge", fromNodeId: "100", toNodeId: "400" }]),
+            selectedConnectionIdsRef: edges,
+            setSelectedConnectionIds: noop,
+            cancelPendingConnectionCreate: noop,
+            onCanvasSelectionStart: noop,
+            onNodeInteractionStart: noop,
+            onNodeClick: noop,
+            onDeselect: noop,
+        });
+        return <div ref={containerRef} data-canvas-viewport onPointerDown={controller.handleCanvasMouseDown} />;
+    }
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+        await act(async () => root.render(<Harness />));
+        const viewport = host.firstElementChild!;
+        for (const type of ["pointerdown", "pointermove", "pointerup"]) {
+            await act(async () => {
+                const start = type === "pointerdown";
+                viewport.dispatchEvent(
+                    new dom.PointerEvent(type, { pointerId: 1, isPrimary: true, pointerType: "mouse", button: 0, buttons: type === "pointerup" ? 0 : 1, bubbles: true, clientX: start ? 260 : 340, clientY: start ? 110 : 170 }) as unknown as Event,
+                );
+                const pending = [...frames.values()];
+                frames.clear();
+                pending.forEach((callback) => callback(performance.now()));
+            });
+            if (type !== "pointerdown") expect([...edges.current]).toEqual(["edge"]);
+        }
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
 test("触摸拖动只接收所属指针，第二指取消拖动且不打开编辑面板", async () => {
     const nodes: CanvasNodeData[] = [{ id: "touch", type: CanvasNodeType.Text, title: "文本", position: { x: 100, y: 100 }, width: 100, height: 80 }];
     let written = nodes;
@@ -51,6 +103,9 @@ test("触摸拖动只接收所属指针，第二指取消拖动且不打开编�
             },
             setSelectedNodeIds: noop,
             setSelectedConnectionId: noop,
+            connectionsRef: useRef([]),
+            selectedConnectionIdsRef: useRef(new Set<string>()),
+            setSelectedConnectionIds: noop,
             cancelPendingConnectionCreate: noop,
             onCanvasSelectionStart: noop,
             onNodeInteractionStart: noop,
@@ -125,6 +180,9 @@ test("跨吸附线时只刷新绘制预览，松手提交最后的位置并清�
             },
             setSelectedNodeIds: noop,
             setSelectedConnectionId: noop,
+            connectionsRef: useRef([]),
+            selectedConnectionIdsRef: useRef(new Set<string>()),
+            setSelectedConnectionIds: noop,
             cancelPendingConnectionCreate: noop,
             onCanvasSelectionStart: noop,
             onNodeInteractionStart: noop,
@@ -137,7 +195,7 @@ test("跨吸附线时只刷新绘制预览，松手提交最后的位置并清�
         useLayoutEffect(() => subscribeCanvasNodeDragPreview(containerRef.current!, (preview) => guides.push(preview?.guides?.vertical)), []);
         return (
             <div ref={containerRef} data-canvas-viewport>
-                <div data-node-id="node-100" onMouseDown={(event) => controller.handleNodeMouseDown(event, "node-100")} />
+                <div data-node-id="node-100" style={{ width: 100, height: 80 }} onMouseDown={(event) => controller.handleNodeMouseDown(event, "node-100")} />
             </div>
         );
     }
@@ -150,18 +208,28 @@ test("跨吸附线时只刷新绘制预览，松手提交最后的位置并清�
         const node = host.querySelector<HTMLElement>("[data-node-id]")!;
         await act(async () => node.dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true, button: 0, clientX: 140, clientY: 140 })));
         const afterDown = commits;
-        for (const clientX of [338, 441, 467, 443]) {
+        const flush = () => {
+            const pending = [...frames.values()];
+            frames.clear();
+            pending.forEach((callback) => callback(performance.now()));
+        };
+        // At 332 the right edge is 392 (exactly 8 off); 441 moves it to 492, 468 returns to 400.
+        for (const clientX of [332, 441, 468, 443]) {
             await act(async () => {
                 window.dispatchEvent(new dom.MouseEvent("mousemove", { clientX, clientY: 177 }));
-                const pending = [...frames.values()];
-                frames.clear();
-                pending.forEach((callback) => callback(performance.now()));
+                flush();
             });
         }
         expect(guides.slice(-4)).toEqual([undefined, 400, undefined, 400]);
-        expect(commits).toBe(afterDown);
+        expect(commits).toBe(afterDown + 1);
+        const [previewX, previewY] = node.style.translate.split(" ").map(parseFloat);
+        expect(previewX).toBeCloseTo(300);
+        expect(previewY).toBeCloseTo(40);
+        expect(node.dataset.canvasNodeDragging).toBeUndefined();
         await act(async () => window.dispatchEvent(new dom.MouseEvent("mouseup", { clientX: 443, clientY: 177 })));
-        expect(written?.[0].position).toEqual({ x: 400, y: 137 });
+        await act(async () => flush());
+        // Source (100,100), pointer delta (303,37). Nearby target midline is 450; snapped dx is 300.
+        expect(written?.[0].position).toEqual({ x: 400, y: 140 });
         expect(node.style.translate).toBe("");
         expect(activity).toEqual([false, true, false]);
     } finally {
@@ -198,6 +266,9 @@ test.each([0.5, 1.2])("Ctrl+滚轮、多选拖拽和松手在初始缩放 %s 保
             setNodes,
             setSelectedNodeIds: noop,
             setSelectedConnectionId: noop,
+            connectionsRef: useRef([]),
+            selectedConnectionIdsRef: useRef(new Set<string>()),
+            setSelectedConnectionIds: noop,
             cancelPendingConnectionCreate: noop,
             onCanvasSelectionStart: noop,
             onNodeInteractionStart: noop,
@@ -240,12 +311,12 @@ test.each([0.5, 1.2])("Ctrl+滚轮、多选拖拽和松手在初始缩放 %s 保
         const grab = { x: 20, y: 30 };
         let mouse = { x: 60 + 120 * scale, y: 40 + 190 * scale };
         await act(async () => node.dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true, button: 0, clientX: mouse.x, clientY: mouse.y })));
-        expect(host.querySelector<HTMLElement>("[data-canvas-viewport]")?.dataset.canvasNodeDragging).toBe("true");
         mouse = { x: mouse.x + 110, y: mouse.y + 77 };
         await act(async () => {
             window.dispatchEvent(new dom.MouseEvent("mousemove", { clientX: mouse.x, clientY: mouse.y }));
             flush();
         });
+        expect(host.querySelector<HTMLElement>("[data-canvas-viewport]")?.dataset.canvasNodeDragging).toBe("true");
         for (const deltaY of [-120, 120, -120]) {
             await act(async () => {
                 const wheel = wheelAt(mouse, deltaY);
@@ -268,7 +339,10 @@ test.each([0.5, 1.2])("Ctrl+滚轮、多选拖拽和松手在初始缩放 %s 保
             node.dispatchEvent(wheelAt(mouse, 120));
             flush();
         });
-        await act(async () => window.dispatchEvent(new dom.MouseEvent("mouseup", { clientX: mouse.x, clientY: mouse.y })));
+        await act(async () => {
+            window.dispatchEvent(new dom.MouseEvent("mouseup", { clientX: mouse.x, clientY: mouse.y }));
+            flush();
+        });
         expect(latestViewport.x + (latestNodes[0].position.x + grab.x) * latestViewport.k).toBeCloseTo(mouse.x, 6);
         expect(latestViewport.y + (latestNodes[0].position.y + grab.y) * latestViewport.k).toBeCloseTo(mouse.y, 6);
         expect(latestNodes[1].position.x - latestNodes[0].position.x).toBeCloseTo(400, 6);
