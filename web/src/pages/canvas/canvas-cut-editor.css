@@ -365,7 +365,8 @@
     position: absolute;
     inset-block: 0;
     left: var(--cut-drop-x);
-    border-left: 2px solid var(--status-loading);
+    width: 2px;
+    background: var(--status-loading);
     z-index: var(--z-sticky);
     pointer-events: none;
 }
