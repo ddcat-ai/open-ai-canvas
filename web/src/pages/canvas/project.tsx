@@ -457,6 +457,13 @@ function CanvasViewportPage() {
             ),
         [canvasStorageScope, projectId],
     );
+    const publishHistoryNodes = useCallback(
+        (snapshot: CanvasNodeData[]) => {
+            setNodes(snapshot);
+            return nodesRef.current;
+        },
+        [setNodes],
+    );
     const { getHistoryCleanupContext, historyPausedRef, historyState, redoCanvas, resetHistory, undoCanvas, commitHistoryNow } = useCanvasHistory({
         onApplyNodeHistory: applyTransferHistory,
         onRetainNodeHistory: applyTransferHistory.retain,
@@ -468,7 +475,7 @@ function CanvasViewportPage() {
         canvasAppearance,
         backgroundMode,
         showImageInfo,
-        setNodes,
+        publishNodes: publishHistoryNodes,
         setConnections,
         setChatSessions,
         setActiveChatId,

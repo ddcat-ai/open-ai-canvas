@@ -45,7 +45,7 @@ type UseCanvasHistoryOptions = CanvasHistorySnapshot & {
     onApplyNodeHistory?: (before: CanvasNodeData[], after: CanvasNodeData[]) => void;
     onRetainNodeHistory?: (nodeIds: ReadonlySet<string>) => void;
     projectLoaded: boolean;
-    setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
+    publishNodes: (snapshot: CanvasNodeData[]) => CanvasNodeData[];
     setConnections: Dispatch<SetStateAction<CanvasConnection[]>>;
     setChatSessions: Dispatch<SetStateAction<CanvasAssistantSession[]>>;
     setActiveChatId: Dispatch<SetStateAction<string | null>>;
@@ -68,7 +68,7 @@ export function useCanvasHistory({
     canvasAppearance,
     backgroundMode,
     showImageInfo,
-    setNodes,
+    publishNodes,
     setConnections,
     setChatSessions,
     setActiveChatId,
@@ -129,8 +129,9 @@ export function useCanvasHistory({
             clearCommitTimer();
             onApplyNodeHistory?.(lastHistoryRef.current?.nodes || [], snapshot.nodes);
             applyingHistoryRef.current = true;
-            lastHistoryRef.current = snapshot;
-            setNodes(snapshot.nodes);
+            // 恢复提示词等字段时，编辑器会更新时间戳。以实际发布的节点为基线，避免将它当成另一次编辑清空重做栈。
+            const publishedNodes = publishNodes(snapshot.nodes);
+            lastHistoryRef.current = { ...snapshot, nodes: publishedNodes };
             setConnections(snapshot.connections);
             setChatSessions(snapshot.chatSessions);
             setActiveChatId(snapshot.activeChatId);
@@ -147,7 +148,7 @@ export function useCanvasHistory({
                 setHistoryState({ canUndo: historyRef.current.past.length > 0, canRedo: historyRef.current.future.length > 0 });
             });
         },
-        [applyCanvasAppearance, clearCommitTimer, onApplyNodeHistory, setActiveChatId, setBackgroundMode, setChatSessions, setConnections, setContextMenu, setNodes, setSelectedConnectionId, setSelectedNodeIds, setShowImageInfo],
+        [applyCanvasAppearance, clearCommitTimer, onApplyNodeHistory, publishNodes, setActiveChatId, setBackgroundMode, setChatSessions, setConnections, setContextMenu, setSelectedConnectionId, setSelectedNodeIds, setShowImageInfo],
     );
 
     const undoCanvas = useCallback(() => {
