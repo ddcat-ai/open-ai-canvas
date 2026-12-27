@@ -1,429 +1,390 @@
-/* 空画布引导：居中输入框 + 背景涟漪。整层不拦截画布指针，只有卡片本身可交互。 */
-.canvas-entry-stage {
-    --canvas-entry-hairline: color-mix(in srgb, var(--canvas-entry-text) 10%, transparent);
-    --canvas-entry-chip: color-mix(in srgb, var(--canvas-entry-text) 5%, transparent);
-    --canvas-entry-chip-hover: color-mix(in srgb, var(--canvas-entry-text) 10%, transparent);
-    --canvas-entry-wave: color-mix(in srgb, var(--canvas-entry-text) 22%, transparent);
+/* In the viewport plane; the canvas grid remains a separate layer. */
+.canvas-entry-board,
+.canvas-entry-board__ripple {
     position: absolute;
     inset: 0;
-    z-index: var(--z-node-active);
+    width: 100%;
+    height: 100%;
+}
+
+.canvas-entry-board {
+    z-index: 10;
     display: grid;
     place-items: center;
-    overflow: hidden;
-    padding: var(--space-20) var(--space-6);
-    color: var(--canvas-entry-text);
+    box-sizing: border-box;
+    padding: 0 12px 32px;
+    color: var(--text-secondary);
+    --canvas-entry-border: color-mix(in srgb, var(--text-primary) 9%, transparent);
+    --canvas-entry-surface: color-mix(in srgb, var(--library-surface, var(--background)) 75%, transparent);
+    --canvas-entry-hover: var(--library-surface-hover);
     pointer-events: none;
 }
 
-/* ---------- 背景涟漪 ---------- */
-.canvas-entry-ripple {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 0;
-    height: 0;
+.dark .canvas-entry-board {
+    --canvas-entry-border: color-mix(in srgb, #ffffff 12%, transparent);
+    --canvas-entry-surface: #272727bf;
+}
+
+.canvas-entry-board__ripple {
+    z-index: 0;
     pointer-events: none;
 }
 
-.canvas-entry-ripple > span {
-    position: absolute;
-    width: 920px;
-    height: 920px;
-    border: 1px solid var(--canvas-entry-wave);
-    border-radius: var(--r-full);
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.16);
-    animation: canvas-entry-ripple 9.6s cubic-bezier(0.2, 0.6, 0.35, 1) infinite;
-    will-change: transform, opacity;
-}
-
-.canvas-entry-ripple > span:nth-child(2) {
-    animation-delay: 2.4s;
-}
-.canvas-entry-ripple > span:nth-child(3) {
-    animation-delay: 4.8s;
-}
-.canvas-entry-ripple > span:nth-child(4) {
-    animation-delay: 7.2s;
-}
-
-@keyframes canvas-entry-ripple {
-    0% {
-        opacity: 0;
-        transform: translate(-50%, -50%) scale(0.16);
-    }
-    12% {
-        opacity: 0.9;
-    }
-    100% {
-        opacity: 0;
-        transform: translate(-50%, -50%) scale(1);
-    }
-}
-
-.canvas-entry-click-ripple {
-    position: absolute;
-    width: 360px;
-    height: 360px;
-    margin: -180px 0 0 -180px;
-    border: 1.5px solid var(--canvas-entry-wave);
-    border-radius: var(--r-full);
-    pointer-events: none;
-    opacity: 0;
-    animation: canvas-entry-click-ripple 1.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes canvas-entry-click-ripple {
-    0% {
-        opacity: 1;
-        transform: scale(0.04);
-    }
-    100% {
-        opacity: 0;
-        transform: scale(1);
-    }
-}
-
-/* 交互期暂停涟漪，不和画布平移/缩放争抢合成。 */
-[data-canvas-viewport-interacting="true"] .canvas-entry-ripple-ring {
-    animation-play-state: paused;
-}
-
-/* ---------- 卡片 ---------- */
-.canvas-entry-shell {
+.canvas-entry-board__column {
     position: relative;
+    z-index: 1;
+    box-sizing: border-box;
     display: flex;
-    width: min(100%, 600px);
+    width: min(700px, 100%);
+    min-width: 0;
     max-height: 100%;
-    min-height: 0;
     flex-direction: column;
     align-items: center;
+    overflow: visible;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: var(--space-2);
-    text-align: center;
-    pointer-events: auto;
     scrollbar-width: none;
+    pointer-events: auto;
 }
 
-.canvas-entry-shell::-webkit-scrollbar {
-    display: none;
+.canvas-entry-board__hint {
+    display: flex;
+    box-sizing: border-box;
+    min-height: 24px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 0 0 32px;
+    color: var(--text-secondary);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 24px;
 }
 
-.canvas-entry-shell button {
+.canvas-entry-board__pointer {
+    flex-shrink: 0;
+    transform-origin: 30% 30%;
+}
+
+.canvas-entry-board[data-entrance="pending"] .canvas-entry-board__hint {
+    animation: canvas-entry-hint-arrive 580ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.canvas-entry-board[data-entrance="pending"] .canvas-entry-board__pointer {
+    animation: canvas-entry-pointer 2s ease-in-out;
+}
+
+.canvas-entry-board__cards {
+    box-sizing: border-box;
+    display: grid;
+    width: 100%;
+    max-width: 676px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.canvas-entry-board__card {
+    box-sizing: border-box;
+    display: flex;
+    width: 100%;
+    height: 108px;
+    min-width: 0;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 23px 11px 19px;
+    border: 1px solid var(--canvas-entry-border, var(--border));
+    border-radius: 12px;
+    background: var(--canvas-entry-surface, var(--library-surface, var(--background)));
+    box-shadow: inset 0 -4px 16px #ffffff0d;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+    pointer-events: auto;
+    transition:
+        background-color 150ms ease,
+        border-color 150ms ease,
+        transform 150ms ease,
+        opacity 150ms ease;
+    --entry-reflection-color: var(--library-reflect-color, var(--text-primary));
+}
+
+.canvas-entry-board__card > svg {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    stroke-width: 1.75;
+    filter: drop-shadow(0 1px 0.5px rgb(0 0 0 / 12%)) drop-shadow(0 2px 3px rgb(0 0 0 / 6%)) drop-shadow(0 3px 6px rgb(0 0 0 / 4%));
+}
+
+.dark .canvas-entry-board__card > svg {
+    filter: none;
+}
+
+/* Border-only sheen: the content box excludes the edge, and the border box removes the card fill. */
+.canvas-entry-board__card::after {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border-radius: inherit;
+    background: radial-gradient(
+        circle 104px at var(--entry-light-x, 0px) var(--entry-light-y, 0px),
+        color-mix(in srgb, var(--entry-reflection-color) 50%, transparent) 0%,
+        color-mix(in srgb, var(--entry-reflection-color) 40%, transparent) 46%,
+        transparent 100%
+    );
+    content: "";
+    opacity: var(--entry-reflection-strength, 0);
+    pointer-events: none;
+    -webkit-mask:
+        linear-gradient(#000 0 0) content-box exclude,
+        linear-gradient(#000 0 0);
+    mask:
+        linear-gradient(#000 0 0) content-box exclude,
+        linear-gradient(#000 0 0);
+    padding: 0.5px;
+}
+
+.canvas-entry-board__card > span {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 22px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.canvas-entry-board__card:hover:not(:disabled) {
+    background: var(--canvas-entry-hover, var(--library-surface-hover));
+}
+
+.canvas-entry-board__card:active:not(:disabled) {
+    transform: scale(0.97);
+}
+
+.canvas-entry-board__card:focus-visible,
+.canvas-entry-board__empty:focus-visible {
+    outline: 2px solid var(--ring, var(--focus-color, #3f78ff));
+    outline-offset: 2px;
+}
+
+.canvas-entry-board__card:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+}
+
+.canvas-entry-board[data-cards-entrance="pending"] .canvas-entry-board__card {
+    animation: canvas-entry-card-arrive 580ms cubic-bezier(0.23, 1, 0.32, 1) calc(var(--entry-index, 0) * 80ms) both;
+}
+
+.canvas-entry-board__empty {
+    display: inline-flex;
+    height: 34px;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+    padding: 0 12px;
+    border: 1px solid var(--canvas-entry-border, var(--border));
+    border-radius: 8px;
+    background: var(--canvas-entry-surface, var(--background));
+    color: inherit;
     font: inherit;
     cursor: pointer;
 }
 
-.canvas-entry-shell button:focus-visible,
-.canvas-entry-composer:focus-within {
-    outline: none;
-}
-
-.canvas-entry-shell button:focus-visible {
-    outline: var(--focus-ring-width) solid var(--ring);
-    outline-offset: 2px;
-}
-
-.canvas-entry-eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    height: var(--space-6);
-    padding: 0 var(--space-2);
-    border: 1px solid var(--canvas-entry-hairline);
-    border-radius: var(--r-full);
-    background: var(--canvas-entry-chip);
-    color: var(--canvas-entry-muted);
-    font-size: var(--fs-label);
-    letter-spacing: 0.04em;
-}
-
-.canvas-entry-eyebrow svg {
-    width: 12px;
-    height: 12px;
-}
-
-.canvas-entry-title {
-    margin: var(--space-4) 0 0;
-    color: var(--canvas-entry-muted);
-    font-size: var(--typ-display-md);
-    font-weight: 400;
-    letter-spacing: -0.03em;
-    line-height: 1.25;
-}
-
-.canvas-entry-title strong {
-    color: var(--canvas-entry-text);
-    font-weight: 600;
-}
-
-.canvas-entry-subtitle {
-    margin: var(--space-2) 0 0;
-    color: var(--canvas-entry-muted);
-    font-size: var(--fs-caption);
-    line-height: 1.7;
-    text-wrap: balance;
-}
-
-/* ---------- 输入框 ---------- */
-.canvas-entry-composer {
-    display: flex;
-    width: 100%;
-    flex-direction: column;
-    margin-top: var(--space-6);
-    border: 1px solid var(--canvas-entry-border);
-    border-radius: var(--r-3xl);
-    background: var(--canvas-entry-surface);
-    box-shadow: none;
-    text-align: left;
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
-    transition:
-        border-color var(--motion-state) ease,
-        box-shadow var(--motion-state) ease;
-}
-
-.canvas-entry-composer:focus-within {
-    border-color: color-mix(in srgb, var(--canvas-entry-text) 28%, transparent);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--canvas-entry-text) 6%, transparent);
-}
-
-.canvas-entry-composer textarea {
-    width: 100%;
-    min-height: 64px;
-    max-height: 180px;
-    padding: var(--space-4) var(--space-4) var(--space-1);
-    border: 0;
-    background: transparent;
-    color: var(--canvas-entry-text);
-    font: inherit;
-    font-size: var(--fs-body);
-    line-height: 1.6;
-    resize: none;
-    outline: none;
-    field-sizing: content;
-}
-
-.canvas-entry-composer textarea::placeholder {
-    color: color-mix(in srgb, var(--canvas-entry-muted) 75%, transparent);
-}
-
-.canvas-entry-composer-bar {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-}
-
-/* 输入框内的命令与发送键沿用统一按钮几何（8px 圆角），标签与灵感示例 chip 仍保留胶囊。 */
-.canvas-entry-ghost {
-    display: inline-flex;
-    height: var(--space-8);
-    align-items: center;
-    gap: var(--space-2);
-    padding: 0 var(--space-2);
-    border: 1px solid var(--canvas-entry-hairline);
-    border-radius: var(--button-radius);
-    background: transparent;
-    color: var(--canvas-entry-muted);
-    font-size: var(--fs-caption);
-    transition:
-        background-color var(--motion-state) ease,
-        color var(--motion-state) ease;
-}
-
-.canvas-entry-ghost svg {
-    width: 14px;
-    height: 14px;
-}
-.canvas-entry-ghost:hover {
-    background: var(--canvas-entry-chip);
-    color: var(--canvas-entry-text);
-}
-
-.canvas-entry-hint {
-    margin-left: auto;
-    color: color-mix(in srgb, var(--canvas-entry-muted) 70%, transparent);
-    font-size: var(--fs-label);
-    white-space: nowrap;
-}
-
-.canvas-entry-send {
-    display: grid;
-    width: var(--space-8);
-    height: var(--space-8);
-    flex-shrink: 0;
-    place-items: center;
-    border: 0;
-    border-radius: var(--button-radius);
-    background: var(--canvas-entry-accent);
-    color: var(--canvas-entry-on-accent);
-    box-shadow: var(--button-primary-shadow);
-    transition:
-        opacity var(--motion-state) ease,
-        filter var(--motion-state) ease;
-}
-
-.canvas-entry-send svg {
+.canvas-entry-board__empty > svg {
     width: 16px;
     height: 16px;
-    stroke-width: 2.2;
-}
-.canvas-entry-send:not(:disabled):hover {
-    filter: brightness(1.08);
-}
-.canvas-entry-send:not(:disabled):active {
-    box-shadow: var(--button-primary-active-shadow);
-}
-.canvas-entry-shell .canvas-entry-send:disabled {
-    cursor: not-allowed;
-    box-shadow: none;
-    opacity: var(--button-disabled-opacity);
 }
 
-/* ---------- 灵感示例 ---------- */
-.canvas-entry-suggestions {
+.canvas-entry-guided {
+    display: flex;
+    width: 100%;
+    max-width: 676px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.canvas-entry-guided__composer {
+    display: flex;
+    min-width: min(100%, 280px);
+    flex: 1 1 320px;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 4px 0 12px;
+    border: 1px solid var(--canvas-entry-border, var(--border));
+    border-radius: 12px;
+    background: var(--canvas-entry-surface, var(--library-surface));
+}
+
+.canvas-entry-guided__composer:focus-within {
+    border-color: var(--ring);
+}
+
+.canvas-entry-guided__composer textarea {
+    min-width: 0;
+    flex: 1;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 13px;
+    line-height: 24px;
+    resize: none;
+}
+
+.canvas-entry-guided__composer textarea::placeholder {
+    color: var(--text-tertiary);
+}
+
+.canvas-entry-guided__composer > button {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 auto;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: var(--button-primary-bg, var(--text-primary));
+    color: var(--button-primary-color, var(--background));
+    cursor: pointer;
+}
+
+.canvas-entry-guided__composer > button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.canvas-entry-guided__composer > button > svg {
+    width: 16px;
+    height: 16px;
+}
+
+.canvas-entry-guided__quick {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: var(--space-2);
-    margin-top: var(--space-4);
+    gap: 4px;
 }
 
-.canvas-entry-suggestions button {
-    height: 28px;
-    padding: 0 var(--space-3);
-    border: 1px solid var(--canvas-entry-hairline);
-    border-radius: var(--r-full);
-    background: var(--canvas-entry-chip);
-    color: var(--canvas-entry-muted);
-    font-size: var(--fs-label);
-    white-space: nowrap;
-    transition:
-        background-color var(--motion-state) ease,
-        color var(--motion-state) ease;
-}
-
-.canvas-entry-suggestions button:hover {
-    background: var(--canvas-entry-chip-hover);
-    color: var(--canvas-entry-text);
-}
-
-/* ---------- 其他起点 ---------- */
-.canvas-entry-paths {
-    display: grid;
-    width: 100%;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--space-2);
-    margin-top: var(--space-8);
-}
-
-.canvas-entry-paths button {
-    display: flex;
-    min-width: 0;
+.canvas-entry-guided__quick > button {
+    display: inline-flex;
+    height: 34px;
     align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--canvas-entry-hairline);
-    border-radius: var(--r-xl);
-    background: color-mix(in srgb, var(--canvas-entry-surface) 60%, transparent);
-    color: var(--canvas-entry-text);
-    text-align: left;
+    gap: 6px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
     transition:
-        background-color var(--motion-state) ease,
-        border-color var(--motion-state) ease,
-        transform var(--motion-state) var(--motion-ease-out);
+        background-color 150ms ease-out,
+        color 150ms ease-out;
 }
 
-.canvas-entry-paths button:hover {
-    border-color: color-mix(in srgb, var(--canvas-entry-text) 20%, transparent);
-    background: var(--canvas-entry-surface);
+.canvas-entry-guided__quick > button:hover,
+.canvas-entry-guided__quick > button:focus-visible {
+    background: var(--canvas-entry-hover, var(--library-surface-hover));
+    color: var(--text-primary);
 }
 
-.canvas-entry-paths svg {
-    width: 16px;
-    height: 16px;
-    flex-shrink: 0;
-    color: var(--canvas-entry-muted);
-    stroke-width: 1.7;
+.canvas-entry-guided__quick > button:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
 }
 
-.canvas-entry-paths span {
-    display: grid;
-    min-width: 0;
-    gap: 2px;
-}
-.canvas-entry-paths strong {
-    overflow: hidden;
-    font-size: var(--fs-caption);
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.canvas-entry-paths small {
-    overflow: hidden;
-    color: var(--canvas-entry-muted);
-    font-size: var(--fs-tiny);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.canvas-entry-guided__quick > button > svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 1.75;
 }
 
-@media (max-width: 640px) {
-    .canvas-entry-stage {
-        padding-inline: var(--space-4);
+@keyframes canvas-entry-card-arrive {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
     }
-    .canvas-entry-title {
-        font-size: var(--typ-display-sm);
+    to {
+        opacity: 1;
+        transform: translateY(0);
     }
-    .canvas-entry-paths {
+}
+
+@keyframes canvas-entry-hint-arrive {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes canvas-entry-pointer {
+    0%,
+    20% {
+        transform: scale(1);
+    }
+    25%,
+    35% {
+        transform: scale(0.84);
+    }
+    40% {
+        transform: scale(1);
+    }
+    30% {
+        transform: scale(0.84);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+@media (max-width: 700px) {
+    .canvas-entry-board__cards {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .canvas-entry-hint {
-        display: none;
-    }
-    .canvas-entry-ghost {
-        margin-right: auto;
+    .canvas-entry-board__hint {
+        margin-bottom: 16px;
     }
 }
 
-@media (max-height: 620px) {
-    .canvas-entry-stage {
-        padding-block: var(--space-4);
+@media (max-height: 480px) {
+    .canvas-entry-board__card {
+        height: 76px;
+        padding: 8px;
     }
-    .canvas-entry-composer {
-        margin-top: var(--space-4);
-    }
-    .canvas-entry-paths {
-        margin-top: var(--space-4);
-    }
-}
-
-@media (max-width: 767px) {
-    .canvas-entry-stage {
-        top: var(--space-16);
-        bottom: calc(var(--space-16) * 2 + var(--space-8));
-        padding: var(--space-2);
-    }
-    .canvas-main-with-workspace:has(.canvas-workspace-corner) .canvas-entry-stage {
-        left: var(--canvas-workspace-inset);
-    }
-    .canvas-entry-shell > * {
-        flex-shrink: 0;
+    .canvas-entry-board__hint {
+        margin-bottom: 12px;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .canvas-entry-ripple > span,
-    .canvas-entry-click-ripple {
-        display: none;
-    }
-    .canvas-entry-shell button,
-    .canvas-entry-composer {
-        transition: none;
-    }
-    .canvas-entry-paths button:hover,
-    .canvas-entry-send:not(:disabled):hover {
+    .canvas-entry-board[data-cards-entrance] .canvas-entry-board__card,
+    .canvas-entry-board[data-entrance] .canvas-entry-board__hint,
+    .canvas-entry-board[data-entrance] .canvas-entry-board__pointer {
+        animation: none;
         transform: none;
+    }
+    .canvas-entry-board__card,
+    .canvas-entry-board__card:active:not(:disabled) {
+        transition: none;
+        transform: none;
+    }
+    .canvas-entry-guided__quick > button {
+        transition: none;
     }
 }

@@ -2841,9 +2841,17 @@ function CanvasViewportPage() {
     // 关联的不是短剧（404）时 loadFailed 为真，回到普通画布。
     const dramaCanvas = Boolean(drama.dramaId) && !drama.loadFailed;
     const dramaFirstEpisode = drama.summary?.episodes.find((episode) => episode.stats.segments > 0);
+    // 加载已有内容、清空节点或切到资产视图后，不再补播新建画布的入场。
+    const entranceKey = `${canvasStorageScope}:${projectId}`;
+    const [consumedEntrance, setConsumedEntrance] = useState<string | null>(null);
+    const consumeEntrance = useCallback(() => setConsumedEntrance(entranceKey), [entranceKey]);
+    useEffect(() => {
+        if (projectLoaded && (nodes.length > 0 || canvasView !== "canvas")) consumeEntrance();
+    }, [projectLoaded, nodes.length, canvasView, consumeEntrance]);
+    const allowEntrance = projectLoaded && canvasView === "canvas" && !nodes.length && consumedEntrance !== entranceKey;
     const emptyCanvasState =
         emptyStateKind === "freeform" ? (
-            <CanvasFreeformEmptyState commands={freeformCreateCommands} />
+            <CanvasFreeformEmptyState key={entranceKey} commands={freeformCreateCommands} allowEntrance={allowEntrance} onEntranceConsumed={consumeEntrance} />
         ) : emptyStateKind === "linked" && drama.summary ? (
             <CanvasDramaEmptyState
                 dramaName={drama.summary.project.name}
@@ -2865,6 +2873,10 @@ function CanvasViewportPage() {
             />
         ) : emptyStateKind === "guided" ? (
             <CanvasShortDramaEmptyState
+                key={entranceKey}
+                allowEntrance={allowEntrance}
+                onEntranceConsumed={consumeEntrance}
+                commands={freeformCreateCommands}
                 onCreatePipeline={createShortDramaPipeline}
                 onSubmitPrompt={(text) => {
                     // 有输入时直接作为首条消息提交；空输入只打开面板。
@@ -3685,6 +3697,7 @@ function CanvasViewportPage() {
                             ) : null}
 
                             <CanvasProjectContextMenu
+                                containerRef={containerRef}
                                 menu={contextMenu}
                                 node={contextMenuNode}
                                 workspaceMode={workspaceMode}

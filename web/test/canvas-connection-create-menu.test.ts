@@ -21,12 +21,13 @@ test("connection menu omits the header and provides descriptions for every optio
 test("add-node submenu uses a four-column medium-size grid", () => {
     const menu = readFileSync(new URL("../src/components/canvas/canvas-create-menu.tsx", import.meta.url), "utf8");
     const context = readFileSync(new URL("../src/components/canvas/canvas-context-menu.tsx", import.meta.url), "utf8");
-    const styles = readFileSync(new URL("../src/styles/globals.css", import.meta.url), "utf8");
+    const styles = readFileSync(new URL("../src/components/canvas/canvas-create-menu.css", import.meta.url), "utf8");
     expect(menu).toMatch(/aria-label=\{t\("canvasA\.createMenu\.nodesGroup"\)\} className="[^"]*\bgrid grid-cols-4\b/);
     expect(canvasAZh.createMenu.nodesGroup).toBe("创作节点");
     expect(menu).toContain("size-9 shrink-0");
-    expect(context).toContain("w-[360px]");
-    expect(styles).toContain("--canvas-create-node-height: calc(var(--space-16) + var(--space-3))");
+    expect(context).toMatch(/kind="create"[\s\S]*?width=\{360\}/);
+    expect(styles).toMatch(/\.canvas-create-menu__pinned\s*\{[^}]+grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/);
+    expect(styles).toMatch(/\.canvas-create-pinned__icon\s*\{[^}]+width:\s*36px;[^}]+height:\s*36px/);
 });
 
 test("hover never changes row height; descriptions live in a fixed-height detail area", () => {

@@ -1,10 +1,92 @@
-.canvas-context-panel {
-    --canvas-context-top-inset: calc(var(--space-16) + var(--space-1));
-    top: 0;
-    max-height: calc(100dvh - var(--canvas-context-top-inset) - var(--space-3));
-    translate: 0 clamp(var(--canvas-context-top-inset), var(--canvas-context-anchor-y), calc(100dvh - 100% - var(--space-3)));
+/* Root and add-node layers use the same viewport collision engine as the top toolbar. */
+.canvas-command-menu-layer--canvas-context {
+    color: var(--canvas-context-text, var(--text-primary));
+    --canvas-menu-surface: var(--canvas-context-surface);
+    --canvas-menu-hover: var(--canvas-context-hover-surface);
+    --canvas-menu-border: var(--canvas-context-border);
 }
 
-.canvas-context-panel .canvas-menu-item {
-    transition-property: color, opacity;
+.canvas-command-menu-layer--canvas-context .canvas-command-menu__item[data-menu-danger] {
+    color: var(--canvas-context-danger, var(--status-danger));
+}
+
+.canvas-context-go-back {
+    display: grid;
+    width: 24px;
+    height: 24px;
+    flex: 0 0 auto;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    transition: background-color 150ms ease-out;
+}
+
+.canvas-context-go-back:hover,
+.canvas-context-go-back:focus-visible {
+    background: var(--canvas-menu-hover);
+}
+
+.canvas-context-go-back:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+}
+
+.canvas-context-go-back > svg {
+    width: 16px;
+    height: 16px;
+}
+
+.canvas-command-menu-layer--canvas-context .canvas-command-menu {
+    overflow: hidden;
+}
+
+.canvas-command-menu-layer--canvas-context .canvas-command-menu__item {
+    transition: none;
+}
+
+.canvas-context-scroll {
+    display: flex;
+    min-height: 0;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.canvas-context-scroll > * {
+    flex: 0 0 auto;
+}
+
+.canvas-context-scroll-last {
+    width: 100%;
+    max-height: min(168px, calc(var(--canvas-menu-available-height, 480px) - 100px));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.canvas-command-menu-layer--canvas-context .canvas-command-menu__heading {
+    gap: 8px;
+    padding: 4px 8px;
+}
+
+.canvas-command-menu-layer--canvas-context .canvas-command-menu__heading .canvas-command-menu__label {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+}
+
+.canvas-command-menu-layer--canvas-context .canvas-context-section {
+    color: var(--text-secondary, currentColor);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
 }
