@@ -1,8 +1,11 @@
 package app
 
 import (
+	"context"
 	"slices"
 	"testing"
+
+	"yingce/backend/internal/protocol"
 )
 
 func TestModelHubVideoPresetsNormalizeCleanly(t *testing.T) {
@@ -57,5 +60,84 @@ func TestModelHubVideoPresetsNormalizeCleanly(t *testing.T) {
 				t.Fatalf("%s reference_to_video = %v, want %v", tc.model, gotRef, tc.hasReference)
 			}
 		})
+	}
+}
+
+func TestModelHubImageSystemChannelRatioEndToEnd(t *testing.T) {
+	center, err := newPluginRuntime(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, ok := center.registry.Resolve("modelhub-image")
+	if !ok {
+		t.Fatal("modelhub-image not registered")
+	}
+	raw := DefaultModelCapabilityConfigForModel("modelhub-image", "gpt-image-2.6-flare")
+	raw.Image.Resolution = ImageResolutionConfig{Supported: true, Values: []string{"1k", "2k"}, Default: "1k"}
+	raw.Image.Quality = ImageQualityConfig{Supported: true, Values: []string{"low", "medium", "high"}, Default: "medium"}
+	raw.Image.MaxOutputs = 4
+	normalized, err := NormalizeModelCapabilityConfigForModel("image", "modelhub-image", "gpt-image-2.6-flare", raw, center.registry)
+	if err != nil {
+		t.Fatalf("normalize modelhub-image: %v", err)
+	}
+	if normalized.Image == nil || normalized.Image.Size.Parameter != "aspect_ratio" {
+		t.Fatalf("normalized image size = %#v", normalized.Image)
+	}
+	cfg := providerConfig{
+		Model:           "gpt-image-2.6-flare",
+		InterfaceType:   "modelhub-image",
+		Size:            "1:1",
+		ImageResolution: "2k",
+		Quality:         "high",
+		Count:           "2",
+	}
+	if err := applyImageParameterValues(&cfg, normalized.Image); err != nil {
+		t.Fatalf("applyImageParameterValues: %v", err)
+	}
+	req := protocolRequestFromInput(canvasGenerationInput{
+		Mode:   "image",
+		Prompt: "极简陶瓷花瓶",
+		Config: cfg,
+	})
+	spec, err := adapter.BuildCreate(context.Background(), protocol.RequestContext{Request: req})
+	if err != nil {
+		t.Fatalf("BuildCreate failed: %v", err)
+	}
+	body, ok := spec.Body.(map[string]any)
+	if !ok {
+		t.Fatalf("unexpected body type: %T", spec.Body)
+	}
+	if body["ratio"] != "1:1" || body["resolution"] != "2k" || body["quality"] != "high" || body["image_count"] != 2 {
+		t.Fatalf("unexpected outbound body: %#v", body)
+	}
+	for _, leaked := range []string{"size", "n", "background"} {
+		if _, exists := body[leaked]; exists {
+			t.Fatalf("outbound body leaked OpenAI field %q: %#v", leaked, body)
+		}
+	}
+
+	// Default unmodified capability profile (1:1 text-to-image) must also succeed end-to-end.
+	defaultNorm, err := NormalizeModelCapabilityConfigForModel("image", "modelhub-image", "seedream-5.5", DefaultModelCapabilityConfigForModel("modelhub-image", "seedream-5.5"), center.registry)
+	if err != nil {
+		t.Fatalf("normalize default seedream-5.5: %v", err)
+	}
+	defaultCfg := providerConfig{Model: "seedream-5.5", InterfaceType: "modelhub-image", Size: "1:1"}
+	if err := applyImageParameterValues(&defaultCfg, defaultNorm.Image); err != nil {
+		t.Fatalf("apply default image parameters: %v", err)
+	}
+	defaultSpec, err := adapter.BuildCreate(context.Background(), protocol.RequestContext{
+		Request: protocolRequestFromInput(canvasGenerationInput{Mode: "image", Prompt: "极简陶瓷花瓶", Config: defaultCfg}),
+	})
+	if err != nil {
+		t.Fatalf("default 1:1 BuildCreate failed: %v", err)
+	}
+	defaultBody := defaultSpec.Body.(map[string]any)
+	if defaultBody["ratio"] != "1:1" {
+		t.Fatalf("default body = %#v", defaultBody)
+	}
+	for _, leaked := range []string{"size", "n", "background"} {
+		if _, exists := defaultBody[leaked]; exists {
+			t.Fatalf("default body leaked OpenAI field %q: %#v", leaked, defaultBody)
+		}
 	}
 }

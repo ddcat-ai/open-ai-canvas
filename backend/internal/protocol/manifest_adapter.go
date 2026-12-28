@@ -160,7 +160,7 @@ func (a manifestAdapter) BuildCreate(_ context.Context, c RequestContext) (Reque
 	if err != nil {
 		return RequestSpec{}, err
 	}
-	return completeCommonImageRequest(spec, operationSpec, request)
+	return completeCommonImageRequest(spec, operationSpec, request, a.manifest.Metadata.ImageParameters)
 }
 
 func (a manifestAdapter) BuildAgent(_ context.Context, c AgentRequestContext) (RequestSpec, error) {

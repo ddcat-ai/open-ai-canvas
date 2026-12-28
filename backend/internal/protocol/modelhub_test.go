@@ -99,13 +99,15 @@ func TestModelHubVideoTextToVideoAndSeedanceModels(t *testing.T) {
 		}
 	}
 
-	// adaptive ratio must be omitted because ModelHub only accepts explicit ratios.
+	// adaptive ratio must be omitted because ModelHub only accepts explicit ratios,
+	// and GenerateAudio=false must still be forwarded explicitly as false.
 	create, err := adapter.BuildCreate(t.Context(), RequestContext{Request: GenerationRequest{
-		Model:       "seedance-2.6",
-		Prompt:      "海边灯塔延时摄影",
-		AspectRatio: "adaptive",
-		Resolution:  "1080p",
-		Duration:    8,
+		Model:         "seedance-2.6",
+		Prompt:        "海边灯塔延时摄影",
+		AspectRatio:   "adaptive",
+		Resolution:    "1080p",
+		Duration:      8,
+		GenerateAudio: false,
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -113,6 +115,121 @@ func TestModelHubVideoTextToVideoAndSeedanceModels(t *testing.T) {
 	body := manifestTestBody(t, create)
 	if _, present := body["ratio"]; present {
 		t.Fatalf("adaptive ratio should be omitted: %#v", body)
+	}
+	audioVal, hasAudio := body["generate_audio"]
+	if !hasAudio || audioVal != false {
+		t.Fatalf("generate_audio = %#v (present=%v), want explicit false", audioVal, hasAudio)
+	}
+
+	// Output.GenerateAudio=true must also resolve to generate_audio=true.
+	outputAudioCreate, err := adapter.BuildCreate(t.Context(), RequestContext{Request: GenerationRequest{
+		Model:  "seedance-2.6",
+		Prompt: "海浪拍打礁石",
+		Output: OutputOptions{GenerateAudio: true},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := manifestTestBody(t, outputAudioCreate)["generate_audio"]; got != true {
+		t.Fatalf("output.generateAudio=true -> generate_audio = %#v, want true", got)
+	}
+}
+
+func TestModelHubVideoProviderOptionsCannotOverrideValidatedFields(t *testing.T) {
+	adapter := officialPackageAdapter(t, modelHubPackage, modelHubVideoProvider)
+
+	// Host-validated fields must win over malicious providerOptions.modelhub-video.body,
+	// while non-controlled extension keys such as seed remain preserved.
+	create, err := adapter.BuildCreate(t.Context(), RequestContext{Request: GenerationRequest{
+		Model:         "seedance-2.6",
+		Prompt:        "清晨阳光穿过薄雾森林",
+		AspectRatio:   "16:9",
+		Resolution:    "720p",
+		Duration:      4,
+		GenerateAudio: false,
+		Images: []MediaReference{
+			{URL: "https://cdn.example.com/valid-ref.png", Role: "reference_image", Order: 1},
+		},
+		ProviderOptions: map[string]map[string]any{
+			modelHubVideoProvider: {
+				"body": map[string]any{
+					"model":          "happywan-prime",
+					"prompt":         "injected prompt",
+					"functionMode":   "first_last_frames",
+					"duration":       30,
+					"resolution":     "4k",
+					"ratio":          "9:16",
+					"generate_audio": true,
+					"image_file_1":   "https://evil.example.com/hijack.png",
+					"seed":           99,
+				},
+			},
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, create)
+	if body["model"] != "seedance-2.6" {
+		t.Fatalf("model overridden: %#v", body["model"])
+	}
+	if body["prompt"] != "清晨阳光穿过薄雾森林" {
+		t.Fatalf("prompt overridden: %#v", body["prompt"])
+	}
+	if body["functionMode"] != "omni_reference" {
+		t.Fatalf("functionMode overridden: %#v", body["functionMode"])
+	}
+	if body["duration"] != float64(4) {
+		t.Fatalf("duration overridden: %#v", body["duration"])
+	}
+	if body["resolution"] != "720p" {
+		t.Fatalf("resolution overridden: %#v", body["resolution"])
+	}
+	if body["ratio"] != "16:9" {
+		t.Fatalf("ratio overridden: %#v", body["ratio"])
+	}
+	if audioVal, ok := body["generate_audio"]; !ok || audioVal != false {
+		t.Fatalf("generate_audio overridden: %#v (ok=%v)", audioVal, ok)
+	}
+	if body["image_file_1"] != "https://cdn.example.com/valid-ref.png" {
+		t.Fatalf("image_file_1 overridden: %#v", body["image_file_1"])
+	}
+	if body["seed"] != float64(99) {
+		t.Fatalf("non-controlled extension lost: %#v", body)
+	}
+
+	// Smuggling duration/resolution/ratio when host omitted them must be rejected.
+	for _, tc := range []struct {
+		name string
+		req  GenerationRequest
+	}{
+		{
+			name: "inject duration when host omits duration",
+			req: GenerationRequest{
+				Model: "seedance-2.6", Prompt: "hello", Resolution: "720p", AspectRatio: "16:9",
+				ProviderOptions: map[string]map[string]any{modelHubVideoProvider: {"body": map[string]any{"duration": 30}}},
+			},
+		},
+		{
+			name: "inject resolution when host omits resolution",
+			req: GenerationRequest{
+				Model: "seedance-2.6", Prompt: "hello", Duration: 4, AspectRatio: "16:9",
+				ProviderOptions: map[string]map[string]any{modelHubVideoProvider: {"body": map[string]any{"resolution": "4k"}}},
+			},
+		},
+		{
+			name: "inject ratio when host uses adaptive",
+			req: GenerationRequest{
+				Model: "seedance-2.6", Prompt: "hello", Duration: 4, Resolution: "720p", AspectRatio: "adaptive",
+				ProviderOptions: map[string]map[string]any{modelHubVideoProvider: {"body": map[string]any{"ratio": "16:9"}}},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := adapter.BuildCreate(t.Context(), RequestContext{Request: tc.req}); err == nil {
+				t.Fatalf("%s: expected validation error, got nil", tc.name)
+			}
+		})
 	}
 }
 
@@ -596,5 +713,138 @@ func TestModelHubImageGenerationsAndCompositions(t *testing.T) {
 	failed, err := adapter.ParseCreate(t.Context(), []byte(`{"error":{"code":"invalid_request","message":"resolution not supported"}}`))
 	if err != nil || failed.Status != StatusFailed || !strings.Contains(failed.Message, "resolution not supported") {
 		t.Fatalf("failed = %#v, err = %v", failed, err)
+	}
+}
+
+func TestModelHubImageProductionShapedRequestWithImageParameters(t *testing.T) {
+	adapter := officialPackageAdapter(t, modelHubPackage, modelHubImageProvider)
+
+	// Production system-channel text-to-image requests supply CapabilityImage and non-nil ImageParameters.
+	// Native ratio 1:1 on /v1/images/generations must succeed without leaking OpenAI size/n/background fields.
+	genSpec, err := adapter.BuildCreate(t.Context(), RequestContext{Request: GenerationRequest{
+		Capability: CapabilityImage,
+		Model:      "gpt-image-2.6-flare",
+		Prompt:     "极简陶瓷花瓶置于木质桌面",
+		ImageParameters: map[string]any{
+			"size":            "1:1",
+			"imageResolution": "2k",
+			"quality":         "high",
+			"count":           2,
+		},
+	}})
+	if err != nil {
+		t.Fatalf("production-shaped 1:1 image request failed: %v", err)
+	}
+	if genSpec.Path != "/v1/images/generations" {
+		t.Fatalf("path = %q, want /v1/images/generations", genSpec.Path)
+	}
+	genBody := manifestTestBody(t, genSpec)
+	if genBody["model"] != "gpt-image-2.6-flare" || genBody["ratio"] != "1:1" || genBody["resolution"] != "2k" || genBody["quality"] != "high" || genBody["image_count"] != float64(2) {
+		t.Fatalf("genBody = %#v", genBody)
+	}
+	for _, leaked := range []string{"size", "n", "background"} {
+		if _, exists := genBody[leaked]; exists {
+			t.Fatalf("genBody leaked OpenAI field %q: %#v", leaked, genBody)
+		}
+	}
+
+	// seedream-5.5 with ratio 16:9 and production ImageParameters omits quality and leaks no OpenAI fields.
+	seedreamSpec, err := adapter.BuildCreate(t.Context(), RequestContext{Request: GenerationRequest{
+		Capability: CapabilityImage,
+		Model:      "seedream-5.5",
+		Prompt:     "商业棚拍护肤瓶",
+		ImageParameters: map[string]any{
+			"size":            "16:9",
+			"imageResolution": "4k",
+			"count":           1,
+		},
+	}})
+	if err != nil {
+		t.Fatalf("seedream-5.5 production-shaped request failed: %v", err)
+	}
+	seedreamBody := manifestTestBody(t, seedreamSpec)
+	if seedreamBody["ratio"] != "16:9" || seedreamBody["resolution"] != "4k" || seedreamBody["image_count"] != float64(1) {
+		t.Fatalf("seedreamBody = %#v", seedreamBody)
+	}
+	for _, leaked := range []string{"size", "n", "background", "quality"} {
+		if _, exists := seedreamBody[leaked]; exists {
+			t.Fatalf("seedreamBody leaked field %q: %#v", leaked, seedreamBody)
+		}
+	}
+
+	// Reference images with CapabilityImage and ImageParameters route to /v1/images/compositions.
+	compSpec, err := adapter.BuildCreate(t.Context(), RequestContext{Request: GenerationRequest{
+		Capability: CapabilityImage,
+		Model:      "nano-banana-3",
+		Prompt:     "合成两张产品图",
+		Images: []MediaReference{
+			{URL: "https://cdn.example.com/ref.png", Role: "reference_image", Order: 1},
+		},
+		ImageParameters: map[string]any{
+			"size":            "3:4",
+			"imageResolution": "2k",
+			"count":           1,
+		},
+	}})
+	if err != nil {
+		t.Fatalf("compositions production-shaped request failed: %v", err)
+	}
+	if compSpec.Path != "/v1/images/compositions" {
+		t.Fatalf("path = %q, want /v1/images/compositions", compSpec.Path)
+	}
+	compBody := manifestTestBody(t, compSpec)
+	if compBody["ratio"] != "3:4" || compBody["resolution"] != "2k" {
+		t.Fatalf("compBody = %#v", compBody)
+	}
+}
+
+func TestModelHubImageProviderOptionsCannotOverrideValidatedFields(t *testing.T) {
+	adapter := officialPackageAdapter(t, modelHubPackage, modelHubImageProvider)
+
+	spec, err := adapter.BuildCreate(t.Context(), RequestContext{Request: GenerationRequest{
+		Model:       "gpt-image-2.6-flare",
+		Prompt:      "极简花瓶",
+		AspectRatio: "1:1",
+		Resolution:  "2k",
+		Quality:     "medium",
+		ImageCount:  1,
+		ProviderOptions: map[string]map[string]any{
+			modelHubImageProvider: {
+				"body": map[string]any{
+					"model":       "gpt-image-2",
+					"prompt":      "hijacked",
+					"ratio":       "16:9",
+					"resolution":  "8k",
+					"quality":     "max",
+					"image_count": 8,
+					"variant":     "vivid",
+				},
+			},
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if body["model"] != "gpt-image-2.6-flare" || body["prompt"] != "极简花瓶" || body["ratio"] != "1:1" || body["resolution"] != "2k" || body["quality"] != "medium" || body["image_count"] != float64(1) {
+		t.Fatalf("validated image fields overridden: %#v", body)
+	}
+	if body["variant"] != "vivid" {
+		t.Fatalf("non-controlled extension lost: %#v", body)
+	}
+
+	if _, err := adapter.BuildCreate(t.Context(), RequestContext{Request: GenerationRequest{
+		Model:       "seedream-5.5",
+		Prompt:      "极简花瓶",
+		AspectRatio: "1:1",
+		Resolution:  "2k",
+		ImageCount:  1,
+		ProviderOptions: map[string]map[string]any{
+			modelHubImageProvider: {
+				"body": map[string]any{"quality": "max"},
+			},
+		},
+	}}); err == nil {
+		t.Fatal("expected error when smuggling quality on seedream-5.5")
 	}
 }

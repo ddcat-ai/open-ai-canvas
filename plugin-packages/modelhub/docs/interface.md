@@ -39,8 +39,8 @@
 | `duration` | integer | 否 | `duration` | 视频时长（秒）；缺省时不发送，交由上游采用默认值。 |
 | `aspectRatio` | string | 否 | `ratio` | 画幅比例（`21:9`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`）；传入 `adaptive` 或留空时自动省略。 |
 | `resolution` | string | 否 | `resolution` | 分辨率档位，小写化后发送（如 `480p`、`720p`、`1080p`、`2k`、`4k`）。 |
-| `generateAudio` | boolean | 否 | `generate_audio` | 是否生成同步音频。 |
-| `providerOptions` | object | 否 | `functionMode` / 扩展字段 | 支持 `providerOptions.modelhub-video.functionMode`（`omni_reference` 或 `first_last_frames`）与 `providerOptions.modelhub-video.body` 合并对象。 |
+| `generateAudio` | boolean | 否 | `generate_audio` | 是否生成同步音频；显式下发 `true` 或 `false`。 |
+| `providerOptions` | object | 否 | `functionMode` / 扩展字段 | 支持 `providerOptions.modelhub-video.functionMode`（`omni_reference` 或 `first_last_frames`）与 `providerOptions.modelhub-video.body` 非受控扩展字段（前置合并，不能覆盖或绕过宿主校验的 `model`/`duration`/`resolution`/`ratio` 等受控字段）。 |
 
 ### 模式推断与校验边界
 
@@ -86,7 +86,7 @@
 | `aspectRatio` | string | 否 | `ratio` | 输出画幅比例。 |
 | `resolution` | string | 否 | `resolution` | 分辨率档位，小写化后发送（如 `512p`、`1k`、`1.5k`、`2k`、`3k`、`4k`、`8k`）。 |
 | `quality` | string | 否 | `quality` | 画质档位（`low` / `medium` / `high` / `xhigh` / `max`）；对不接收 `quality` 的模型（`seedream-5.5`、`nano-banana-2`、`nano-banana-3`）或 `auto` 自动省略。 |
-| `providerOptions` | object | 否 | 扩展字段 | 支持 `providerOptions.modelhub-image.body` 合并对象（例如 `variant` 等模型扩展字段）。 |
+| `providerOptions` | object | 否 | 扩展字段 | 支持 `providerOptions.modelhub-image.body` 非受控扩展字段（例如 `variant`；前置合并，不能覆盖或绕过宿主校验的受控字段）。 |
 
 ### 响应与错误
 
@@ -897,6 +897,80 @@
               ]
             },
             "message": "ModelHub 视频协议单次最多支持 10 段参考音频"
+          },
+          {
+            "assert": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "$gt": [
+                        {
+                          "$ref": "bindings.effectiveDuration"
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.providerOptions.modelhub-video.body.duration"
+                        },
+                        null
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "$gt": [
+                        {
+                          "$len": {
+                            "$ref": "bindings.effectiveResolution"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.providerOptions.modelhub-video.body.resolution"
+                        },
+                        null
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "$not": {
+                        "$in": [
+                          {
+                            "$ref": "bindings.effectiveAspectRatio"
+                          },
+                          [
+                            "",
+                            "adaptive"
+                          ]
+                        ]
+                      }
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.providerOptions.modelhub-video.body.ratio"
+                        },
+                        null
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "providerOptions.modelhub-video.body 不能在宿主未提供受控参数时注入 duration、resolution 或 ratio"
           }
         ],
         "create": {
@@ -905,6 +979,14 @@
           "contentType": "application/json",
           "body": {
             "$merge": [
+              {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.modelhub-video.body"
+                  },
+                  {}
+                ]
+              },
               {
                 "model": {
                   "$trim": {
@@ -962,7 +1044,14 @@
                   }
                 },
                 "generate_audio": {
-                  "$ref": "request.output.generateAudio"
+                  "$coalesce": [
+                    {
+                      "$ref": "request.output.generateAudio"
+                    },
+                    {
+                      "$ref": "request.generateAudio"
+                    }
+                  ]
                 }
               },
               {
@@ -1470,14 +1559,6 @@
                     ]
                   }
                 }
-              },
-              {
-                "$coalesce": [
-                  {
-                    "$ref": "request.providerOptions.modelhub-video.body"
-                  },
-                  {}
-                ]
               }
             ]
           }
@@ -1947,6 +2028,154 @@
               ]
             },
             "message": "ModelHub 图片协议不支持蒙版输入"
+          },
+          {
+            "assert": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "$gt": [
+                        {
+                          "$len": {
+                            "$trim": {
+                              "$ref": "request.aspectRatio"
+                            }
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.providerOptions.modelhub-image.body.ratio"
+                        },
+                        null
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "$gt": [
+                        {
+                          "$len": {
+                            "$trim": {
+                              "$ref": "request.resolution"
+                            }
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.providerOptions.modelhub-image.body.resolution"
+                        },
+                        null
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "$gt": [
+                        {
+                          "$ref": "request.imageCount"
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.providerOptions.modelhub-image.body.image_count"
+                        },
+                        null
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "$and": [
+                        {
+                          "$not": {
+                            "$in": [
+                              {
+                                "$lower": {
+                                  "$trim": {
+                                    "$ref": "request.model"
+                                  }
+                                }
+                              },
+                              [
+                                "seedream-5.5",
+                                "nano-banana-2",
+                                "nano-banana-3"
+                              ]
+                            ]
+                          }
+                        },
+                        {
+                          "$not": {
+                            "$in": [
+                              {
+                                "$lower": {
+                                  "$trim": {
+                                    "$ref": "request.quality"
+                                  }
+                                }
+                              },
+                              [
+                                "",
+                                "auto"
+                              ]
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.providerOptions.modelhub-image.body.quality"
+                        },
+                        null
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "$gt": [
+                        {
+                          "$len": {
+                            "$ref": "request.images"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$ref": "request.providerOptions.modelhub-image.body.images"
+                        },
+                        null
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "providerOptions.modelhub-image.body 不能在宿主未提供或省略受控参数时注入 ratio、resolution、image_count、quality 或 images"
           }
         ],
         "create": {
@@ -1971,6 +2200,14 @@
           "contentType": "application/json",
           "body": {
             "$merge": [
+              {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.modelhub-image.body"
+                  },
+                  {}
+                ]
+              },
               {
                 "model": {
                   "$trim": {
@@ -2078,14 +2315,6 @@
                     }
                   }
                 }
-              },
-              {
-                "$coalesce": [
-                  {
-                    "$ref": "request.providerOptions.modelhub-image.body"
-                  },
-                  {}
-                ]
               }
             ]
           }

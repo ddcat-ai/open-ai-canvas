@@ -18,9 +18,18 @@ func StandardImageSizeEncoding(create string) string {
 	return ""
 }
 
+func declaredImageSizeEncoding(definitions []ImageParameter, model string) string {
+	for _, parameter := range definitions {
+		if parameter.Name == "size" && parameter.AppliesTo(model) && parameter.Encoding != "" {
+			return parameter.Encoding
+		}
+	}
+	return ""
+}
+
 // Supplement only recognized standard interfaces. Explicit template fields,
 // including conditional/transform expressions, remain authoritative.
-func completeCommonImageRequest(spec RequestSpec, operation ManifestOperation, request GenerationRequest) (RequestSpec, error) {
+func completeCommonImageRequest(spec RequestSpec, operation ManifestOperation, request GenerationRequest, definitions []ImageParameter) (RequestSpec, error) {
 	if request.Capability != CapabilityImage || request.ImageParameters == nil {
 		return spec, nil
 	}
@@ -29,6 +38,8 @@ func completeCommonImageRequest(spec RequestSpec, operation ManifestOperation, r
 		body = nil
 	}
 	encoding := StandardImageSizeEncoding(spec.Path)
+	declaredEncoding := declaredImageSizeEncoding(definitions, request.Model)
+	nativeRatio := declaredEncoding == "ratio" && manifestConsumesImageValue(operation, "request.aspectRatio", "request.imageParameters.size")
 	openAI, gemini := encoding == "pixels", encoding == "ratio"
 	mapped := map[string]bool{}
 	set := func(target string, value any) bool {
@@ -60,7 +71,7 @@ func completeCommonImageRequest(spec RequestSpec, operation ManifestOperation, r
 	}
 	// A raw adapter call has no saved presets available for conversion. Reject
 	// mismatched shapes instead of sending them under a standard API field.
-	if openAI && strings.Contains(request.AspectRatio, ":") && !manifestDeclaresImageField(operation, "size") || gemini && strings.Contains(request.AspectRatio, "x") && !manifestDeclaresImageField(operation, "generationConfig.imageConfig.aspectRatio") {
+	if openAI && !nativeRatio && strings.Contains(request.AspectRatio, ":") && !manifestDeclaresImageField(operation, "size") || gemini && strings.Contains(request.AspectRatio, "x") && !manifestDeclaresImageField(operation, "generationConfig.imageConfig.aspectRatio") {
 		return RequestSpec{}, fmt.Errorf("图片参数 size 缺少目标接口的 %s 尺寸转换", encoding)
 	}
 	names := map[string]bool{}
@@ -76,25 +87,43 @@ func completeCommonImageRequest(spec RequestSpec, operation ManifestOperation, r
 			case "imageResolution":
 				// OpenAI expresses preset resolution through size; auto delegates it
 				// to the model rather than adding a separate resolution field.
-				mapped[name] = request.AspectRatio == "" || request.AspectRatio == "auto" || strings.Contains(request.AspectRatio, "x")
+				mapped[name] = !nativeRatio && (request.AspectRatio == "" || request.AspectRatio == "auto" || strings.Contains(request.AspectRatio, "x"))
 			case "size":
 				if request.AspectRatio != "" {
-					mapped[name] = set("size", request.AspectRatio)
+					if nativeRatio || manifestConsumesImageValue(operation, "request.aspectRatio", "request.imageParameters.size") {
+						mapped[name] = true
+					} else {
+						mapped[name] = set("size", request.AspectRatio)
+					}
 				}
 			case "quality":
 				if request.Quality != "" {
-					mapped[name] = set("quality", request.Quality)
+					if manifestConsumesImageValue(operation, "request.quality", "request.imageParameters.quality") {
+						mapped[name] = true
+					} else {
+						mapped[name] = set("quality", request.Quality)
+					}
 				}
 			case "count":
 				if request.ImageCount > 0 {
-					mapped[name] = set("n", request.ImageCount)
+					if manifestConsumesImageValue(operation, "request.imageCount", "request.imageParameters.count") {
+						mapped[name] = true
+					} else {
+						mapped[name] = set("n", request.ImageCount)
+					}
 				}
 			case "transparentBackground":
-				background := "opaque"
-				if request.Extra["transparentBackground"] == "true" {
-					background = "transparent"
+				if manifestConsumesImageValue(operation, "request.extra.transparentBackground", "request.imageParameters.transparentBackground") {
+					mapped[name] = true
+				} else if nativeRatio {
+					mapped[name] = manifestDeclaresImageField(operation, "background")
+				} else {
+					background := "opaque"
+					if request.Extra["transparentBackground"] == "true" {
+						background = "transparent"
+					}
+					mapped[name] = set("background", background)
 				}
-				mapped[name] = set("background", background)
 			}
 		} else if gemini {
 			switch name {
