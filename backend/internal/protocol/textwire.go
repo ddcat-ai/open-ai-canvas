@@ -50,6 +50,26 @@ func ResponsesOutputText(payload map[string]any) string {
 	return text.String()
 }
 
+// ResponsesOutputReasoning 按输出顺序收集推理项，供流式终帧与普通 JSON 共用。
+func ResponsesOutputReasoning(payload map[string]any) string {
+	var chunks []string
+	for _, value := range arrayValue(payload["output"]) {
+		item, _ := value.(map[string]any)
+		if item["type"] != "reasoning" {
+			continue
+		}
+		for _, key := range []string{"summary", "content"} {
+			for _, part := range arrayValue(item[key]) {
+				record, _ := part.(map[string]any)
+				if text := firstPathValue(record, "text"); text != "" {
+					chunks = append(chunks, text)
+				}
+			}
+		}
+	}
+	return strings.Join(chunks, "\n")
+}
+
 // TextWireForOperation 解析 "METHOD /path" 形式的操作摘要；文本请求只认 POST。
 func TextWireForOperation(summary string) string {
 	method, path, ok := strings.Cut(strings.TrimSpace(summary), " ")

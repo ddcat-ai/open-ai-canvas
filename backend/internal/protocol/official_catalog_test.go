@@ -304,12 +304,17 @@ func TestResponsesProfileReadsMessageParts(t *testing.T) {
 		{"type":"function_call","call_id":"call-1","name":"inspect","arguments":"{}"}
 	]}`)
 	created, err := adapter.ParseCreate(context.Background(), body)
-	if err != nil || created.Result == nil || created.Result.Text != "hello world" {
+	if err != nil || created.Result == nil || created.Result.Text != "hello world" || created.Result.Reasoning != "summary" {
 		t.Errorf("create response = %#v, err = %v", created.Result, err)
 	}
 	agent, err := adapter.(AgentAdapter).ParseAgent(context.Background(), body)
-	if err != nil || agent.Text != "hello world" || len(agent.ToolCalls) != 1 {
+	if err != nil || agent.Text != "hello world" || agent.Reasoning != "summary" || len(agent.ToolCalls) != 1 {
 		t.Errorf("agent response = %#v, err = %v", agent, err)
+	}
+	refusal := []byte(`{"output":[{"type":"reasoning","summary":[{"text":"summary"}]},{"type":"message","content":[{"type":"refusal","refusal":"declined"}]}]}`)
+	created, err = adapter.ParseCreate(context.Background(), refusal)
+	if err != nil || created.Result != nil {
+		t.Fatalf("reasoning alone must not turn a refusal into a text result: %#v, %v", created.Result, err)
 	}
 }
 

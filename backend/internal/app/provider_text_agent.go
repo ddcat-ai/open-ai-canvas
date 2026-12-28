@@ -219,6 +219,12 @@ func runDeclarativeAgentTask(ctx context.Context, input canvasGenerationInput, a
 	if err != nil {
 		return nil, err
 	}
+	// Responses 的失败回包也可能带有部分正文，必须在插件提取正文和工具前判错。
+	if wire == protocol.TextWireResponses {
+		if code, message, failed := providerResponseBusinessFailure(body); failed {
+			return nil, textPayloadError(code, message)
+		}
+	}
 	parsed, err := adapter.ParseAgent(ctx, body)
 	if err != nil {
 		return nil, err
@@ -432,7 +438,7 @@ func parseAgentToolPayload(payload map[string]interface{}, wire string) (map[str
 	result := map[string]interface{}{"mode": "text", "text": "", "toolCalls": []interface{}{}}
 	if wire == protocol.TextWireResponses {
 		result["text"] = firstNonEmpty(stringField(payload, "output_text"), protocol.ResponsesOutputText(payload))
-		if reasoning := extractResponseReasoning(payload); reasoning != "" {
+		if reasoning := protocol.ResponsesOutputReasoning(payload); reasoning != "" {
 			result["reasoning"] = reasoning
 		}
 		calls := make([]interface{}, 0)

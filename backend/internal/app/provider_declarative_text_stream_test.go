@@ -13,6 +13,55 @@ import (
 	"time"
 )
 
+func TestDeclarativeResponsesAgentJSON(t *testing.T) {
+	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
+	ctx := withProtocolRegistry(context.Background(), loadOfficialFallbackRegistry())
+	for _, tc := range []struct {
+		name, body, text, reasoning string
+		failed                      bool
+	}{
+		{
+			name: "failed_with_partial_text", failed: true,
+			body: `{"status":"failed","error":{"code":"server_error","message":"upstream interrupted sk-test-only"},"output":[{"type":"message","content":[{"type":"output_text","text":"partial"}]}]}`,
+		},
+		{
+			name: "error_with_tool", failed: true,
+			body: `{"error":"invalid api key sk-test-only","output":[{"type":"function_call","call_id":"call-1","name":"inspect","arguments":"{}"}]}`,
+		},
+		{
+			name: "summary", text: "hello world", reasoning: "first\nsecond",
+			body: `{"code":200,"output":[{"type":"reasoning","summary":[{"text":"first"},{"text":"second"}]},{"type":"message","content":[{"type":"output_text","text":"hello"},{"type":"output_text","text":" world"}]}]}`,
+		},
+		{
+			name: "incomplete_text", text: "partial",
+			body: `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[{"type":"output_text","text":"partial"}]}]}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, tc.body)
+			}))
+			defer server.Close()
+			result, err := runAgentToolTask(ctx, canvasGenerationInput{
+				Mode:          "text",
+				Config:        providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "test-model", InterfaceType: "xindu"},
+				AgentRequests: &agentToolRequests{Responses: map[string]any{"input": "hello"}},
+			})
+			if tc.failed {
+				var failure providerPayloadError
+				if result != nil || !errors.As(err, &failure) || strings.Contains(err.Error(), "sk-test-only") {
+					t.Fatalf("expected a sanitized upstream error, got %#v, %v", result, err)
+				}
+				return
+			}
+			if err != nil || result["text"] != tc.text || stringField(result, "reasoning") != tc.reasoning {
+				t.Fatalf("result = %#v, err = %v", result, err)
+			}
+		})
+	}
+}
+
 func TestDeclarativeTextStreaming(t *testing.T) {
 	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
 	for _, wire := range []struct {

@@ -50,6 +50,10 @@ func validateTextPayload(payload map[string]interface{}) error {
 	if !failed {
 		return nil
 	}
+	return textPayloadError(code, message)
+}
+
+func textPayloadError(code, message string) error {
 	rawMessage := firstNonEmpty(message, code, "请求失败")
 	return providerPayloadError{raw: rawMessage, message: providerPayloadErrorMessage(rawMessage)}
 }
