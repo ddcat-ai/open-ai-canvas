@@ -31,6 +31,25 @@ func TextWireForPath(path string) string {
 	}
 }
 
+// ResponsesOutputText 从原始 Responses 输出中拼接消息正文，保留片段之间的空白。
+// 推理摘要和工具调用也是 output 项，不能混进正文。
+func ResponsesOutputText(payload map[string]any) string {
+	var text strings.Builder
+	for _, item := range arrayValue(payload["output"]) {
+		message, _ := item.(map[string]any)
+		if message["type"] != "message" {
+			continue
+		}
+		for _, part := range arrayValue(message["content"]) {
+			content, _ := part.(map[string]any)
+			if value, ok := content["text"].(string); ok {
+				text.WriteString(value)
+			}
+		}
+	}
+	return text.String()
+}
+
 // TextWireForOperation 解析 "METHOD /path" 形式的操作摘要；文本请求只认 POST。
 func TextWireForOperation(summary string) string {
 	method, path, ok := strings.Cut(strings.TrimSpace(summary), " ")

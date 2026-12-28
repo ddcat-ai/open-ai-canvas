@@ -425,13 +425,13 @@ func isAutoAgentToolChoice(value interface{}) bool {
 	return ok && strings.EqualFold(strings.TrimSpace(choice), "auto")
 }
 
-func parseAgentToolPayload(payload map[string]interface{}, protocol string) (map[string]interface{}, error) {
+func parseAgentToolPayload(payload map[string]interface{}, wire string) (map[string]interface{}, error) {
 	if err := validateTextPayload(payload); err != nil {
 		return nil, err
 	}
 	result := map[string]interface{}{"mode": "text", "text": "", "toolCalls": []interface{}{}}
-	if protocol == "responses" {
-		result["text"] = firstNonEmpty(stringField(payload, "output_text"), extractResponseText(payload))
+	if wire == protocol.TextWireResponses {
+		result["text"] = firstNonEmpty(stringField(payload, "output_text"), protocol.ResponsesOutputText(payload))
 		if reasoning := extractResponseReasoning(payload); reasoning != "" {
 			result["reasoning"] = reasoning
 		}
@@ -449,10 +449,10 @@ func parseAgentToolPayload(payload map[string]interface{}, protocol string) (map
 			calls = append(calls, call)
 		}
 		result["toolCalls"] = calls
-		markAgentReasoningWire(result, protocol)
+		markAgentReasoningWire(result, wire)
 		return result, nil
 	}
-	if protocol == "claude-api" {
+	if wire == protocol.TextWireClaude {
 		content := interfaceSlice(payload["content"])
 		calls := make([]interface{}, 0)
 		var blocks []interface{}
@@ -478,7 +478,7 @@ func parseAgentToolPayload(payload map[string]interface{}, protocol string) (map
 		if len(blocks) > 0 {
 			result["reasoningBlocks"] = blocks
 		}
-		markAgentReasoningWire(result, protocol)
+		markAgentReasoningWire(result, wire)
 		if result["text"] == "" && len(calls) == 0 {
 			return nil, agentModelFailure(agentModelFailureEmpty, errors.New("Claude Agent 接口没有返回内容"))
 		}
@@ -501,6 +501,6 @@ func parseAgentToolPayload(payload map[string]interface{}, protocol string) (map
 		calls = append(calls, map[string]interface{}{"id": stringField(item, "id"), "type": "function", "function": map[string]interface{}{"name": stringField(function, "name"), "arguments": stringField(function, "arguments")}})
 	}
 	result["toolCalls"] = calls
-	markAgentReasoningWire(result, protocol)
+	markAgentReasoningWire(result, wire)
 	return result, nil
 }

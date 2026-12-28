@@ -296,6 +296,23 @@ func TestOfficialWorldRouterChatProfile(t *testing.T) {
 	}
 }
 
+func TestResponsesProfileReadsMessageParts(t *testing.T) {
+	adapter := officialPackageAdapter(t, "openai-responses.yingce-plugin", "openai-response")
+	body := []byte(`{"output":[
+		{"type":"reasoning","summary":[{"type":"summary_text","text":"summary"}]},
+		{"type":"message","content":[{"type":"output_text","text":"hello"},{"type":"output_text","text":" world"}]},
+		{"type":"function_call","call_id":"call-1","name":"inspect","arguments":"{}"}
+	]}`)
+	created, err := adapter.ParseCreate(context.Background(), body)
+	if err != nil || created.Result == nil || created.Result.Text != "hello world" {
+		t.Errorf("create response = %#v, err = %v", created.Result, err)
+	}
+	agent, err := adapter.(AgentAdapter).ParseAgent(context.Background(), body)
+	if err != nil || agent.Text != "hello world" || len(agent.ToolCalls) != 1 {
+		t.Errorf("agent response = %#v, err = %v", agent, err)
+	}
+}
+
 func TestOfficialMiniMaxH3ImageProfile(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "minimax-h3-image.yingce-plugin"))
 	if err != nil {
