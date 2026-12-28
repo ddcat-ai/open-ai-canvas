@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"image"
 	"io"
 	"mime/multipart"
 	"path"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	canvasdoc "yingce/backend/internal/canvas/document"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 )
@@ -58,22 +60,8 @@ func (s *Service) BridgeListCanvasesWithQuery(device *model.BridgeDevice, page, 
 	if err != nil {
 		return nil, err
 	}
-	out := make([]BridgeMCPCanvasSummary, 0, len(result.Projects))
-	for _, item := range result.Projects {
-		title := item.Title
-		if title == "" {
-			title = item.ID
-		}
-		out = append(out, BridgeMCPCanvasSummary{
-			ID:        item.ID,
-			Title:     title,
-			Revision:  item.Revision,
-			NodeCount: item.NodeCount,
-			UpdatedAt: item.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		})
-	}
 	return map[string]any{
-		"canvases": out,
+		"canvases": bridgeCanvasSummaries(result.Projects),
 		"page":     result.Page,
 		"pageSize": result.PageSize,
 		"total":    result.Total,
@@ -119,27 +107,42 @@ func (s *Service) BridgeCreateCanvas(device *model.BridgeDevice, req BridgeCreat
 	}, nil
 }
 
-// BridgeGetCanvasWithOptions 按摘要、全量或单节点模式读取画布内容。
-func (s *Service) BridgeGetCanvasWithOptions(device *model.BridgeDevice, canvasID string, opts BridgeGetCanvasOptions) (map[string]any, error) {
+type bridgeCanvasDocument struct {
+	Name        string           `json:"name"`
+	Title       string           `json:"title"`
+	Description string           `json:"description"`
+	Nodes       []map[string]any `json:"nodes"`
+	Connections []map[string]any `json:"connections"`
+}
+
+func (s *Service) readBridgeCanvas(device *model.BridgeDevice, canvasID string) (*model.CanvasProject, *bridgeCanvasDocument, error) {
 	if err := s.requireActiveBridgeDevice(device); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	row, err := s.repo.CanvasProjectForUser(device.UserID, strings.TrimSpace(canvasID))
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, kernel.NotFound("画布不存在或无权访问")
+		return nil, nil, kernel.NotFound("画布不存在或无权访问")
 	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var doc bridgeCanvasDocument
+	if err := json.Unmarshal([]byte(row.PayloadJSON), &doc); err != nil {
+		return nil, nil, kernel.BadAuthRequest("画布内容无法解析")
+	}
+	canvasdoc.NormalizeBridgeConnections(doc.Connections)
+	for _, node := range doc.Nodes {
+		projectBridgeNode(node)
+	}
+	return row, &doc, nil
+}
+
+// BridgeGetCanvasWithOptions 按摘要、全量或单节点模式读取画布内容。
+func (s *Service) BridgeGetCanvasWithOptions(device *model.BridgeDevice, canvasID string, opts BridgeGetCanvasOptions) (map[string]any, error) {
+	row, doc, err := s.readBridgeCanvas(device, canvasID)
 	if err != nil {
 		return nil, err
 	}
-	var doc struct {
-		ID          string           `json:"id"`
-		Name        string           `json:"name"`
-		Title       string           `json:"title"`
-		Description string           `json:"description"`
-		Nodes       []map[string]any `json:"nodes"`
-		Connections []map[string]any `json:"connections"`
-	}
-	_ = json.Unmarshal([]byte(row.PayloadJSON), &doc)
 	title := firstNonEmpty(doc.Title, doc.Name, row.ID)
 
 	// 单节点精准拉取（不截断正文与绑定资源，最省上下文）
@@ -174,10 +177,26 @@ func (s *Service) BridgeGetCanvasWithOptions(device *model.BridgeDevice, canvasI
 		}, nil
 	}
 
-	// 摘要模式：保留紧凑体积同时补充 resourceId 方便 CLI/Agent 进一步读取。
-	nodes := make([]map[string]any, 0, min(len(doc.Nodes), 120))
-	for i, n := range doc.Nodes {
-		if i >= 120 {
+	nodes := bridgeNodeSummaries(doc.Nodes, 120)
+	return map[string]any{
+		"id":              row.ID,
+		"mode":            "summary",
+		"title":           title,
+		"description":     doc.Description,
+		"revision":        row.Revision,
+		"nodeCount":       len(doc.Nodes),
+		"connectionCount": len(doc.Connections),
+		"truncatedNodes":  len(doc.Nodes) > 120,
+		"nodes":           nodes,
+		"connections":     doc.Connections[:min(len(doc.Connections), 200)],
+		"updatedAt":       row.UpdatedAt.UTC().Format(time.RFC3339),
+	}, nil
+}
+
+func bridgeNodeSummaries(all []map[string]any, limit int) []map[string]any {
+	nodes := make([]map[string]any, 0, min(len(all), limit))
+	for i, n := range all {
+		if i >= limit {
 			break
 		}
 		content := ""
@@ -196,19 +215,7 @@ func (s *Service) BridgeGetCanvasWithOptions(device *model.BridgeDevice, canvasI
 		}
 		nodes = append(nodes, item)
 	}
-	return map[string]any{
-		"id":              row.ID,
-		"mode":            "summary",
-		"title":           title,
-		"description":     doc.Description,
-		"revision":        row.Revision,
-		"nodeCount":       len(doc.Nodes),
-		"connectionCount": len(doc.Connections),
-		"truncatedNodes":  len(doc.Nodes) > 120,
-		"nodes":           nodes,
-		"connections":     doc.Connections[:min(len(doc.Connections), 200)],
-		"updatedAt":       row.UpdatedAt.UTC().Format(time.RFC3339),
-	}, nil
+	return nodes
 }
 
 func extractNodeResourceID(node map[string]any) string {
@@ -394,7 +401,21 @@ func (s *Service) BridgeUploadResource(device *model.BridgeDevice, header *multi
 	if strings.TrimSpace(kind) == "" {
 		kind = inferBridgeResourceKind(header.Filename)
 	}
-	res, err := s.UploadResource(device.UserID, header, kind, 0, 0, 0)
+	var width, height int
+	if kind == "image" {
+		file, err := header.Open()
+		if err != nil {
+			return nil, err
+		}
+		// Some supported formats have no registered Go decoder. Keep dimensions
+		// unknown for those formats and leave MIME validation to UploadResource.
+		config, _, decodeErr := image.DecodeConfig(io.LimitReader(file, 4<<20))
+		file.Close()
+		if decodeErr == nil {
+			width, height = config.Width, config.Height
+		}
+	}
+	res, err := s.UploadResource(device.UserID, header, kind, width, height, 0)
 	if err != nil {
 		return nil, err
 	}
