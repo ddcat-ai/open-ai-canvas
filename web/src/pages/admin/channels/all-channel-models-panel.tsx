@@ -1,6 +1,6 @@
 import { App, Button, Grid, Space } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { ListOrdered, Pencil, Power, Search } from "lucide-react";
+import { ListOrdered, Pencil, Power, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
@@ -25,6 +25,7 @@ import { ModelGroupOrderDialog } from "./model-group-order-dialog";
 import { GroupModelOrderDialog } from "./group-model-order-dialog";
 import { useConfigStore } from "@/stores/use-config-store";
 import { saveModelGroupOrder } from "@/services/api/model-group-order";
+import { canDeleteDisplayGroup, countModelsByDisplayGroup, removeDisplayGroupFromOrder } from "./model-display-groups";
 
 type StatusFilter = "all" | "enabled" | "disabled" | "unhealthy";
 
@@ -79,15 +80,18 @@ export function AllChannelModelsPanel({
     const [dragItems, setDragItems] = useState<AdminChannelModelListItem[]>([]);
     const [hoverGroup, setHoverGroup] = useState("");
     const [movingGroup, setMovingGroup] = useState("");
+    const [deletingGroup, setDeletingGroup] = useState("");
     const [orderOpen, setOrderOpen] = useState(false);
     const [sortingGroup, setSortingGroup] = useState("");
     const groupOrder = useConfigStore((state) => state.config.displayGroupOrder);
     const { references } = useAdminContext();
+    const savedGroupOrder = groupOrder ?? [];
+    const groupCounts = useMemo(() => countModelsByDisplayGroup(items), [items]);
     const groupNames = useMemo(() => {
-        const names = Array.from(new Set([...(groupOrder ?? []), "未分类", ...items.map((item) => item.displayName?.trim() || "未分类"), ...references.channels.flatMap((channel) => channel.modelDisplayNames ?? [])]));
-        const ranks = new Map((groupOrder ?? []).map((name, index) => [name, index]));
+        const names = Array.from(new Set([...savedGroupOrder, "未分类", ...items.map((item) => item.displayName?.trim() || "未分类"), ...references.channels.flatMap((channel) => channel.modelDisplayNames ?? [])]));
+        const ranks = new Map(savedGroupOrder.map((name, index) => [name, index]));
         return names.sort((left, right) => (ranks.get(left) ?? Infinity) - (ranks.get(right) ?? Infinity) || left.localeCompare(right, "zh-CN"));
-    }, [groupOrder, items, references.channels]);
+    }, [items, references.channels, savedGroupOrder]);
 
     const createGroup = () => {
         let name = "";
@@ -119,6 +123,25 @@ export function AllChannelModelsPanel({
                 message.success("分组已创建");
             },
         });
+    };
+
+    const deleteEmptyGroup = async (group: string) => {
+        if (deletingGroup) return;
+        setDeletingGroup(group);
+        try {
+            const nextOrder = removeDisplayGroupFromOrder(savedGroupOrder, group);
+            const result = await saveModelGroupOrder(nextOrder);
+            useConfigStore.getState().updateConfig("displayGroupOrder", result.order);
+            if (groupFilter === group) {
+                setSelectedIds([]);
+                updateFilter({ displayGroup: "" });
+            }
+            message.success(`已删除空分组「${group}」`);
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "删除分组失败");
+        } finally {
+            setDeletingGroup("");
+        }
     };
 
     const startDrag = (event: React.DragEvent, item: AdminChannelModelListItem) => {
@@ -339,19 +362,40 @@ export function AllChannelModelsPanel({
                 >
                     全部分组 ({items.length})
                 </Button>
-                {groupNames.map((group) => (
-                    <Button
-                        key={group}
-                        size="small"
-                        type={groupFilter === group ? "primary" : "default"}
-                        onClick={() => {
-                            setSelectedIds([]);
-                            updateFilter({ displayGroup: group });
-                        }}
-                    >
-                        {group} ({items.filter((item) => (item.displayName?.trim() || "未分类") === group).length})
-                    </Button>
-                ))}
+                {groupNames.map((group) => {
+                    const count = groupCounts.get(group) ?? 0;
+                    const active = groupFilter === group;
+                    const deletable = canDeleteDisplayGroup(group, count, savedGroupOrder, loading, loadError);
+                    const selectGroup = () => {
+                        setSelectedIds([]);
+                        updateFilter({ displayGroup: group });
+                    };
+                    if (!deletable) {
+                        return (
+                            <Button key={group} size="small" type={active ? "primary" : "default"} onClick={selectGroup}>
+                                {group} ({count})
+                            </Button>
+                        );
+                    }
+                    return (
+                        <Space.Compact key={group} size="small" className="admin-model-group-chip">
+                            <Button size="small" type={active ? "primary" : "default"} onClick={selectGroup}>
+                                {group} ({count})
+                            </Button>
+                            <Button
+                                size="small"
+                                type={active ? "primary" : "default"}
+                                className="admin-model-group-delete"
+                                aria-label={`删除空分组 ${group}`}
+                                title={`删除空分组「${group}」`}
+                                icon={<X className="size-3" />}
+                                loading={deletingGroup === group}
+                                disabled={deletingGroup !== "" && deletingGroup !== group}
+                                onClick={() => void deleteEmptyGroup(group)}
+                            />
+                        </Space.Compact>
+                    );
+                })}
                 <Button size="small" onClick={createGroup}>
                     新建分组
                 </Button>

@@ -729,3 +729,12 @@
     flex: 1 1 auto;
     flex-direction: column;
 }
+
+.admin-model-group-chip .admin-model-group-delete {
+    padding-inline: 5px;
+}
+
+.admin-model-group-chip .admin-model-group-delete.ant-btn-default:not(:disabled):hover {
+    color: var(--admin-status-error);
+    border-color: var(--admin-status-error);
+}
