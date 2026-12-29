@@ -2833,13 +2833,6 @@ html.dark:not([data-skin="longying-ink"]) .creation-aurora-backdrop.is-studio .c
 :root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial :is(.app-user-content, .app-workspace-grid, .app-user-workspace.settings-page, .workspace-route-content, .ecs-shell, .wb-shell, .plugins-page) {
     background: transparent !important;
 }
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .app-workspace-topbar {
-    background: color-mix(in srgb, var(--user-page-bg) 72%, transparent) !important;
-    backdrop-filter: blur(20px) saturate(140%);
-    -webkit-backdrop-filter: blur(20px) saturate(140%);
-    border-bottom: 1px solid color-mix(in srgb, var(--user-border) 68%, transparent) !important;
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
-}
 :root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial :is(.app-workspace-topbar-wallet, .app-workspace-topbar-topup) {
     border: 1px solid color-mix(in srgb, var(--user-border) 66%, transparent) !important;
     box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent) !important;
@@ -3094,13 +3087,6 @@ html.dark:not([data-skin="longying-ink"]) .creation-aurora-orb {
     background: color-mix(in srgb, var(--user-page-bg) 78%, transparent);
     backdrop-filter: blur(28px) saturate(135%);
     -webkit-backdrop-filter: blur(28px) saturate(135%);
-}
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .app-workspace-topbar {
-    background: color-mix(in srgb, var(--user-page-bg) 66%, transparent) !important;
-    border-bottom: 1px solid color-mix(in srgb, var(--user-border) 58%, transparent) !important;
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
-    backdrop-filter: blur(22px) saturate(135%);
-    -webkit-backdrop-filter: blur(22px) saturate(135%);
 }
 :root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .studio-band {
     border-radius: var(--user-radius-card);

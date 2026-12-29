@@ -24,9 +24,16 @@ test("each built-in wallpaper has a preview and a bundled media file", async () 
     }
 });
 
+test("the day default applies to guests and unset accounts without replacing a saved selection", () => {
+    expect(backgroundFor(undefined, "light")?.preset?.id).toBe("1");
+    expect(backgroundFor(defaults, "light")?.preset?.id).toBe("1");
+    expect(backgroundFor(defaults, "dark")).toBeUndefined();
+    expect(backgroundFor({ ...defaults, backgroundPresetId: "4" }, "light")?.url).toBe("/backgrounds/skin-4.webp");
+    expect(backgroundFor({ ...defaults, backgroundResourceId: "image", backgroundMediaType: "image/png" }, "light")?.preset).toBeUndefined();
+});
+
 test("only the selected theme's background is displayed and dimmed", () => {
     const data = { ...defaults, backgroundColor: "#f7f5f0", darkBackgroundPresetId: "2", nightBackgroundDimmed: true };
-    expect(backgroundFor(defaults, "light")).toBeUndefined();
     expect(backgroundFor(undefined, "dark")).toBeUndefined();
     const light = backgroundFor(data, "light");
     const night = backgroundFor(data, "dark");

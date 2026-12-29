@@ -10,19 +10,21 @@ export const backgroundPresets = Array.from({ length: 7 }, (_, index) => {
     return { id, poster: `/backgrounds/skin-${id}-poster.jpg`, url: `/backgrounds/skin-${id}.${image ? "webp" : "mp4"}`, mime: image ? "image/webp" : "video/mp4" };
 });
 
+const defaultDayPreset = backgroundPresets[0];
+
 export function backgroundFor(appearance: WorkspaceAppearance | undefined, mode: ThemeName) {
-    if (!appearance) return;
     const dark = mode === "dark";
-    const id = dark ? appearance.darkBackgroundResourceId : appearance.backgroundResourceId;
-    const preset = backgroundPresets.find((item) => item.id === (dark ? appearance.darkBackgroundPresetId : appearance.backgroundPresetId));
-    const color = dark ? appearance.darkBackgroundColor : appearance.backgroundColor;
+    const id = dark ? appearance?.darkBackgroundResourceId : appearance?.backgroundResourceId;
+    const color = dark ? appearance?.darkBackgroundColor : appearance?.backgroundColor;
+    const presetId = dark ? appearance?.darkBackgroundPresetId : appearance?.backgroundPresetId;
+    const preset = !dark && !id && !color && !presetId ? defaultDayPreset : backgroundPresets.find((item) => item.id === presetId);
     if (!id && !color && !preset) return;
     return {
         color,
         preset,
-        dim: dark && appearance.nightBackgroundDimmed,
+        dim: dark && appearance?.nightBackgroundDimmed,
         url: preset?.url ?? (id ? workspaceAppearanceResourceUrl(id) : ""),
-        mime: preset?.mime ?? (dark ? appearance.darkBackgroundMediaType : appearance.backgroundMediaType),
+        mime: preset?.mime ?? (dark ? appearance?.darkBackgroundMediaType : appearance?.backgroundMediaType),
     };
 }
 
@@ -31,7 +33,7 @@ export function BackgroundMedia({ value }: { value: ReturnType<typeof background
     if (!value) return null;
     const { url, color, mime, preset, dim } = value;
     return (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden" style={{ backgroundColor: color || undefined }}>
+        <div aria-hidden="true" className="workspace-background-media pointer-events-none absolute inset-0 overflow-hidden" style={{ backgroundColor: color || undefined }}>
             {url &&
                 (reduced && preset ? (
                     <img className="size-full object-cover" src={preset.poster} alt="" />
@@ -47,9 +49,10 @@ export function BackgroundMedia({ value }: { value: ReturnType<typeof background
 
 export function WorkspaceBackground({ visible }: { visible: boolean }) {
     const userId = useUserStore((state) => state.user?.id);
+    const hydrated = useUserStore((state) => state.hydrated);
     const theme = useThemeStore((state) => state.theme);
     // 直接进入画布也要恢复账号的助手形象，编辑器自身负责画布背景。
     const query = useWorkspaceAppearanceQuery(userId);
-    if (!visible) return null;
+    if (!visible || !hydrated || (userId && !query.data)) return null;
     return <BackgroundMedia value={backgroundFor(query.data, theme)} />;
 }

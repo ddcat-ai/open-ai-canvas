@@ -9,9 +9,6 @@
 :root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-topbar {
     position: relative;
     z-index: 20;
-    border-bottom: 0 !important;
-    background: transparent !important;
-    box-shadow: none !important;
     padding-inline: 20px 24px !important;
 }
 :root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-sidebar.is-collapsed ~ .app-workspace-stage .app-workspace-topbar .app-workspace-mobile-menu {
@@ -243,6 +240,21 @@ html:not(.dark) .creation-aurora-orb.is-4 {
     backdrop-filter: blur(48px) saturate(145%);
     -webkit-backdrop-filter: blur(48px) saturate(145%);
     background: linear-gradient(180deg, color-mix(in srgb, var(--user-page-bg) 14%, transparent) 0%, color-mix(in srgb, var(--user-page-bg) 42%, transparent) 44%, var(--workspace-page) 92%);
+}
+
+/* 浅色壁纸透出原有渐变，标题和灵感筛选处更淡。纯色和外观弹窗预览保留原样。 */
+html:not(.dark) .is-creation-workspace .app-workspace-stage:has(> .workspace-background-media > :is(img, video)) {
+    & > .workspace-background-media {
+        mask-image: radial-gradient(ellipse 55% 46% at 50% 12%, rgb(0 0 0 / 24%), black), linear-gradient(180deg, rgb(0 0 0 / 12%), rgb(0 0 0 / 32%) 36%, rgb(0 0 0 / 12%) 65%, rgb(0 0 0 / 6%));
+        mask-composite: intersect;
+    }
+
+    & .creation-home-scroll {
+        --user-ink-muted: color-mix(in srgb, var(--user-ink) 76%, transparent);
+        --user-ink-soft: color-mix(in srgb, var(--user-ink) 70%, transparent);
+        --creation-composer-surface: color-mix(in srgb, var(--user-surface) 90%, transparent);
+        --creation-shortcut-surface: color-mix(in srgb, var(--user-surface) 82%, transparent);
+    }
 }
 
 .creation-home-scroll {
@@ -639,7 +651,7 @@ html:not(.dark) .creation-aurora-orb.is-4 {
     --creation-mode-card-radius: 22px;
     border: 0;
     border-radius: var(--creation-mode-card-radius);
-    background: rgba(255, 255, 255, 0.78);
+    background: var(--creation-composer-surface, rgba(255, 255, 255, 0.78));
     backdrop-filter: blur(34px) saturate(160%);
     -webkit-backdrop-filter: blur(34px) saturate(160%);
     box-shadow:
@@ -981,7 +993,7 @@ html:not(.dark) .creation-mode-pill-indicator {
 }
 html:not(.dark) .creation-bento-skills,
 html:not(.dark) .creation-bento-tile {
-    background: rgba(255, 255, 255, 0.68);
+    background: var(--creation-shortcut-surface, rgba(255, 255, 255, 0.68));
     box-shadow:
         0 8px 26px rgba(30, 41, 72, 0.045),
         inset 0 1px 0 rgba(255, 255, 255, 0.9);

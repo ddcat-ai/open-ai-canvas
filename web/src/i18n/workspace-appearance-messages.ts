@@ -2,7 +2,7 @@ import type { AppLocale } from "./locales";
 
 export const workspaceAppearanceMessages = {
     "zh-CN": {
-        siteLimit: "本站要求单个文件小于 {{limit}} MiB。",
+        siteLimit: "单个文件需小于 {{limit}} MiB。",
         title: "个人外观",
         intro: "日间和夜间背景分别保存，登录账号后自动恢复。",
         day: "日间背景",
@@ -14,7 +14,8 @@ export const workspaceAppearanceMessages = {
         reset: "恢复默认",
         presets: "内置背景",
         dim: "压暗夜间背景",
-        formats: "支持 PNG、JPEG、WebP、GIF 和 MP4，最大 100 MiB。视频静音循环播放。",
+        formats: "支持 PNG、JPEG、WebP、GIF 和 MP4，视频静音循环播放。",
+        maxSize: "单个文件最大 100 MiB。",
         saveFailed: "保存失败，请重试。",
     },
     "en-US": {
@@ -30,7 +31,8 @@ export const workspaceAppearanceMessages = {
         reset: "Restore default",
         presets: "Built-in backgrounds",
         dim: "Dim night background",
-        formats: "PNG, JPEG, WebP, GIF or MP4, up to 100 MiB. Videos loop without sound.",
+        formats: "PNG, JPEG, WebP, GIF or MP4. Videos loop without sound.",
+        maxSize: "Up to 100 MiB per file.",
         saveFailed: "Could not save. Please try again.",
     },
     "fr-FR": {
@@ -46,7 +48,8 @@ export const workspaceAppearanceMessages = {
         reset: "Par défaut",
         presets: "Fonds intégrés",
         dim: "Assombrir le fond de nuit",
-        formats: "PNG, JPEG, WebP, GIF ou MP4, jusqu’à 100 Mio. Les vidéos tournent en boucle sans son.",
+        formats: "PNG, JPEG, WebP, GIF ou MP4. Les vidéos tournent en boucle sans son.",
+        maxSize: "100 Mio maximum par fichier.",
         saveFailed: "Échec de l’enregistrement. Réessayez.",
     },
     "de-DE": {
@@ -62,7 +65,8 @@ export const workspaceAppearanceMessages = {
         reset: "Zurücksetzen",
         presets: "Mitgelieferte Hintergründe",
         dim: "Nachthintergrund abdunkeln",
-        formats: "PNG, JPEG, WebP, GIF oder MP4, bis zu 100 MiB. Videos laufen stumm in Dauerschleife.",
+        formats: "PNG, JPEG, WebP, GIF oder MP4. Videos laufen stumm in Dauerschleife.",
+        maxSize: "Bis zu 100 MiB pro Datei.",
         saveFailed: "Speichern fehlgeschlagen. Bitte erneut versuchen.",
     },
     "ja-JP": {
@@ -78,7 +82,8 @@ export const workspaceAppearanceMessages = {
         reset: "既定に戻す",
         presets: "内蔵の背景",
         dim: "夜の背景を暗くする",
-        formats: "PNG、JPEG、WebP、GIF、MP4 に対応（最大 100 MiB）。動画は無音でループ再生します。",
+        formats: "PNG、JPEG、WebP、GIF、MP4 に対応。動画は無音でループ再生します。",
+        maxSize: "1 ファイルあたり最大 100 MiB。",
         saveFailed: "保存できませんでした。もう一度お試しください。",
     },
     "ko-KR": {
@@ -94,7 +99,8 @@ export const workspaceAppearanceMessages = {
         reset: "기본값 복원",
         presets: "기본 제공 배경",
         dim: "밤 배경 어둡게",
-        formats: "PNG, JPEG, WebP, GIF, MP4를 지원하며 최대 100 MiB입니다. 동영상은 음소거로 반복 재생됩니다.",
+        formats: "PNG, JPEG, WebP, GIF, MP4를 지원합니다. 동영상은 음소거로 반복 재생됩니다.",
+        maxSize: "파일당 최대 100 MiB입니다.",
         saveFailed: "저장하지 못했습니다. 다시 시도하세요.",
     },
 } satisfies Record<AppLocale, Record<string, string>>;

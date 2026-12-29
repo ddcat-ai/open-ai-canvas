@@ -2567,24 +2567,17 @@
         overflow: hidden;
     }
 
+    /* 顶栏和路由内容共用 stage 上的同一层壁纸。 */
     .app-workspace-topbar {
         position: relative;
         z-index: var(--z-toolbar);
         height: var(--workspace-topbar-height, 56px);
         border: 0;
-        border-bottom: 1px solid var(--workspace-border);
         border-radius: 0;
-        background: color-mix(in srgb, var(--workspace-content) 94%, transparent);
+        background: transparent;
         box-shadow: none;
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
-    }
-
-    .app-workspace-topbar.has-extension {
-        border-bottom: 1px solid var(--workspace-border);
-        background: color-mix(in srgb, var(--workspace-nav) 92%, transparent);
-        backdrop-filter: blur(22px) saturate(120%);
-        -webkit-backdrop-filter: blur(22px) saturate(120%);
     }
 
     /* 顶栏图标按钮：与次要按钮同高（34px）的纯图标文字按钮，悬停才出现底色（docs/ui-design-system.md §3.0）。 */
@@ -24395,8 +24388,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     justify-content: flex-end;
     gap: 12px;
     padding: 0 20px;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.055);
-    background: #ffffff;
 }
 
 .app-user-workspace .app-workspace-topbar-breadcrumb {
@@ -25396,7 +25387,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 .dark .app-user-workspace .app-workspace-sidebar-nav {
     background: #1b1b1d;
 }
-.dark .app-user-workspace .app-workspace-topbar,
 .dark .app-user-workspace .creation-home,
 .dark .app-user-workspace .creation-composer,
 .dark .app-user-workspace .creation-empty-suggest .creation-hero-prompt,
@@ -25443,9 +25433,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 
 .dark .app-user-workspace .app-workspace-sidebar-collapse-button svg {
     color: currentColor !important;
-}
-.dark .app-user-workspace .app-workspace-topbar {
-    border-bottom-color: rgba(255, 255, 255, 0.08);
 }
 .dark .app-user-workspace .creation-empty-workspace > .creation-mode-capsule {
     background: #232326;
@@ -27170,6 +27157,11 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     background: var(--user-page-bg);
 }
 
+/* 日间列表和工作台有透明内容区，保留壁纸的颜色，避免深色细节盖住正文。 */
+html:not(.dark) .app-workspace-shell:not(.is-creation-workspace) .app-workspace-stage > .workspace-background-media > :is(img, video) {
+    opacity: 0.13;
+}
+
 /* 导航为最近记录预留标题宽度，折叠时保留原图标轨。 */
 .app-user-workspace .app-workspace-sidebar {
     width: var(--workspace-reference-sidebar) !important;
@@ -27236,8 +27228,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     flex: none;
     overflow: visible;
     padding-inline: 20px !important;
-    border-bottom: var(--stroke-1) solid var(--user-border) !important;
-    background: var(--user-page-bg) !important;
     color: var(--user-ink) !important;
 }
 .app-user-workspace .app-workspace-topbar-breadcrumb {
