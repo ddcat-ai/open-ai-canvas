@@ -25656,6 +25656,8 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 
 /* 顶栏积分中心：真实余额、充值、兑换与流水集中在一个消费型弹窗中。 */
 .workspace-wallet-modal .ant-modal-container {
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -25677,27 +25679,28 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     display: flex;
     flex-direction: column;
     position: relative;
+    z-index: 1;
     isolation: isolate;
-    overflow: hidden;
-    height: min(88vh, 820px);
-    min-height: min(590px, 88vh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    height: min(88dvh, 720px);
     color: var(--user-ink);
 }
 
-/* 流光背景：两层多色光斑朝相反方向漂移，叠加后颜色持续流动；只动 transform。
-   底层挂在 .ant-modal-container::before，上层挂在 shell::before，遮罩在 shell::after。 */
-.workspace-wallet-modal .ant-modal-container {
-    position: relative;
-    isolation: isolate;
+@media (min-width: 721px) {
+    .workspace-wallet-shell[data-compact] {
+        height: min(88dvh, 568px);
+    }
 }
 
+/* 只有裁剪层承载流光动画，避免在窄屏下撑大可滚动的弹窗内容。 */
 .workspace-wallet-modal .ant-modal-container::before,
 .workspace-wallet-shell::before {
     position: absolute;
     inset: -35%;
     pointer-events: none;
     content: "";
-    will-change: transform;
+    opacity: 0.35;
 }
 
 .workspace-wallet-modal .ant-modal-container::before {
@@ -25709,10 +25712,10 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 
 .workspace-wallet-shell::before {
     z-index: -1;
+    inset: 0;
     background: radial-gradient(20% 24% at 75% 20%, rgba(168, 85, 247, 0.42), transparent 70%), radial-gradient(18% 22% at 30% 70%, rgba(34, 211, 238, 0.36), transparent 70%), radial-gradient(18% 20% at 82% 78%, rgba(251, 191, 36, 0.28), transparent 70%);
-    filter: blur(64px);
-    mix-blend-mode: screen;
-    animation: workspace-wallet-aurora-b 19s ease-in-out infinite alternate;
+    background-position: center;
+    background-size: 170%;
 }
 
 /* 遮罩只压住下半部分，保证商品文字可读；上半部分保留流光。 */
@@ -25723,10 +25726,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     background: linear-gradient(180deg, transparent 0%, transparent 34%, color-mix(in srgb, var(--user-page-bg) 42%, transparent) 62%, color-mix(in srgb, var(--user-page-bg) 62%, transparent) 100%);
     pointer-events: none;
     content: "";
-}
-
-.workspace-wallet-shell {
-    z-index: 1;
 }
 
 @keyframes workspace-wallet-aurora-a {
@@ -25741,42 +25740,31 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     }
 }
 
-@keyframes workspace-wallet-aurora-b {
-    0% {
-        transform: translate3d(10%, 8%, 0) rotate(0deg) scale(1.08);
-    }
-    50% {
-        transform: translate3d(-8%, -4%, 0) rotate(-30deg) scale(1);
-    }
-    100% {
-        transform: translate3d(-12%, 8%, 0) rotate(-55deg) scale(1.14);
-    }
-}
-
 /* 系统开启“减少动态效果”时保持静止的配色。 */
 @media (prefers-reduced-motion: reduce) {
-    .workspace-wallet-modal .ant-modal-container::before,
-    .workspace-wallet-shell::before {
+    .workspace-wallet-modal .ant-modal-container::before {
         animation: none;
     }
 }
 
 .workspace-wallet-header {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     flex-shrink: 0;
     align-items: center;
-    justify-content: space-between;
-    gap: 24px;
+    gap: var(--space-3) var(--space-6);
     padding: 20px 56px 12px 24px;
     background: transparent;
+    overflow-wrap: anywhere;
 }
 
 .workspace-wallet-header h2 {
-    margin: 4px 0 2px;
+    margin: var(--space-1) 0;
     color: var(--user-ink);
-    font-size: 16px;
+    font-size: var(--fs-heading);
     font-weight: 600;
-    letter-spacing: -0.035em;
+    letter-spacing: var(--ls-title);
+    line-height: var(--lh-heading);
 }
 
 .workspace-wallet-header p {
@@ -25798,16 +25786,22 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 .workspace-wallet-kicker svg {
     width: 15px;
     height: 15px;
+    flex-shrink: 0;
 }
 
 .workspace-wallet-balance {
     display: grid;
-    min-width: 156px;
-    gap: 2px;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: var(--space-1);
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--radius-xl);
     background: var(--user-surface-muted);
-    padding: 8px 16px;
+    padding: var(--space-3) var(--space-4);
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
     box-shadow: none;
 }
 
@@ -25819,18 +25813,69 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 
 .workspace-wallet-balance strong {
     color: var(--user-ink);
-    font-size: 16px;
+    font-size: var(--fs-heading);
     font-weight: 600;
-    letter-spacing: -0.04em;
+    letter-spacing: var(--ls-title);
+    line-height: var(--lh-heading);
+}
+
+.workspace-wallet-balance-label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.workspace-wallet-balance-label svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+.workspace-wallet-balance-label svg:last-child {
+    margin-inline-start: auto;
+    transition: transform var(--motion-dur-base-calc) var(--motion-ease-out);
+}
+
+.workspace-wallet-balance[aria-expanded="true"] .workspace-wallet-balance-label svg {
+    transform: rotate(180deg);
+}
+
+.workspace-wallet-header .workspace-wallet-load-error,
+.workspace-wallet-credit-details {
+    grid-column: 1 / -1;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-xl);
+    font-size: var(--fs-caption);
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+}
+
+.workspace-wallet-header .workspace-wallet-load-error {
+    color: var(--status-error);
+}
+
+.workspace-wallet-credit-details ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 176px), 1fr));
+    gap: var(--space-1) var(--space-3);
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    list-style: none;
+    font-variant-numeric: tabular-nums;
+}
+
+.workspace-wallet-credit-details b {
+    color: var(--user-ink);
+    font-weight: 600;
 }
 
 /* 一级标签：分段控件。浅色底轨 + 明显提亮的选中块，图标用强调色；悬停只轻微提示。 */
 .workspace-wallet-tabs {
     display: inline-flex;
+    flex-wrap: wrap;
     flex-shrink: 0;
     align-self: flex-start;
     max-width: calc(100% - 48px);
-    overflow-x: auto;
     gap: 2px;
     margin: 0 24px;
     border-radius: 12px;
@@ -25883,10 +25928,18 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     color: var(--user-accent);
 }
 
+.workspace-wallet-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: min(320px, 72dvh);
+}
+
 .workspace-wallet-content {
     display: grid;
     flex: 1;
     min-height: 0;
+    min-width: 0;
     gap: 16px;
     overflow: auto;
     margin: 12px 24px 20px;
@@ -25905,6 +25958,18 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     display: flex;
     flex-direction: column;
     overflow: hidden;
+}
+
+.workspace-wallet-content.is-redeem {
+    align-items: center;
+    justify-items: center;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace-wallet-section.is-redeem {
+    width: min(100%, 560px);
+    min-width: 0;
+    border: 0;
 }
 
 .workspace-wallet-history-scroll {
@@ -26311,20 +26376,31 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
         grid-template-columns: 1fr;
     }
     .workspace-wallet-header {
-        align-items: stretch;
-        flex-direction: column;
-        padding: 24px 24px 20px;
+        grid-template-columns: minmax(0, 1fr);
+        padding: var(--space-4);
+    }
+    .workspace-wallet-header > :first-child {
+        padding-inline-end: var(--space-8);
     }
     .workspace-wallet-balance {
-        min-width: 0;
+        padding: var(--space-3);
+    }
+    .workspace-wallet-tabs button {
+        flex: 1 0 auto;
+        justify-content: center;
+        padding: 0 var(--space-2);
+    }
+    .workspace-wallet-section,
+    .workspace-wallet-content.is-history {
+        padding: var(--space-3);
     }
     .workspace-wallet-tabs {
         margin: 0 16px;
         max-width: calc(100% - 32px);
-        overflow-x: auto;
+        align-self: stretch;
     }
     .workspace-wallet-content {
-        margin: 16px 16px 16px;
+        margin: var(--space-4);
         padding: 0;
     }
     .workspace-wallet-products {
