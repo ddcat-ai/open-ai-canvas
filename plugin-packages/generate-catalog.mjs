@@ -1028,14 +1028,14 @@ const looplingFrame = (role) => firstMediaFieldWithRoles("request.images", [role
 const looplingReferenceImages = filter(sorted(ref("request.images")), "media", { $not: { $in: [ref("media.role"), ["first_frame", "last_frame"]] } });
 const looplingUploadIDs = (items) => omit(map(items, "media", ref("media.uploadId")));
 // 这些型号的成片始终带声音，传 false 会被上游拒绝。
-const looplingAlwaysSound = { $in: [ref("request.model"), ["kling-4.5", "magi-2", "omni-1.2-flash"]] };
+const looplingAlwaysSound = { $in: [ref("request.model"), ["kling-4.5", "magi-2", "magi-2.5", "muse-video-2", "omni-1.2-flash"]] };
 
 add({
-  id: "loopling-video", version: "1.0.0", providerId: "loopling-video", name: "loopling 视频", vendor: "loopling", capability: "video",
+  id: "loopling-video", version: "1.0.1", providerId: "loopling-video", name: "loopling 视频", vendor: "loopling", capability: "video",
   videoReferences: numberedImages("legacy-reference-image-urls"),
   description: "loopling /v1 视频协议：素材先上传换取文件 ID，再提交异步任务并分离式回查。",
   readmeIntro: "对接 [loopling](https://loopling.ai/developers?lang=zh) 的 `/v1` 视频接口，API Key 在[密钥页面](https://loopling.ai/developers/keys?lang=zh)创建，费用由 Key 所属账户承担。",
-  notes: "素材先以 multipart 字段 file 上传到 `POST /v1/files`（单图 20 MiB、单视频 200 MiB、单音频 100 MiB，在用户的 loopling 账户里保留到用户自己删除），请求体只引用返回的文件 ID。首尾帧与参考素材（图、视频、音频）不能在同一任务混用；尾帧必须搭配首帧。画幅 adaptive 取自首帧，部分模型没有首帧时会拒绝。omni-1.2-flash、kling-4.5、magi-2 始终带声音，“生成声音”开关对它们不起作用。结果链接 7 天后失效，由宿主立即转存。取消只在任务交给模型之前有效，之后上游返回 409，任务会继续并在成功后计费。请求体固定附带 `metadata: {\"client\": \"open-ai-canvas\"}`，只标明请求来自本项目，不含用户信息。",
+  notes: "素材先以 multipart 字段 file 上传到 `POST /v1/files`（单图 20 MiB、单视频 200 MiB、单音频 100 MiB，在用户的 loopling 账户里保留到用户自己删除），请求体只引用返回的文件 ID。首尾帧与参考素材（图、视频、音频）不能在同一任务混用；尾帧必须搭配首帧。画幅 adaptive 取自首帧，部分模型没有首帧时会拒绝。kling-4.5、magi-2、magi-2.5、muse-video-2、omni-1.2-flash 始终带声音，“生成声音”开关对它们不起作用。结果链接 7 天后失效，由宿主立即转存。取消只在任务交给模型之前有效，之后上游返回 409，任务会继续并在成功后计费。请求体固定附带 `metadata: {\"client\": \"open-ai-canvas\"}`，只标明请求来自本项目，不含用户信息。",
   baseUrl: "https://loopling.ai", auth: bearer, params: videoParams.filter(([name]) => !["watermark", "providerOptions"].includes(name)),
   detachedPolling: true, idempotentCreate: true,
   validations: [

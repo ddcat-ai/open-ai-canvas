@@ -34,6 +34,8 @@ func TestLooplingVideoCreateBody(t *testing.T) {
 		{"silent", func(r *GenerationRequest) { r.GenerateAudio = false }, map[string]any{"generate_audio": false}},
 		// 后台「测试模型」固定不要声音；没有静音选项的型号仍要能通过。
 		{"silent on a model that always has sound", func(r *GenerationRequest) { r.Model, r.GenerateAudio = "kling-4.5", false }, map[string]any{"model": "kling-4.5", "generate_audio": true}},
+		{"silent on magi-2.5", func(r *GenerationRequest) { r.Model, r.GenerateAudio = "magi-2.5", false }, map[string]any{"model": "magi-2.5", "generate_audio": true}},
+		{"silent on muse-video-2", func(r *GenerationRequest) { r.Model, r.GenerateAudio = "muse-video-2", false }, map[string]any{"model": "muse-video-2", "generate_audio": true}},
 		{"frames", func(r *GenerationRequest) {
 			r.Images = []MediaReference{looplingMedia("image", "last_frame", "file_last", 2), looplingMedia("image", "first_frame", "file_first", 1)}
 		}, map[string]any{"first_frame_url": "file_first", "last_frame_url": "file_last"}},
