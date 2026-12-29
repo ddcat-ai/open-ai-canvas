@@ -27,7 +27,7 @@ import { buildStoryboardAssetCatalog } from "@/lib/canvas/canvas-storyboard-asse
 import { resolveStoryboardGenerationContext } from "@/lib/canvas/canvas-storyboard-context";
 import { reconcileStoryboardTargetConnections, storyboardComposerContent, storyboardRowReferenceNodeIds } from "@/lib/canvas/canvas-storyboard-materializer";
 import { generationErrorMessage } from "@/lib/generation-error";
-import { navigateToSettings } from "@/lib/settings-navigation";
+import { notifyMissingModelConfig } from "@/components/missing-model-config";
 import type { Skill } from "@/services/api/skills";
 import { createGenerationTask, waitForGenerationTask } from "@/services/api/task-center";
 import { skillRuntime } from "@/services/skill-runtime";
@@ -163,7 +163,7 @@ export function useCanvasStoryboard({
         const expandedPrompt = expandStoryboardTextMentions(cleanedPrompt, buildNodeMentionReferences(scriptNode, nodesRef.current, connectionsRef.current));
         const generationConfig = buildGenerationConfig(effectiveConfig, scriptNode, "text");
         if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-            navigateToSettings({ continueCreation: true });
+            notifyMissingModelConfig(message);
             return;
         }
         storyboardRequests.current.add(nodeId);
@@ -335,7 +335,7 @@ export function useCanvasStoryboard({
         if (missing.length) return message.warning(`有 ${missing.length} 个镜头缺少画面描述或图片提示词`);
         const imageModel = effectiveConfig.imageModel || effectiveConfig.model;
         if (!isAiConfigReady(effectiveConfig, imageModel)) {
-            navigateToSettings({ continueCreation: true });
+            notifyMissingModelConfig(message);
             return;
         }
         const activeNodeIds = activeGenerationBatchNodeIds(scriptNode, "storyboard_image");
@@ -404,7 +404,7 @@ export function useCanvasStoryboard({
     const createAndGenerateScriptVideos = useCallback(async (nodeId: string, rowIds?: string[]) => {
         const videoModel = effectiveConfig.videoModel || effectiveConfig.model;
         if (!isAiConfigReady(effectiveConfig, videoModel)) {
-            navigateToSettings({ continueCreation: true });
+            notifyMissingModelConfig(message);
             return;
         }
         let scriptNode = nodesRef.current.find((node) => node.id === nodeId && node.type === CanvasNodeType.Script);
@@ -454,7 +454,7 @@ export function useCanvasStoryboard({
         if (!scriptNode || !rows.length) return;
         const imageModel = effectiveConfig.imageModel || effectiveConfig.model;
         if (!isAiConfigReady(effectiveConfig, imageModel)) {
-            navigateToSettings({ continueCreation: true });
+            notifyMissingModelConfig(message);
             return;
         }
         const actionBoardRows = rows.filter((row) => !nodesRef.current.some((node) => node.type === CanvasNodeType.Image && node.metadata?.workflowKind === "action_board" && node.metadata.shotIndex === row.shotNumber && Boolean(node.metadata.content)));
@@ -504,7 +504,7 @@ export function useCanvasStoryboard({
         if (readyRows.length !== rows.length) return message.warning(`${rows.length - readyRows.length} 个选中镜头还没有可用首帧，请全部生成并检查后再确认`);
         const videoModel = effectiveConfig.videoModel || effectiveConfig.model;
         if (!isAiConfigReady(effectiveConfig, videoModel)) {
-            navigateToSettings({ continueCreation: true });
+            notifyMissingModelConfig(message);
             return;
         }
         const activeNodeIds = activeGenerationBatchNodeIds(scriptNode, "storyboard_video");

@@ -6,7 +6,7 @@ import { nanoid } from "nanoid";
 import { MAX_BATCH_REFERENCE_COLUMNS, batchGenerationRows, batchReferenceColumns, batchReferenceHandleId, insertBatchRow, removeLastBatchReferenceColumn, reorderBatchReferenceColumns } from "@/lib/canvas/canvas-batch-table";
 import { reconcileBatchCellConnections } from "@/lib/canvas/canvas-batch-references";
 import { patchCanvasBatchTableData, prepareCanvasBatchTableGeneration, type CanvasBatchGenerationTarget } from "@/lib/canvas/canvas-batch-table-state";
-import { navigateToSettings } from "@/lib/settings-navigation";
+import { notifyMissingModelConfig } from "@/components/missing-model-config";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import type { CanvasBatchRow, CanvasBatchTableData, CanvasConnection, CanvasGenerationBatchMode, CanvasNodeData } from "@/types/canvas";
 import type { BatchGenerationSettings } from "@/components/canvas/batch-generation-settings-dialog";
@@ -163,7 +163,7 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes
             if (!sourceNode || !table) return;
             const imageModel = effectiveConfig.imageModel || effectiveConfig.model;
             if (!isAiConfigReady(effectiveConfig, imageModel)) {
-                navigateToSettings({ continueCreation: true });
+                notifyMissingModelConfig(message);
                 return;
             }
             const rows = batchGenerationRows(sourceNode, nodesRef.current, requestedRowIds);

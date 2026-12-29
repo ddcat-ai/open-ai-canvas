@@ -2606,7 +2606,6 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                                 showSelectedPrice={false}
                                 showOptionPrices
                                 placeholder="选择图片模型"
-                                onMissingConfig={() => message.warning("当前没有可用于本次商品图片的模型")}
                                 onChange={(model) => {
                                     const profile = modelCapabilityConfigFor(config, model).image;
                                     setDraft((current) => ({

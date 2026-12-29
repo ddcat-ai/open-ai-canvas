@@ -15,6 +15,7 @@ import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useModelCatalogStore } from "@/stores/use-model-catalog-store";
 import { ModelLogo } from "@/components/model-logo";
+import { navigateToSettings } from "@/lib/settings-navigation";
 import { ModelTags } from "@/components/model-tags";
 import { referenceCapabilityTag } from "@/lib/model-tags";
 import { quoteModel, type LogicalModelQuote, type PublicChannelModelAvailability, type PublicChannelModelAvailabilityRun } from "@/services/api/logical-models";
@@ -28,7 +29,6 @@ type ModelPickerProps = {
     popoverClassName?: string;
     fullWidth?: boolean;
     placeholder?: string;
-    onMissingConfig?: () => void;
     showSelectedPrice?: boolean;
     showOptionPrices?: boolean;
     variant?: "default" | "creation";
@@ -61,7 +61,6 @@ export function ModelPicker({
     popoverClassName,
     fullWidth = false,
     placeholder = "选择模型",
-    onMissingConfig,
     showSelectedPrice = true,
     showOptionPrices = showSelectedPrice,
     variant = "creation",
@@ -174,7 +173,6 @@ export function ModelPicker({
     }, [open]);
 
     const setPickerOpen = (nextOpen: boolean) => {
-        if (nextOpen && !options.length && !catalogPending) onMissingConfig?.();
         if (nextOpen) window.dispatchEvent(new CustomEvent("model-picker-open", { detail: pickerId }));
         if (nextOpen) {
             const optionGroups = getOptionGroups();
@@ -422,6 +420,10 @@ export function ModelPicker({
                     {catalogPending && catalogStatus !== "loading" ? (
                         <button type="button" className="canvas-model-picker-recovery" onClick={retryCatalog}>
                             重新加载
+                        </button>
+                    ) : !catalogPending ? (
+                        <button type="button" className="canvas-model-picker-recovery" onClick={() => navigateToSettings({ continueCreation: true })}>
+                            去添加模型
                         </button>
                     ) : null}
                 </div>

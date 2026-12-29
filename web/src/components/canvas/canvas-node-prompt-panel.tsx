@@ -23,7 +23,6 @@ import { videoRemakeInputIssue } from "@/lib/canvas/canvas-video-regeneration";
 import { useGenerationBatchLimit, batchQuoteTotal } from "@/lib/generation-batch-limit";
 import { getGenerationCount } from "@/lib/canvas/canvas-project-generation";
 import type { ImageDimensions } from "@/lib/canvas/canvas-reference-image-size";
-import { navigateToSettings } from "@/lib/settings-navigation";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { CanvasCameraControlPopover } from "./canvas-camera-control-popover";
@@ -726,7 +725,6 @@ export function CanvasNodePromptPanel({
                             onChange={changeModel}
                             capability={mode}
                             requirements={resolvedRequirements}
-                            onMissingConfig={() => navigateToSettings({ continueCreation: true })}
                             showSelectedPrice={false}
                             showOptionPrices={creditsEnabled}
                             variant="creation"
@@ -821,7 +819,6 @@ export function CanvasNodePromptPanel({
                                 getPopupContainer={expanded ? expandedPromptPopupContainer : undefined}
                                 buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                                 onConfigChange={(key, value) => onConfigChange(node.id, key === "count" ? { count: Number(value) || 1 } : key === "size" ? { size: value, imageSizeSource: "user" } : { [key]: value })}
-                                onMissingConfig={() => navigateToSettings({ continueCreation: true })}
                                 onOpenChange={expanded ? undefined : onImageSettingsOpenChange}
                             />
                         </>

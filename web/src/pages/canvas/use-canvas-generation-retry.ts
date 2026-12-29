@@ -44,7 +44,7 @@ import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { videoEnhanceTaskInput } from "@/lib/canvas/canvas-video-enhance";
 import { videoDepthTaskInput } from "@/lib/canvas/canvas-video-depth";
 import { videoProcessingSourceReference } from "@/lib/canvas/canvas-video-processing";
-import { navigateToSettings } from "@/lib/settings-navigation";
+import { notifyMissingModelConfig } from "@/components/missing-model-config";
 import type { Skill } from "@/services/api/skills";
 import { skillRuntime, type SkillRuntimeMetadata } from "@/services/skill-runtime";
 import { queryGenerationTask, recoverGenerationTaskMedia, waitForGenerationTask, type GenerationTask } from "@/services/api/task-center";
@@ -372,7 +372,7 @@ export function useCanvasGenerationRetry({
             })();
             if (retryLayeredGeneration === null) return;
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                navigateToSettings({ continueCreation: true });
+                notifyMissingModelConfig(message);
                 return;
             }
 

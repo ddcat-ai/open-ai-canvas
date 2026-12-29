@@ -16,7 +16,6 @@ const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ConfigProvider } = await import("antd");
 let reloads = 0;
-let missingConfigurations = 0;
 mock.module("@/lib/user-session", () => ({
     refreshSystemChannels: async () => {
         reloads++;
@@ -51,7 +50,6 @@ const roots: ReturnType<typeof createRoot>[] = [];
 
 beforeEach(() => {
     reloads = 0;
-    missingConfigurations = 0;
     useUserStore.setState((state) => ({ user, hydrated: true, features: { ...state.features, creditsEnabled: false, customChannelsEnabled: false } }));
     useModelCatalogStore.setState({ status: "ready" });
 });
@@ -67,7 +65,6 @@ async function mount(initial = "picker-test::image-a", settings: { config?: type
                 value={value}
                 capability="image"
                 showSelectedPrice={false}
-                onMissingConfig={() => missingConfigurations++}
                 modelFilter={settings.modelFilter}
                 catalogSource={settings.catalogSource}
                 onChange={(next) => {
@@ -115,7 +112,6 @@ test("目录加载失败提供重试而不误跳配置，恢复后可选择模�
     const { changes } = await mount("", { live: true });
     expect(menu().textContent).toContain("正在加载模型");
     expect(button("重新加载")).toBeUndefined();
-    expect(missingConfigurations).toBe(0);
     await act(async () => useModelCatalogStore.setState({ status: "error" }));
     expect(menu().textContent).toContain("模型列表加载失败");
     await click("重新加载");
@@ -149,10 +145,10 @@ test("目录错误不影响纯个人配置和独立传入的预览目录", async
     expect(menu().textContent).not.toContain("加载失败");
 });
 
-test("已成功读取的空目录仍保留原有缺少配置回调", async () => {
+test("已成功读取的空目录显示去添加模型按钮而不自动跳转", async () => {
     useConfigStore.setState({ config: defaultConfig });
     const { changes } = await mount("", { live: true });
-    expect(missingConfigurations).toBe(1);
+    expect(button("去添加模型")).toBeDefined();
     expect(menu().querySelector('[role="option"]')).toBeNull();
     expect(button("重新加载")).toBeUndefined();
     expect(changes).toEqual([]);

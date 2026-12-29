@@ -10,7 +10,6 @@ import { CanvasSettingsPopover, type CanvasSettingsPlacement } from "./canvas-se
 type CanvasImageSettingsPopoverProps = {
     config: AiConfig;
     onConfigChange: (key: keyof AiConfig, value: string) => void;
-    onMissingConfig?: () => void;
     onOpenChange?: (open: boolean) => void;
     buttonClassName?: string;
     getPopupContainer?: (triggerNode: HTMLElement) => HTMLElement;
@@ -21,7 +20,7 @@ type CanvasImageSettingsPopoverProps = {
     countLimit?: number;
 };
 
-export function CanvasImageSettingsPopover({ config, onConfigChange, showCount = true, countLimit, onMissingConfig: _unused, ...popover }: CanvasImageSettingsPopoverProps) {
+export function CanvasImageSettingsPopover({ config, onConfigChange, showCount = true, countLimit, ...popover }: CanvasImageSettingsPopoverProps) {
     const { t } = useTranslation();
     const theme = canvasThemes[useActiveTheme()];
     const profile = modelCapabilityConfigFor(config, config.model || config.imageModel).image;
