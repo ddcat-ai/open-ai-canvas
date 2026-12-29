@@ -6,6 +6,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { WorkspacePage } from "@/components/layout/workspace-page";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
+import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { DEFAULT_DRAMA_STYLE_ID, findDramaStyle } from "@/lib/drama/drama-styles";
 import { analyzeNovel, EPISODE_GROUP_CHARS, EPISODE_SOURCE_CHARS, MAX_CHAPTER_WORDS, sourceChars, titleFromFileName, type NovelAnalysis } from "@/lib/drama/novel-parse";
 import { analyzeStoryboardImport, readDramaSourceFile } from "@/lib/drama/storyboard-file";
@@ -116,6 +117,7 @@ const RATIOS = [
     { value: "1:1", label: "方形 1:1", w: 12, h: 12 },
 ];
 const LANGUAGES = ["中文普通话", "粤语", "英语", "日语"];
+const SOURCE_OPTIONS = (Object.keys(SOURCE_FORMAT_LABEL) as DramaSourceFormat[]).map((value) => ({ value, label: SOURCE_FORMAT_LABEL[value].title }));
 const PRODUCTION_ROUTES: { media: DramaMediaMode; review: DramaReviewMode; title: string; detail: string; start: string }[] = [
     { media: "manual", review: "every", title: "先做剧本", detail: "先按文本用量计费。看过分镜后，逐集决定何时生成视频。", start: "开始改编剧本与分镜" },
     { media: "auto", review: "sample", title: "先看样片", detail: "先制作第 1 集。确认画风、声音和节奏后，系统接着生成其余集。", start: "开始制作第 1 集样片" },
@@ -480,21 +482,19 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
 
                     <header className="drama-import-topbar">
                         <div className="drama-import-topbar-left">
-                            <Link to="/projects">
-                                <Button type="text" shape="circle" icon={<ArrowLeft className="size-4" />} aria-label="返回作品列表" />
+                            <Link to="/projects" className="product-icon-button" aria-label="返回作品列表">
+                                <ArrowLeft className="size-4" />
                             </Link>
                             <h1>新建短剧</h1>
-                            {recommendation && <span className="drama-step-note">平台推荐 · {recommendation.name}</span>}
+                            {recommendation && (
+                                <span className="drama-step-note" title={recommendation.name}>
+                                    平台推荐 · {recommendation.name}
+                                </span>
+                            )}
                         </div>
 
                         <div className="drama-import-topbar-center">
-                            <div className="drama-import-tabs" role="tablist" aria-label="素材类型">
-                                {(Object.keys(SOURCE_FORMAT_LABEL) as DramaSourceFormat[]).map((format) => (
-                                    <button key={format} type="button" role="tab" aria-selected={sourceFormat === format} className="drama-import-tab" onClick={() => setSourceFormat(format)}>
-                                        {SOURCE_FORMAT_LABEL[format].title}
-                                    </button>
-                                ))}
-                            </div>
+                            <SegmentedControl<DramaSourceFormat> options={SOURCE_OPTIONS} value={sourceFormat} onChange={setSourceFormat} ariaLabel="素材类型" />
                             {sourceFormat === "storyboard" && (
                                 <Checkbox className="drama-import-passthrough" checked={passthrough} onChange={(event) => setPassthrough(event.target.checked)}>
                                     直通保真导入
@@ -518,7 +518,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                             <Button size="middle" icon={<FileUp className="size-4" />} onClick={() => fileInputRef.current?.click()}>
                                 上传文件
                             </Button>
-                            <Button type="primary" size="middle" disabled={!pasteText.trim()} icon={<ArrowRight className="size-4" />} iconPosition="end" onClick={() => loadText(pasteText)}>
+                            <Button className="drama-import-next" type="primary" size="middle" disabled={!pasteText.trim()} icon={<ArrowRight className="size-4" />} iconPosition="end" onClick={() => loadText(pasteText)}>
                                 下一步：配置制作
                             </Button>
                         </div>
@@ -543,14 +543,14 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                                 />
                             </div>
                             <footer className="drama-import-statusbar">
-                                <span className="drama-import-foot-meta">{liveChars > 0 ? `已输入 ${formatCount(liveChars)} 字 · 按 ⌘/Ctrl + Enter 进入下一步` : "支持 GBK / UTF-8 编码；表格类分镜可直接导入不经过大模型"}</span>
+                                <span className="drama-import-foot-meta">{liveChars > 0 ? `已输入 ${formatCount(liveChars)} 字 · 按 ⌘/Ctrl + Enter 进入下一步` : "支持 GBK 和 UTF-8 编码，分镜表格可直接导入"}</span>
                                 <div className="drama-import-foot-actions">
                                     {pasteText.trim() && (
                                         <Button size="small" type="text" onClick={() => setPasteText("")}>
                                             清空内容
                                         </Button>
                                     )}
-                                    <Button type="primary" size="small" disabled={!pasteText.trim()} icon={<ArrowRight className="size-3.5" />} iconPosition="end" onClick={() => loadText(pasteText)}>
+                                    <Button className="drama-import-next" type="primary" size="small" disabled={!pasteText.trim()} icon={<ArrowRight className="size-3.5" />} iconPosition="end" onClick={() => loadText(pasteText)}>
                                         下一步
                                     </Button>
                                 </div>
@@ -678,8 +678,8 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                 {/* 左：小说目录 */}
                 <aside className="drama-compose-novel">
                     <header className="drama-compose-head">
-                        <Link to="/projects">
-                            <Button type="text" shape="circle" icon={<ArrowLeft className="size-4" />} aria-label="返回作品列表" />
+                        <Link to="/projects" className="product-icon-button" aria-label="返回作品列表">
+                            <ArrowLeft className="size-4" />
                         </Link>
                         <h1>{draftId ? "编辑草稿" : "新建短剧"}</h1>
                         <Button size="small" type="text" className="!ml-auto" onClick={reset}>
@@ -720,7 +720,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                 </aside>
 
                 {/* 中：风格与审阅，下方原文预览 */}
-                <main className="drama-compose-main thin-scrollbar">
+                <div className="drama-compose-main thin-scrollbar">
                     <section aria-label="制作路线">
                         <div className="drama-section-title">
                             <h2>制作路线</h2>
@@ -870,7 +870,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                             </div>
                         </section>
                     ) : null}
-                </main>
+                </div>
 
                 {/* 右：作品设置与启动 */}
                 <aside className="drama-compose-side">
