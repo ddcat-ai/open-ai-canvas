@@ -14111,16 +14111,78 @@
     }
 
     .canvas-resource-mention-menu {
-        display: flex;
         max-height: var(--canvas-mention-menu-max-height);
-        flex-direction: column;
-        overflow: hidden;
+        overflow: visible;
+        color: var(--cn-text);
+        transform-origin: top left;
+    }
+
+    .canvas-resource-mention-primary,
+    .canvas-resource-mention-flyout-panel {
         border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
         border-radius: var(--r-lg);
         background: var(--canvas-composer-surface);
-        color: var(--cn-text);
         box-shadow: var(--elevation-overlay);
-        transform-origin: top left;
+    }
+
+    .canvas-resource-mention-primary {
+        display: flex;
+        height: 100%;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    /* 二级/预览浮层：贴窄列右侧展开，wrapper 带透明桥接区，指针跨缝不收起；空间不足整体翻左。 */
+    .canvas-resource-mention-flyout {
+        position: absolute;
+        top: 0;
+        height: 100%;
+    }
+    .canvas-resource-mention-flyout.is-secondary {
+        left: 100%;
+        width: 266px;
+        padding-left: 6px;
+    }
+    .canvas-resource-mention-flyout.is-preview {
+        left: calc(100% + 266px);
+        width: 270px;
+        padding-left: 6px;
+    }
+    .canvas-resource-mention-menu.is-flipped .canvas-resource-mention-flyout.is-secondary {
+        right: 100%;
+        left: auto;
+        padding-right: 6px;
+        padding-left: 0;
+    }
+    .canvas-resource-mention-menu.is-flipped .canvas-resource-mention-flyout.is-preview {
+        right: calc(100% + 266px);
+        left: auto;
+        padding-right: 6px;
+        padding-left: 0;
+    }
+    .canvas-resource-mention-flyout.is-preview.is-beside-primary {
+        left: 100%;
+    }
+    .canvas-resource-mention-menu.is-flipped .canvas-resource-mention-flyout.is-preview.is-beside-primary {
+        right: 100%;
+        left: auto;
+    }
+    .canvas-resource-mention-flyout-panel {
+        height: 100%;
+        overflow: hidden;
+    }
+    .canvas-resource-mention-flyout.is-secondary .canvas-resource-mention-flyout-panel {
+        overflow-y: auto;
+        padding-top: var(--space-2);
+    }
+    .canvas-resource-mention-flyout.is-preview .canvas-resource-mention-flyout-panel {
+        height: auto;
+        max-height: 100%;
+    }
+    .canvas-resource-mention-flyout .canvas-resource-mention-detail {
+        width: auto;
+        flex: none;
+        border-left: 0;
     }
 
     .canvas-resource-mention-menu[data-placement="top"] {
@@ -14544,6 +14606,98 @@
 
     .canvas-resource-mention-detail-keys {
         margin-top: auto;
+    }
+
+    /* 渐进式披露：左窄列（已参考竖排 + 分类竖列）共用一个滚动区、高度固定；二级与大预览走右侧浮层。 */
+    .canvas-resource-mention-main-scroll {
+        display: flex;
+        min-height: 0;
+        flex: 1 1 auto;
+        flex-direction: column;
+        overflow-y: auto;
+    }
+    .canvas-resource-mention-panel-list {
+        min-width: 0;
+        padding: 0 var(--space-2) var(--space-2);
+    }
+    .canvas-resource-mention-referenced {
+        flex: 0 0 auto;
+        padding: 0 var(--space-2);
+    }
+    .canvas-resource-mention-referenced > h4 {
+        display: flex;
+        justify-content: space-between;
+        margin: 0;
+        padding: var(--space-1) var(--space-2) var(--space-half);
+        color: color-mix(in srgb, var(--foreground) 48%, transparent);
+        font-size: var(--fs-tiny);
+        font-weight: 600;
+    }
+    .canvas-resource-mention-referenced > h4 > small {
+        color: color-mix(in srgb, var(--foreground) 32%, transparent);
+        font-size: var(--fs-micro);
+    }
+    .canvas-resource-mention-referenced-list {
+        padding-bottom: var(--space-1);
+    }
+    .canvas-resource-mention-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: var(--space-1) var(--space-2) var(--space-2);
+    }
+    .canvas-resource-mention-nav-heading {
+        padding: var(--space-1) var(--space-2);
+        color: color-mix(in srgb, var(--foreground) 48%, transparent);
+        font-size: var(--fs-tiny);
+        font-weight: 600;
+    }
+    .canvas-resource-mention-nav-item {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        border: 0;
+        border-radius: var(--r-md);
+        background: transparent;
+        padding: var(--space-2);
+        color: inherit;
+        font-size: var(--fs-caption);
+        text-align: left;
+    }
+    .canvas-resource-mention-nav-item:hover {
+        background: var(--canvas-composer-control-hover);
+    }
+    .canvas-resource-mention-nav-item.is-active {
+        background: var(--control-selected-bg);
+        color: var(--control-selected-fg);
+    }
+    .canvas-resource-mention-nav-item > svg {
+        width: var(--space-4);
+        height: var(--space-4);
+        flex: 0 0 auto;
+    }
+    .canvas-resource-mention-nav-item > span {
+        flex: 1 1 auto;
+    }
+    .canvas-resource-mention-nav-item > small {
+        color: color-mix(in srgb, currentColor 45%, transparent);
+        font-size: var(--fs-micro);
+    }
+    .canvas-resource-mention-nav-item.is-assets {
+        margin-top: var(--space-2);
+        border-top: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
+        border-radius: 0 0 var(--r-md) var(--r-md);
+    }
+    .canvas-resource-mention-item.is-tiny {
+        min-height: 36px;
+    }
+    .canvas-resource-mention-item.is-tiny .canvas-resource-mention-preview {
+        width: 28px;
+        height: 28px;
+        flex-basis: 28px;
+    }
+    .canvas-resource-mention-item.is-disabled {
+        opacity: 0.45;
     }
 
     [data-canvas-viewport-interacting="true"] .canvas-node-shell,

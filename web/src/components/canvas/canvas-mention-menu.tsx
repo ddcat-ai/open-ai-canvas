@@ -1,21 +1,26 @@
 // @ 引用候选菜单：分组列表或画廊网格、侧边大图预览、方向键导航与定位。
 
-import { type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
-import { Fragment, type MouseEvent, type PointerEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { canvasResourceMentionToken, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
+import { type MouseEvent, type PointerEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type AssetCategory } from "@/stores/use-asset-store";
 import { ASSET_CATEGORY_LABELS } from "@/lib/asset-category";
-import { moveMentionMenuIndex, type MentionMenuDirection } from "@/lib/canvas/canvas-mention-menu-navigation";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronRight, FileText, Folder, Image as ImageIcon, Music2, Pencil, Search, UserRound, Video, Workflow } from "lucide-react";
+import { ChevronRight, FileText, Folder, Image as ImageIcon, Music2, Pencil, Search, Shapes, UserRound, Video, Workflow } from "lucide-react";
 import { CanvasNodeType } from "@/types/canvas";
 import { primeVideoPreviewFrame } from "./canvas-mention-chips";
 import { pointForOffset } from "./canvas-mention-editable";
 import { reportResourcePreviewFailure } from "./use-resolved-canvas-resource-references";
 import { observeMovablePopupAnchor } from "@/lib/movable-popup-anchor";
+import { moveMentionMenuIndex, type MentionMenuDirection } from "@/lib/canvas/canvas-mention-menu-navigation";
+import { getResourceAccess, resolveResourceAccessURL } from "@/services/api/resources";
 
-// 菜单实际宽度放得下多列卡片和侧边大图时用画廊布局；Agent、批量表等窄菜单保持单列列表。
-const GALLERY_MIN_WIDTH = 520;
+// 渐进式披露：初始只有窄列，悬停分类才展开二级浮层，悬停二级项才出大预览。
+const NARROW_WIDTH = 248;
+const SECONDARY_WIDTH = 260;
+const PREVIEW_WIDTH = 264;
+const FLYOUT_GAP = 6;
+const WIDE_PREFERRED_WIDTH = 520;
 const LIST_MAX_HEIGHT = 320;
 const GALLERY_MAX_HEIGHT = 480;
 // 光标下方剩余高度不足该值、且上方更宽裕时，菜单翻到光标上方。
@@ -27,12 +32,7 @@ export type MentionMenuKeyEvent = { key: string; shiftKey: boolean; altKey: bool
 /** 编辑器先把按键交给菜单；返回 true 表示菜单已处理，调用方应阻止默认行为。 */
 export type MentionMenuKeyboard = { handleKeyDown: (event: MentionMenuKeyEvent) => boolean };
 
-type MentionMenuEntry = { type: "reference"; key: string; reference: CanvasResourceReference } | { type: "folder"; key: string; category: AssetCategory; label: string; count: number };
-
-type MentionMenuSection = { key: string; heading?: { label: string; count: number }; layout: "grid" | "list"; entries: MentionMenuEntry[] };
-
-// 高亮记在当时的查询词和分类下，两者任一变化后自动失效，Enter 回到选第一项。
-type MentionMenuActive = { query: string; category: AssetCategory | null; key: string; source: "keyboard" | "pointer" };
+type MentionMenuEntry = { type: "reference"; key: string; reference: CanvasResourceReference } | { type: "folder"; key: string; category: AssetCategory; label: string; count: number } | { type: "category"; key: string; panel: MentionPanel };
 
 function referenceDisplayLabel(reference: CanvasResourceReference) {
     return reference.displayLabel || reference.title || reference.label;
@@ -42,12 +42,22 @@ function referenceEntry(reference: CanvasResourceReference): MentionMenuEntry {
     return { type: "reference", key: `reference:${reference.id}`, reference };
 }
 
-function folderKey(category: AssetCategory) {
-    return `folder:${category}`;
+type MentionKindKey = "image" | "video" | "audio" | "text" | "skill" | "other";
+type MentionPanel = { type: "kind"; kind: MentionKindKey } | { type: "assets" };
+
+function mentionKindKey(reference: CanvasResourceReference): MentionKindKey {
+    if (reference.kind === "character" || reference.kind === "tool") return "other";
+    return reference.kind;
 }
 
-function folderEntry(category: AssetCategory, label: string, count: number): MentionMenuEntry {
-    return { type: "folder", key: folderKey(category), category, label, count };
+// 技能引用默认 active=true（已加入即生效），不能当已引用；只有提示词里真有技能令牌才算已参考。
+function isReferenced(reference: CanvasResourceReference, promptValue: string) {
+    if (reference.kind !== "skill") return reference.active;
+    return Boolean(promptValue) && promptValue.includes(canvasResourceMentionToken(reference));
+}
+
+function panelKey(panel: MentionPanel) {
+    return panel.type === "assets" ? "assets" : `kind:${panel.kind}`;
 }
 
 export function MentionMenu({
@@ -55,6 +65,7 @@ export function MentionMenu({
     connectedReferences,
     assetReferences,
     filteredReferences,
+    promptValue = "",
     query,
     cursorOffset,
     preferredWidth,
@@ -64,16 +75,16 @@ export function MentionMenu({
     onSelect,
     labels,
 }: {
-    /** 非画布场景（如图片区域）复用菜单时替换分组名和搜索提示。 */
     labels?: { connected?: string; search?: string };
     anchor: HTMLElement;
     connectedReferences: CanvasResourceReference[];
     assetReferences: CanvasResourceReference[];
     filteredReferences: CanvasResourceReference[];
+    /** 当前提示词，用于判定技能是否真被引用（技能默认 active 不算）。 */
+    promptValue?: string;
     query: string;
     cursorOffset: number;
     preferredWidth: number;
-    /** 编辑器按键入口：方向键、Enter/Tab、Esc 按菜单当前显示的候选处理。 */
     keyboardRef?: { current: MentionMenuKeyboard | null };
     onQueryChange: (query: string) => void;
     onClose: () => void;
@@ -83,10 +94,11 @@ export function MentionMenu({
     const menuRef = useRef<HTMLDivElement | null>(null);
     const scrollRef = useRef<HTMLDivElement | null>(null);
     const activeElementRef = useRef<HTMLButtonElement | null>(null);
-    const gridElementsRef = useRef(new Map<string, HTMLElement>());
     const selectedRef = useRef(false);
-    const [category, setCategory] = useState<AssetCategory | null>(null);
-    const [active, setActive] = useState<MentionMenuActive | null>(null);
+    const [panel, setPanel] = useState<MentionPanel | null>(null);
+    const [zone, setZone] = useState<"primary" | "panel">("primary");
+    const [active, setActive] = useState<{ key: string; source: "keyboard" | "pointer" } | null>(null);
+    const closeTimerRef = useRef<number | undefined>(undefined);
     const [position, setPosition] = useState(() => mentionMenuPosition(anchor, cursorOffset, preferredWidth));
 
     useLayoutEffect(() => {
@@ -111,41 +123,47 @@ export function MentionMenu({
     }, [anchor, cursorOffset, preferredWidth]);
 
     const searching = Boolean(query.trim());
-    const gallery = position.gallery;
-    const browsingCategory = category && !searching ? category : null;
     const connectedLabel = labels?.connected ?? t("canvasB.mention.canvasNodes");
-    const mediaLayout = gallery ? "grid" : "list";
-    const sections: MentionMenuSection[] = [];
-    if (searching && gallery) {
-        const media = filteredReferences.filter((item) => item.kind !== "skill");
-        const skills = filteredReferences.filter((item) => item.kind === "skill");
-        sections.push({ key: "results", layout: "grid", entries: media.map(referenceEntry) });
-        sections.push({ key: "skills", heading: media.length ? { label: t("canvasB.mention.skillLibrary"), count: skills.length } : undefined, layout: "list", entries: skills.map(referenceEntry) });
-    } else if (searching) {
-        sections.push({ key: "results", layout: "list", entries: filteredReferences.map(referenceEntry) });
-    } else if (category) {
-        sections.push({ key: `category:${category}`, layout: mediaLayout, entries: assetReferences.filter((item) => item.category === category).map(referenceEntry) });
-    } else {
-        const connectedNodes = connectedReferences.filter((item) => item.kind !== "skill");
-        const skills = connectedReferences.filter((item) => item.kind === "skill");
-        const folders = Object.entries(ASSET_CATEGORY_LABELS).flatMap(([value, label]) => {
-            const count = assetReferences.filter((item) => item.category === value).length;
-            return count ? [folderEntry(value as AssetCategory, label, count)] : [];
-        });
-        sections.push({ key: "connected", heading: { label: connectedLabel, count: connectedNodes.length }, layout: mediaLayout, entries: connectedNodes.map(referenceEntry) });
-        sections.push({ key: "skills", heading: { label: t("canvasB.mention.skillLibrary"), count: skills.length }, layout: "list", entries: skills.map(referenceEntry) });
-        sections.push({ key: "assets", heading: { label: t("canvasB.mention.assetLibrary"), count: assetReferences.length }, layout: "list", entries: folders });
-    }
-    const visibleSections = sections.filter((section) => section.entries.length);
-    const entries = visibleSections.flatMap((section) => section.entries);
-    const activeKey = active && active.query === query && active.category === category ? active.key : null;
-    const activeIndex = activeKey ? entries.findIndex((entry) => entry.key === activeKey) : -1;
-    const activeEntry = activeIndex >= 0 ? entries[activeIndex] : undefined;
+    // 已参考：当前节点已经引用到的画布素材，置顶竖排。
+    const referenced = connectedReferences.filter((item) => isReferenced(item, promptValue));
+    const categories: { kind: MentionKindKey; label: string; icon: typeof ImageIcon; items: CanvasResourceReference[] }[] = [
+        { kind: "image", label: t("canvasB.mention.kindImage"), icon: ImageIcon, items: connectedReferences.filter((item) => mentionKindKey(item) === "image") },
+        { kind: "video", label: t("canvasB.mention.kindVideo"), icon: Video, items: connectedReferences.filter((item) => mentionKindKey(item) === "video") },
+        { kind: "audio", label: t("canvasB.mention.kindAudio"), icon: Music2, items: connectedReferences.filter((item) => mentionKindKey(item) === "audio") },
+        { kind: "text", label: t("canvasB.mention.kindText"), icon: FileText, items: connectedReferences.filter((item) => mentionKindKey(item) === "text") },
+        { kind: "skill", label: t("canvasB.mention.kindSkill"), icon: Workflow, items: connectedReferences.filter((item) => mentionKindKey(item) === "skill") },
+        { kind: "other", label: t("canvasB.mention.kindOther"), icon: Shapes, items: connectedReferences.filter((item) => mentionKindKey(item) === "other") },
+    ];
+    const itemsOfPanel = (target: MentionPanel) => (target.type === "assets" ? assetReferences : (categories.find((item) => item.kind === target.kind)?.items ?? []));
+    const panelItems = panel && !searching ? itemsOfPanel(panel) : [];
+    const entryOf =
+        (zoneName: string) =>
+        (reference: CanvasResourceReference): MentionMenuEntry => ({ type: "reference", key: `${zoneName}:${reference.id}`, reference });
+    const categoryEntry = (target: MentionPanel): MentionMenuEntry => ({ type: "category", key: `nav:${panelKey(target)}`, panel: target });
+    // 搜索跨区平铺，已参考排前，结果只在窄列内竖排。
+    const searchEntries = [...filteredReferences].sort((a, b) => Number(isReferenced(b, promptValue)) - Number(isReferenced(a, promptValue))).map(entryOf("search"));
+    const primaryEntries: MentionMenuEntry[] = [...referenced.map(entryOf("referenced")), ...categories.map((item) => categoryEntry({ type: "kind", kind: item.kind })), categoryEntry({ type: "assets" })];
+    const panelEntries = panelItems.map(entryOf("panel"));
+    const allEntries = searching ? searchEntries : [...primaryEntries, ...panelEntries];
+    const activeEntry = active ? allEntries.find((entry) => entry.key === active.key) : undefined;
+    const activeKey = activeEntry?.key ?? null;
+    // 大预览跟二级项和已参考项走：悬停/键盘选中才出现；已参考的预览贴窄列右侧。
+    const previewEntry = activeEntry?.key.startsWith("panel:") || activeEntry?.key.startsWith("referenced:") ? activeEntry : undefined;
+    const previewBesidePrimary = Boolean(previewEntry?.key.startsWith("referenced:"));
+    const isDisabled = (entry: MentionMenuEntry) => entry.type === "reference" && Boolean(entry.reference.generationState);
+    // 右侧放不下二级+预览、左侧放得下时，浮层整体翻到左侧，避免预览出现时跳边。
+    const flipFlyouts = position.left + position.width + FLYOUT_GAP + SECONDARY_WIDTH + FLYOUT_GAP + PREVIEW_WIDTH > position.boundaryRight - 8 && position.left - FLYOUT_GAP - SECONDARY_WIDTH - FLYOUT_GAP - PREVIEW_WIDTH >= position.boundaryLeft + 8;
 
-    // 换分类或查询词后从顶部看起；键盘高亮再按需滚进视野。
+    // 已参考与分类在同一滚动区：切换分类不回顶，只在搜索词变化时回顶；搜索时收起二级。
     useLayoutEffect(() => {
         if (scrollRef.current) scrollRef.current.scrollTop = 0;
-    }, [category, query]);
+        if (query.trim()) {
+            setPanel(null);
+            setZone("primary");
+        }
+    }, [query]);
+
+    useLayoutEffect(() => () => window.clearTimeout(closeTimerRef.current), []);
 
     useLayoutEffect(() => {
         if (active?.source !== "keyboard") return;
@@ -162,54 +180,88 @@ export function MentionMenu({
         return () => window.removeEventListener("pointerdown", closeOnOutsidePointer, true);
     }, [anchor, onClose]);
 
-    const stopCanvasInteraction = (event: PointerEvent | MouseEvent) => {
-        event.stopPropagation();
-    };
-    // 分类和返回按钮不抢编辑器焦点，点开分类后方向键仍然有效。
+    const stopCanvasInteraction = (event: PointerEvent | MouseEvent) => event.stopPropagation();
     const keepEditorFocus = (event: MouseEvent) => event.preventDefault();
     const selectReference = (reference: CanvasResourceReference) => {
-        if (selectedRef.current) return;
+        if (selectedRef.current || reference.generationState) return;
         selectedRef.current = true;
         onSelect(reference);
     };
-    const openCategory = (next: AssetCategory, source: MentionMenuActive["source"]) => {
-        const first = assetReferences.find((item) => item.category === next);
-        setCategory(next);
-        setActive(source === "keyboard" && first ? { query, category: next, key: referenceEntry(first).key, source } : null);
+    const openPanel = (target: MentionPanel) => {
+        window.clearTimeout(closeTimerRef.current);
+        if (!panel || panelKey(panel) !== panelKey(target)) setActive((prev) => (prev?.key.startsWith("panel:") ? null : prev));
+        setPanel(target);
     };
-    const closeCategory = (source: MentionMenuActive["source"]) => {
-        if (!category) return;
-        setActive(source === "keyboard" ? { query, category: null, key: folderKey(category), source } : null);
-        setCategory(null);
+    const scheduleClosePanel = () => {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = window.setTimeout(() => {
+            setPanel(null);
+            setZone("primary");
+            setActive(null);
+        }, 160);
     };
-    const activate = (entry: MentionMenuEntry | undefined) => {
-        if (!entry) return false;
-        if (entry.type === "folder") openCategory(entry.category, "keyboard");
-        else selectReference(entry.reference);
-        return true;
+    const enterPanel = (target: MentionPanel) => {
+        openPanel(target);
+        const first = itemsOfPanel(target)
+            .map(entryOf("panel"))
+            .find((entry) => !isDisabled(entry));
+        setZone("panel");
+        if (first) setActive({ key: first.key, source: "keyboard" });
     };
-    const moveActive = (direction: MentionMenuDirection) => {
-        const layout = visibleSections.map((section) => ({ count: section.entries.length, columns: section.layout === "grid" ? gridColumnCount(gridElementsRef.current.get(section.key)) : 1 }));
-        const next = entries[moveMentionMenuIndex(layout, activeIndex, direction)];
-        if (next) setActive({ query, category, key: next.key, source: "keyboard" });
+    const moveActive = (direction: "down" | "up") => {
+        const list = searching ? searchEntries : zone === "panel" ? panelEntries : primaryEntries;
+        if (!list.length) return;
+        let index = activeKey ? list.findIndex((entry) => entry.key === activeKey) : -1;
+        for (let step = 0; step < list.length; step += 1) {
+            index = moveMentionMenuIndex([{ count: list.length, columns: 1 }], index, direction);
+            if (index < 0 || !isDisabled(list[index])) break;
+        }
+        if (index < 0) return;
+        const target = list[index];
+        // 键盘聚焦分类即展开二级；回到已参考行则收起。
+        if (target.type === "category") openPanel(target.panel);
+        else if (target.key.startsWith("referenced:")) setPanel(null);
+        setActive({ key: target.key, source: "keyboard" });
     };
     const handleKeyDown = (event: MentionMenuKeyEvent) => {
         const modified = event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            if (modified || !entries.length) return false;
+            if (modified || !allEntries.length) return false;
             moveActive(event.key === "ArrowDown" ? "down" : "up");
             return true;
         }
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-            // 画廊里已经用方向键选中候选后才接管左右键，否则左右键照常移动光标、修改查询词。
-            if (modified || !gallery || activeIndex < 0) return false;
-            moveActive(event.key === "ArrowRight" ? "right" : "left");
+            // 搜索时左右键留给输入框移光标；浏览时左右进出二级浮层。
+            if (modified || searching) return false;
+            if (event.key === "ArrowRight") {
+                if (zone === "panel") return true;
+                const target =
+                    activeEntry?.type === "category" ? activeEntry.panel : (panel ?? (categories.find((item) => item.items.length) ? { type: "kind" as const, kind: categories.find((item) => item.items.length)!.kind } : { type: "assets" as const }));
+                enterPanel(target);
+                return true;
+            }
+            if (zone === "panel" && panel) {
+                setZone("primary");
+                setActive({ key: `nav:${panelKey(panel)}`, source: "keyboard" });
+            } else if (panel) {
+                setPanel(null);
+            } else return false;
             return true;
         }
-        if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) return activate(activeEntry ?? entries[0]);
+        if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) {
+            const list = searching ? searchEntries : zone === "panel" ? panelEntries : primaryEntries;
+            const target = activeEntry && list.some((entry) => entry.key === activeEntry.key) && !isDisabled(activeEntry) ? activeEntry : list.find((entry) => !isDisabled(entry));
+            if (!target) return false;
+            if (target.type === "category") {
+                enterPanel(target.panel);
+                return true;
+            }
+            if (target.type !== "reference") return false;
+            selectReference(target.reference);
+            return true;
+        }
         if (event.key === "Escape") {
-            if (browsingCategory) closeCategory("keyboard");
-            else onClose();
+            onClose();
             return true;
         }
         return false;
@@ -224,94 +276,133 @@ export function MentionMenu({
         };
     });
 
-    // 只认真实移动：键盘滚动列表时停在原处的指针不能把高亮抢走。
     const hoverEntry = (entry: MentionMenuEntry) => (event: PointerEvent<HTMLButtonElement>) => {
-        if (event.pointerType === "touch" || (!event.movementX && !event.movementY) || entry.key === activeKey) return;
-        setActive({ query, category, key: entry.key, source: "pointer" });
+        if (event.pointerType === "touch" || (!event.movementX && !event.movementY)) return;
+        window.clearTimeout(closeTimerRef.current);
+        // 移到已参考行即离开分类，收起二级；二级行保持展开并出大预览。
+        if (entry.key.startsWith("referenced:")) {
+            setPanel(null);
+            setZone("primary");
+        }
+        if (entry.key !== activeKey) setActive({ key: entry.key, source: "pointer" });
     };
-    const gridRef = (key: string) => (element: HTMLDivElement | null) => {
-        if (element) gridElementsRef.current.set(key, element);
-        else gridElementsRef.current.delete(key);
-    };
-    const renderEntry = (entry: MentionMenuEntry, layout: MentionMenuSection["layout"]) => {
-        const entryProps = { active: entry.key === activeKey, activeRef: activeElementRef, onPointerMove: hoverEntry(entry) };
-        if (entry.type === "folder") return <MentionFolderRow key={entry.key} entry={entry} onOpen={(next) => openCategory(next, "pointer")} {...entryProps} />;
-        if (layout === "grid") return <MentionReferenceCard key={entry.key} reference={entry.reference} onSelect={selectReference} {...entryProps} />;
-        return <MentionReferenceRow key={entry.key} reference={entry.reference} onSelect={selectReference} {...entryProps} />;
-    };
-    const renderSection = (section: MentionMenuSection) => {
-        const content =
-            section.layout === "grid" ? (
-                <div ref={gridRef(section.key)} className="canvas-resource-mention-grid">
-                    {section.entries.map((entry) => renderEntry(entry, "grid"))}
-                </div>
-            ) : (
-                section.entries.map((entry) => renderEntry(entry, "list"))
-            );
-        if (!section.heading) return <Fragment key={section.key}>{content}</Fragment>;
+    const renderRow = (entry: MentionMenuEntry) =>
+        entry.type === "reference" ? (
+            <MentionReferenceRow
+                key={entry.key}
+                reference={entry.reference}
+                referenced={isReferenced(entry.reference, promptValue)}
+                active={entry.key === activeKey}
+                activeRef={activeElementRef}
+                onPointerMove={hoverEntry(entry)}
+                onSelect={selectReference}
+            />
+        ) : null;
+
+    const renderNavItem = (target: MentionPanel, label: string, count: number, Icon: typeof ImageIcon, className = "") => {
+        const key = `nav:${panelKey(target)}`;
+        const selected = panel !== null && panelKey(panel) === panelKey(target);
         return (
-            <section key={section.key} className="canvas-resource-mention-section">
-                <h4>
-                    <span>{section.heading.label}</span>
-                    <small>{section.heading.count}</small>
-                </h4>
-                {content}
-            </section>
+            <button
+                key={key}
+                ref={key === activeKey ? activeElementRef : null}
+                type="button"
+                className={`canvas-resource-mention-nav-item ${className} ${selected || key === activeKey ? "is-active" : ""}`}
+                onMouseDown={keepEditorFocus}
+                onPointerEnter={() => {
+                    setZone("primary");
+                    setActive((prev) => (prev?.key.startsWith("referenced:") ? null : prev));
+                    openPanel(target);
+                }}
+                onFocus={() => openPanel(target)}
+                onClick={() => openPanel(target)}
+            >
+                <Icon aria-hidden />
+                <span>{label}</span>
+                <small>{count}</small>
+                <ChevronRight aria-hidden />
+            </button>
         );
     };
-
-    const list = (
-        <div ref={scrollRef} className="canvas-resource-mention-scroll thin-scrollbar">
-            {browsingCategory ? (
-                <button type="button" className="canvas-resource-mention-back" onMouseDown={keepEditorFocus} onClick={() => closeCategory("pointer")}>
-                    <ArrowLeft aria-hidden />
-                    <span>{ASSET_CATEGORY_LABELS[browsingCategory]}</span>
-                    <small>{entries.length}</small>
-                </button>
-            ) : null}
-            {entries.length ? visibleSections.map(renderSection) : <div className="canvas-resource-mention-empty">{t("canvasB.mention.noMatches")}</div>}
-        </div>
-    );
 
     return createPortal(
         <div
             ref={menuRef}
             data-canvas-resource-mention-menu="true"
-            className={`canvas-resource-mention-menu pointer-events-auto fixed z-[var(--z-tooltip)] ${gallery ? "is-gallery" : ""}`}
+            className={`canvas-resource-mention-menu pointer-events-auto fixed z-[var(--z-tooltip)] ${flipFlyouts ? "is-flipped" : ""}`}
             data-placement={position.showAbove ? "top" : "bottom"}
-            style={{ left: position.left, top: position.top, width: position.width, maxHeight: position.maxHeight, transform: position.showAbove ? "translateY(-100%)" : undefined }}
+            style={{ left: position.left, top: position.top, width: position.width, height: position.maxHeight, maxHeight: position.maxHeight, transform: position.showAbove ? "translateY(-100%)" : undefined }}
             onPointerDown={stopCanvasInteraction}
             onMouseDown={stopCanvasInteraction}
             onClick={(event) => event.stopPropagation()}
+            onPointerEnter={() => window.clearTimeout(closeTimerRef.current)}
+            onPointerLeave={scheduleClosePanel}
         >
-            <div className="canvas-resource-mention-search">
-                <Search aria-hidden />
-                <input
-                    value={query}
-                    placeholder={labels?.search ?? t("canvasB.mention.searchPlaceholder")}
-                    aria-label={t("canvasB.mention.searchLabel")}
-                    onChange={(event) => onQueryChange(event.target.value)}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onKeyDown={(event) => {
-                        if (event.nativeEvent.isComposing) return;
-                        const closing = event.key === "Escape" && !browsingCategory;
-                        if (!handleKeyDown(event)) return;
-                        event.preventDefault();
-                        event.stopPropagation();
-                        if (closing) anchor.focus();
+            {/* 左窄列：搜索固定顶部，已参考与分类共用一个滚动区，高度固定。 */}
+            <div className="canvas-resource-mention-primary">
+                <div
+                    className="canvas-resource-mention-search"
+                    onPointerEnter={() => {
+                        setPanel(null);
+                        setActive((prev) => (prev?.key.startsWith("referenced:") ? null : prev));
                     }}
-                />
-            </div>
-            {gallery ? (
-                <div className="canvas-resource-mention-body">
-                    {list}
-                    <MentionMenuDetail entry={activeEntry} connectedLabel={connectedLabel} keyHint={browsingCategory ? t("canvasB.mention.keyHintBack") : t("canvasB.mention.keyHint")} />
+                >
+                    <Search aria-hidden />
+                    <input
+                        value={query}
+                        placeholder={labels?.search ?? t("canvasB.mention.searchPlaceholder")}
+                        aria-label={t("canvasB.mention.searchLabel")}
+                        onChange={(event) => onQueryChange(event.target.value)}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onKeyDown={(event) => {
+                            if (event.nativeEvent.isComposing) return;
+                            if (!handleKeyDown(event)) return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            if (event.key === "Escape") anchor.focus();
+                        }}
+                    />
                 </div>
-            ) : (
-                list
-            )}
+                <div ref={scrollRef} className="canvas-resource-mention-main-scroll thin-scrollbar">
+                    {searching ? (
+                        <div className="canvas-resource-mention-panel-list">{searchEntries.length ? searchEntries.map(renderRow) : <div className="canvas-resource-mention-empty">{t("canvasB.mention.noMatches")}</div>}</div>
+                    ) : (
+                        <>
+                            {referenced.length ? (
+                                <section className="canvas-resource-mention-referenced">
+                                    <h4>
+                                        <span>{t("canvasB.mention.referenced")}</span>
+                                        <small>{referenced.length}</small>
+                                    </h4>
+                                    <div className="canvas-resource-mention-referenced-list">{referenced.map(entryOf("referenced")).map(renderRow)}</div>
+                                </section>
+                            ) : null}
+                            <nav className="canvas-resource-mention-nav">
+                                <div className="canvas-resource-mention-nav-heading">{connectedLabel}</div>
+                                {categories.map((category) => renderNavItem({ type: "kind", kind: category.kind }, category.label, category.items.length, category.icon))}
+                                {renderNavItem({ type: "assets" }, t("canvasB.mention.assetLibrary"), assetReferences.length, Folder, "is-assets")}
+                            </nav>
+                        </>
+                    )}
+                </div>
+            </div>
+            {/* 二级独立浮层贴窄列右侧（空间不足翻左）：竖排一行一个，极小缩略图懒加载，自身滚动。 */}
+            {panel && !searching ? (
+                <div className="canvas-resource-mention-flyout is-secondary">
+                    <div className="canvas-resource-mention-flyout-panel canvas-resource-mention-panel-list thin-scrollbar">
+                        {panelEntries.length ? panelEntries.map(renderRow) : <div className="canvas-resource-mention-empty">{t("canvasB.mention.noMatches")}</div>}
+                    </div>
+                </div>
+            ) : null}
+            {/* 大预览浮层：二级项贴二级右侧，已参考项贴窄列右侧。 */}
+            {previewEntry ? (
+                <div className={`canvas-resource-mention-flyout is-preview ${previewBesidePrimary ? "is-beside-primary" : ""}`}>
+                    <div className="canvas-resource-mention-flyout-panel">
+                        <MentionMenuDetail entry={previewEntry} connectedLabel={connectedLabel} keyHint={t("canvasB.mention.keyHint")} />
+                    </div>
+                </div>
+            ) : null}
         </div>,
-        // Keep the popup inside the dialog's focus and pointer-event boundary.
         anchor.closest(".ant-modal") || document.body,
     );
 }
@@ -331,14 +422,14 @@ function selectOnPress(reference: CanvasResourceReference, onSelect: (reference:
     };
 }
 
-function MentionReferenceRow({ reference, active, activeRef, onPointerMove, onSelect }: MentionEntryProps & { reference: CanvasResourceReference; onSelect: (reference: CanvasResourceReference) => void }) {
+function MentionReferenceRow({ reference, referenced, active, activeRef, onPointerMove, onSelect }: MentionEntryProps & { reference: CanvasResourceReference; referenced: boolean; onSelect: (reference: CanvasResourceReference) => void }) {
     const { t } = useTranslation();
     const select = selectOnPress(reference, onSelect);
     return (
         <button
             ref={active ? activeRef : null}
             type="button"
-            className={`canvas-resource-mention-item ${reference.kind === "skill" ? "is-skill" : ""} ${active ? "is-active" : ""}`}
+            className={`canvas-resource-mention-item is-tiny ${reference.kind === "skill" ? "is-skill" : ""} ${active ? "is-active" : ""} ${reference.generationState ? "is-disabled" : ""}`}
             data-asset-kind={reference.assetKind}
             aria-selected={active}
             onPointerDown={select}
@@ -355,6 +446,8 @@ function MentionReferenceRow({ reference, active, activeRef, onPointerMove, onSe
                         </span>
                     ) : null}
                     {reference.kind === "skill" ? <em>{t("canvasB.mention.skill")}</em> : null}
+                    {referenced ? <em>{t("canvasB.mention.referencedBadge")}</em> : null}
+                    {reference.generationState ? <em>{t(reference.generationState === "generating" ? "canvasB.mention.generating" : "canvasB.mention.ungenerated")}</em> : null}
                 </span>
                 {reference.kind === "skill" ? (
                     <span className="canvas-resource-mention-meta">
@@ -370,54 +463,6 @@ function MentionReferenceRow({ reference, active, activeRef, onPointerMove, onSe
                     </span>
                 ) : null}
             </span>
-        </button>
-    );
-}
-
-function MentionReferenceCard({ reference, active, activeRef, onPointerMove, onSelect }: MentionEntryProps & { reference: CanvasResourceReference; onSelect: (reference: CanvasResourceReference) => void }) {
-    const select = selectOnPress(reference, onSelect);
-    return (
-        <button
-            ref={active ? activeRef : null}
-            type="button"
-            className={`canvas-resource-mention-card ${active ? "is-active" : ""}`}
-            data-asset-kind={reference.assetKind}
-            aria-selected={active}
-            onPointerDown={select}
-            onClick={select}
-            onPointerMove={onPointerMove}
-        >
-            <span className="canvas-resource-mention-card-media">
-                <ReferencePreview reference={reference} />
-            </span>
-            <span className="canvas-resource-mention-card-label">{referenceDisplayLabel(reference)}</span>
-            {reference.assetKindLabel ? (
-                <span className="canvas-resource-mention-card-kind">
-                    <span className="canvas-resource-mention-kind" data-asset-kind={reference.assetKind}>
-                        {reference.assetKindLabel}
-                    </span>
-                    <span>{reference.label}</span>
-                </span>
-            ) : null}
-        </button>
-    );
-}
-
-function MentionFolderRow({ entry, active, activeRef, onPointerMove, onOpen }: MentionEntryProps & { entry: Extract<MentionMenuEntry, { type: "folder" }>; onOpen: (category: AssetCategory) => void }) {
-    return (
-        <button
-            ref={active ? activeRef : null}
-            type="button"
-            className={`canvas-resource-mention-folder ${active ? "is-active" : ""}`}
-            aria-selected={active}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => onOpen(entry.category)}
-            onPointerMove={onPointerMove}
-        >
-            <Folder aria-hidden />
-            <span>{entry.label}</span>
-            <small>{entry.count}</small>
-            <ChevronRight aria-hidden />
         </button>
     );
 }
@@ -458,7 +503,35 @@ function MentionReferenceDetail({ reference, connectedLabel }: { reference: Canv
     const { t } = useTranslation();
     const [failedUrl, setFailedUrl] = useState("");
     const imageUrl = reference.kind === "skill" || reference.kind === "text" ? "" : reference.previewUrl || "";
-    const videoUrl = !imageUrl && reference.kind === "video" ? reference.mediaUrl || "" : "";
+    // 视频大预览静音自动播放：只解析当前高亮这一条的可播放地址，不预加载其他视频。
+    const isVideo = reference.kind === "video" && !prefersReducedMotion();
+    const [videoUrl, setVideoUrl] = useState("");
+    const videoRef = useRef<HTMLVideoElement>(null);
+    useEffect(() => {
+        if (!isVideo) return;
+        let cancelled = false;
+        const storageKey = reference.storageKey || "";
+        if (storageKey.startsWith("resource:")) {
+            void getResourceAccess(storageKey, "display", "playback")
+                .then((access) => {
+                    if (!cancelled) setVideoUrl(resolveResourceAccessURL(access.url));
+                })
+                .catch(() => {
+                    if (!cancelled && reference.mediaUrl) setVideoUrl(reference.mediaUrl);
+                });
+        } else if (reference.mediaUrl) {
+            setVideoUrl(reference.mediaUrl);
+        }
+        return () => {
+            cancelled = true;
+            const video = videoRef.current;
+            if (video) {
+                video.pause();
+                video.removeAttribute("src");
+                video.load();
+            }
+        };
+    }, [isVideo, reference.mediaUrl, reference.storageKey]);
     const Icon = referenceFallbackIcon(reference);
     const displayName = referenceDisplayLabel(reference);
     const source = reference.assetId ? `${t("canvasB.mention.assetLibrary")} · ${ASSET_CATEGORY_LABELS[reference.category || "other"]}` : reference.kind === "skill" ? t("canvasB.mention.skillLibrary") : connectedLabel;
@@ -478,7 +551,9 @@ function MentionReferenceDetail({ reference, connectedLabel }: { reference: Canv
                 </div>
             ) : (
                 <div className="canvas-resource-mention-detail-media">
-                    {imageUrl && failedUrl !== imageUrl ? (
+                    {videoUrl ? (
+                        <video ref={videoRef} src={videoUrl} poster={imageUrl && failedUrl !== imageUrl ? imageUrl : undefined} autoPlay muted loop playsInline preload="auto" />
+                    ) : imageUrl && failedUrl !== imageUrl ? (
                         <img
                             src={imageUrl}
                             alt=""
@@ -489,8 +564,6 @@ function MentionReferenceDetail({ reference, connectedLabel }: { reference: Canv
                                 reportResourcePreviewFailure(imageUrl);
                             }}
                         />
-                    ) : videoUrl ? (
-                        <video src={videoUrl} muted playsInline preload="metadata" onLoadedMetadata={(event) => primeVideoPreviewFrame(event.currentTarget)} />
                     ) : (
                         <Icon aria-hidden />
                     )}
@@ -541,13 +614,6 @@ export function ReferencePreview({ reference }: { reference: CanvasResourceRefer
     );
 }
 
-/** 画廊网格的列数由 CSS auto-fill 决定，方向键按实际列数换行。 */
-function gridColumnCount(element: HTMLElement | undefined) {
-    if (!element || typeof window.getComputedStyle !== "function") return 1;
-    const tracks = window.getComputedStyle(element).gridTemplateColumns.trim();
-    return tracks && tracks !== "none" ? tracks.split(/\s+/).length : 1;
-}
-
 function prefersReducedMotion() {
     return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
@@ -560,15 +626,16 @@ export function mentionMenuPosition(anchor: HTMLElement, cursorOffset: number, p
     const inset = 8;
     const gap = 8;
     const availableWidth = Math.max(0, boundary.right - boundary.left - inset * 2);
-    const width = Math.min(preferredWidth, availableWidth);
-    const gallery = width >= GALLERY_MIN_WIDTH;
+    // 初始只占窄列宽度；调用方给的宽菜单只决定固定高度档位，二级与预览走浮层不占位。
+    const width = Math.min(preferredWidth, NARROW_WIDTH, availableWidth);
+    const wide = preferredWidth >= WIDE_PREFERRED_WIDTH;
     const left = clamp(caret.left, boundary.left + inset, boundary.right - width - inset);
     const spaceAbove = Math.max(0, caret.top - boundary.top - gap - inset);
     const spaceBelow = Math.max(0, boundary.bottom - caret.bottom - gap - inset);
-    const showAbove = spaceBelow < (gallery ? GALLERY_COMFORT_HEIGHT : LIST_COMFORT_HEIGHT) && spaceAbove > spaceBelow;
-    const maxHeight = Math.min(gallery ? GALLERY_MAX_HEIGHT : LIST_MAX_HEIGHT, showAbove ? spaceAbove : spaceBelow);
+    const showAbove = spaceBelow < (wide ? GALLERY_COMFORT_HEIGHT : LIST_COMFORT_HEIGHT) && spaceAbove > spaceBelow;
+    const maxHeight = Math.min(wide ? GALLERY_MAX_HEIGHT : LIST_MAX_HEIGHT, showAbove ? spaceAbove : spaceBelow);
     const top = showAbove ? caret.top - gap : caret.bottom + gap;
-    return { left, top, width, maxHeight, showAbove, gallery };
+    return { left, top, width, maxHeight, showAbove, boundaryLeft: boundary.left, boundaryRight: boundary.right };
 }
 
 export function mentionCaretRect(anchor: HTMLElement, cursorOffset: number): MentionAnchorRect {

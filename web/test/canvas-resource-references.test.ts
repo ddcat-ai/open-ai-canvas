@@ -142,7 +142,7 @@ describe("canvas resource mention slots", () => {
             data: { url: "https://cdn.example.com/video.mp4", storageKey: "resource:video", width: 1280, height: 720, bytes: 1, mimeType: "video/mp4" },
         }])[0];
         expect(poster?.previewUrl).toBe("https://cdn.example.com/poster.jpg");
-        expect(poster?.mediaUrl).toBeUndefined();
+        expect(poster?.mediaUrl).toBe("https://cdn.example.com/video.mp4");
 
         const legacy = buildAssetMentionReferences([{
             id: "legacy-video",
