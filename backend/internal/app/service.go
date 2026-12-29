@@ -133,11 +133,9 @@ const taskWorkerConcurrency = 3
 const taskLogPayloadLimit = 4000
 
 type CreateTaskRequest struct {
-	creationPrepare *creationTaskPreparation
-	admission       *taskAdmission
-	workbenchKind   string
-	// 审批改参已持有 storageMu，容量校验必须复用同一写事务。
-	approvalTx            *repository.Repository
+	creationPrepare       *creationTaskPreparation
+	admission             *taskAdmission
+	workbenchKind         string
 	ProjectID             string         `json:"projectId"`
 	Type                  string         `json:"type"`
 	Operation             string         `json:"operation"`

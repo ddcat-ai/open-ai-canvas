@@ -1,13 +1,30 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"gorm.io/gorm"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
+
+// 模拟所有其他连接都在排队等待 Agent 写锁。持锁者只能使用当前事务的连接。
+func limitApprovalConnections(t *testing.T, s *Service, db *gorm.DB) {
+	t.Helper()
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	s.repo = s.repo.WithContext(ctx)
+}
 
 func TestCloudAgentMediaReadHashSurvivesMoveBeforeDraft(t *testing.T) {
 	s, db, args := agentMediaFixture(t)
@@ -273,8 +290,43 @@ func TestCloudAgentImageApprovalEditsAreValidatedAndIdempotent(t *testing.T) {
 	}
 }
 
+func TestCloudAgentApprovalEditDetectsCanvasChangeAfterQuote(t *testing.T) {
+	s, db, args := agentMediaFixture(t)
+	run, _ := waitingAgentMediaApproval(t, s, args)
+	state, err := cloudAgentDecode(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seconds := 8
+	edit, err := s.prepareCloudAgentMediaApprovalEdit(run, &state, CloudAgentMediaSettings{
+		ChannelID: args.ChannelID, ChannelModelKey: args.ChannelModelKey, Size: args.Size, DurationSeconds: &seconds,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	canvas, err := s.repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.Replace(canvas.PayloadJSON, "resource:ref-one", "resource:ref-two", 1)
+	if err := db.Model(canvas).Update("payload_json", changed).Error; err != nil {
+		t.Fatal(err)
+	}
+	err = s.mutateCloudAgentWithStorageLock(run, func(_ *model.CloudAgentExecution, repo *repository.Repository) error {
+		return edit(repo)
+	})
+	if appErr, ok := err.(*AppError); !ok || appErr.Status != 409 {
+		t.Fatalf("edited approval after a changed reference: %v", err)
+	}
+	current, err := s.repo.CloudAgent(run.UserID, run.ID)
+	if err != nil || current.Revision != run.Revision || current.Status != "waiting_approval" {
+		t.Fatalf("approval changed despite conflict: %v", err)
+	}
+}
+
 func TestCloudAgentVideoApprovalEditsAreValidatedAndApplied(t *testing.T) {
 	s, db, args := agentMediaFixture(t)
+	limitApprovalConnections(t, s, db)
 	run, _ := agentMediaRun(t, s, args, "request_approval")
 	if err := s.advanceCloudAgentByID("user", run.ID); err != nil {
 		t.Fatal(err)

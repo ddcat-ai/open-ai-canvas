@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"yingce/backend/internal/model"
-	"yingce/backend/internal/repository"
 )
 
 // 产出媒体文件的任务类型：这些任务成功后必须把结果回存为资源文件。
@@ -24,25 +23,19 @@ func taskTypeProducesStoredFile(taskType string) bool {
 // 账号文件容量此前只在产物回存时校验，上游调用已经发出并扣费，失败只能表现为
 // 媒体无法入库。生成任务必须在扣费前确认账号还有可用容量，容量已满时直接拒绝。
 func (s *Service) requireStoredFileCapacityForTask(userID string, taskType string, policy RuntimePolicySetting) error {
-	s.storageMu.Lock()
-	defer s.storageMu.Unlock()
-	return requireStoredFileCapacityWhileLocked(s.repo, userID, taskType, policy)
-}
-
-// 调用方已持有 storageMu。审批事务内必须通过该事务取上传锁并释放过期预留，
-// 否则 SQLite 的第二条连接会等待外层事务释放写锁。
-func requireStoredFileCapacityWhileLocked(repo *repository.Repository, userID string, taskType string, policy RuntimePolicySetting) error {
 	if !taskTypeProducesStoredFile(taskType) {
 		return nil
 	}
-	storedLimit, err := storedFileLimit(repo, userID, policy)
+	s.storageMu.Lock()
+	defer s.storageMu.Unlock()
+	storedLimit, err := storedFileLimit(s.repo, userID, policy)
 	if err != nil {
 		return err
 	}
 	if storedLimit <= 0 {
 		return nil
 	}
-	storedBytes, pendingBytes, err := repo.UploadStorageSnapshot(userID)
+	storedBytes, pendingBytes, err := s.repo.UploadStorageSnapshot(userID)
 	if err != nil {
 		return err
 	}
@@ -50,7 +43,7 @@ func requireStoredFileCapacityWhileLocked(repo *repository.Repository, userID st
 		return err
 	}
 
-	usage, err := repo.UserStorageUsage(userID)
+	usage, err := s.repo.UserStorageUsage(userID)
 	if err != nil {
 		return err
 	}
@@ -59,7 +52,7 @@ func requireStoredFileCapacityWhileLocked(repo *repository.Repository, userID st
 	}
 
 	day := time.Now().UTC().Format("2006-01-02")
-	dailyBytes, err := repo.DailyUploadBytes(userID, day)
+	dailyBytes, err := s.repo.DailyUploadBytes(userID, day)
 	if err != nil {
 		return err
 	}

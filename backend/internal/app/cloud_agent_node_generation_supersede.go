@@ -105,15 +105,13 @@ func (s *Service) supersedeCloudAgentApproval(userID, runID string, nodeIDs []st
 			return "", nil
 		}
 		call := state.Calls[state.CallIndex]
-		s.storageMu.Lock()
-		err = s.repo.MutateCloudAgent(userID, runID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+		err = s.mutateCloudAgentWithStorageLock(run, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 			applyCloudAgentApprovalSupersede(current, &state, call, approvalID, target, task.ID)
 			if err := repo.ReleaseCloudAgentResourceLeases(userID, approvalID); err != nil {
 				return err
 			}
 			return cloudAgentSave(current, &state)
 		})
-		s.storageMu.Unlock()
 		if errors.Is(err, repository.ErrCreationConflict) {
 			continue
 		}

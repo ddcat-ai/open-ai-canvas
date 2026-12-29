@@ -478,13 +478,9 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 	if args.Mode == "video" && budget.MaxVideoSeconds > 0 && state.VideoSeconds+videoSeconds > budget.MaxVideoSeconds {
 		return s.cloudAgentMediaError(run, state, "admission", false, false, cloudAgentFieldError("items", "item_count", fmt.Sprintf("本批视频共 %d 秒，超过本轮剩余视频时长预算 %d 秒；请拆批，或请用户调高预算", videoSeconds, budget.MaxVideoSeconds-state.VideoSeconds)))
 	}
-	orders, err := s.repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
+	remaining, err := cloudAgentRemainingBudget(s.repo, run, state)
 	if err != nil {
 		return err
-	}
-	remaining := int64(math.Floor(budget.MaxCredits * float64(CreditScale)))
-	for _, order := range orders {
-		remaining -= order.AmountMicrocredits
 	}
 	if total > remaining {
 		return s.cloudAgentMediaError(run, state, "admission", false, false, cloudAgentFieldError("items", "item_count", fmt.Sprintf("本批预计 %s，超过本轮剩余积分预算 %s；请拆批，或请用户调高本轮积分预算", cloudAgentCreditsLabel(total), cloudAgentCreditsLabel(remaining))))
@@ -504,9 +500,7 @@ func (s *Service) requestCloudAgentMediaBatchApproval(run *model.CloudAgentExecu
 		return s.cloudAgentMediaError(run, state, "admission", false, false, cloudAgentFieldError("items", "item_count", "本批条目的提示词合计过长，请拆成两批"))
 	}
 	preview := cloudAgentMediaBatchApprovalPreview(batch, prepared)
-	s.storageMu.Lock()
-	defer s.storageMu.Unlock()
-	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+	return s.mutateCloudAgentWithStorageLock(run, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 		plans := make([]*cloudAgentMediaPlan, 0, len(prepared))
 		for i := range prepared {
 			plans = append(plans, prepared[i].plan)
@@ -907,9 +901,7 @@ func (s *Service) submitCloudAgentMediaBatchItem(run *model.CloudAgentExecution,
 	if preparation.Order != nil {
 		task.BillingOrderID = preparation.Order.ID
 	}
-	s.storageMu.Lock()
-	defer s.storageMu.Unlock()
-	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+	return s.mutateCloudAgentWithStorageLock(run, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 		canvas, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
 		if err != nil {
 			return err
@@ -947,9 +939,7 @@ func (s *Service) settleCloudAgentMediaBatchItem(run *model.CloudAgentExecution,
 	if err != nil {
 		return err
 	}
-	s.storageMu.Lock()
-	defer s.storageMu.Unlock()
-	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+	return s.mutateCloudAgentWithStorageLock(run, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 		entry := &state.MediaBatch.Items[index]
 		if task == nil {
 			entry.Status, entry.Error = cloudAgentMediaBatchItemFailed, "任务记录不存在或已失去归属，结果未回写画布"
@@ -1146,9 +1136,7 @@ type cloudAgentMediaBatchControlArgs struct {
 func (s *Service) advanceCloudAgentMediaBatchControl(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall) error {
 	var args cloudAgentMediaBatchControlArgs
 	record := func(result any, toolErr error) error {
-		s.storageMu.Lock()
-		defer s.storageMu.Unlock()
-		return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
+		return s.mutateCloudAgentWithStorageLock(run, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
 			cloudAgentRecordToolResult(current, state, call, result, toolErr)
 			return cloudAgentSave(current, state)
 		})
@@ -1199,45 +1187,41 @@ func (s *Service) advanceCloudAgentMediaBatchControl(run *model.CloudAgentExecut
 	if err != nil {
 		return err
 	}
-	err = func() error {
-		s.storageMu.Lock()
-		defer s.storageMu.Unlock()
-		return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-			changed := []int{}
-			if args.Action == "retry" {
-				for position, request := range args.Items {
-					index := -1
-					if request.Index != nil {
-						index = *request.Index
-					} else {
-						for candidate, item := range batch.Items {
-							if item.NodeID == request.NodeID || cloudAgentContainsString(item.PreviousNodeIDs, request.NodeID) {
-								index = candidate
-							}
+	err = s.mutateCloudAgentWithStorageLock(run, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+		changed := []int{}
+		if args.Action == "retry" {
+			for position, request := range args.Items {
+				index := -1
+				if request.Index != nil {
+					index = *request.Index
+				} else {
+					for candidate, item := range batch.Items {
+						if item.NodeID == request.NodeID || cloudAgentContainsString(item.PreviousNodeIDs, request.NodeID) {
+							index = candidate
 						}
 					}
-					if index < 0 || index >= len(batch.Items) {
-						return cloudAgentFieldError(fmt.Sprintf("items[%d]", position), "not_found", "条目不在本批里")
-					}
-					item := &batch.Items[index]
-					if item.Status != cloudAgentMediaBatchItemFailed && item.Status != cloudAgentMediaBatchItemSucceeded {
-						return cloudAgentFieldError(fmt.Sprintf("items[%d]", position), "invalid_value", "只有已结束的条目可以重跑")
-					}
-					if item.Attempts >= batch.MaxRetries {
-						return cloudAgentFieldError(fmt.Sprintf("items[%d]", position), "item_count", "该条目已用完批准的重试次数；需要再跑请重新申请批次")
-					}
-					if err := cloudAgentPrepareMediaBatchRetry(repo, run.UserID, state.Request.CanvasID, run.ID, item, strings.TrimSpace(request.Prompt), policy, cloudAgentCanvasEventRecorder(run.ID, state)); err != nil {
-						return err
-					}
-					changed = append(changed, index)
 				}
+				if index < 0 || index >= len(batch.Items) {
+					return cloudAgentFieldError(fmt.Sprintf("items[%d]", position), "not_found", "条目不在本批里")
+				}
+				item := &batch.Items[index]
+				if item.Status != cloudAgentMediaBatchItemFailed && item.Status != cloudAgentMediaBatchItemSucceeded {
+					return cloudAgentFieldError(fmt.Sprintf("items[%d]", position), "invalid_value", "只有已结束的条目可以重跑")
+				}
+				if item.Attempts >= batch.MaxRetries {
+					return cloudAgentFieldError(fmt.Sprintf("items[%d]", position), "item_count", "该条目已用完批准的重试次数；需要再跑请重新申请批次")
+				}
+				if err := cloudAgentPrepareMediaBatchRetry(repo, run.UserID, state.Request.CanvasID, run.ID, item, strings.TrimSpace(request.Prompt), policy, cloudAgentCanvasEventRecorder(run.ID, state)); err != nil {
+					return err
+				}
+				changed = append(changed, index)
 			}
-			batch.CallID = call.ID
-			batch.Phase = cloudAgentMediaBatchPhaseRunning
-			s.emitCloudAgentMediaBatchProgress(run.ID, state, changed...)
-			return cloudAgentSave(current, state)
-		})
-	}()
+		}
+		batch.CallID = call.ID
+		batch.Phase = cloudAgentMediaBatchPhaseRunning
+		s.emitCloudAgentMediaBatchProgress(run.ID, state, changed...)
+		return cloudAgentSave(current, state)
+	})
 	if err != nil {
 		var argumentErr *cloudAgentArgumentError
 		if errors.As(err, &argumentErr) {

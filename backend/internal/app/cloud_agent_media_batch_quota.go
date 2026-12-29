@@ -22,8 +22,7 @@ func (s *Service) finishCloudAgentMediaBatchAtCapacity(ctx context.Context, run 
 	if err != nil {
 		return false, err
 	}
-	s.storageMu.Lock()
-	err = s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+	err = s.mutateCloudAgentWithStorageLock(run, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 		if !cloudAgentRunTerminal(current.Status) || !current.CleanupPending {
 			return repository.ErrCreationConflict
 		}
@@ -89,7 +88,6 @@ func (s *Service) finishCloudAgentMediaBatchAtCapacity(ctx context.Context, run 
 		}
 		return repo.ReleaseCloudAgentResourceLeases(run.UserID, batch.ID)
 	})
-	s.storageMu.Unlock()
 	if errors.Is(err, errCloudAgentMediaBatchWait) {
 		return false, nil
 	}

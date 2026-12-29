@@ -42,7 +42,7 @@ func cloudAgentMediaCall(call cloudAgentCall) cloudAgentCall {
 }
 
 func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *cloudAgentRuntime, req CreateTaskRequest, media *cloudAgentMediaPlan) error {
-	remaining, err := s.cloudAgentRemainingBudget(run, state)
+	remaining, err := cloudAgentRemainingBudget(s.repo, run, state)
 	if err != nil {
 		return err
 	}
@@ -70,9 +70,7 @@ func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *c
 	if err != nil {
 		return s.cloudAgentAdmissionError(run, state, media, err)
 	}
-	s.storageMu.Lock()
-	defer s.storageMu.Unlock()
-	err = s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+	err = s.mutateCloudAgentWithStorageLock(run, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 		if err := s.applyCloudAgentTaskAdmission(repo, run, state, req, media, prepared, task, prepare, policy, approvalID); err != nil {
 			return err
 		}
@@ -81,8 +79,8 @@ func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *c
 	return s.handleCloudAgentTaskMutationError(run, media, err)
 }
 
-func (s *Service) cloudAgentRemainingBudget(run *model.CloudAgentExecution, state *cloudAgentRuntime) (int64, error) {
-	orders, err := s.repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
+func cloudAgentRemainingBudget(repo *repository.Repository, run *model.CloudAgentExecution, state *cloudAgentRuntime) (int64, error) {
+	orders, err := repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
 	if err != nil {
 		return 0, err
 	}
@@ -359,9 +357,7 @@ func (s *Service) advanceCloudAgentMedia(run *model.CloudAgentExecution, state *
 		if err := json.Unmarshal([]byte(call.Function.Arguments), &target); err != nil || validateCloudAgentID(target.NodeID, "生成节点ID", 80) != nil {
 			return s.cloudAgentMediaError(run, state, "completion", true, true, BadAuthRequest("已提交媒体任务的目标节点记录无效，未回写画布"))
 		}
-		s.storageMu.Lock()
-		defer s.storageMu.Unlock()
-		return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+		return s.mutateCloudAgentWithStorageLock(run, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
 			before, readErr := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
 			nodeID, writeErr := completeCloudAgentMediaNode(repo, run.UserID, state.Request.CanvasID, target.NodeID, task, policy)
 			if writeErr != nil {
@@ -530,70 +526,73 @@ func (s *Service) DecideCloudAgentApproval(userID, id, approvalID, decision, rea
 				return creationConflict("审批不存在或已过期")
 			}
 		}
-		err = func() error {
-			s.storageMu.Lock()
-			defer s.storageMu.Unlock()
-			return s.repo.MutateCloudAgent(userID, id, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-				if settings != nil {
-					if err := s.updateCloudAgentMediaApproval(repo, run, &state, *settings); err != nil {
-						return err
-					}
+		var edit cloudAgentApprovalEdit
+		if settings != nil {
+			edit, err = s.prepareCloudAgentMediaApprovalEdit(run, &state, *settings)
+			if err != nil {
+				return err
+			}
+		}
+		err = s.mutateCloudAgentWithStorageLock(run, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+			if edit != nil {
+				if err := edit(repo); err != nil {
+					return err
 				}
-				state.Approval.Decision = decision
-				state.Approval.Reason = reason
-				state.Decisions[approvalID] = decision
-				if settings != nil {
-					if state.DecisionSettings == nil {
-						state.DecisionSettings = map[string]string{}
-					}
-					state.DecisionSettings[approvalID] = creationHash(settings)
+			}
+			state.Approval.Decision = decision
+			state.Approval.Reason = reason
+			state.Decisions[approvalID] = decision
+			if settings != nil {
+				if state.DecisionSettings == nil {
+					state.DecisionSettings = map[string]string{}
 				}
-				if decision == "approve" && state.Approval.Prepared != nil {
-					if state.DecisionPreparedHashes == nil {
-						state.DecisionPreparedHashes = map[string]string{}
-					}
-					state.DecisionPreparedHashes[approvalID] = state.Approval.Prepared.Hash
+				state.DecisionSettings[approvalID] = creationHash(settings)
+			}
+			if decision == "approve" && state.Approval.Prepared != nil {
+				if state.DecisionPreparedHashes == nil {
+					state.DecisionPreparedHashes = map[string]string{}
 				}
-				if decision == "reject" {
-					// Rejection is a user control-plane decision, not a failed tool
-					// invocation. Make it terminal before the scheduler can advance the
-					// pending call; no tool result, canvas mutation, generation task or
-					// follow-up model request may be produced from this decision.
-					rejectionText := "已拒绝本次操作，本次操作未执行。"
-					rejectionEndText := "本轮已结束：已拒绝本次操作"
-					if state.Approval != nil && cloudAgentMediaTool(state.Approval.Call.Function.Name) {
-						rejectionText = "已拒绝本次生成，草稿节点仍保留在画布中；未提交任务、未产生扣费。你可以继续编辑后重新申请。"
-						rejectionEndText = "本轮已结束：已拒绝本次生成"
-					}
-					current.Status = "rejected"
-					current.FailureMessage = ""
-					state.Approval = nil
-					if state.MediaBatch != nil && state.MediaBatch.ID == approvalID {
-						// 被拒绝的批次从未提交任务；草稿节点保留在画布上，批次状态直接丢弃。
-						state.MediaBatch = nil
-					}
-					cloudAgentDropInterjections(id, rejectionEndText, &state)
-					state.event(id, "approval_decided", map[string]any{
-						"approvalId": approvalID,
-						"decision":   decision,
-						"reason":     reason,
-						"text":       rejectionText,
-					})
-					if err := repo.ReleaseCloudAgentResourceLeases(userID, approvalID); err != nil {
-						return err
-					}
-					return cloudAgentSave(current, &state)
+				state.DecisionPreparedHashes[approvalID] = state.Approval.Prepared.Hash
+			}
+			if decision == "reject" {
+				// Rejection is a user control-plane decision, not a failed tool
+				// invocation. Make it terminal before the scheduler can advance the
+				// pending call; no tool result, canvas mutation, generation task or
+				// follow-up model request may be produced from this decision.
+				rejectionText := "已拒绝本次操作，本次操作未执行。"
+				rejectionEndText := "本轮已结束：已拒绝本次操作"
+				if state.Approval != nil && cloudAgentMediaTool(state.Approval.Call.Function.Name) {
+					rejectionText = "已拒绝本次生成，草稿节点仍保留在画布中；未提交任务、未产生扣费。你可以继续编辑后重新申请。"
+					rejectionEndText = "本轮已结束：已拒绝本次生成"
 				}
-				current.Status = "running"
-				payload := map[string]any{"approvalId": approvalID, "decision": decision, "arguments": json.RawMessage(state.Approval.Call.Function.Arguments), "preview": state.Approval.Preview, "modelName": state.Approval.ModelName}
-				if state.Approval.Prepared != nil {
-					payload["preparedHash"] = state.Approval.Prepared.Hash
-					payload["generationId"] = state.Approval.Prepared.GenerationID
+				current.Status = "rejected"
+				current.FailureMessage = ""
+				state.Approval = nil
+				if state.MediaBatch != nil && state.MediaBatch.ID == approvalID {
+					// 被拒绝的批次从未提交任务；草稿节点保留在画布上，批次状态直接丢弃。
+					state.MediaBatch = nil
 				}
-				state.event(id, "approval_decided", payload)
+				cloudAgentDropInterjections(id, rejectionEndText, &state)
+				state.event(id, "approval_decided", map[string]any{
+					"approvalId": approvalID,
+					"decision":   decision,
+					"reason":     reason,
+					"text":       rejectionText,
+				})
+				if err := repo.ReleaseCloudAgentResourceLeases(userID, approvalID); err != nil {
+					return err
+				}
 				return cloudAgentSave(current, &state)
-			})
-		}()
+			}
+			current.Status = "running"
+			payload := map[string]any{"approvalId": approvalID, "decision": decision, "arguments": json.RawMessage(state.Approval.Call.Function.Arguments), "preview": state.Approval.Preview, "modelName": state.Approval.ModelName}
+			if state.Approval.Prepared != nil {
+				payload["preparedHash"] = state.Approval.Prepared.Hash
+				payload["generationId"] = state.Approval.Prepared.GenerationID
+			}
+			state.event(id, "approval_decided", payload)
+			return cloudAgentSave(current, &state)
+		})
 		if !errors.Is(err, repository.ErrCreationConflict) {
 			break
 		}
