@@ -1682,7 +1682,7 @@
 
     .app-workspace-sidebar-scrim {
         position: absolute;
-        z-index: 30;
+        z-index: var(--z-modal);
         inset: 0;
         border: 0;
         background: rgba(0, 0, 0, 0.42);
@@ -1991,7 +1991,7 @@
 
         .app-workspace-shell .app-workspace-sidebar.is-mobile-expanded {
             position: absolute;
-            z-index: 40;
+            z-index: var(--z-modal-overlay);
             inset: 6px auto 6px 6px;
             width: min(264px, calc(100vw - 58px)) !important;
             border: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
@@ -2567,7 +2567,7 @@
         overflow: hidden;
     }
 
-    /* 顶栏和路由内容共用 stage 上的同一层壁纸。 */
+    /* 顶栏、导航和路由内容共用主工作区的壁纸。 */
     .app-workspace-topbar {
         position: relative;
         z-index: var(--z-toolbar);
@@ -5958,7 +5958,9 @@
     }
 
     .studio-band .app-page-header {
+        position: relative;
         background: transparent;
+        backdrop-filter: none;
         border-bottom: 0;
         padding-inline: 0;
     }
@@ -16840,13 +16842,7 @@ html:not(.dark) .creation-duration-menu strong {
     background: rgba(255, 255, 255, 0.1);
     color: #ffffff;
 }
-.app-workspace-shell.is-creation-workspace,
-.app-workspace-shell.is-creation-workspace .app-workspace-stage {
-    background: var(--workspace-page) !important;
-}
-
-html:not(.dark) .app-workspace-shell.is-creation-workspace,
-html:not(.dark) .app-workspace-shell.is-creation-workspace .app-workspace-stage {
+.app-workspace-shell.is-creation-workspace {
     background: var(--workspace-page) !important;
 }
 
@@ -24747,7 +24743,7 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 .app-user-workspace .app-workspace-sidebar-storage-total {
     flex: none;
     overflow: hidden;
-    color: color-mix(in srgb, var(--user-ink, var(--foreground)) 46%, transparent);
+    color: var(--user-ink-soft);
     font-size: var(--fs-tiny);
     font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
@@ -24962,7 +24958,7 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 }
 
 .app-user-workspace .app-workspace-sidebar-profile-copy span {
-    color: rgba(0, 0, 0, 0.42);
+    color: var(--user-ink-soft);
     font-size: 11px;
 }
 
@@ -25343,7 +25339,7 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     .app-user-workspace .app-workspace-sidebar {
         position: absolute;
         inset: 0 auto 0 0;
-        z-index: 40;
+        z-index: var(--z-modal-overlay);
         visibility: hidden;
         width: min(260px, calc(100vw - 48px)) !important;
         transform: translateX(-100%);
@@ -25399,7 +25395,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 .dark .app-user-workspace .app-workspace-sidebar-profile {
     color: #f5f5f5;
 }
-.dark .app-user-workspace .app-workspace-sidebar-profile-copy span,
 .dark .app-user-workspace .app-workspace-sidebar-profile-summary span:not(.app-workspace-sidebar-profile-avatar) {
     color: rgba(255, 255, 255, 0.46);
 }
@@ -27157,16 +27152,11 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     background: var(--user-page-bg);
 }
 
-/* 日间列表和工作台有透明内容区，保留壁纸的颜色，避免深色细节盖住正文。 */
-html:not(.dark) .app-workspace-shell:not(.is-creation-workspace) .app-workspace-stage > .workspace-background-media > :is(img, video) {
-    opacity: 0.13;
-}
-
 /* 导航为最近记录预留标题宽度，折叠时保留原图标轨。 */
 .app-user-workspace .app-workspace-sidebar {
     width: var(--workspace-reference-sidebar) !important;
     flex-basis: var(--workspace-reference-sidebar) !important;
-    background: var(--user-page-bg) !important;
+    background: var(--user-page-bg);
     border-right: 0 !important;
     transition: none;
 }
@@ -28392,16 +28382,12 @@ html:not(.dark) .app-workspace-shell:not(.is-creation-workspace) .app-workspace-
 .app-user-workspace .library-page .product-collection-card,
 .app-user-workspace .library-page .drama-card {
     border: 0 !important;
-    box-shadow: 0 8px 24px color-mix(in srgb, var(--foreground) 4%, transparent);
+    box-shadow: none;
+    transition: background-color var(--user-motion);
 }
 
-.app-user-workspace .library-page .app-table-surface:hover,
-.app-user-workspace .library-page .team-space-card:hover,
-.app-user-workspace .library-page .skill-tile:hover,
-.app-user-workspace .library-page .product-collection-card:hover,
-.app-user-workspace .library-page .drama-card:hover {
-    box-shadow: 0 14px 32px color-mix(in srgb, var(--foreground) 9%, transparent);
-    transform: translateY(-1px);
+.app-user-workspace .library-page :is(.team-space-card, .skill-tile, .product-collection-card, .drama-card):is(:hover, :focus-within) {
+    background-color: var(--workspace-panel-hover-bg);
 }
 
 .app-user-workspace .library-page [aria-busy="true"] {

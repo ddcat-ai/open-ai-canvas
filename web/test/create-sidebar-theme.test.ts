@@ -3,13 +3,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 describe("create page workspace theme", () => {
-    test("keeps the shared workspace sidebar surface", () => {
-        const styles = readFileSync(resolve(import.meta.dir, "../src/styles/globals.css"), "utf8");
-
-        expect(styles).not.toContain(".app-workspace-shell.is-creation-workspace .app-workspace-sidebar");
-        expect(styles).toContain(".app-workspace-shell.is-creation-workspace .app-workspace-stage");
-        expect(styles).toContain("background: color-mix(in srgb, var(--workspace-sidebar) 96%, var(--foreground) 4%);");
-        expect(styles.match(/--workspace-sidebar: var\(--workspace-navigation\);/g)?.length).toBeGreaterThanOrEqual(4);
+    test("uses one wallpaper behind the sidebar and stage, with frosting confined to the sidebar", () => {
+        const shell = readFileSync(resolve(import.meta.dir, "../src/components/layout/app-top-nav.tsx"), "utf8");
+        const css = readFileSync(resolve(import.meta.dir, "../src/styles/workspace-product.css"), "utf8");
+        expect(shell.match(/<WorkspaceBackground\b/g)).toHaveLength(1);
+        expect(shell).toMatch(/app-workspace-main-row[\s\S]*<WorkspaceBackground visible=\{showGlobalTopBar\}[\s\S]*<aside[\s\S]*app-workspace-stage/);
+        expect(css).toMatch(/\.workspace-background-media ~ \.app-workspace-sidebar\s*\{[^}]*backdrop-filter: blur\(/);
+        expect(css).toMatch(/\.workspace-background-media ~ \.app-workspace-stage\s*\{[^}]*background-color: transparent/);
     });
 
     test("keeps one transparent top bar on creation and the other workspace routes", () => {
@@ -28,7 +28,7 @@ describe("create page workspace theme", () => {
 
     test("fades only the light creation page's image and video wallpaper without blurring it", () => {
         const css = readFileSync(resolve(import.meta.dir, "../src/pages/create/creation-product.css"), "utf8");
-        const scope = "html:not(.dark) .is-creation-workspace .app-workspace-stage:has(> .workspace-background-media > :is(img, video))";
+        const scope = "html:not(.dark) .is-creation-workspace .app-workspace-main-row:has(> .workspace-background-media > :is(img, video))";
         const wallpaper = css.split(scope)[1]?.match(/& > \.workspace-background-media\s*\{([^}]+)\}/)?.[1];
 
         expect(wallpaper).toContain("mask-image:");

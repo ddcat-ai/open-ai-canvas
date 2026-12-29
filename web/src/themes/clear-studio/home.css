@@ -14,14 +14,11 @@ html[data-skin="clear-studio"] {
         --studio-glow: #393939;
         --studio-glow-edge: #101010;
     }
-    .app-workspace-stage > [aria-hidden="true"].pointer-events-none:has(> :is(img, video).object-cover) {
-        position: fixed;
-    }
     .creation-aurora-backdrop {
         display: none;
     }
-    .app-workspace-shell.is-creation-workspace .app-workspace-stage {
-        background: var(--studio-page) !important;
+    .app-workspace-shell.is-creation-workspace .app-workspace-main-row {
+        background: var(--studio-page);
     }
     .creation-home-scroll {
         container-type: inline-size;
