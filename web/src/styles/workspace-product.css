@@ -1080,8 +1080,7 @@
 }
 
 .app-product-workspace .library-grid,
-.app-product-workspace .assets-library-grid,
-.app-product-workspace .plugins-grid {
+.app-product-workspace .assets-library-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--collection-grid-min-width, 224px)), 1fr));
     gap: 24px 16px;
 }
@@ -1144,14 +1143,16 @@
     width: min(220px, 100%);
     min-width: 0;
 }
-/* 技能库：左侧一条导航（范围 → 当前范围的分类 / 我的分类），右侧结果标题 + 工具栏 + 卡片网格。
-   导航直接落在页面底色上，选中项用整块浅底，不画竖条、不加外框。 */
+/* 技能库按工作区实际宽度排版，侧栏折叠和助手停靠时同步调整。 */
+.skills-library-page {
+    container: skills-library / inline-size;
+}
 .skills-browser {
     display: grid;
     grid-template-columns: 200px minmax(0, 1fr);
     align-items: start;
-    gap: var(--space-6);
-    margin-top: var(--space-2);
+    gap: var(--space-5);
+    margin-top: var(--space-4);
 }
 .skills-rail {
     position: sticky;
@@ -1160,7 +1161,7 @@
     min-width: 0;
     max-height: calc(100dvh - 96px);
     flex-direction: column;
-    gap: var(--space-5);
+    gap: var(--space-4);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
@@ -1168,12 +1169,14 @@
 .skills-rail-group {
     display: flex;
     min-width: 0;
+    flex-shrink: 0;
     flex-direction: column;
     gap: 1px;
 }
 .skills-rail-section {
     display: flex;
     min-width: 0;
+    flex-shrink: 0;
     flex-direction: column;
     gap: var(--space-1);
 }
@@ -1189,7 +1192,7 @@
     display: flex;
     width: 100%;
     min-width: 0;
-    height: 32px;
+    height: var(--user-control-height);
     align-items: center;
     gap: var(--space-2);
     padding: 0 8px;
@@ -1202,7 +1205,7 @@
     text-align: left;
     cursor: pointer;
     transition:
-        background var(--user-motion),
+        background-color var(--user-motion),
         color var(--user-motion);
 }
 .skills-rail-item svg {
@@ -1222,18 +1225,18 @@
 }
 .skills-rail-count {
     flex: 0 0 auto;
-    color: var(--user-ink-soft);
+    color: var(--user-ink-muted);
     font-size: var(--fs-caption);
     font-variant-numeric: tabular-nums;
 }
 .skills-rail-item:hover {
-    background: var(--user-surface-muted);
+    background: var(--user-surface-hover);
     color: var(--user-ink);
 }
 .skills-rail-item[aria-pressed="true"] {
-    background: var(--user-surface-muted);
+    background: var(--control-selected-bg);
     color: var(--user-ink);
-    font-weight: 500;
+    font-weight: 600;
 }
 .skills-rail-item:is(:hover, [aria-pressed="true"]) svg {
     color: var(--user-ink);
@@ -1296,6 +1299,15 @@
     display: flex;
     min-width: 0;
     flex-direction: column;
+    container: skills-results / inline-size;
+}
+.skills-results > .workspace-state {
+    min-height: 240px;
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: var(--space-4);
+    overflow-wrap: anywhere;
+    border-radius: var(--user-radius-card);
+    background: var(--workspace-panel-bg);
 }
 .skills-results-header {
     display: flex;
@@ -1308,6 +1320,7 @@
 .skills-results-title {
     display: flex;
     min-width: 0;
+    max-width: 100%;
     align-items: center;
     gap: var(--space-2);
 }
@@ -1352,15 +1365,31 @@
     color: var(--user-ink-soft);
 }
 .app-product-workspace .skills-results-header .collection-toolbar {
-    flex: 1 1 360px;
+    flex: 1 1 310px;
+    min-width: 0;
     justify-content: flex-end;
+    gap: var(--space-2);
     margin: 0;
 }
-/* 窄屏沿用工具栏默认的整行搜索；宽屏才把控件收拢到标题右侧。 */
-@media (min-width: 721px) {
+.app-product-workspace .skills-results-header .collection-toolbar-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(102px, 32%);
+    flex: 1 1 240px;
+    max-width: 400px;
+}
+.app-product-workspace .skills-results-header .collection-toolbar-controls > :is(.ant-input-affix-wrapper, .skills-results-sort) {
+    width: 100%;
+    min-width: 0;
+}
+.app-product-workspace .skills-results-header .collection-toolbar-actions {
+    width: auto;
+}
+@container skills-results (max-width: 540px) {
+    .app-product-workspace .skills-results-header .collection-toolbar {
+        flex-basis: 100%;
+    }
     .app-product-workspace .skills-results-header .collection-toolbar-controls {
-        flex: 0 1 auto;
-        justify-content: flex-end;
+        max-width: none;
     }
 }
 
@@ -1368,8 +1397,8 @@
    卡内其他控件抬到点击区之上。加入开关常显，编辑 / 更多只在 hover / focus-within 出现。 */
 .skill-tile-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
-    gap: var(--space-3);
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(254px, calc((100% - 3 * var(--space-4)) / 4))), 1fr));
+    gap: var(--space-4);
     transition: opacity var(--user-motion);
 }
 .skill-tile-grid.is-refreshing {
@@ -1381,7 +1410,14 @@
     min-width: 0;
     flex-direction: column;
     gap: var(--space-2);
-    padding: var(--space-3);
+    padding: var(--space-2);
+}
+.skill-tile > img {
+    border-radius: var(--user-radius-media);
+    background: var(--user-surface-muted);
+}
+.skill-tile > img + .skill-tile-head {
+    padding-top: var(--space-1);
 }
 .skill-tile[data-accent="blue"] {
     --category-accent: var(--product-accent-blue);
@@ -1402,19 +1438,19 @@
     --category-accent: var(--product-accent-cyan);
 }
 .skill-tile-head {
-    display: flex;
+    display: grid;
     min-width: 0;
-    align-items: flex-start;
-    gap: 8px;
-}
-.skill-tile:has(> .skill-tile-corner) .skill-tile-head {
-    padding-right: 72px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-half) var(--space-2);
+    padding: var(--space-2) var(--space-2) 0;
 }
 .skill-tile-glyph {
     display: grid;
+    grid-column: 1;
+    grid-row: 1 / 3;
     width: 32px;
     height: 32px;
-    flex: 0 0 auto;
     place-items: center;
     border-radius: var(--user-radius-button);
     background: color-mix(in srgb, var(--category-accent, var(--user-ink-muted)) 14%, var(--user-surface));
@@ -1423,14 +1459,8 @@
     font-weight: 600;
     line-height: 1;
 }
-.skill-tile-heading {
-    display: flex;
-    min-width: 0;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-}
 .skill-tile-name {
+    min-width: 0;
     margin: 0;
     color: var(--user-ink);
     font-size: 14px;
@@ -1470,6 +1500,7 @@
 }
 .skill-tile-byline {
     display: flex;
+    grid-column: 2 / -1;
     min-width: 0;
     height: 20px;
     align-items: center;
@@ -1494,7 +1525,7 @@
     gap: 4px;
     padding: 0 8px;
     border: 0;
-    border-radius: var(--r-sm);
+    border-radius: var(--r-full);
     background: var(--user-surface-muted);
     color: var(--user-ink-muted);
     font-size: var(--fs-label);
@@ -1542,7 +1573,7 @@
 .skill-tile-description {
     display: -webkit-box;
     min-height: 36px;
-    margin: 0;
+    margin: 0 var(--space-2);
     overflow: hidden;
     color: var(--user-ink-muted);
     font-size: var(--fs-caption);
@@ -1554,11 +1585,13 @@
 .skill-tile-footer {
     display: flex;
     min-width: 0;
-    height: 28px;
+    min-height: 28px;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-1) var(--space-2);
     margin-top: auto;
-    color: var(--user-ink-soft);
+    padding: 0 var(--space-2) var(--space-2);
+    color: var(--user-ink-muted);
     font-size: var(--fs-caption);
     font-variant-numeric: tabular-nums;
 }
@@ -1626,9 +1659,10 @@
     opacity: 1;
 }
 .skill-tile-corner {
-    position: absolute;
-    top: var(--space-3);
-    right: var(--space-3);
+    position: relative;
+    grid-column: 3;
+    grid-row: 1;
+    align-self: start;
     z-index: 1;
 }
 /* 作者本人角标：与「加入」按钮同尺寸同位置，只读、muted 底、无边框，用来替代原本不渲染的空白。 */
@@ -1701,11 +1735,11 @@
     background: var(--user-surface);
     animation: library-pulse 1.6s ease-in-out infinite;
 }
-@media (max-width: 900px) {
-    /* 窄屏：导航折成结果区上方的横向滚动条，范围与分类各一行。 */
+@container skills-library (max-width: 840px) {
     .skills-browser {
         grid-template-columns: minmax(0, 1fr);
-        gap: var(--space-4);
+        gap: var(--space-3);
+        margin-top: var(--space-3);
     }
     .skills-rail {
         position: static;
@@ -1714,32 +1748,73 @@
         overflow: visible;
     }
     .skills-rail-group {
-        flex-direction: row;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: var(--space-1);
-        overflow-x: auto;
-        scrollbar-width: none;
     }
-    .skills-rail-group::-webkit-scrollbar {
-        display: none;
+    .skills-rail-section .skills-rail-group {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr));
+        max-height: 148px;
+        overflow-y: auto;
+        scrollbar-width: thin;
     }
     .skills-rail-heading {
         min-height: 20px;
     }
     .skills-rail-item {
-        width: auto;
-        flex: 0 0 auto;
-        height: 30px;
+        font-size: var(--fs-caption);
+        gap: var(--space-1);
     }
     .skills-rail-item.is-nested {
-        height: 30px;
-        padding-left: 8px;
+        height: var(--user-control-height);
+        padding-left: var(--space-2);
     }
-    .skills-rail-row {
-        display: flex;
-        flex: 0 0 auto;
+    .skills-rail-item.is-nested::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        flex: none;
+        margin: 0 var(--space-1);
+        border-bottom: 1px solid var(--user-ink-soft);
+        border-left: 1px solid var(--user-ink-soft);
+    }
+    .skills-rail-item.is-hint {
+        grid-column: 1 / -1;
     }
     .skills-rail-delete {
         opacity: 1;
+    }
+}
+@container skills-library (max-width: 560px) {
+    .app-product-workspace .skills-library-band .app-page-header {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    .skills-rail > .skills-rail-group .skills-rail-item {
+        height: auto;
+        flex-direction: column;
+        padding: var(--space-1);
+        gap: 0;
+    }
+    .skills-rail > .skills-rail-group .skills-rail-item-label {
+        max-width: 100%;
+        flex: auto;
+    }
+    .skills-rail > .skills-rail-group .skills-rail-item svg {
+        display: none;
+    }
+    .skills-rail-section .skills-rail-group {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr));
+    }
+    .skills-rail-section .skills-rail-item {
+        padding-inline: var(--space-1);
+    }
+    .skills-rail-section .skills-rail-group:has(.skills-rail-row) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .skill-tile-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-3);
     }
 }
 @media (hover: none) {
@@ -1749,6 +1824,14 @@
     }
 }
 @media (prefers-reduced-motion: reduce) {
+    .skills-rail-item,
+    .skills-rail-item svg,
+    .skills-rail-delete,
+    .skills-results-scope,
+    .skill-tile-grid,
+    .skill-tile :is(.skill-tile-add, .skill-tile-actions, .skill-tile-stat, .skill-tile-chip) {
+        transition: none;
+    }
     .skill-tile-skeleton {
         animation: none;
     }
@@ -2652,8 +2735,7 @@ html.dark:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav
         justify-content: flex-start;
     }
     .app-product-workspace .canvas-collection-grid,
-    .app-product-workspace .assets-library-grid:not(.assets-library-page .assets-library-grid),
-    .app-product-workspace .plugins-grid {
+    .app-product-workspace .assets-library-grid:not(.assets-library-page .assets-library-grid) {
         grid-template-columns: minmax(0, 1fr);
     }
     .app-product-workspace .story-launcher-panel {
@@ -3117,48 +3199,13 @@ html.dark:not([data-skin="longying-ink"]) .app-user-workspace .canvas-collection
     color: var(--user-ink);
 }
 
-/* Skills rail and tile accents. */
-:root:not([data-skin="longying-ink"]) .skills-rail-item[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--workspace-accent) 11%, var(--user-surface));
-    color: var(--workspace-accent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 22%, transparent);
-}
-html.dark:not([data-skin="longying-ink"]) .skills-rail-item[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--workspace-accent) 18%, var(--user-surface));
-    color: var(--user-ink);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 28%, transparent);
-}
-:root:not([data-skin="longying-ink"]) .skills-library-page .skills-rail {
+/* 筛选区和结果区共用工作台表面，保留墨韵皮肤的独立设置。 */
+:root:not([data-skin="longying-ink"]) .skills-library-page :is(.skills-rail, .skills-results-header) {
     padding: var(--space-3);
     border-radius: var(--user-radius-card);
-    background: color-mix(in srgb, var(--user-surface) 46%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-}
-:root:not([data-skin="longying-ink"]) .skills-library-page .skills-results-header {
-    padding: var(--space-3) var(--space-4);
-    border-radius: var(--user-radius-card);
-    background: color-mix(in srgb, var(--user-surface) 44%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 9%, transparent);
-}
-:root:not([data-skin="longying-ink"]) .skill-tile {
-    background: var(--user-surface);
-    transition: background-color var(--user-motion);
-}
-:root:not([data-skin="longying-ink"]) .skill-tile:is(:hover, :focus-within) {
-    background: var(--user-card-hover);
-}
-:root:not([data-skin="longying-ink"]) .skill-tile-glyph {
-    color: var(--category-accent, var(--user-ink));
-}
-:root:not([data-skin="longying-ink"]) .skill-tile-chip {
-    border: 1px solid color-mix(in srgb, var(--user-border) 58%, transparent);
-    border-radius: 999px;
-}
-:root:not([data-skin="longying-ink"]) .skill-tile-add:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--status-success) 42%, var(--user-border));
-    background: color-mix(in srgb, var(--status-success) 8%, var(--user-surface));
+    background: var(--workspace-panel-bg);
+    -webkit-backdrop-filter: var(--workspace-panel-filter);
+    backdrop-filter: var(--workspace-panel-filter);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3316,17 +3363,4 @@ html:not(.dark) .app-workspace-shell:not(.is-creation-workspace) .app-workspace-
 :root:not([data-skin="longying-ink"]) .app-user-workspace :is(.assets-cover-media, .canvas-collection-preview-media :is(img, video), .drama-library-cover img, .commerce-result-image-shell img, .wb-tile.is-output > :is(img, video)) {
     transform: none;
     filter: brightness(1.035) saturate(1.03);
-}
-
-/* Plugin directory cards use a fixed editorial rhythm instead of the generic
-   auto-fill library grid. Keep the override after the shared library rules so
-   the actual rendered page matches the directory layout contract. */
-.app-product-workspace .plugins-page .plugins-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-@media (max-width: 900px) {
-    .app-product-workspace .plugins-page .plugins-grid {
-        grid-template-columns: 1fr;
-    }
 }

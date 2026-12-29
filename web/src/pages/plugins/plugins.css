@@ -1,144 +1,90 @@
 .plugins-page {
-    --plugins-card-radius: var(--user-radius-card);
-    background: var(--user-page-bg);
-}
-
-.plugin-trust-label {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    color: var(--status-success);
-    font-weight: 600;
-}
-
-.plugins-page-content {
-    width: auto;
-    min-width: 0;
-    margin: 0;
-    padding: 0 0 var(--space-8);
-}
-
-.plugins-page-content .collection-toolbar {
-    margin-top: var(--space-2);
+    container: plugins / inline-size;
 }
 
 .plugins-page-layout {
     display: grid;
     width: min(var(--product-content-max), calc(100% - 64px));
-    margin: 24px auto 0;
-    grid-template-columns: 220px minmax(0, 1fr);
+    margin-inline: auto;
+    padding-block: var(--space-6) var(--space-12);
+    grid-template-columns: 196px minmax(0, 1fr);
     align-items: start;
-    gap: 28px;
+    gap: var(--space-4);
+}
+
+.plugins-header {
+    grid-column: 1 / -1;
+}
+
+.plugins-toolbar-actions {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.plugins-header .collection-toolbar-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(2, 128px) 148px;
+}
+
+.plugins-header .collection-toolbar-controls > :is(.plugins-search, .plugins-filter) {
+    min-width: 0;
+    width: 100%;
+}
+
+.plugins-header .collection-toolbar-controls .plugins-category-select {
+    display: none;
 }
 
 .plugins-sidebar {
     position: sticky;
-    top: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
+    top: var(--space-4);
     min-width: 0;
-    min-height: 0;
-    max-height: calc(100dvh - 120px);
-    overflow: hidden;
-    padding: 0;
-}
-
-.plugins-sidebar-heading {
-    padding: 0;
-    background: transparent;
-}
-
-.plugins-sidebar-kicker {
-    color: var(--workspace-accent);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-}
-
-.plugins-sidebar-heading h1 {
-    margin-top: var(--space-2);
-    color: var(--foreground);
-    font-size: var(--fs-title);
-    font-weight: 600;
-    line-height: 1.3;
-}
-
-.plugins-sidebar-heading p {
-    margin-top: var(--space-2);
-    color: color-mix(in srgb, var(--foreground) 44%, transparent);
-    font-size: var(--fs-label);
-    line-height: 1.55;
+    max-height: calc(100dvh - var(--workspace-reference-topbar) - var(--space-8));
+    overflow-y: auto;
+    padding: var(--space-2);
+    border-radius: var(--user-radius-card);
+    background: var(--workspace-panel-bg);
+    scrollbar-width: thin;
 }
 
 .plugins-sidebar-nav {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    min-height: 0;
-    overflow: auto;
-    padding-right: 4px;
-    scrollbar-width: thin;
-    gap: 2px;
+    display: grid;
+    gap: var(--space-1);
 }
 
 .plugins-sidebar-item {
     display: flex;
-    width: 100%;
-    flex-shrink: 0;
-    white-space: nowrap;
     min-height: 36px;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    border: 1px solid transparent;
-    border-radius: var(--r-sm);
-    background: transparent;
-    padding: 0 var(--space-2);
-    color: color-mix(in srgb, var(--foreground) 53%, transparent);
-    font-size: var(--fs-caption);
-    text-align: left;
-    cursor: pointer;
+    border-radius: var(--user-radius-control);
+    padding-inline: var(--space-3) var(--space-2);
+    color: var(--user-ink-muted);
+    font-size: var(--fs-ui);
+    font-weight: 500;
     transition:
-        background-color var(--motion-state) ease-out,
-        color var(--motion-state) ease-out;
+        background-color var(--user-motion),
+        color var(--user-motion);
 }
 
 .plugins-sidebar-item:hover {
-    background: color-mix(in srgb, var(--foreground) 6%, transparent);
-    color: var(--foreground);
+    background: var(--user-surface-hover);
+    color: var(--user-ink);
 }
 
-.plugins-sidebar-item:focus-visible {
-    background: color-mix(in srgb, var(--foreground) 6%, transparent);
-    color: var(--foreground);
-    outline: 2px solid color-mix(in srgb, var(--foreground) 58%, transparent);
+.plugins-sidebar-item:focus-visible,
+.plugin-card-main:focus-visible {
+    outline: 2px solid var(--control-focus-ring);
     outline-offset: 2px;
 }
 
 .plugins-sidebar-item.is-active {
-    border-color: transparent;
-    border-radius: var(--user-radius-control);
-    background: var(--user-surface-muted);
+    background: var(--control-selected-bg);
     color: var(--user-ink);
-    box-shadow: none;
-}
-
-.plugins-sidebar-item > span:last-child {
-    min-width: 22px;
-    border-radius: var(--r-sm);
-    background: transparent;
-    padding: 2px 4px;
-    color: color-mix(in srgb, var(--foreground) 36%, transparent);
-    font-size: var(--fs-label);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-}
-
-.plugins-sidebar-item.is-active > span:last-child {
-    color: color-mix(in srgb, var(--foreground) 62%, transparent);
-    background: transparent;
 }
 
 .plugins-sidebar-item-label {
@@ -148,60 +94,50 @@
     gap: var(--space-2);
 }
 
-.plugins-toolbar {
-    display: grid;
-    grid-template-columns: minmax(260px, 1fr) repeat(2, minmax(128px, 0.24fr)) auto auto;
-    align-items: center;
-    gap: var(--space-2);
-}
-
-.plugins-toolbar-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-2);
-    white-space: nowrap;
-}
-
-.plugins-search,
-.plugins-filter {
-    min-width: 0;
-}
-
-.plugins-search.ant-input-affix-wrapper,
-.plugins-filter.ant-select .ant-select-selector {
-    min-height: 38px;
-    border-color: var(--workspace-border);
-    border-radius: var(--r-lg);
-    background: color-mix(in srgb, var(--workspace-surface-strong) 84%, transparent);
-}
-
-.plugins-search.ant-input-affix-wrapper:hover,
-.plugins-search.ant-input-affix-wrapper:focus-within,
-.plugins-filter.ant-select:hover .ant-select-selector,
-.plugins-filter.ant-select-focused .ant-select-selector {
-    border-color: color-mix(in srgb, var(--workspace-accent) 48%, var(--workspace-border));
-}
-
-.plugins-filter-icon {
-    display: grid;
-    width: 38px;
-    height: 38px;
+.plugins-sidebar-item > span:last-child,
+.plugin-section-count {
+    display: inline-grid;
+    min-width: 24px;
+    height: 22px;
+    padding-inline: var(--space-1);
     place-items: center;
-    border-radius: var(--r-lg);
-    background: color-mix(in srgb, var(--foreground) 5%, transparent);
-    color: color-mix(in srgb, var(--foreground) 48%, transparent);
+    border-radius: var(--r-full);
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+    font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
+}
+
+.plugins-sidebar-item.is-active > span:last-child {
+    background: var(--user-surface);
+    color: var(--user-ink);
+}
+
+.plugins-page-content {
+    container: plugin-results / inline-size;
+    min-width: 0;
 }
 
 .plugins-sections {
     display: grid;
-    gap: var(--space-8);
-    margin-top: var(--space-5);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+}
+
+.plugin-section,
+.plugins-empty {
+    min-width: 0;
+    border-radius: var(--user-radius-card);
+    background: var(--workspace-panel-subtle-bg);
+}
+
+.plugins-empty {
+    min-height: 260px;
+    padding-inline: var(--space-4);
 }
 
 .plugin-section {
-    min-width: 0;
-    scroll-margin-top: var(--space-5);
+    padding: var(--space-3);
 }
 
 .plugin-section-heading {
@@ -209,20 +145,19 @@
     min-width: 0;
     align-items: center;
     gap: var(--space-3);
-    padding-bottom: var(--space-3);
-    border-bottom: 0;
+    padding: var(--space-1) var(--space-1) var(--space-3);
 }
 
-.plugin-section-icon {
+.plugin-section-icon,
+.plugin-icon-tile {
     display: grid;
-    width: 34px;
-    height: 34px;
     flex: 0 0 auto;
+    width: 36px;
+    height: 36px;
     place-items: center;
-    border: 0;
     border-radius: var(--r-md);
     background: color-mix(in srgb, var(--category-accent, var(--user-ink-muted)) 12%, var(--user-surface));
-    color: var(--category-accent, var(--user-ink-muted));
+    color: var(--category-accent, var(--user-ink));
 }
 
 .plugin-section-heading > div {
@@ -230,108 +165,51 @@
 }
 
 .plugin-section-heading h2 {
-    color: var(--foreground);
-    font-size: var(--fs-body-lg);
+    margin: 0;
+    color: var(--user-ink);
+    font-size: var(--fs-body);
     font-weight: 600;
-    line-height: 1.35;
 }
 
 .plugin-section-heading p {
-    margin-top: var(--space-half);
-    color: color-mix(in srgb, var(--foreground) 46%, transparent);
-    font-size: var(--fs-label);
-    line-height: 1.45;
+    margin: var(--space-half) 0 0;
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+    line-height: 1.5;
 }
 
 .plugin-section-count {
-    display: inline-grid;
-    min-width: 28px;
-    height: 24px;
     margin-left: auto;
-    place-items: center;
-    border-radius: var(--r-full);
-    background: color-mix(in srgb, var(--foreground) 7%, transparent);
-    color: color-mix(in srgb, var(--foreground) 56%, transparent);
-    font-size: var(--fs-label);
-    font-variant-numeric: tabular-nums;
 }
 
 .plugins-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
     gap: var(--space-3);
-    margin-top: var(--space-3);
-}
-
-/* The shared product shell owns the library auto-fill rule. Keep this page's
-   desktop rhythm explicit so the directory remains a deliberate two-column
-   reading layout at wide widths. */
-.app-product-workspace .plugins-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.plugin-section-empty-hint {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 140px;
-    margin-top: var(--space-3);
-    border-radius: var(--plugins-card-radius);
-    border: 1px dashed var(--user-border);
-    background: color-mix(in srgb, var(--foreground) 2%, transparent);
-    color: color-mix(in srgb, var(--foreground) 45%, transparent);
-    font-size: var(--fs-label);
 }
 
 .plugin-card {
     display: flex;
     min-width: 0;
-    min-height: 214px;
     flex-direction: column;
-    padding: var(--space-3);
-    border-radius: var(--plugins-card-radius);
-    border: 0;
-    background: var(--user-surface);
-    transition: background-color var(--motion-state) ease-out;
-}
-
-/* 与其他内容卡同一状态合同：hover 只把表面压深一级，不位移不描边。 */
-.plugin-card:hover,
-.plugin-card:focus-within {
-    background: var(--user-card-hover);
-    transform: none;
-}
-
-.plugin-card:focus-within {
-    box-shadow: none;
+    padding: var(--space-4);
 }
 
 .plugin-card-main {
-    appearance: none;
-    display: block;
+    display: flex;
+    flex-direction: column;
     width: 100%;
     min-width: 0;
-    flex: 1 1 auto;
-    border: 0;
-    background: transparent;
-    padding: 0;
+    flex: 1;
+    gap: var(--space-3);
+    border-radius: var(--r-md);
     color: inherit;
-    font: inherit;
     text-align: left;
     cursor: pointer;
-    box-shadow: none;
-}
-
-.plugin-card-main:focus-visible {
-    border-radius: var(--r-md);
-    outline: 1px solid color-mix(in srgb, var(--foreground) 38%, transparent);
-    outline-offset: -1px;
 }
 
 .plugin-card-main:focus:not(:focus-visible) {
     outline: none;
-    box-shadow: none;
 }
 
 .plugin-card-heading {
@@ -342,28 +220,9 @@
 }
 
 .plugin-icon-tile {
-    display: grid;
-    width: 42px;
-    height: 42px;
-    flex: 0 0 auto;
-    place-items: center;
-    border-radius: var(--r-md);
-    background: color-mix(in srgb, var(--foreground) 7%, transparent);
-    color: color-mix(in srgb, var(--foreground) 65%, transparent);
-    transition:
-        background-color var(--motion-state) ease-out,
-        color var(--motion-state) ease-out;
-}
-
-.plugin-card:hover .plugin-icon-tile,
-.plugin-card:focus-within .plugin-icon-tile {
-    background: color-mix(in srgb, var(--foreground) 10%, transparent);
-    color: var(--foreground);
-}
-
-.plugin-icon-tile.is-trusted {
-    background: color-mix(in srgb, var(--foreground) 7%, transparent);
-    color: color-mix(in srgb, var(--foreground) 65%, transparent);
+    width: 40px;
+    height: 40px;
+    background: color-mix(in srgb, var(--category-accent, var(--user-ink-muted)) 10%, var(--user-surface));
 }
 
 .plugin-card-title-row {
@@ -373,22 +232,39 @@
     gap: var(--space-2);
 }
 
-.plugin-card-title-row h3 {
+.plugin-card-title-row h3,
+.plugin-version {
     min-width: 0;
     overflow: hidden;
-    color: var(--foreground);
-    font-size: var(--fs-body-lg);
-    font-weight: 600;
-    line-height: 1.35;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
+.plugin-card-title-row h3 {
+    margin: 0;
+    color: var(--user-ink);
+    font-size: var(--fs-body);
+    font-weight: 600;
+    line-height: 1.45;
+}
+
 .plugin-version {
-    flex: 0 0 auto;
-    color: color-mix(in srgb, var(--foreground) 40%, transparent);
-    font-size: var(--fs-tiny);
+    max-width: 35%;
+    flex-shrink: 0;
+    color: var(--user-ink-muted);
+    font-size: var(--fs-label);
     font-variant-numeric: tabular-nums;
+}
+
+.plugin-doc-icon {
+    flex-shrink: 0;
+    margin-left: auto;
+    color: var(--user-ink-soft);
+    transition: color var(--user-motion);
+}
+
+.plugin-card-main:is(:hover, :focus-visible) .plugin-doc-icon {
+    color: var(--user-ink);
 }
 
 .plugin-card-labels,
@@ -398,10 +274,10 @@
     min-width: 0;
     flex-wrap: wrap;
     align-items: center;
+    gap: var(--space-1);
 }
 
 .plugin-card-labels {
-    gap: var(--space-2);
     margin-top: var(--space-1);
 }
 
@@ -409,82 +285,79 @@
 .plugin-source-label,
 .plugin-card-tags span {
     display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     align-items: center;
     gap: var(--space-1);
     border-radius: var(--r-sm);
-    background: color-mix(in srgb, var(--foreground) 6%, transparent);
+    background: var(--user-surface-muted);
     padding: var(--space-half) var(--space-2);
-    color: color-mix(in srgb, var(--foreground) 50%, transparent);
-    font-size: var(--fs-micro);
-    line-height: 1.4;
+    color: var(--user-ink-muted);
+    font-size: var(--fs-label);
+    line-height: 1.45;
 }
 
 .plugin-source-label {
-    background: color-mix(in srgb, var(--foreground) 7%, transparent);
-    color: color-mix(in srgb, var(--foreground) 58%, transparent);
-    font-weight: 600;
-}
-
-.plugin-source-label.is-system {
-    background: color-mix(in srgb, var(--foreground) 7%, transparent);
-    color: color-mix(in srgb, var(--foreground) 58%, transparent);
+    font-weight: 500;
 }
 
 .plugin-trust-label {
-    font-size: var(--fs-micro);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--status-success);
+    font-size: var(--fs-label);
+    font-weight: 500;
 }
 
 .plugin-card-description {
     display: -webkit-box;
-    min-height: 2.9em;
-    margin-top: var(--space-3);
+    margin: 0;
     overflow: hidden;
-    color: color-mix(in srgb, var(--foreground) 52%, transparent);
-    font-size: var(--fs-caption);
+    overflow-wrap: anywhere;
+    color: var(--user-ink-muted);
+    font-size: var(--fs-ui);
     line-height: 1.6;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
 }
 
 .plugin-card-meta {
-    gap: var(--space-3);
-    margin-top: var(--space-3);
-    color: color-mix(in srgb, var(--foreground) 43%, transparent);
+    gap: var(--space-1) var(--space-3);
+    margin-top: auto;
+    color: var(--user-ink-muted);
     font-size: var(--fs-label);
+    font-variant-numeric: tabular-nums;
 }
 
 .plugin-card-meta span {
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
-    white-space: nowrap;
-}
-
-.plugin-card-tags {
-    gap: var(--space-2);
-    margin-top: var(--space-3);
 }
 
 .plugin-card-actions {
     display: flex;
     min-width: 0;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-    margin-top: var(--space-3);
-    padding-top: var(--space-2);
-    border-top: 0;
+    margin-top: var(--space-4);
 }
 
 .plugin-card-actions .settings-channel-status {
-    margin-right: auto;
+    flex: 1 1 84px;
+    overflow-wrap: anywhere;
+    font-size: var(--fs-caption);
 }
 
-.plugin-card-actions .ant-switch {
-    flex: 0 0 auto;
+.plugin-card-actions .settings-channel-status:not(.is-ready) {
+    color: var(--user-ink-muted);
 }
 
 .plugin-settings-button {
-    flex: 0 0 auto;
+    margin-left: auto;
 }
 
 .plugin-details-title {
@@ -997,77 +870,62 @@
 
 .plugin-error {
     display: block;
+    overflow-wrap: anywhere;
     margin-top: var(--space-3);
     font-size: var(--fs-label);
 }
 
-@media (max-width: 900px) {
+@container plugins (max-width: 960px) {
     .plugins-page-layout {
-        display: block;
+        grid-template-columns: minmax(0, 1fr);
+        width: calc(100% - 32px);
+        padding-top: var(--space-4);
     }
 
     .plugins-sidebar {
-        position: static;
-        display: block;
-        max-height: none;
-        overflow: visible;
-        min-height: 0;
-        border-right: 0;
-        padding: 0;
-    }
-
-    .plugins-sidebar-heading {
-        display: flex;
-        align-items: baseline;
-        gap: var(--space-2);
-        padding: 0 var(--space-1) var(--space-3);
-    }
-
-    .plugins-sidebar-heading p {
-        margin-top: 0;
-    }
-
-    .plugins-sidebar-nav {
-        display: flex;
-        flex-direction: row;
-        gap: var(--space-1);
-        overflow-x: auto;
-        overflow-y: hidden;
-        padding-right: 0;
-        padding-bottom: var(--space-3);
-    }
-
-    .plugins-sidebar-item {
-        width: auto;
-        flex: 0 0 auto;
-        padding-inline: var(--space-3);
-        white-space: nowrap;
-    }
-
-    .plugins-toolbar {
-        grid-template-columns: minmax(0, 1fr) repeat(2, minmax(120px, 1fr));
-    }
-
-    .plugins-search {
-        grid-column: 1 / -1;
-    }
-
-    .plugins-filter-icon {
         display: none;
     }
 
-    .plugins-toolbar-actions {
+    .plugins-header .collection-toolbar-controls .plugins-category-select {
+        display: inline-flex;
+    }
+
+    .plugins-header .collection-toolbar-controls {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .plugins-header .plugins-search {
         grid-column: 1 / -1;
-        justify-content: flex-start;
+    }
+}
+
+@container plugins (max-width: 640px) {
+    .plugins-page-layout {
+        width: calc(100% - 24px);
     }
 
-    .plugins-grid,
-    .app-product-workspace .plugins-grid {
-        grid-template-columns: 1fr;
+    .plugins-header .collection-toolbar-controls {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container plugin-results (max-width: 688px) {
+    .plugins-grid {
+        grid-template-columns: minmax(0, 1fr);
     }
 
+    .plugin-section {
+        padding: var(--space-2);
+    }
+
+    .plugin-card {
+        padding: var(--space-3);
+    }
+}
+
+@media (max-width: 900px) {
     .plugin-upload-layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .plugin-upload-guide {
@@ -1080,51 +938,6 @@
 }
 
 @media (max-width: 640px) {
-    .plugins-page-layout {
-        width: calc(100% - 24px);
-    }
-    .plugins-page-content {
-        padding-inline: 0;
-    }
-
-    .plugins-sidebar-heading {
-        display: block;
-    }
-
-    .plugins-sidebar-heading p {
-        margin-top: var(--space-1);
-    }
-
-    .plugins-toolbar {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .plugins-search {
-        grid-column: 1 / -1;
-    }
-
-    .plugins-grid,
-    .app-product-workspace .plugins-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .plugins-sections {
-        gap: var(--space-6);
-        margin-top: var(--space-6);
-    }
-
-    .plugin-section-heading {
-        gap: var(--space-2);
-    }
-
-    .plugin-card {
-        min-height: 0;
-    }
-
-    .plugin-card-actions {
-        flex-wrap: wrap;
-    }
-
     .plugin-upload-panel {
         padding: var(--space-3);
     }
@@ -1132,69 +945,11 @@
     .plugin-upload-dropzone.ant-upload-wrapper .ant-upload-drag {
         min-height: 210px;
     }
-
-    .plugin-card-actions .settings-channel-status {
-        width: 100%;
-        margin-right: 0;
-    }
-
-    .plugin-settings-button {
-        flex: 1 1 0;
-    }
-
-    .plugins-toolbar-actions {
-        width: 100%;
-    }
-
-    .plugins-toolbar-actions > * {
-        flex: 1 1 0;
-    }
-
-    .plugins-toolbar-actions .ant-btn {
-        width: 100%;
-    }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .plugin-card,
-    .plugin-icon-tile {
+    .plugins-sidebar-item,
+    .plugin-doc-icon {
         transition: none;
     }
-}
-
-/* Studio Aurora material for the plugin directory. */
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .plugins-page {
-    background: transparent;
-}
-:root:not([data-skin="longying-ink"]) .plugins-sidebar-item.is-active {
-    background: var(--user-surface-muted);
-    color: var(--user-ink);
-    box-shadow: none;
-}
-:root:not([data-skin="longying-ink"]) .plugin-card {
-    border: 0;
-    background: var(--user-surface);
-    box-shadow: none;
-    transform: none;
-}
-:root:not([data-skin="longying-ink"]) .plugin-card:hover,
-:root:not([data-skin="longying-ink"]) .plugin-card:focus-within {
-    border: 0;
-    background: var(--user-card-hover);
-    box-shadow: none;
-    transform: none;
-}
-:root:not([data-skin="longying-ink"]) .plugin-card:hover .plugin-icon-tile,
-:root:not([data-skin="longying-ink"]) .plugin-card:focus-within .plugin-icon-tile {
-    background: color-mix(in srgb, var(--foreground) 10%, transparent);
-}
-:root:not([data-skin="longying-ink"]) .plugin-icon-tile.is-trusted {
-    background: var(--user-surface-muted);
-    color: var(--status-success);
-    box-shadow: none;
-}
-:root:not([data-skin="longying-ink"]) .plugin-card-tags span {
-    border: 0;
-    border-radius: var(--r-sm);
-    background: var(--user-surface-muted);
 }
