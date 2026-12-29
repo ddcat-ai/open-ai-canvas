@@ -103,6 +103,42 @@ test("M04 scissors cancellation and delayed exit keep the completed button inert
     }
 });
 
+test("大量选中时连线保持静态描边，悬停单条仍显示流光和剪刀", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const from = { id: "from", title: "from", type: CanvasNodeType.Text, position: { x: 0, y: 0 }, width: 100, height: 100 };
+    const to = { ...from, id: "to", position: { x: 300, y: 0 } };
+    const deleted: string[] = [];
+    try {
+        await act(async () => {
+            root.render(
+                <svg>
+                    {["a", "b"].map((id) => (
+                        <ConnectionPath key={id} connection={{ id, fromNodeId: from.id, toNodeId: to.id }} from={from} to={to} active selected visualMode="bulk" onSelect={() => {}} onDelete={(key) => deleted.push(key)} />
+                    ))}
+                </svg>,
+            );
+        });
+        expect(host.querySelectorAll(".canvas-connection-visible")).toHaveLength(2);
+        expect(host.querySelectorAll("[data-connection-beam]")).toHaveLength(0);
+        Object.defineProperty(host.querySelector("svg")!, "getScreenCTM", { value: () => ({ inverse: () => ({}) }) });
+        const hit = host.querySelector('[data-connection-id="b"]')!;
+        await act(async () => {
+            hit.dispatchEvent(new dom.PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: 150, clientY: 50 }));
+        });
+        expect(host.querySelectorAll("[data-connection-beam]")).toHaveLength(1);
+        const scissors = host.querySelector("[data-connection-scissors]")!;
+        await act(async () => {
+            scissors.dispatchEvent(new dom.MouseEvent("click", { bubbles: true }));
+        });
+        expect(deleted).toEqual(["b"]);
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
 test("连线在父层更新后使用最新的选择、菜单和删除回调并传递自己的 ID", async () => {
     const host = document.createElement("div");
     document.body.append(host);

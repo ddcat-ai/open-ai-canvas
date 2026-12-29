@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 import { CanvasNodeType } from "@/types/canvas";
 import type { CanvasTheme } from "./canvas-node-prompt-panel";
+import { canvasReferenceOriginalUrl, reportResourcePreviewFailure } from "./use-resolved-canvas-resource-references";
 
 export function ReferenceToolsPopover({
     canAutoMention,
@@ -405,6 +406,7 @@ export function ConnectedReferenceShelf({
                     alt={imagePreview.title || imagePreview.label}
                     style={{ display: "none" }}
                     preview={{
+                        src: canvasReferenceOriginalUrl(imagePreview),
                         open: true,
                         movable: true,
                         minScale: 0.5,
@@ -425,9 +427,11 @@ export function ReferenceThumbnail({ reference }: { reference: CanvasResourceRef
                 {reference.generationState === "generating" ? "生成中" : "未生成"}
             </span>
         );
-    if (reference.kind === "image" && reference.previewUrl) return <img src={reference.previewUrl} alt="" draggable={false} className="size-full object-cover" />;
-    if (reference.kind === "video" && reference.previewUrl) return <img src={reference.previewUrl} alt="" draggable={false} className="size-full bg-black object-cover" loading="lazy" decoding="async" />;
-    if (reference.kind === "character" && reference.previewUrl) return <img src={reference.previewUrl} alt="" draggable={false} className="size-full bg-black/5 object-contain" />;
+    const { previewUrl, kind } = reference;
+    if (previewUrl && (kind === "image" || kind === "video" || kind === "character")) {
+        const fit = kind === "character" ? "bg-black/5 object-contain" : kind === "video" ? "bg-black object-cover" : "object-cover";
+        return <img src={previewUrl} alt="" draggable={false} className={`size-full ${fit}`} loading="lazy" decoding="async" onError={() => reportResourcePreviewFailure(previewUrl)} />;
+    }
 
     const Icon = reference.sourceType === CanvasNodeType.Drawing ? Pencil : reference.kind === "character" ? UserRound : reference.kind === "audio" ? Music2 : reference.kind === "video" ? Video : reference.kind === "image" ? ImageIcon : FileText;
     return (

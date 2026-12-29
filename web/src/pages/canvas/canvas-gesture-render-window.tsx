@@ -2,9 +2,10 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObj
 
 import { observeCanvasGestureActive, subscribeCanvasGraphicsViewportPreview } from "@/lib/canvas/canvas-live-viewport";
 import { canvasNodeRenderPadding } from "@/lib/canvas/canvas-render-budget";
+import { inCanvasPaintOrder } from "@/lib/canvas/canvas-node-stack-order";
 import type { CanvasSpatialBounds } from "@/lib/canvas/canvas-spatial-index";
 import type { CanvasViewportSize } from "@/lib/canvas/canvas-viewport";
-import type { CanvasDisplayConnection, CanvasNodeData, ViewportTransform } from "@/types/canvas";
+import type { CanvasConnection, CanvasDisplayConnection, CanvasNodeData, ViewportTransform } from "@/types/canvas";
 
 type Preview = { nodes: CanvasNodeData[]; connections: CanvasDisplayConnection[] };
 type Query = (view: CanvasSpatialBounds, bounds: CanvasSpatialBounds, scale: number) => Preview;
@@ -20,6 +21,7 @@ export function CanvasGestureRenderWindow({
     size,
     query,
     connections,
+    sourceConnections,
     filterConnections,
     children,
 }: {
@@ -28,6 +30,7 @@ export function CanvasGestureRenderWindow({
     size: CanvasViewportSize;
     query: Query;
     connections: CanvasDisplayConnection[];
+    sourceConnections: CanvasConnection[];
     filterConnections: (entries: CanvasDisplayConnection[]) => CanvasDisplayConnection[];
     children: (nodes: CanvasNodeData[], connections: CanvasDisplayConnection[]) => ReactNode;
 }) {
@@ -71,6 +74,10 @@ export function CanvasGestureRenderWindow({
             stopGesture();
         };
     }, [containerRef, query, size, viewport]);
-    const visibleConnections = useMemo(() => filterConnections(preview.connections.length ? [...connections, ...preview.connections] : connections), [connections, filterConnections, preview.connections]);
+    const connectionRank = useMemo(() => new Map(sourceConnections.map(({ id }, i) => [id, i])), [sourceConnections]);
+    const visibleConnections = useMemo(() => {
+        if (!preview.connections.length) return filterConnections(connections);
+        return filterConnections(inCanvasPaintOrder([...connections, ...preview.connections], connectionRank, (entry) => entry.connection.id));
+    }, [connectionRank, connections, filterConnections, preview.connections]);
     return children(preview.nodes, visibleConnections);
 }

@@ -56,7 +56,7 @@ export const ConnectionPath = React.memo(
         active: boolean;
         /** 仅真正选中（非相关高亮）时显示剪刀，剪刀跟随鼠标投影到曲线最近点。 */
         selected?: boolean;
-        visualMode?: "full" | "hover-only";
+        visualMode?: "full" | "hover-only" | "bulk";
         hideVisual?: boolean;
         onSelect: (connectionId: string) => void;
         onDelete?: (connectionId: string) => void;
@@ -165,7 +165,8 @@ export const ConnectionPath = React.memo(
         const targetCell = batchCellAnchor(to, connection.toHandleId, toBatchScroll);
         const emphasized = !hideVisual && (active || hovered || selected);
         const showVisual = !hideVisual && (visualMode === "full" || hovered || selected || (active && reduced));
-        const showEmphasis = !hideVisual && emphasized;
+        // 大选集保留静态选中描边，只有指针所在的连线运行流光动画。
+        const showEmphasis = emphasized && (visualMode !== "bulk" || hovered);
         if (!pathD) return null;
 
         return (

@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useCallback, useContext, useInsertionEffect, useRef } from "react";
 
 import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 
@@ -40,4 +40,17 @@ export const CanvasNodeActionContext = createContext<CanvasNodeActionContextValu
 
 export function useCanvasNodeActions() {
     return useContext(CanvasNodeActionContext);
+}
+
+// 仅用于事件入口。是否有操作权限以及渲染时的读值仍由原有 props 和 Context 决定。
+// 同一次提交中的子组件布局回调也必须读取已提交的新实现。
+export function useCanvasNodeEvent(handler: (node: CanvasNodeData) => void) {
+    const current = useRef<typeof handler | null>(null);
+    useInsertionEffect(() => {
+        current.current = handler;
+        return () => {
+            current.current = null;
+        };
+    }, [handler]);
+    return useCallback((node: CanvasNodeData) => current.current?.(node), []);
 }

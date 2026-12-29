@@ -10,7 +10,7 @@ import { buildSkillMentionReferences } from "@/lib/canvas/canvas-skill-mentions"
 import { buildCanvasConnectionIndex, type CanvasIndexedConnection } from "@/lib/canvas/canvas-connection-index";
 import { retainCanvasLayoutNodes } from "@/lib/canvas/canvas-layout-snapshot";
 import { buildCanvasSpatialIndex, canvasNodeBounds, type CanvasSpatialBounds, type CanvasSpatialIndex } from "@/lib/canvas/canvas-spatial-index";
-import { canvasOverviewMode, compactCanvasImage, resolveCanvasNodeLOD, type CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
+import { canvasMediaDensity, canvasOverviewMode, compactCanvasImage, resolveCanvasNodeLOD, type CanvasMediaDensity, type CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
 import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
 import { intersectsCanvasBounds, selectCanvasVisibleNodes } from "@/lib/canvas/canvas-node-visibility";
 import type { Skill } from "@/services/api/skills";
@@ -161,6 +161,8 @@ export function useCanvasRenderModel({
         layoutNodesRef.current = retained;
         return retained;
     }, [nodes]);
+    // 复用布局快照，媒体状态变化不需要重建整张画布的绘制次序。
+    const nodeRank = useMemo(() => new Map(layoutNodes.map((node, index) => [node.id, index])), [layoutNodes]);
     const nodeSpatialIndexRef = useRef<{ source: CanvasNodeData[]; index: CanvasSpatialIndex<string> } | null>(null);
     const nodeSpatialIndex = useMemo(() => {
         const previous = nodeSpatialIndexRef.current;
@@ -201,17 +203,66 @@ export function useCanvasRenderModel({
     useEffect(() => {
         overviewRef.current = overview;
     }, [overview]);
+    const priorityIds = useMemo(() => {
+        const ids = new Set<string>();
+        for (const id of [
+            infoNodeId,
+            cropNodeId,
+            regionEditNodeId,
+            imageEditNodeId,
+            annotationNodeId,
+            splitNodeId,
+            upscaleNodeId,
+            superResolveNodeId,
+            angleNodeId,
+            lightingNodeId,
+            emotionNodeId,
+            previewNodeId,
+            previsNodeId,
+            scriptEditorNodeId,
+            dialogNodeId,
+        ]) {
+            if (id) ids.add(id);
+        }
+        if (contextMenu?.type === "node" && contextMenu.nodeId) ids.add(contextMenu.nodeId);
+        if (selectedNodeIds.size === 1) selectedNodeIds.forEach((id) => ids.add(id));
+        return ids;
+    }, [
+        infoNodeId,
+        cropNodeId,
+        regionEditNodeId,
+        imageEditNodeId,
+        annotationNodeId,
+        splitNodeId,
+        upscaleNodeId,
+        superResolveNodeId,
+        angleNodeId,
+        lightingNodeId,
+        emotionNodeId,
+        previewNodeId,
+        previsNodeId,
+        scriptEditorNodeId,
+        dialogNodeId,
+        contextMenu,
+        selectedNodeIds,
+    ]);
+    const previousDensity = useRef<CanvasMediaDensity>({ dense: false, small: new Set() });
+    const density = useMemo(() => canvasMediaDensity(candidateNodes, renderBounds.view, viewport.k, previousDensity.current), [candidateNodes, renderBounds.view, viewport.k]);
+    useEffect(() => {
+        previousDensity.current = density;
+    }, [density]);
     const nodeRenderLODById = useMemo(() => {
         const result = new Map<string, CanvasNodeRenderLOD>();
         for (const node of candidateNodes) {
             // Selection/drag keeps every node visible, not every editor mounted.
-            const editing = selectedNodeIds.size === 1 && selectedNodeIds.has(node.id);
+            const editing = priorityIds.has(node.id);
             const inView = intersectsCanvasBounds(canvasNodeBounds(node), renderBounds.view);
             const inEntry = intersectsCanvasBounds(canvasNodeBounds(node), renderBounds.enter);
-            result.set(node.id, resolveCanvasNodeLOD(overview || compactCanvasImage(node, viewport.k), inView, inEntry, editing));
+            const level = resolveCanvasNodeLOD(overview || compactCanvasImage(node, viewport.k), inView, inEntry, editing);
+            result.set(node.id, level === "full" && !editing && density.dense && density.small.has(node.id) ? "compact" : level);
         }
         return result;
-    }, [overview, viewport.k, selectedNodeIds, renderBounds.enter, renderBounds.view, candidateNodes]);
+    }, [overview, viewport.k, priorityIds, density, renderBounds.enter, renderBounds.view, candidateNodes]);
     useEffect(() => {
         renderedNodeIdsRef.current = new Set(candidateNodes.map((node) => node.id));
     }, [candidateNodes]);
@@ -426,6 +477,8 @@ export function useCanvasRenderModel({
         mentionReferencesByNodeId,
         nodeById,
         nodeRenderLODById,
+        nodeRank,
+        priorityIds,
         previewNode,
         relatedHighlight,
         resourceReferenceByNodeId,

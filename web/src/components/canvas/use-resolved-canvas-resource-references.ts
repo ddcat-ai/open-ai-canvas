@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { loadCanvasDrawingPreview } from "@/lib/canvas/canvas-drawing-storage";
-import { getResourceAccess, resolveResourceAccessURL, resourceIdFromStorageKey } from "@/services/api/resources";
+import { getActiveUserScope } from "@/lib/user-scope";
+import { getResourceAccess, resolveResourceAccessURL, resolveResourceUrl, resolveResourceVariantUrl, resourceIdFromStorageKey } from "@/services/api/resources";
 import { resolveImageUrl } from "@/services/image-storage";
 import { translate } from "@/i18n";
 
@@ -28,6 +29,18 @@ const forcedRefreshAt = new Map<string, number>();
 const pendingForceRefresh = new Set<string>();
 const previewFailureListeners = new Set<() => void>();
 
+// 视频只取独立的海报资源。绘图、本地素材与未生成的引用沿用自己的预览。
+function thumbnailKey(reference: CanvasResourceReference) {
+    if (reference.drawingId || reference.pendingGeneration) return;
+    if (reference.kind === "video") return reference.previewStorageKey;
+    if (reference.kind === "image" || reference.kind === "character") return reference.storageKey;
+}
+
+export function canvasReferenceOriginalUrl(reference: CanvasResourceReference) {
+    const key = thumbnailKey(reference);
+    return key && reference.previewUrl === resolveResourceVariantUrl(key, "thumbnail") ? resolveResourceUrl(key, reference.previewUrl) : reference.previewUrl;
+}
+
 /** 缩略图加载失败时调用：作废对应地址，并让正在使用它的提示词编辑器换新签名地址。 */
 export function reportResourcePreviewFailure(url: string) {
     if (!url) return;
@@ -46,6 +59,7 @@ export function reportResourcePreviewFailure(url: string) {
 
 export function useResolvedCanvasResourceReferences(references: CanvasResourceReference[], options?: { projectId?: string; resolvePreviews?: boolean }) {
     const projectId = options?.projectId;
+    const scope = getActiveUserScope();
     const resolvePreviews = options?.resolvePreviews ?? true;
     const [refreshEpoch, setRefreshEpoch] = useState(0);
     useEffect(() => {
@@ -59,10 +73,10 @@ export function useResolvedCanvasResourceReferences(references: CanvasResourceRe
     const requests = useMemo(
         () =>
             references.flatMap((reference) => {
-                const identity = previewIdentity(reference, projectId);
+                const identity = previewIdentity(reference, scope, projectId);
                 return identity ? [{ reference, identity }] : [];
             }),
-        [projectId, references],
+        [projectId, references, scope],
     );
     const [resolvedById, setResolvedById] = useState<Record<string, ResolvedPreview>>({});
 
@@ -76,7 +90,7 @@ export function useResolvedCanvasResourceReferences(references: CanvasResourceRe
                 url: await resolveReferencePreview(reference, identity, projectId),
             })),
         ).then((resolved) => {
-            if (cancelled) return;
+            if (cancelled || scope !== getActiveUserScope()) return;
             setResolvedById((current) => {
                 let changed = false;
                 const next = { ...current };
@@ -91,30 +105,31 @@ export function useResolvedCanvasResourceReferences(references: CanvasResourceRe
         return () => {
             cancelled = true;
         };
-    }, [projectId, requests, refreshEpoch, resolvePreviews]);
+    }, [projectId, requests, refreshEpoch, resolvePreviews, scope]);
 
     return useMemo(
         () =>
             !resolvePreviews
                 ? references
                 : references.map((reference) => {
-                      const identity = previewIdentity(reference, projectId);
+                      const identity = previewIdentity(reference, scope, projectId);
                       const resolved = identity ? resolvedById[reference.id] : undefined;
-                      return resolved?.identity === identity && resolved.url !== reference.previewUrl ? { ...reference, previewUrl: resolved.url } : reference;
+                      // 首帧就走当前空间的缩略图路由，避免先下载一次原图。
+                      const previewUrl = resolved?.identity === identity ? resolved.url : resolveResourceVariantUrl(thumbnailKey(reference), "thumbnail", reference.previewUrl);
+                      return previewUrl && previewUrl !== reference.previewUrl ? { ...reference, previewUrl } : reference;
                   }),
-        [projectId, references, resolvePreviews, resolvedById],
+        [projectId, references, resolvePreviews, resolvedById, scope],
     );
 }
 
-function previewIdentity(reference: CanvasResourceReference, projectId?: string) {
+function previewIdentity(reference: CanvasResourceReference, scope: string, projectId?: string) {
     // 只有当 drawingId 和 projectId 同时存在时才返回绘图身份,避免不完整的缓存键导致运行时错误
     if (reference.drawingId) {
         if (!projectId) return "";
-        return `drawing:${projectId}:${reference.drawingId}:${reference.drawingRevision || 0}`;
+        return `${scope}:drawing:${projectId}:${reference.drawingId}:${reference.drawingRevision || 0}`;
     }
-    const storageKey = reference.kind === "video" ? reference.previewStorageKey : reference.storageKey;
-    if (!storageKey || !["image", "video", "character"].includes(reference.kind)) return "";
-    return `${reference.kind}:${storageKey}`;
+    const storageKey = thumbnailKey(reference);
+    return storageKey ? `${scope}:${reference.kind}:${storageKey}` : "";
 }
 
 function resolveReferencePreview(reference: CanvasResourceReference, identity: string, projectId?: string) {
@@ -128,11 +143,13 @@ function resolveReferencePreview(reference: CanvasResourceReference, identity: s
         resolving = loadCanvasDrawingPreview(projectId, reference.drawingId).then((preview) => (preview ? blobToDataUrl(preview) : ""));
         expiresAt = Number.POSITIVE_INFINITY;
     } else {
-        const storageKey = reference.kind === "video" ? reference.previewStorageKey : reference.storageKey;
-        resolving =
-            pendingForceRefresh.delete(identity) && resourceIdFromStorageKey(storageKey)
-                ? getResourceAccess(storageKey, "display", "original", "", { forceRefresh: true }).then((access) => resolveResourceAccessURL(access.url))
-                : resolveImageUrl(storageKey, "", { cacheMiss: true });
+        const storageKey = thumbnailKey(reference);
+        const refresh = pendingForceRefresh.delete(identity);
+        if (resourceIdFromStorageKey(storageKey)) {
+            resolving = refresh ? getResourceAccess(storageKey, "display", "original", "", { forceRefresh: true }).then((access) => resolveResourceAccessURL(access.url)) : Promise.resolve(resolveResourceVariantUrl(storageKey, "thumbnail"));
+        } else {
+            resolving = resolveImageUrl(storageKey, "", { cacheMiss: true });
+        }
         expiresAt = Date.now() + STORAGE_PREVIEW_CACHE_MS;
     }
     const entry: CachedPreview = { promise: Promise.resolve(""), expiresAt };

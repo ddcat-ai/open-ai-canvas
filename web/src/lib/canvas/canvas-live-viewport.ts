@@ -4,6 +4,8 @@ export const CANVAS_VIEWPORT_PREVIEW_EVENT = "canvas:viewport-preview";
 export const CANVAS_GRAPHICS_VIEWPORT_PREVIEW_EVENT = "canvas:graphics-viewport-preview";
 export const CANVAS_NAVIGATION_START_EVENT = "canvas:navigation-start";
 export const CANVAS_SELECTION_PREVIEW_EVENT = "canvas:selection-preview";
+const edgeSelectionPreviews = new WeakMap<HTMLDivElement, ReadonlySet<string>>();
+const EDGE_SELECTION_PREVIEW_EVENT = "canvas:edge-selection-preview";
 export const CANVAS_NODE_DRAG_PREVIEW_EVENT = "canvas:node-drag-preview";
 const CANVAS_INTERACTION_CHANGE_EVENT = "canvas:interaction-change";
 const SCREEN_CONTROL_INVERSE_SCALE = "--canvas-control-inverse-scale";
@@ -330,6 +332,20 @@ export function applyCanvasNodeSelectionPreview(container: HTMLDivElement | null
 
 export function applyCanvasSelectionPreview(container: HTMLDivElement | null, selection: SelectionBox) {
     container?.dispatchEvent(new CustomEvent<SelectionBox>(CANVAS_SELECTION_PREVIEW_EVENT, { detail: selection }));
+}
+
+// 预览只属于当前视口。边缘平移新挂载的图形层也能读到本次框选。
+export function applyCanvasEdgeSelectionPreview(container: HTMLDivElement, ids: ReadonlySet<string> | null) {
+    if (ids) edgeSelectionPreviews.set(container, ids);
+    else if (!edgeSelectionPreviews.delete(container)) return;
+    container.dispatchEvent(new CustomEvent(EDGE_SELECTION_PREVIEW_EVENT));
+}
+
+export function subscribeCanvasEdgeSelectionPreview(container: HTMLDivElement, listener: (ids: ReadonlySet<string> | null) => void) {
+    const update = () => listener(edgeSelectionPreviews.get(container) ?? null);
+    container.addEventListener(EDGE_SELECTION_PREVIEW_EVENT, update);
+    if (edgeSelectionPreviews.has(container)) update();
+    return () => container.removeEventListener(EDGE_SELECTION_PREVIEW_EVENT, update);
 }
 
 export function subscribeCanvasSelectionPreview(container: HTMLDivElement, listener: (selection: SelectionBox) => void) {

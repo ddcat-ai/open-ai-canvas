@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { bringCanvasNodeToFront, sortCanvasNodesByStackOrder } from "../src/lib/canvas/canvas-node-stack-order";
+import { bringCanvasNodeToFront, inCanvasPaintOrder, sortCanvasNodesByStackOrder } from "../src/lib/canvas/canvas-node-stack-order";
 import { moduleGroupSource } from "./helpers/module-group-source";
 
 const projectSource = moduleGroupSource("pages/canvas/project.tsx");
@@ -10,6 +10,20 @@ const worldLayersSource = readFileSync(resolve(import.meta.dir, "../src/pages/ca
 const selectionControllerSource = readFileSync(resolve(import.meta.dir, "../src/pages/canvas/use-canvas-selection-controller.ts"), "utf8");
 
 describe("canvas node stack order", () => {
+    test("合并视口、缓冲和临时预览后恢复文档顺序，保留手动置顶且不改写原数组", () => {
+        const nodes = ["a", "b", "c", "d"].map((id) => ({ id }));
+        const ranks = new Map(nodes.map(({ id }, i) => [id, i]));
+        const merged = [nodes[1], nodes[3], nodes[0], nodes[2]];
+        const getId = (node: { id: string }) => node.id;
+        const ordered = inCanvasPaintOrder(merged, ranks, getId);
+        expect(ordered).toEqual(nodes);
+        expect(merged.map(getId)).toEqual(["b", "d", "a", "c"]);
+        expect(inCanvasPaintOrder(ordered, ranks, getId)).toBe(ordered);
+        expect(sortCanvasNodesByStackOrder(ordered, ["b"]).map(getId)).toEqual(["a", "c", "d", "b"]);
+        const lines = merged.map((connection) => ({ connection }));
+        expect(inCanvasPaintOrder(lines, ranks, (line) => line.connection.id).map((line) => line.connection)).toEqual(nodes);
+    });
+
     test("moves the interacted node to the paint-order end", () => {
         expect(bringCanvasNodeToFront(["a", "b"], "a")).toEqual(["b", "a"]);
         expect(bringCanvasNodeToFront(["a", "b"], "c")).toEqual(["a", "b", "c"]);
