@@ -1,7 +1,10 @@
 package app
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -117,6 +120,129 @@ func dramaProductionWait(p *model.DramaProduction) string {
 	return ""
 }
 
+// dispatch 按优先级把排队工作提交为生成任务，受各并发池的同时生成数、账号并发与预算约束。
+// 挡住提交的条件与 dramaDispatchWaits 同源，详情页和队列显示的等待原因就是这里的判断。
+func (r *dramaRun) dispatch(allowGeneration bool) error {
+	queued, err := r.s.repo.DramaJobsByStatus(r.project.ID, model.DramaJobQueued)
+	if err != nil {
+		return err
+	}
+	sortDramaJobsForDispatch(queued)
+	scopedWork := !allowGeneration && slices.ContainsFunc(queued, func(job model.DramaJob) bool { return job.RunWhilePaused })
+	if scopedWork {
+		if err := r.loadCasts(); err != nil {
+			return err
+		}
+	}
+	waits, err := r.queuedVideoWaits(queued, nil)
+	if err != nil {
+		return err
+	}
+	r.applyPromptDependencies(queued, waits)
+	// 预算按订单口径保守判断：流水线与画布精修的实收加上所有未结算订单的冻结额。每轮只汇总一次，
+	// 本轮新提交任务的冻结额逐项累加；同时把流水线实收回写到 spent_microcredits 缓存。
+	var committed int64
+	budgeted := (allowGeneration || scopedWork) && r.production.BudgetMicrocredits > 0 && len(queued) > 0
+	if budgeted {
+		totals, err := r.s.dramaBillingTotals(r.production)
+		if err != nil {
+			return err
+		}
+		committed = totals.ChargedMicrocredits() + totals.HeldMicrocredits()
+		r.production.SpentMicrocredits = totals.PipelineChargedMicrocredits
+	}
+	for i := range queued {
+		job := &queued[i]
+		if job.Kind == model.DramaJobRender || job.Kind == model.DramaJobCompose {
+			now := time.Now()
+			job.Status, job.FinishedAt = model.DramaJobCanceled, &now
+			if err := r.s.repo.BindDramaJobTask(job, model.DramaJobQueued, job.TaskID); err != nil && !errors.Is(err, repository.ErrDramaJobChanged) {
+				return err
+			}
+			continue
+		}
+		if (!allowGeneration && !job.RunWhilePaused) || waits[job.ID] != "" || (job.NextRetryAt != nil && time.Now().Before(*job.NextRetryAt)) {
+			continue
+		}
+		pool := dramaDispatchPool(job.Kind)
+		if r.pendingShotDeletes[job.EpisodeID] {
+			continue
+		}
+		if r.running[pool] >= r.settings.poolLimit(pool) {
+			continue
+		}
+		if budgeted && committed >= r.production.BudgetMicrocredits {
+			if !allowGeneration {
+				if err := r.failJob(job, dramaBudgetPauseReason); err != nil {
+					return err
+				}
+				continue
+			}
+			r.production.Status, r.production.PauseReason = model.DramaStatusPaused, dramaBudgetPauseReason
+			return nil
+		}
+		task, skip, err := r.submit(job)
+		if errors.Is(err, errDramaVideoWaiting) {
+			continue
+		}
+		if errors.Is(err, repository.ErrDramaJobChanged) {
+			// 派发期间作业被取消或重试：任务与计费预留已随绑定一起回滚，按最新状态在下一轮处理。
+			continue
+		}
+		if err != nil {
+			message := err.Error()
+			switch {
+			case strings.Contains(message, "同时排队或运行的任务最多"):
+				return nil
+			case strings.Contains(message, "积分不足"):
+				if allowGeneration {
+					r.production.Status, r.production.PauseReason = model.DramaStatusPaused, dramaCreditsReason
+					return nil
+				}
+			case strings.Contains(message, "维护"):
+				return nil
+			}
+			var rejected *dramaSubmitRejected
+			if !errors.As(err, &rejected) && !dramaSubmitDeterministic(err) {
+				// 瞬时错误（数据库繁忙、上游超时等）：作业保持排队，下一轮重试。
+				return &dramaSyncDeferred{err: err}
+			}
+			recordDramaAttempt(job, "", "rejected", message, 0)
+			if failErr := r.failJob(job, message); failErr != nil {
+				return failErr
+			}
+			continue
+		}
+		if skip {
+			now := time.Now()
+			job.Status, job.FinishedAt = model.DramaJobCanceled, &now
+			if err := r.s.repo.BindDramaJobTask(job, model.DramaJobQueued, job.TaskID); err != nil && !errors.Is(err, repository.ErrDramaJobChanged) {
+				return err
+			}
+			continue
+		}
+		if job.Status != model.DramaJobRunning {
+			if err := r.s.repo.Transaction(func(repo *repository.Repository) error {
+				return bindDramaRunningTask(repo, job, task.ID)
+			}); err != nil {
+				return err
+			}
+		}
+		r.running[pool]++
+		if budgeted && task.BillingOrderID != "" {
+			order, err := r.s.repo.BillingOrder(task.BillingOrderID)
+			if err != nil {
+				// 读不到刚提交任务的冻结额时本轮不再派发，下一轮按订单重新汇总。
+				slog.Warn("drama dispatch billing read failed", "project", r.project.ID, "task", task.ID, "error", err)
+				return nil
+			}
+			charged, held, _ := dramaOrderSpend(*order)
+			committed += charged + held
+		}
+	}
+	return nil
+}
+
 type dramaDispatchWaitSnapshot struct {
 	state      *repository.DramaVideoWaitState
 	castLookup func(string) (model.DramaCast, bool)
@@ -203,7 +329,7 @@ func (r *dramaRun) queuedVideoWaits(queued []model.DramaJob, snapshot *dramaDisp
 	waits := map[string]string{}
 	byEpisode := map[string]map[string]model.DramaJob{}
 	for _, job := range queued {
-		if job.Kind == model.DramaJobSegmentVideo && (job.RunWhilePaused || job.PayloadJSON != "") {
+		if job.Kind == model.DramaJobSegmentVideo {
 			if byEpisode[job.EpisodeID] == nil {
 				byEpisode[job.EpisodeID] = map[string]model.DramaJob{}
 			}
@@ -232,8 +358,8 @@ func (r *dramaRun) queuedVideoWaits(queued []model.DramaJob, snapshot *dramaDisp
 	if snapshot != nil {
 		states[snapshot.state.Episode.ID] = snapshot.state
 	}
-	for episodeID, selected := range byEpisode {
-		state := states[episodeID]
+	for episodeID, state := range states {
+		selected := byEpisode[episodeID]
 		extractPending := r.episodeCastExtractPending(episodeID)
 		for index, segment := range state.Segments {
 			if job, ok := selected[segment.ID]; ok {

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"gorm.io/gorm"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,9 +15,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"gorm.io/gorm"
+
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/production"
 	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/repository"
 )
 
 const dramaTailReferenceHeader = "以上一段尾帧作为本段的开场参考。"
@@ -39,10 +41,12 @@ type dramaRevisionPayload struct {
 	SafeRewritePrompt  string                    `json:"safeRewritePrompt,omitempty"`
 	SafeRewriting      bool                      `json:"safeRewriting,omitempty"`
 	KeyframePending    bool                      `json:"keyframePending,omitempty"`
+	KeyframeSkipped    bool                      `json:"keyframeSkipped,omitempty"`
 	KeyframeResourceID string                    `json:"keyframeResourceId,omitempty"`
 	ForceThinkingOff   bool                      `json:"forceThinkingOff,omitempty"`
 	UseFallbackModel   bool                      `json:"useFallbackModel,omitempty"`
 	QCRetries          int                       `json:"qcRetries,omitempty"`
+	ReplayOnly         bool                      `json:"replayOnly,omitempty"`
 	Rewrite            *dramaRewriteSteps        `json:"rewrite,omitempty"`
 	PreviousWork       *dramaPreviousSegmentWork `json:"previousWork,omitempty"`
 }
@@ -83,6 +87,14 @@ func dramaSceneCut(shots []model.DramaShot, position int) bool {
 	return currentScene.CutsAfter(previousScene)
 }
 
+// 同场续接遇换场可独立起拍；用户指定逐段续接时必须保留跨场匹配。
+func dramaContinuitySource(settings DramaSettings, previous *model.DramaSegment, sceneCut bool) *model.DramaSegment {
+	if settings.parallelVideo() || sceneCut && settings.VideoContinuity == DramaContinuityScene {
+		return nil
+	}
+	return previous
+}
+
 // dramaVideoWaitReason 说明第 index 段视频为何还不能提交；空串表示调度会提交它。调度与详情页共用。
 func dramaVideoWaitReason(settings DramaSettings, p *model.DramaProduction, e *model.DramaEpisode, segments []model.DramaSegment, index int, shots []model.DramaShot, lookup func(string) (model.DramaCast, bool), extractPending, scoped bool) string {
 	if wait := dramaProductionWait(p); !scoped && wait != "" {
@@ -101,8 +113,7 @@ func dramaVideoWaitReason(settings DramaSettings, p *model.DramaProduction, e *m
 	if index > 0 && !settings.parallelVideo() && !dramaSegmentVideoDone(segments[index-1]) {
 		start := slices.IndexFunc(shots, func(shot model.DramaShot) bool { return shot.SegmentIndex == segments[index].SegmentIndex })
 		sceneCut := start > 0 && dramaSceneCut(shots, start)
-		// 同场续接时换场直接起拍；逐段尾帧续接时若上一段已失败且本段正好换场，允许新场景先行推进，避免雪崩阻塞。
-		if !(sceneCut && (settings.VideoContinuity == DramaContinuityScene || segments[index-1].VideoStatus == model.DramaMediaFailed)) {
+		if dramaContinuitySource(settings, &segments[index-1], sceneCut) != nil {
 			return "等待上一段视频生成（需要正片尾帧）"
 		}
 	}
@@ -110,6 +121,9 @@ func dramaVideoWaitReason(settings DramaSettings, p *model.DramaProduction, e *m
 		return "等待本段视频提示词撰写完成"
 	}
 	if extractPending {
+		if p.Status == model.DramaStatusPaused {
+			return "等待本集新增设定补全，尚未派发的补全作业需点“继续制作”后启动"
+		}
 		return "等待补全后出现角色、道具或场景的外貌"
 	}
 	// 核心角色防静默降级开关：主角/核心人物参考图失败时不退回纯文字硬拍，避免换脸废片。
@@ -120,8 +134,7 @@ func dramaVideoWaitReason(settings DramaSettings, p *model.DramaProduction, e *m
 	}
 	// 未生成的参考图在自动生图或已放行、且已有外貌依据时会被调度排队，同样要等。
 	// 没有外貌的后出现设定不会自动生图，不能一直卡住出片。
-	requested := p.Status == model.DramaStatusRunning && (settings.MediaMode != DramaMediaManual || p.AssetsReleased)
-	if names := dramaReferencesInProgress(segments[index].SegmentIndex, shots, lookup, requested); len(names) > 0 {
+	if names := dramaReferencesInProgress(segments[index].SegmentIndex, shots, lookup, settings, p); len(names) > 0 {
 		return "等待参考图生成：" + strings.Join(names, "、")
 	}
 	return ""
@@ -129,8 +142,7 @@ func dramaVideoWaitReason(settings DramaSettings, p *model.DramaProduction, e *m
 
 // dramaReferencesInProgress 返回本段引用、仍在生成的参考图名称。等它们能提升角色一致性；
 // 失败、锁定或从未请求的参考图不再等待，提交时改用文字设定（见 prepareDramaSegment）。
-// 造型行与本体一样参与等待；草稿/空状态在已放行自动排队时也算“进行中”，避免出片只带文字外观。
-func dramaReferencesInProgress(segmentIndex int, shots []model.DramaShot, lookup func(string) (model.DramaCast, bool), unrequestedQueued bool) []string {
+func dramaReferencesInProgress(segmentIndex int, shots []model.DramaShot, lookup func(string) (model.DramaCast, bool), settings DramaSettings, p *model.DramaProduction) []string {
 	names := []string{}
 	seen := map[string]bool{}
 	for _, shot := range shots {
@@ -143,20 +155,25 @@ func dramaReferencesInProgress(segmentIndex int, shots []model.DramaShot, lookup
 				continue
 			}
 			seen[id] = true
-			hasBrief := dramaCastHasImageBrief(cast)
-			pending := hasBrief && (cast.ImageStatus == model.DramaMediaQueued || cast.ImageStatus == model.DramaMediaRunning ||
-				((cast.ImageStatus == "" || cast.ImageStatus == model.DramaMediaDraft) && unrequestedQueued))
-			if !pending {
+			if !dramaCastImageRequested(cast, settings, p) && !(cast.ImageStatus == model.DramaMediaRunning && dramaCastHasImageBrief(cast)) {
 				continue
 			}
 			name := cast.Name
 			if cast.ParentID != "" && strings.TrimSpace(cast.LookName) != "" {
 				name = cast.Name + "·" + cast.LookName
 			}
+			if p.Status == model.DramaStatusPaused && cast.ImageStatus == model.DramaMediaQueued {
+				name += "（排队已暂停，点“继续制作”后启动）"
+			}
 			names = append(names, name)
 		}
 	}
 	return names
+}
+
+func dramaCoreCharacterFailed(cast model.DramaCast) bool {
+	return !cast.Locked && cast.Kind == "character" && cast.ParentID == "" &&
+		cast.ImageStatus == model.DramaMediaFailed && dramaCastHasImageBrief(cast)
 }
 
 func dramaFailedCoreCharacters(segmentIndex int, shots []model.DramaShot, lookup func(string) (model.DramaCast, bool)) []string {
@@ -170,12 +187,8 @@ func dramaFailedCoreCharacters(segmentIndex int, shots []model.DramaShot, lookup
 			if seen[id] {
 				continue
 			}
-			cast, ok := lookup(id)
-			if !ok || cast.Locked || cast.Kind != "character" || cast.ParentID != "" {
-				continue
-			}
 			seen[id] = true
-			if cast.ImageStatus == model.DramaMediaFailed && dramaCastHasImageBrief(cast) {
+			if cast, ok := lookup(id); ok && dramaCoreCharacterFailed(cast) {
 				names = append(names, cast.Name)
 			}
 		}
@@ -217,10 +230,7 @@ func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegment
 // Logical reference numbering stays stable for editing; the provider compiles it against the actual payload.
 // 返回值依次是请求预演、随请求发送的参考图与参考音频（任务输入的媒体项）。
 func (preparation dramaSegmentPreparation) prepare(settings DramaSettings, draft dramaSegmentDraft, segment model.DramaSegment, previous *model.DramaSegment, casts map[string]model.DramaCast) (DramaSegmentRequest, []any, []any, error) {
-	if settings.parallelVideo() || (settings.VideoContinuity == DramaContinuityScene && draft.input.NewScene) {
-		// 并行出片：每段只按参考图独立生成，不带上一段尾帧，也就不依赖上一段完成。
-		previous = nil
-	}
+	previous = dramaContinuitySource(settings, previous, draft.input.NewScene)
 	profile, err := preparation.videoProfile(segmentVideoChoice(segment, settings.Models.Video))
 	if err != nil {
 		// 视频模型不可用时详情页仍展示本段并给出 Warning；数组字段必须是 []，null 会让制作台渲染参考图时崩溃。
@@ -638,9 +648,15 @@ func dramaCastImageState(cast model.DramaCast) string {
 }
 
 func (s *Service) dramaResourceReference(userID, id, name, role string) (map[string]any, error) {
-	return dramaResourceLookup(func(resourceID string) (*model.Resource, error) {
-		return s.repo.ResourceForUser(userID, resourceID)
-	}).imageReference(id, name, role)
+	resource, err := s.repo.ResourceForUser(userID, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, dramaReject(errors.New("参考图片不存在或无权使用，请重新选择"))
+	}
+	if err != nil {
+		return nil, err
+	}
+	ref, err := dramaImageReference(resource, name, role)
+	return ref, dramaReject(err)
 }
 
 func (lookup dramaResourceLookup) imageReference(id, name, role string) (map[string]any, error) {
@@ -732,6 +748,9 @@ var errDramaVideoWaiting = errors.New("正在等待本段视频的生成条件")
 
 func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, error) {
 	segment, err := r.s.repo.DramaSegment(r.project.ID, job.ShotID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, true, nil
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -746,6 +765,7 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 			payload.SafeRewritten = queued.SafeRewritten
 			payload.SafeRewritePrompt = queued.SafeRewritePrompt
 			payload.KeyframeResourceID = queued.KeyframeResourceID
+			payload.KeyframeSkipped = queued.KeyframeSkipped
 			payload.UseFallbackModel = queued.UseFallbackModel
 			payload.QCRetries = queued.QCRetries
 		} else if job.AutoRetry > 0 {
@@ -758,6 +778,9 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 		return nil, true, nil
 	}
 	episode, err := r.s.repo.DramaEpisode(r.project.ID, segment.EpisodeID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, true, nil
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -790,34 +813,31 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 	}
 	var previous *model.DramaSegment
 	for index := range rows {
-		if rows[index].ID != segment.ID {
-			continue
+		if index > 0 && rows[index].ID == segment.ID {
+			previous = &rows[index-1]
+			break
 		}
-		if index > 0 && !r.settings.parallelVideo() {
-			start := slices.IndexFunc(shots, func(shot model.DramaShot) bool { return shot.SegmentIndex == segment.SegmentIndex })
-			sceneCut := start > 0 && dramaSceneCut(shots, start)
-			if !(sceneCut && (r.settings.VideoContinuity == DramaContinuityScene || rows[index-1].VideoStatus == model.DramaMediaFailed)) {
-				previous = &rows[index-1]
-			}
-		}
-		break
 	}
 	for _, draft := range buildDramaSegmentDrafts(r.settings, r.meta, shots, casts, rows) {
 		if draft.view.Index != segment.SegmentIndex {
 			continue
 		}
 		draft.passthrough = episode.Passthrough
+		opening := dramaContinuitySource(r.settings, previous, draft.input.NewScene) == nil
 		videoChoice := segmentVideoChoice(*segment, r.settings.Models.Video)
 		if fallback, switched := r.resolveDramaFallbackModel("video", videoChoice, payload.UseFallbackModel); switched {
 			videoChoice = fallback
 		}
 		// 关键帧先行模式：新场景开场段（无上段尾帧）先生成高清起幅关键帧图，再用 I2V 驱动动作。
-		if r.settings.KeyframeFirst && previous == nil && payload.KeyframeResourceID == "" {
-			if profile, profErr := r.s.dramaVideoProfile(videoChoice); profErr == nil && profile.supports("image_to_video") && !r.settings.Models.imageFor("scene").Empty() {
-				task, kfErr := r.submitSegmentKeyframe(job, &payload, draft, casts)
-				if kfErr == nil && task != nil {
-					return task, false, nil
-				}
+		if r.settings.KeyframeFirst && opening && !payload.KeyframeSkipped && payload.KeyframeResourceID == "" {
+			profile, err := r.s.dramaVideoProfile(videoChoice)
+			if err != nil {
+				return nil, false, dramaReject(err)
+			}
+			if profile.supports("image_to_video") && !r.settings.Models.imageFor("scene").Empty() {
+				// 准入或绑定失败不能直接改投视频。只有已提交且明确失败的关键帧才走一次回退。
+				task, err := r.submitSegmentKeyframe(job, &payload, draft, casts)
+				return task, false, err
 			}
 		}
 		effectiveSegment := *segment
@@ -838,12 +858,14 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 			return nil, false, errDramaVideoWaiting
 		}
 		// 若本段已生成起幅关键帧且无上段尾帧，将关键帧设为首帧切入 image_to_video。
-		if previous == nil && payload.KeyframeResourceID != "" {
-			if kfRef, kfErr := r.s.dramaResourceReference(r.project.UserID, payload.KeyframeResourceID, "first-frame", "first_frame"); kfErr == nil {
-				refs = append([]any{kfRef}, refs...)
-				request.FirstFrameResourceID = payload.KeyframeResourceID
-				request.Operation = "image_to_video"
+		if opening && payload.KeyframeResourceID != "" {
+			kfRef, err := r.s.dramaResourceReference(r.project.UserID, payload.KeyframeResourceID, "first-frame", "first_frame")
+			if err != nil {
+				return nil, false, err
 			}
+			refs = append([]any{kfRef}, refs...)
+			request.FirstFrameResourceID = payload.KeyframeResourceID
+			request.Operation = "image_to_video"
 		}
 		media, err := dramaMediaRefs(append(append([]any{}, refs...), audios...))
 		if err != nil {
@@ -851,6 +873,9 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 		}
 		for _, ref := range media {
 			if _, err := r.s.repo.ResourceForUser(r.project.UserID, strings.TrimPrefix(ref.StorageKey, "resource:")); err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return nil, false, dramaReject(errors.New("视频引用素材不存在或无权使用，请重新选择"))
+				}
 				return nil, false, err
 			}
 		}
@@ -894,7 +919,7 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 func (r *dramaRun) applySegmentVideo(job *model.DramaJob, task *model.Task) error {
 	var payload dramaRevisionPayload
 	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
-		return err
+		return &dramaResultIssue{message: "读取视频任务版本失败：" + err.Error()}
 	}
 	segment, err := r.s.repo.DramaSegment(r.project.ID, job.ShotID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -959,7 +984,7 @@ func (r *dramaRun) applySegmentVideo(job *model.DramaJob, task *model.Task) erro
 	if segment.TailFrameResourceID == "" {
 		tailKey := dramaTailSourceKey(resourceID, payload.ContentDurationMs)
 		if err := r.s.takeDramaTailFailure(tailKey); err != nil {
-			return err
+			return r.handleDramaTailFailure(job, payload, err)
 		}
 		s, userID, source := r.s, r.project.UserID, *segment
 		expectedSec := payload.Seconds
@@ -986,19 +1011,26 @@ func (r *dramaRun) applySegmentVideo(job *model.DramaJob, task *model.Task) erro
 		}
 		if segment.TailFrameResourceID == "" {
 			if err := r.s.takeDramaTailFailure(tailKey); err != nil {
-				var qcErr *dramaVideoQCIssue
-				if errors.As(err, &qcErr) && payload.QCRetries == 0 {
-					payload.QCRetries = 1
-					recordDramaAttempt(job, "", "auto_qc_retry", "成片质检未通过（"+qcErr.message+"），已自动重新生成", 0)
-					return r.requeueMediaAfterPrep(job, payload)
-				}
-				return err
+				return r.handleDramaTailFailure(job, payload, err)
 			}
 			return &dramaSyncDeferred{err: &dramaPendingTail{resourceID: resourceID}}
 		}
 	}
 	_, err = r.s.repo.UpdateDramaSegmentRevision(segment.ID, payload.Revision, map[string]any{"video_status": model.DramaMediaReady, "video_error": ""})
 	return err
+}
+
+func (r *dramaRun) handleDramaTailFailure(job *model.DramaJob, payload dramaRevisionPayload, err error) error {
+	var qcErr *dramaVideoQCIssue
+	if !errors.As(err, &qcErr) || payload.QCRetries != 0 {
+		return &dramaResultIssue{message: err.Error()}
+	}
+	if payload.ReplayOnly {
+		return &dramaResultIssue{message: "原视频质检未通过（" + qcErr.message + "），请确认后手动重新生成"}
+	}
+	payload.QCRetries++
+	recordDramaAttempt(job, "", "auto_qc_retry", "成片质检未通过（"+qcErr.message+"），已排队重新生成", 0)
+	return r.requeueMediaAfterPrep(job, payload)
 }
 
 // markStaleSegmentVideo 把已付费的过期视频留在段上：只有新修订还没有视频时才写入并标为 stale，
@@ -1076,12 +1108,21 @@ func (s *Service) ReprocessDramaSegmentVideo(userID, projectID, episodeID string
 		if !dramaVideoJobReplayable(job) {
 			break
 		}
-		reopened, err := s.repo.ReopenDramaSegmentVideoJob(job.ID, segment.ID)
+		err := s.repo.Transaction(func(tx *repository.Repository) error {
+			task, err := tx.TaskForUser(userID, job.TaskID)
+			if err != nil {
+				return err
+			}
+			if task.Status != model.TaskStatusSucceeded || !dramaMediaTaskMatchesJob(task, &job) {
+				return repository.ErrDramaJobChanged
+			}
+			return resumeDramaMediaJob(tx, &job, false)
+		})
+		if errors.Is(err, repository.ErrDramaJobChanged) {
+			break
+		}
 		if err != nil {
 			return nil, err
-		}
-		if !reopened {
-			break
 		}
 		s.wakeDramaScheduler()
 		return map[string]any{"reprocessing": true}, nil
@@ -1241,7 +1282,7 @@ func (s *Service) saveDramaTailFrame(userID string, resource *model.Resource, in
 // submitSegmentKeyframe 为“关键帧先行（首帧图 → I2V）”模式提交单段起幅关键帧图片任务。
 func (r *dramaRun) submitSegmentKeyframe(job *model.DramaJob, payload *dramaRevisionPayload, draft dramaSegmentDraft, casts map[string]model.DramaCast) (*model.Task, error) {
 	if len(draft.shots) == 0 {
-		return nil, errors.New("段内缺少镜头")
+		return nil, dramaReject(errors.New("段内缺少镜头"))
 	}
 	firstShot := draft.shots[0]
 	var refs []any
@@ -1256,7 +1297,7 @@ func (r *dramaRun) submitSegmentKeyframe(job *model.DramaJob, payload *dramaRevi
 		}
 		item, err := r.s.dramaResourceReference(r.project.UserID, cast.ImageResourceID, fmt.Sprintf("参考图%d", len(refs)+1), "reference_image")
 		if err != nil {
-			continue
+			return nil, err
 		}
 		refs = append(refs, item)
 		refLines = append(refLines, fmt.Sprintf("参考图%d：%s", len(refs), cast.Name))
@@ -1268,7 +1309,7 @@ func (r *dramaRun) submitSegmentKeyframe(job *model.DramaJob, payload *dramaRevi
 	}
 	request := r.s.dramaImageRequestFor(choice, r.settings.AspectRatio, r.settings.Assets.ResolutionFor("scene"))
 	if request.Issue != "" {
-		return nil, errors.New(request.Issue)
+		return nil, dramaReject(errors.New(request.Issue))
 	}
 	operation := "text_to_image"
 	if len(refs) > 0 {

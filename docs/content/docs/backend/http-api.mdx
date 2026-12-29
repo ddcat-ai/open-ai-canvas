@@ -1476,7 +1476,9 @@ JSON 文件由制作设置页读写。导入后生成属于接收方的新 ID �
 
 失败重试会优先核对原任务、剧集版本、原文章节和任务元数据。已结算且仍绑定当前集的分镜结果可以直接恢复应用，不会因为重复点击再次创建文本任务或重复扣费。原文或资源归属已变化时保留失败状态并要求重新改编。收件箱中的错误、提示、审阅和进行中状态分别统计，`success_with_warning` 只表示全部成片已完成且仍有非阻断提示。
 
-暂停作品时，`segments/prompts` 和 `segments/generate` 只派发 `segments` 中选定剧情段的提示词或视频作业。作品保持暂停，各集保留原有的媒体放行状态。尾帧续接模式下，如果上一段的尾帧尚未就绪，所选段等待该尾帧。用户可另行选择上一段生成。
+暂停作品时，`segments/prompts` 和 `segments/generate` 只请求所选段，作品保持暂停，各集保留原有的媒体放行状态。作业的 `runWhilePaused=true` 表示暂停期间可派发，仍须满足预算及依赖条件。该操作不会额外启动排队中的参考图。逐段尾帧续接需要上一段的正片尾帧，同场续接遇换场可独立生成。用户可单独请求前一段。
+
+选段失败重试使用 `onlySelected=true` 和 `retryFailed=true`，不传 `videoModel`。服务端先核对最新作业、原任务归属与版本，优先重放已有结果或恢复原单保存。重放期间质检失败不会触发新生成。没有可恢复结果的段才重新校验提示词与模型并排队，可能产生新费用。请求中有非失败段、版本冲突，或重做前段会使同批恢复的后段过期时返回 409，整批回滚。已选新模型时应使用普通生成请求。
 
 `retry-failed` 及分类重试、`media/release`、`approve`、`rescript`、`cast/:castId/regenerate` 在作品暂停或已完成时按 `start` 的同一套校验（模型可用、预算未超）恢复制作。校验不通过返回 400，已写入的请求保留，处理后点继续即可。只改内容的操作（改镜头脚本、改设定文字）保留暂停状态。
 
@@ -1494,7 +1496,7 @@ JSON 文件由制作设置页读写。导入后生成属于接收方的新 ID �
 | `PUT /dramas/:id/episodes/:episodeId/final` | 浏览器本机导出后，用户可选择上传，再以 `{ resourceId, revision }` 登记本人的 MP4。`render` 表示待本机合成，作品可返回 `edit_final` 与目标集。`render` 或 `done` 的集可保存成片。保存原子追加历史版本、更新成片引用和资源时长、递增版本，返回更新后的集。版本冲突返回 409。已有 `composeJob` 供查看历史记录。 |
 | `POST /dramas/:id/episodes/:episodeId/segments/prompts` | `{ segments: number[] }` 让文本模型（重新）撰写这些剧情段的完整视频提示词，正在撰写的段跳过；返回 `{ queued }` |
 | `PATCH /dramas/:id/episodes/:episodeId/segments/:index` | 保存剧情段视频提示词改写 `{ videoPromptOverride }`，最多 12000 字，空串恢复为模型撰写的版本；正文里的参考图引用统一写作“参考图N”（“@参考图N”“参考图 N”保存时归一，模型撰写的提示词同样归一）。段视图 `request.unknownReferences` 列出正文里编号超出本段参考图数量的引用，此时 `request.warning` 说明原因，生成本段视频被拒绝；本段与后续已生成的段视频标记过期。也可以 `{ referenceCastIds: string[] }` 手动指定本段参考图（本作品的设定 ID，最多 20 个，顺序即“参考图N”编号，空数组表示不发参考图），或 `{ autoReferences: true }` 恢复按镜头自动取；参考图变化时模型撰写的提示词标记过期、视频过期。段视图的 `referenceMode` 为 auto/custom，`request` 附 `referenceCapacity`（本段最多发送张数，已扣除首帧并受每段上限约束）、`modelMaxImages` 与 `referenceLimited` |
-| `POST /dramas/:id/episodes/:episodeId/segments/generate` | `{ segments, videoModel?, onlySelected? }` 按剧情段生成视频，可同时换视频模型（只接受目录中的模型）。`onlySelected=true` 仅放行指定段及所需参考图。请求段缺少可用提示词或视频正在排队或生成时返回 400。样片模式下第 1 集样片确认前，其他集返回 400。尾帧续接模式从第 2 段起等待上一段最后一帧。返回 `{ queued }` |
+| `POST /dramas/:id/episodes/:episodeId/segments/generate` | `{ segments, videoModel?, onlySelected?, retryFailed? }` 按段请求视频。`onlySelected=true` 限定所选段，制作中可同时排队所需参考图。`retryFailed=true` 仅处理失败段。样片未确认时其他集返回 400，重写后须先确认本集提示词。新生成还须有可用提示词和模型，且视频未在排队或生成。返回 `{ queued }`，合计本次恢复与新入队的段数 |
 | `POST /dramas/:id/episodes/:episodeId/segments/:index/reprocess` | 段视频已生成、结果回写（如抽尾帧）失败时，只重放该段最近一次已成功的生成结果，沿用原订单。作品暂停时也可重处理该段。返回 `{ reprocessing: true }`。段视频不是 failed、没有已入库视频或最近一次作业不可重放时返回 400。段视图的 `videoReprocessable` 为 true 时可调用 |
 | `POST /dramas/:id/shots/:shotId/insert` · `DELETE /dramas/:id/shots/:shotId` | `{ position: "before" \| "after" }` 在镜头前后插入空镜头（沿用场景与出场角色、归入同一剧情段，本段合计不能超过视频模型单次上限）/ 删除镜头（剧情段唯一的镜头不能删）；本段提示词与视频标记过期 |
 | `PATCH /dramas/:id/shots/:shotId` | 修改镜头脚本：说话人、台词（≤ 500 字）、动作、景别、运镜、起幅画面、运动描述、转场、时长（1–60 秒，且本段合计不超过视频模型单次上限）；所在段的提示词改写被清空、视频标记过期；已写好的提示词标记过期，尚未写完的退回待撰写并自动按新镜头重写 |

@@ -401,6 +401,7 @@ func TestDramaShotCastIDsIncludeLooks(t *testing.T) {
 }
 
 func TestDramaReferencesInProgressWaitsForDraftLooks(t *testing.T) {
+	p := &model.DramaProduction{Status: model.DramaStatusRunning}
 	look := model.DramaCast{ID: "look-1", Name: "萧炎", LookName: "内门弟子", ParentID: "char-1", Appearance: "青色劲装", ImageStatus: model.DramaMediaDraft}
 	shots := []model.DramaShot{{SegmentIndex: 0, LookCastIDsJSON: `["look-1"]`, CastIDsJSON: `["char-1"]`}}
 	lookup := func(id string) (model.DramaCast, bool) {
@@ -409,11 +410,11 @@ func TestDramaReferencesInProgressWaitsForDraftLooks(t *testing.T) {
 		}
 		return model.DramaCast{}, false
 	}
-	names := dramaReferencesInProgress(0, shots, lookup, true)
+	names := dramaReferencesInProgress(0, shots, lookup, DramaSettings{MediaMode: DramaMediaAuto}, p)
 	if len(names) != 1 || names[0] != "萧炎·内门弟子" {
 		t.Fatalf("expected draft look wait name, got %v", names)
 	}
-	if names := dramaReferencesInProgress(0, shots, lookup, false); len(names) != 0 {
+	if names := dramaReferencesInProgress(0, shots, lookup, DramaSettings{MediaMode: DramaMediaManual}, p); len(names) != 0 {
 		t.Fatalf("unrequested draft should not block when not queued: %v", names)
 	}
 }

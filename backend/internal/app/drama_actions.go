@@ -932,6 +932,10 @@ func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]
 	}
 	var segments, casts int
 	err = s.repo.Transaction(func(tx *repository.Repository) error {
+		targets, err := tx.FailedDramaTargetsForUpdate(project.ID, jobKind)
+		if err != nil {
+			return err
+		}
 		var replayEpisodes []string
 		if scope == "all" {
 			replayEpisodes, err = retryDramaScriptResults(tx, userID, project.ID)
@@ -948,29 +952,33 @@ func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]
 				return err
 			}
 		}
-		segments, casts, err = s.retryDramaMediaResults(tx, project, jobKind)
+		recovered, images, err := s.retryDramaMediaResults(tx, project, targets, scope == "all")
 		if err != nil {
 			return err
 		}
+		segments, casts = len(recovered), images
 		if scope != "images" {
-			count, err := tx.RetryFailedDramaSegments(project.ID, scope == "all")
+			count, err := tx.RetryFailedDramaSegments(project.ID, targets.Segments, scope == "all")
 			if err != nil {
 				return err
 			}
 			segments += count
 		}
 		if scope != "videos" {
-			count, err := tx.RetryFailedDramaCastImages(project.ID)
+			count, err := tx.RetryFailedDramaCastImages(project.ID, targets.Casts)
 			if err != nil {
 				return err
 			}
 			casts += count
 		}
 		if scope == "all" {
-			return tx.ClearDramaEpisodeErrors(project.ID, replayEpisodes)
+			return tx.ClearDramaEpisodeErrors(project.ID, targets.Episodes, replayEpisodes)
 		}
 		return nil
 	})
+	if errors.Is(err, repository.ErrDramaJobChanged) || errors.Is(err, repository.ErrTaskStateConflict) || errors.Is(err, repository.ErrDramaEpisodeRevisionConflict) {
+		return nil, NewAppError(409, "失败项已变化，请刷新后重试")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1105,6 +1113,7 @@ type GenerateDramaSegmentsRequest struct {
 	Segments     []int             `json:"segments"`
 	VideoModel   *DramaModelChoice `json:"videoModel"`
 	OnlySelected bool              `json:"onlySelected,omitempty"`
+	RetryFailed  bool              `json:"retryFailed,omitempty"`
 }
 
 func (req GenerateDramaSegmentsRequest) segmentIndexes() ([]int, error) {
@@ -1118,6 +1127,9 @@ func (req GenerateDramaSegmentsRequest) segmentIndexes() ([]int, error) {
 
 // GenerateDramaSegments 显式请求剧情段视频重生成，所有段先校验再统一写入。
 func (s *Service) GenerateDramaSegments(userID, projectID, episodeID string, req GenerateDramaSegmentsRequest) (map[string]any, error) {
+	if req.RetryFailed && (!req.OnlySelected || req.VideoModel != nil) {
+		return nil, BadAuthRequest("失败重试只能使用原模型并仅处理选中的剧情段")
+	}
 	project, p, err := s.dramaForUser(userID, projectID)
 	if err != nil {
 		return nil, err
@@ -1157,45 +1169,103 @@ func (s *Service) GenerateDramaSegments(userID, projectID, episodeID string, req
 	for _, row := range rows {
 		known[row.SegmentIndex] = row
 	}
+	work := dramaSegmentWork{kind: model.DramaJobSegmentVideo, videoModelJSON: modelJSON, releaseEpisode: !req.OnlySelected}
+	if req.RetryFailed {
+		work.retry = make(map[string]error, len(indexes))
+	}
 	for _, index := range indexes {
 		seg, ok := known[index]
 		if !ok {
 			return nil, BadAuthRequest("剧情段不存在")
 		}
-		if !dramaPromptReady(seg) {
-			return nil, BadAuthRequest("请先核对并保存完整视频提示词，也可选择 AI 撰写")
+		if req.RetryFailed && seg.VideoStatus != model.DramaMediaFailed {
+			return nil, NewAppError(409, "所选视频已不在失败状态，请刷新后重试")
 		}
-		if mediaBusyStatus(seg.VideoStatus) {
-			return nil, BadAuthRequest("剧情段视频正在生成或排队")
+		err := s.checkDramaVideoGeneration(seg, settings, req.VideoModel)
+		if req.RetryFailed {
+			// 能否复用原单须由事务确认。模型查询在锁外完成，只有新生成才需要满足这些条件。
+			work.retry[seg.ID] = err
+		} else if err != nil {
+			return nil, err
 		}
-		choice := segmentVideoChoice(seg, settings.Models.Video)
-		if req.VideoModel != nil && !req.VideoModel.Empty() {
-			choice = *req.VideoModel
+	}
+	return s.queueDramaSegmentWork(project, p, episode, indexes, work)
+}
+
+func (s *Service) checkDramaVideoGeneration(seg model.DramaSegment, settings DramaSettings, videoModel *DramaModelChoice) error {
+	if !dramaPromptReady(seg) {
+		return BadAuthRequest("请先核对并保存完整视频提示词，也可选择 AI 撰写")
+	}
+	if mediaBusyStatus(seg.VideoStatus) {
+		return BadAuthRequest("剧情段视频正在生成或排队")
+	}
+	choice := segmentVideoChoice(seg, settings.Models.Video)
+	if videoModel != nil && !videoModel.Empty() {
+		choice = *videoModel
+	}
+	profile, err := s.dramaVideoProfile(choice)
+	if err != nil {
+		return err
+	}
+	if issue := profile.screen(settings.AspectRatio, profile.effectiveResolution(settings.VideoResolution)).Issue; issue != "" {
+		return BadAuthRequest(issue)
+	}
+	// 第 1 段总用参考图或文生视频；尾帧续接的后续段才需要图生视频。
+	if issue := profile.continuityIssue(settings); issue != "" && seg.SegmentIndex > 0 {
+		return BadAuthRequest(issue)
+	}
+	return nil
+}
+
+type dramaSegmentWork struct {
+	kind           string
+	videoModelJSON *string
+	releaseEpisode bool
+	retry          map[string]error
+}
+
+func (s *Service) retrySelectedDramaVideos(tx *repository.Repository, project *model.Project, episodeID string, indexes []int, admission map[string]error) ([]int, error) {
+	rows, err := tx.FailedDramaVideosForUpdate(project.ID, episodeID, indexes)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	recovered, _, err := s.retryDramaMediaResults(tx, project, repository.DramaRetryTargets{Segments: ids}, false)
+	if err != nil {
+		return nil, err
+	}
+	var generate []int
+	for _, row := range rows {
+		check, ok := admission[row.ID]
+		if !ok {
+			return nil, repository.ErrDramaSegmentChanged
 		}
-		profile, err := s.dramaVideoProfile(choice)
+		if recovered[row.ID] {
+			continue
+		}
+		if check != nil {
+			return nil, check
+		}
+		generate = append(generate, row.SegmentIndex)
+	}
+	return generate, nil
+}
+
+func (s *Service) queueDramaSegmentWork(project *model.Project, row *model.DramaProduction, episode *model.DramaEpisode, indexes []int, work dramaSegmentWork) (map[string]any, error) {
+	kind, videoModelJSON := work.kind, work.videoModelJSON
+	var exhausted bool
+	if row.Status == model.DramaStatusPaused || row.Status == model.DramaStatusCompleted && kind == model.DramaJobSegmentPrompt {
+		var err error
+		exhausted, err = s.dramaBudgetExhausted(row)
 		if err != nil {
 			return nil, err
 		}
-		if issue := profile.screen(settings.AspectRatio, profile.effectiveResolution(settings.VideoResolution)).Issue; issue != "" {
-			return nil, BadAuthRequest(issue)
-		}
-		// 第 1 段总用参考图或文生视频；尾帧续接的后续段才需要图生视频。
-		if issue := profile.continuityIssue(settings); issue != "" && index > 0 {
-			return nil, BadAuthRequest(issue)
-		}
 	}
-	return s.queueDramaSegmentWork(p, episode, indexes, model.DramaJobSegmentVideo, modelJSON, !req.OnlySelected)
-}
-
-func (s *Service) queueDramaSegmentWork(row *model.DramaProduction, episode *model.DramaEpisode, indexes []int, kind string, videoModelJSON *string, releaseEpisode bool) (map[string]any, error) {
-	if row.Status == model.DramaStatusPaused || row.Status == model.DramaStatusCompleted && kind == model.DramaJobSegmentPrompt {
-		if exhausted, err := s.dramaBudgetExhausted(row); err != nil {
-			return nil, err
-		} else if exhausted {
-			return nil, BadAuthRequest("已达到预算上限（含画布精修花费），请先提高预算")
-		}
-	}
-	var queued int
+	var queued, recovered int
+	selected := indexes
 	err := s.repo.WithDramaEpisodeRevision(row.ProjectID, episode.ID, episode.Revision, func(repo *repository.Repository) error {
 		status, err := repo.DramaProductionStatusForUpdate(row.ProjectID)
 		if err != nil {
@@ -1205,13 +1275,39 @@ func (s *Service) queueDramaSegmentWork(row *model.DramaProduction, episode *mod
 		if status == model.DramaStatusDraft {
 			return BadAuthRequest("请先开始制作")
 		}
+		if work.retry != nil {
+			remaining, err := s.retrySelectedDramaVideos(repo, project, episode.ID, indexes, work.retry)
+			if err != nil {
+				return err
+			}
+			recovered = len(indexes) - len(remaining)
+			if len(remaining) == 0 {
+				return nil
+			}
+			indexes = remaining
+		}
+		if exhausted {
+			return BadAuthRequest("已达到预算上限（含画布精修花费），请先提高预算")
+		}
 		segments, err := repo.RequestDramaSegmentWork(row.ProjectID, episode.ID, indexes, kind, videoModelJSON)
 		if err != nil {
 			return err
 		}
 		queued = len(segments)
+		if recovered > 0 {
+			// 重做前段可能使刚恢复的后段过期。按事务内实际变动判断，冲突时整批回滚。
+			rows, err := repo.DramaSegments(episode.ID)
+			if err != nil {
+				return err
+			}
+			for _, segment := range rows {
+				if slices.Contains(selected, segment.SegmentIndex) && !slices.Contains(indexes, segment.SegmentIndex) && segment.VideoStatus != model.DramaMediaRunning {
+					return NewAppError(409, "重做前段会使后段的原结果过期，请分开处理")
+				}
+			}
+		}
 		if status != model.DramaStatusPaused && kind == model.DramaJobSegmentVideo {
-			if releaseEpisode {
+			if work.releaseEpisode {
 				if err := releaseDramaEpisodes(repo, row.ProjectID, []string{episode.ID}); err != nil {
 					return err
 				}
@@ -1252,11 +1348,14 @@ func (s *Service) queueDramaSegmentWork(row *model.DramaProduction, episode *mod
 		}
 		return repo.CreateDramaJobs(jobs)
 	})
-	if errors.Is(err, repository.ErrDramaEpisodeRevisionConflict) || errors.Is(err, repository.ErrDramaSegmentChanged) {
+	if errors.Is(err, repository.ErrDramaEpisodeRevisionConflict) || errors.Is(err, repository.ErrDramaSegmentChanged) || errors.Is(err, repository.ErrDramaJobChanged) || errors.Is(err, repository.ErrTaskStateConflict) {
 		return nil, NewAppError(409, "本集剧情段已变化，请刷新后重新生成")
 	}
 	if err != nil {
 		return nil, err
+	}
+	if recovered > 0 {
+		s.wakeTaskDispatcher()
 	}
 	if row.Status == model.DramaStatusCompleted && kind != model.DramaJobSegmentPrompt && queued > 0 {
 		if err := s.resumeDrama(row); err != nil {
@@ -1264,7 +1363,7 @@ func (s *Service) queueDramaSegmentWork(row *model.DramaProduction, episode *mod
 		}
 	}
 	s.wakeDramaScheduler()
-	return map[string]any{"queued": queued}, nil
+	return map[string]any{"queued": queued + recovered}, nil
 }
 
 func mediaBusyStatus(status string) bool {

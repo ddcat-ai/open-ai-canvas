@@ -60,6 +60,15 @@ func TestDramaPausedSegmentGenerationIsScoped(t *testing.T) {
 				if err != nil || queued["queued"] != len(expected) {
 					t.Fatalf("request segments %v: %v, %v", indexes, queued, err)
 				}
+				detail, err := service.DramaEpisodeDetail("usr-drama", projectID, episodeID)
+				if err != nil || len(detail.Jobs) != len(expected)+1 {
+					t.Fatalf("read paused episode jobs: %+v, %v", detail.Jobs, err)
+				}
+				for _, job := range detail.Jobs {
+					if job.RunWhilePaused != expected[job.ShotID] {
+						t.Fatalf("wrong pause scope for queued job: %+v", job)
+					}
+				}
 				for range 8 {
 					projects, err := service.repo.RunningDramaProductions(20)
 					if err != nil {

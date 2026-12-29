@@ -666,10 +666,13 @@ func (r *Repository) DramaVideoWaitStates(projectID string, episodeIDs []string)
 		Where("project_id = ? AND id IN ?", projectID, episodeIDs).Find(&episodes).Error; err != nil {
 		return nil, err
 	}
-	if len(episodes) != len(episodeIDs) {
-		return nil, gorm.ErrRecordNotFound
+	// 读队列后可能已有集被删除，只为仍存在的集计算依赖。缺失目标由派发时按作业取消。
+	if len(episodes) == 0 {
+		return states, nil
 	}
+	episodeIDs = make([]string, len(episodes))
 	for index := range episodes {
+		episodeIDs[index] = episodes[index].ID
 		states[episodes[index].ID] = &DramaVideoWaitState{Episode: &episodes[index]}
 	}
 	var segments []model.DramaSegment
@@ -925,22 +928,58 @@ func (r *Repository) FailedDramaCastErrors(projectID string) (map[string]string,
 	return errors, err
 }
 
-func (r *Repository) RetryFailedDramaCastImages(projectID string) (int, error) {
-	result := r.db.Model(&model.DramaCast{}).Where("project_id = ? AND image_status = ? AND locked = ?", projectID, model.DramaMediaFailed, false).
+type DramaRetryTargets struct {
+	Episodes []string
+	Segments []string
+	Casts    []string
+}
+
+// 先按集、段、设定锁定本次失败集合。后续恢复和重新排队共用该集合，避免把并发新增的失败直接重发。
+func (r *Repository) FailedDramaTargetsForUpdate(projectID, kind string) (DramaRetryTargets, error) {
+	var targets DramaRetryTargets
+	lock := clause.Locking{Strength: "UPDATE"}
+	if kind == "" {
+		err := r.db.Model(&model.DramaEpisode{}).Clauses(lock).
+			Where("project_id = ? AND (error <> '' OR rewrite_review_required = ?)", projectID, true).
+			Order("id").Pluck("id", &targets.Episodes).Error
+		if err != nil {
+			return targets, err
+		}
+	}
+	if kind != model.DramaJobCastImage {
+		query := r.db.Model(&model.DramaSegment{}).Clauses(lock).Where("project_id = ?", projectID)
+		if kind == "" {
+			query = query.Where("(video_status = ? OR prompt_status = ?)", model.DramaMediaFailed, model.DramaMediaFailed)
+		} else {
+			query = query.Where("video_status = ?", model.DramaMediaFailed)
+		}
+		if err := query.Order("episode_id, segment_index").Pluck("id", &targets.Segments).Error; err != nil {
+			return targets, err
+		}
+	}
+	if kind != model.DramaJobSegmentVideo {
+		err := r.db.Model(&model.DramaCast{}).Clauses(lock).
+			Where("project_id = ? AND image_status = ? AND locked = ?", projectID, model.DramaMediaFailed, false).
+			Order("id").Pluck("id", &targets.Casts).Error
+		if err != nil {
+			return targets, err
+		}
+	}
+	return targets, nil
+}
+
+func (r *Repository) RetryFailedDramaCastImages(projectID string, ids []string) (int, error) {
+	result := r.db.Model(&model.DramaCast{}).Where("project_id = ? AND id IN ? AND image_status = ? AND locked = ?", projectID, ids, model.DramaMediaFailed, false).
 		Updates(map[string]any{"image_status": model.DramaMediaQueued, "updated_at": time.Now()})
 	return int(result.RowsAffected), result.Error
 }
 
 // 先定位每个失败槽位最近的作业，再看它能否恢复。不能跳过一次新生成去重放更早的结果。
-func (r *Repository) LatestFailedDramaMediaJobs(projectID, kind string) ([]model.DramaJob, error) {
-	casts := r.db.Model(&model.DramaCast{}).Select("id").Where("project_id = ? AND image_status = ? AND locked = ?", projectID, model.DramaMediaFailed, false)
-	segments := r.db.Model(&model.DramaSegment{}).Select("id").Where("project_id = ? AND video_status = ?", projectID, model.DramaMediaFailed)
+func (r *Repository) LatestFailedDramaMediaJobs(projectID string, targets DramaRetryTargets) ([]model.DramaJob, error) {
+	segments := r.db.Model(&model.DramaSegment{}).Select("id").Where("project_id = ? AND video_status = ? AND id IN ?", projectID, model.DramaMediaFailed, targets.Segments)
 	jobs := r.db.Model(&model.DramaJob{}).Select("*, ROW_NUMBER() OVER (PARTITION BY kind, cast_id, shot_id ORDER BY created_at DESC, id DESC) AS slot_rank").
 		Where("project_id = ?", projectID).
-		Where("(kind = ? AND cast_id IN (?)) OR (kind = ? AND shot_id IN (?))", model.DramaJobCastImage, casts, model.DramaJobSegmentVideo, segments)
-	if kind != "" {
-		jobs = jobs.Where("kind = ?", kind)
-	}
+		Where("(kind = ? AND cast_id IN ?) OR (kind = ? AND shot_id IN (?))", model.DramaJobCastImage, targets.Casts, model.DramaJobSegmentVideo, segments)
 	var result []model.DramaJob
 	err := r.db.Table("(?) AS ranked", jobs).Where("slot_rank = 1 AND status = ? AND task_id <> ''", model.DramaJobFailed).Find(&result).Error
 	return result, err
@@ -1090,8 +1129,8 @@ func (r *Repository) UpdateDramaEpisodeUser(id string, fields map[string]any) er
 	return r.db.Model(&model.DramaEpisode{}).Where("id = ?", id).Updates(fields).Error
 }
 
-func (r *Repository) ClearDramaEpisodeErrors(projectID string, keepEpisodes []string) error {
-	episodes := r.db.Model(&model.DramaEpisode{}).Where("project_id = ? AND error <> ''", projectID)
+func (r *Repository) ClearDramaEpisodeErrors(projectID string, episodeIDs, keepEpisodes []string) error {
+	episodes := r.db.Model(&model.DramaEpisode{}).Where("project_id = ? AND id IN ? AND error <> ''", projectID, episodeIDs)
 	if len(keepEpisodes) > 0 {
 		episodes = episodes.Where("id NOT IN ?", keepEpisodes)
 	}
@@ -1443,16 +1482,16 @@ func (r *Repository) FailedDramaSegments(projectID string, limit int) ([]model.D
 	return segments, err
 }
 
-func (r *Repository) RetryFailedDramaSegments(projectID string, includePrompts bool) (int, error) {
+func (r *Repository) RetryFailedDramaSegments(projectID string, ids []string, includePrompts bool) (int, error) {
 	failed := model.DramaMediaFailed
-	query := r.db.Model(&model.DramaSegment{}).Where("project_id = ?", projectID)
-	videoStatus := gorm.Expr("CASE WHEN COALESCE(video_resource_id, '') = '' THEN ? ELSE ? END", model.DramaMediaQueued, model.DramaMediaRunning)
-	fields := map[string]any{"video_status": videoStatus, "video_error": "", "updated_at": time.Now()}
+	query := r.db.Model(&model.DramaSegment{}).Where("project_id = ? AND id IN ?", projectID, ids)
+	// 只有绑定了原任务的恢复项才能进入 running。留有旧版本视频不代表当前有正在执行的作业。
+	fields := map[string]any{"video_status": model.DramaMediaQueued, "video_error": "", "updated_at": time.Now()}
 	if includePrompts {
 		query = query.Where("(prompt_status = ? OR video_status = ?)", failed, failed)
 		fields["prompt_status"] = gorm.Expr("CASE WHEN prompt_status = ? THEN '' ELSE prompt_status END", failed)
 		fields["prompt_error"] = gorm.Expr("CASE WHEN prompt_status = ? THEN '' ELSE prompt_error END", failed)
-		fields["video_status"] = gorm.Expr("CASE WHEN video_status = ? THEN ? ELSE video_status END", failed, videoStatus)
+		fields["video_status"] = gorm.Expr("CASE WHEN video_status = ? THEN ? ELSE video_status END", failed, model.DramaMediaQueued)
 		fields["video_error"] = gorm.Expr("CASE WHEN video_status = ? THEN '' ELSE video_error END", failed)
 	} else {
 		query = query.Where("video_status = ?", failed)
@@ -1575,6 +1614,17 @@ func (r *Repository) UpdateDramaShotScript(shot model.DramaShot, fields map[stri
 	})
 }
 
+func (r *Repository) FailedDramaVideosForUpdate(projectID, episodeID string, indexes []int) ([]model.DramaSegment, error) {
+	var rows []model.DramaSegment
+	err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("project_id = ? AND episode_id = ? AND segment_index IN ? AND video_status = ?", projectID, episodeID, indexes, model.DramaMediaFailed).
+		Order("segment_index").Find(&rows).Error
+	if err == nil && len(rows) != len(indexes) {
+		return nil, ErrDramaSegmentChanged
+	}
+	return rows, err
+}
+
 func (r *Repository) RequestDramaSegmentWork(projectID, episodeID string, indexes []int, kind string, modelJSON *string) ([]model.DramaSegment, error) {
 	var requested []model.DramaSegment
 	err := r.db.Transaction(func(tx *gorm.DB) error {
@@ -1662,18 +1712,6 @@ func (r *Repository) RequeueDramaJobForNewTaskWithPayload(projectID, jobID, task
 func (r *Repository) ResolveInvalidDramaPrompt(next *model.DramaJob, taskID string, revision int64) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
-		job := tx.Model(&model.DramaJob{}).
-			Where("id = ? AND project_id = ? AND shot_id = ? AND task_id = ? AND kind = ? AND status = ?", next.ID, next.ProjectID, next.ShotID, taskID, model.DramaJobSegmentPrompt, model.DramaJobRunning).
-			Updates(map[string]any{
-				"status": next.Status, "task_id": "", "attempt": next.Attempt, "error": next.Error, "started_at": next.StartedAt, "finished_at": next.FinishedAt,
-				"attempts_json": next.AttemptsJSON, "updated_at": now,
-			})
-		if job.Error != nil {
-			return job.Error
-		}
-		if job.RowsAffected == 0 {
-			return ErrDramaJobChanged
-		}
 		promptStatus := ""
 		if next.Status == model.DramaJobFailed {
 			promptStatus = model.DramaMediaFailed
@@ -1687,40 +1725,21 @@ func (r *Repository) ResolveInvalidDramaPrompt(next *model.DramaJob, taskID stri
 		if segment.RowsAffected == 0 {
 			return ErrDramaSegmentChanged
 		}
+		job := tx.Model(&model.DramaJob{}).
+			Where("id = ? AND project_id = ? AND shot_id = ? AND task_id = ? AND kind = ? AND status = ?", next.ID, next.ProjectID, next.ShotID, taskID, model.DramaJobSegmentPrompt, model.DramaJobRunning).
+			Updates(map[string]any{
+				"status": next.Status, "task_id": "", "attempt": next.Attempt, "error": next.Error, "started_at": next.StartedAt, "finished_at": next.FinishedAt,
+				"attempts_json": next.AttemptsJSON, "updated_at": now,
+			})
+		if job.Error != nil {
+			return job.Error
+		}
+		if job.RowsAffected == 0 {
+			return ErrDramaJobChanged
+		}
 		return nil
 	})
 }
-
-// ReopenDramaSegmentVideoJob 把生成任务已成功、回写失败的段视频作业重新置为运行中，
-// 调度循环会重放同一任务结果；段状态同步改回生成中。返回作业是否仍满足重放条件。
-func (r *Repository) ReopenDramaSegmentVideoJob(jobID, segmentID string) (bool, error) {
-	reopened := false
-	err := r.db.Transaction(func(tx *gorm.DB) error {
-		now := time.Now()
-		result := tx.Model(&model.DramaJob{}).
-			Where("id = ? AND shot_id = ? AND kind = ? AND status = ? AND task_id IN (?)", jobID, segmentID, model.DramaJobSegmentVideo, model.DramaJobFailed, tx.Model(&model.Task{}).Select("id").Where("status = ?", model.TaskStatusSucceeded)).
-			Updates(map[string]any{"status": model.DramaJobRunning, "error": "", "finished_at": nil, "updated_at": now})
-		if result.Error != nil || result.RowsAffected == 0 {
-			return result.Error
-		}
-		segment := tx.Model(&model.DramaSegment{}).Where("id = ? AND video_status = ?", segmentID, model.DramaMediaFailed).Updates(map[string]any{"video_status": model.DramaMediaRunning, "video_error": "", "updated_at": now})
-		if segment.Error != nil {
-			return segment.Error
-		}
-		if segment.RowsAffected == 0 {
-			// 段状态已被并发操作改变（例如用户刚点了重新生成），放弃重放。
-			return errReopenRaced
-		}
-		reopened = true
-		return nil
-	})
-	if errors.Is(err, errReopenRaced) {
-		return false, nil
-	}
-	return reopened, err
-}
-
-var errReopenRaced = errors.New("drama segment changed during reopen")
 
 // RecentDramaSegmentJobs 只取每个 (shot_id, kind) 槽位的最新作业，调用方只需要最新一条。
 func (r *Repository) RecentDramaSegmentJobs(projectID, episodeID string) ([]model.DramaJob, error) {

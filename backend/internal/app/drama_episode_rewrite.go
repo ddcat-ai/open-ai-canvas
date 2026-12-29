@@ -389,9 +389,6 @@ func retryEpisodeRewriteJobs(repo *repository.Repository, projectID string, repl
 			job.TaskID, job.Status, job.StartedAt, job.Attempt = "", model.DramaJobQueued, nil, 0
 			promptStatus = model.DramaMediaQueued
 		}
-		if err := repo.BindDramaJobTask(&job, model.DramaJobFailed, previousTaskID); err != nil {
-			return err
-		}
 		var applied bool
 		if job.Kind == model.DramaJobScript {
 			applied, err = repo.UpdateDramaEpisodeIfRevision(job.EpisodeID, payload.Revision, map[string]any{"error": ""})
@@ -403,6 +400,9 @@ func retryEpisodeRewriteJobs(repo *repository.Repository, projectID string, repl
 		}
 		if !applied {
 			return repository.ErrDramaEpisodeRevisionConflict
+		}
+		if err := repo.BindDramaJobTask(&job, model.DramaJobFailed, previousTaskID); err != nil {
+			return err
 		}
 	}
 	return nil

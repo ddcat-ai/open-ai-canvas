@@ -676,8 +676,9 @@ paths:
                     channelId: { type: string }
                     modelKey: { type: string }
                 onlySelected: { type: boolean, default: false, description: 仅放行所选段及所需参考图 }
+                retryFailed: { type: boolean, default: false, description: 仅重试失败段，须指定 onlySelected=true 且不传 videoModel。优先恢复原任务，无可用结果时才重新生成。状态冲突返回 409。 }
       responses:
-        "200": { description: 业务信封的 data.queued 为本次入队段数 }
+        "200": { description: 业务信封的 data.queued 为本次恢复和新入队的段数之和 }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }

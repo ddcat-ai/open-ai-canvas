@@ -50,7 +50,10 @@ func TestDramaTaskCostFollowsBillingSettlement(t *testing.T) {
 				task = seedDramaBillingOrder(t, fake.db, "drama-cost", test.name, *test.order)
 				task.CompletedAt = &test.finished
 			}
-			cost, err := run.taskCost(task)
+			cost, canResubmit, err := run.taskSettlement(task)
+			if canResubmit != (test.order == nil || test.order.Status == model.BillingStatusRefunded) {
+				t.Fatalf("wrong retry decision for %s: %v", test.name, canResubmit)
+			}
 			var pending *dramaPendingBilling
 			if test.pending {
 				if !errors.As(err, &pending) {
@@ -59,12 +62,12 @@ func TestDramaTaskCostFollowsBillingSettlement(t *testing.T) {
 				return
 			}
 			if err != nil || cost != test.want {
-				t.Fatalf("taskCost = %d, %v; want %d", cost, err, test.want)
+				t.Fatalf("taskSettlement = %d, %v; want %d", cost, err, test.want)
 			}
 		})
 	}
 	// 订单记录丢失按 0 记，不阻塞作业。
-	if cost, err := run.taskCost(&model.Task{ID: "orphan", BillingOrderID: "missing"}); err != nil || cost != 0 {
+	if cost, canResubmit, err := run.taskSettlement(&model.Task{ID: "orphan", BillingOrderID: "missing"}); err != nil || cost != 0 || canResubmit {
 		t.Fatalf("missing order = %d, %v", cost, err)
 	}
 }

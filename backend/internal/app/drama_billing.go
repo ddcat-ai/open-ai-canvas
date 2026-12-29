@@ -1,8 +1,10 @@
 package app
 
 import (
+	"errors"
 	"time"
 
+	"gorm.io/gorm"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
@@ -14,6 +16,29 @@ import (
 // dramaBillingSettleGrace 是任务进入终态后等待订单结算或退回的时间。正常结算紧跟任务终态；
 // 超时仍未落到终态（如结算失败、等待人工核对）时按冻结额记作业花费，不让作业一直挂起。
 const dramaBillingSettleGrace = 2 * time.Minute
+
+// 只有未计费或已退款的失败任务可以自动重发。待核对和超时订单按冻结额记账后释放作业。
+func (r *dramaRun) taskSettlement(task *model.Task) (cost int64, canResubmit bool, err error) {
+	if task.BillingOrderID == "" {
+		return 0, true, nil
+	}
+	order, err := r.s.repo.BillingOrder(task.BillingOrderID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		// 历史订单丢失仍允许应用已生成的结果，但不能据此认定为免费任务。
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	charged, held, settled := dramaOrderSpend(*order)
+	if settled {
+		return charged, order.Status == model.BillingStatusRefunded, nil
+	}
+	if order.Status != model.BillingStatusUncertain && time.Since(dramaTaskFinishedAt(task)) < dramaBillingSettleGrace {
+		return 0, false, &dramaPendingBilling{orderID: order.ID}
+	}
+	return held, false, nil
+}
 
 // dramaOrderSpend 按作品花费口径拆分一张订单：charged 是实收，held 是仍冻结的金额；settled 表示订单已到终态。
 func dramaOrderSpend(order model.BillingOrder) (charged int64, held int64, settled bool) {

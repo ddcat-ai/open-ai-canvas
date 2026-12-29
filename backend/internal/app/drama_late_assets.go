@@ -13,14 +13,6 @@ import (
 	"yingce/backend/internal/production"
 )
 
-type dramaCastExtractPayload struct {
-	CastIDs          []string `json:"castIds"`
-	InvalidOutput    string   `json:"invalidOutput,omitempty"`
-	JSONRepaired     int      `json:"jsonRepaired,omitempty"`
-	ForceThinkingOff bool     `json:"forceThinkingOff,omitempty"`
-	UseFallbackModel bool     `json:"useFallbackModel,omitempty"`
-}
-
 // dramaCastHasImageBrief 表示参考图已有可依据的外貌或外形描述；角色身份（role）本身不能用来编造形象。
 func dramaCastHasImageBrief(cast model.DramaCast) bool {
 	return firstNonEmpty(cast.Appearance, cast.Description, cast.ImagePrompt) != ""
@@ -40,7 +32,7 @@ func lateAssetExtractJob(episode *model.DramaEpisode, created []model.DramaCast)
 		return nil
 	}
 	label := "补全新设定：" + truncateRunes(strings.Join(names, "、"), 80)
-	payload, _ := json.Marshal(dramaCastExtractPayload{CastIDs: ids})
+	payload, _ := json.Marshal(dramaTextJobPayload{CastIDs: ids})
 	now := time.Now()
 	return &model.DramaJob{ID: newID(), ProjectID: episode.ProjectID, EpisodeID: episode.ID, CastID: ids[0], Kind: model.DramaJobCastExtract, Priority: dramaPriorityCastExtract, Status: model.DramaJobQueued, Label: label, PayloadJSON: string(payload), CreatedAt: now, UpdatedAt: now}
 }
@@ -53,9 +45,9 @@ func (r *dramaRun) submitCastExtract(job *model.DramaJob, reading *dramaSkillRea
 		}
 		return nil, false, err
 	}
-	var payload dramaCastExtractPayload
+	var payload dramaTextJobPayload
 	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
-		return nil, false, err
+		return nil, false, dramaReject(fmt.Errorf("读取新设定补全作业失败：%w", err))
 	}
 	assets := make([]production.LateAsset, 0, len(payload.CastIDs))
 	for _, id := range payload.CastIDs {
@@ -139,9 +131,9 @@ func (r *dramaRun) applyCastExtract(job *model.DramaJob, task *model.Task) error
 	if err != nil {
 		return &dramaTextOutputIssue{message: "新设定解析失败：" + err.Error(), rawText: text, jsonMalformed: true}
 	}
-	var payload dramaCastExtractPayload
+	var payload dramaTextJobPayload
 	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
-		return err
+		return &dramaResultIssue{message: "读取新设定补全作业失败：" + err.Error()}
 	}
 	characters := map[string]production.BibleCharacter{}
 	for _, item := range bible.Characters {

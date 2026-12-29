@@ -27,57 +27,57 @@ func dramaMediaRetryDelay(attempt int) time.Duration {
 }
 
 // 优先重放已生成的媒体或恢复原单保存。只有没产生结果的失败才交给后续的重新生成。
-func (s *Service) retryDramaMediaResults(tx *repository.Repository, project *model.Project, kind string) (int, int, error) {
-	jobs, err := tx.LatestFailedDramaMediaJobs(project.ID, kind)
+func (s *Service) retryDramaMediaResults(tx *repository.Repository, project *model.Project, targets repository.DramaRetryTargets, includePrompts bool) (map[string]bool, int, error) {
+	jobs, err := tx.LatestFailedDramaMediaJobs(project.ID, targets)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
-	var segments, casts int
+	segments := make(map[string]bool)
+	var casts int
 	for i := range jobs {
 		job := &jobs[i]
 		task, err := tx.TaskForUser(project.UserID, job.TaskID)
 		if err != nil {
-			return 0, 0, err
+			return nil, 0, err
 		}
 		if !dramaMediaTaskMatchesJob(task, job) {
-			return 0, 0, BadAuthRequest("原媒体任务与当前作业不匹配，请核对任务记录")
+			// 合规润色和关键帧是同一媒体作业的前置任务，不能将它们的输出当作最终媒体重放。
+			var payload dramaRevisionPayload
+			if dramaTaskMatchesJob(task, job) && json.Unmarshal([]byte(job.PayloadJSON), &payload) == nil &&
+				(task.Type == "canvas_text" && payload.SafeRewritten > 0 || task.Type == "canvas_image" && job.Kind == model.DramaJobSegmentVideo && payload.KeyframePending) {
+				continue
+			}
+			return nil, 0, BadAuthRequest("原媒体任务与当前作业不匹配，请核对任务记录")
 		}
 		if task.Status == model.TaskStatusCancelled {
 			continue
 		}
-		if task.Status == model.TaskStatusFailed && task.MediaRecoveryJSON == "" {
+		var save bool
+		if task.Status == model.TaskStatusFailed {
 			resourceID, resourceErr := dramaTaskResource(task)
 			if resourceErr != nil {
-				return 0, 0, resourceErr
+				return nil, 0, resourceErr
 			}
-			if resourceID == "" {
+			save = resourceID == "" && task.MediaRecoveryJSON != ""
+			if resourceID == "" && !save {
 				continue
 			}
-			if err := resumeDramaMediaJob(tx, job, kind == ""); err != nil {
-				return 0, 0, err
-			}
-			if job.Kind == model.DramaJobCastImage {
-				casts++
-			} else {
-				segments++
-			}
-			continue
 		}
-		if task.Status == model.TaskStatusFailed {
+		if err := resumeDramaMediaJob(tx, job, includePrompts); err != nil {
+			return nil, 0, err
+		}
+		if save {
 			if s.IsDraining() || project.Status == model.ProjectStatusArchived {
-				return 0, 0, BadAuthRequest("当前无法恢复作品保存，请检查项目和服务状态")
+				return nil, 0, BadAuthRequest("当前无法恢复作品保存，请检查项目和服务状态")
 			}
 			if err := s.requeueManualTaskMedia(tx, task); err != nil {
-				return 0, 0, err
+				return nil, 0, err
 			}
-		}
-		if err := resumeDramaMediaJob(tx, job, kind == ""); err != nil {
-			return 0, 0, err
 		}
 		if job.Kind == model.DramaJobCastImage {
 			casts++
 		} else {
-			segments++
+			segments[job.ShotID] = true
 		}
 	}
 	return segments, casts, nil
@@ -94,12 +94,12 @@ func resumeDramaMediaJob(tx *repository.Repository, job *model.DramaJob, include
 	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
 		return err
 	}
-	job.Status, job.Error, job.FinishedAt = model.DramaJobRunning, "", nil
-	if err := tx.BindDramaJobTask(job, model.DramaJobFailed, job.TaskID); err != nil {
+	payload.ReplayOnly = true
+	encoded, err := json.Marshal(payload)
+	if err != nil {
 		return err
 	}
 	var updated bool
-	var err error
 	if job.Kind == model.DramaJobCastImage {
 		updated, err = tx.UpdateDramaCastImage(job.ProjectID, job.CastID, payload.Revision, []string{model.DramaMediaFailed}, map[string]any{"image_status": model.DramaMediaRunning})
 	} else {
@@ -111,7 +111,9 @@ func resumeDramaMediaJob(tx *repository.Repository, job *model.DramaJob, include
 	if !updated {
 		return repository.ErrDramaJobChanged
 	}
-	return nil
+	job.PayloadJSON = string(encoded)
+	job.Status, job.Error, job.FinishedAt = model.DramaJobRunning, "", nil
+	return tx.BindDramaJobTask(job, model.DramaJobFailed, job.TaskID)
 }
 
 // scheduleJobRetry 统一处理文本、图片和视频作业的上游瞬时故障自动重试（429/5xx/超时/断连），
@@ -140,18 +142,6 @@ func (r *dramaRun) scheduleTextRetry(job *model.DramaJob, task *model.Task) (boo
 	}
 	if !retryableDramaTextFailure(task, call) {
 		return false, nil
-	}
-	if task.BillingOrderID != "" {
-		order, err := r.s.repo.BillingOrder(task.BillingOrderID)
-		if err != nil {
-			return false, &dramaSyncDeferred{err: err}
-		}
-		if order.Status == model.BillingStatusReserved || order.Status == model.BillingStatusRunning {
-			return false, &dramaSyncDeferred{err: errors.New("等待本次生成费用结算")}
-		}
-		if order.Status != model.BillingStatusRefunded {
-			return false, nil
-		}
 	}
 	next := *job
 	due := time.Now().Add(dramaTextBackoff[min(job.AutoRetry, len(dramaTextBackoff)-1)])
@@ -211,12 +201,20 @@ func setDramaPayloadBool(raw, key string, value bool) string {
 
 // 回执不明或产物已生成时沿用原单核对和保存，只有已知失败的生成才开下一次尝试。
 func (r *dramaRun) scheduleMediaRetry(job *model.DramaJob, task *model.Task) (bool, error) {
-	if (job.Kind != model.DramaJobCastImage && job.Kind != model.DramaJobSegmentVideo) || task.Status != model.TaskStatusFailed || task.MediaRecoveryJSON != "" {
+	if job.Kind != model.DramaJobCastImage && job.Kind != model.DramaJobSegmentVideo {
 		return false, nil
 	}
-	if id, err := dramaTaskResource(task); err != nil {
-		return true, r.failJob(job, firstNonEmpty(task.Error, "生成失败")+"，"+err.Error())
-	} else if id != "" {
+	var payload dramaRevisionPayload
+	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+		return true, r.failJob(job, "读取媒体作业版本失败："+err.Error())
+	}
+	if payload.ReplayOnly {
+		return false, nil
+	}
+	if handled, err := r.recoverMediaPrepFailure(job, task, payload); err != nil || handled {
+		return handled, err
+	}
+	if task.Status != model.TaskStatusFailed || task.MediaRecoveryJSON != "" {
 		return false, nil
 	}
 	call, err := r.s.repo.LatestAPICallForTask(task.ID)
@@ -224,7 +222,7 @@ func (r *dramaRun) scheduleMediaRetry(job *model.DramaJob, task *model.Task) (bo
 		return false, &dramaSyncDeferred{err: err}
 	}
 	// 内容安全拦截：开启自动合规润色时先尝试安全改写，不直接判死。
-	if handled, rwErr := r.scheduleSafeRewrite(job, task, call); rwErr != nil || handled {
+	if handled, rwErr := r.scheduleSafeRewrite(job, task, call, payload); rwErr != nil || handled {
 		return handled, rwErr
 	}
 	limit := job.RetryLimit
@@ -237,22 +235,6 @@ func (r *dramaRun) scheduleMediaRetry(job *model.DramaJob, task *model.Task) (bo
 	if !retryableDramaMediaFailure(task, call) {
 		return false, nil
 	}
-	if task.BillingOrderID != "" {
-		order, err := r.s.repo.BillingOrder(task.BillingOrderID)
-		if err != nil {
-			return false, &dramaSyncDeferred{err: err}
-		}
-		if order.Status == model.BillingStatusReserved || order.Status == model.BillingStatusRunning {
-			return false, &dramaSyncDeferred{err: errors.New("等待本次生成费用结算")}
-		}
-		if order.Status != model.BillingStatusRefunded {
-			return false, nil
-		}
-	}
-	var payload dramaRevisionPayload
-	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
-		return false, err
-	}
 	next := *job
 	due := time.Now().Add(dramaMediaRetryDelay(job.AutoRetry))
 	next.AutoRetry, next.RetryLimit, next.NextRetryAt = job.AutoRetry+1, limit, &due
@@ -264,30 +246,36 @@ func (r *dramaRun) scheduleMediaRetry(job *model.DramaJob, task *model.Task) (bo
 			next.PayloadJSON = string(encoded)
 		}
 	}
-	err = r.s.repo.Transaction(func(tx *repository.Repository) error {
+	return true, r.requeueDramaMediaJob(job, next, payload.Revision)
+}
+
+// 前置步骤回流、质检重做和瞬时故障重试都必须仍属于原来的素材版本。
+func (r *dramaRun) requeueDramaMediaJob(job *model.DramaJob, next model.DramaJob, revision int64) error {
+	err := r.s.repo.Transaction(func(tx *repository.Repository) error {
 		var updated bool
 		var err error
 		if job.Kind == model.DramaJobSegmentVideo {
-			updated, err = tx.UpdateDramaSegmentRevision(job.ShotID, payload.Revision, map[string]any{"video_status": model.DramaMediaQueued})
+			updated, err = tx.UpdateDramaSegmentRevision(job.ShotID, revision, map[string]any{"video_status": model.DramaMediaQueued})
 		} else {
-			updated, err = tx.UpdateDramaCastRevision(job.CastID, payload.Revision, map[string]any{"image_status": model.DramaMediaQueued})
+			updated, err = tx.UpdateDramaCastRevision(job.CastID, revision, map[string]any{"image_status": model.DramaMediaQueued})
 		}
 		if err != nil {
 			return err
 		}
 		if !updated {
-			next.Status, next.NextRetryAt = model.DramaJobCanceled, nil
+			now := time.Now()
+			next.Status, next.NextRetryAt, next.FinishedAt = model.DramaJobCanceled, nil, &now
 		}
-		return tx.BindDramaJobTask(&next, model.DramaJobRunning, task.ID)
+		return tx.BindDramaJobTask(&next, model.DramaJobRunning, job.TaskID)
 	})
 	if errors.Is(err, repository.ErrDramaJobChanged) {
-		return true, nil
+		return nil
 	}
 	if err != nil {
-		return false, &dramaSyncDeferred{err: err}
+		return &dramaSyncDeferred{err: err}
 	}
 	*job = next
-	return true, nil
+	return nil
 }
 
 func retryableDramaMediaFailure(task *model.Task, call model.ApiCallLog) bool {

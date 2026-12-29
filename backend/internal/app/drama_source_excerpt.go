@@ -67,7 +67,7 @@ func retryInvalidDramaPlan(repo *repository.Repository, row *model.DramaProducti
 	if err != nil || job.Status != model.DramaJobFailed {
 		return err
 	}
-	var payload dramaPlanPayload
+	var payload dramaTextJobPayload
 	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
 		return err
 	}

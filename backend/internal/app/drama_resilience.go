@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -148,7 +149,10 @@ func dramaFallbackVideoOptionFits(option DramaModelOption, aspectRatio, continui
 
 // ===== 通用 JSON 自愈负载与 AI 修复 =====
 
-type dramaTextHealPayload struct {
+// 作品圣经、分集规划和新设定补全共享重写参数，重试时须保留取材范围和设定 ID。
+type dramaTextJobPayload struct {
+	Start            int      `json:"start,omitempty"`
+	End              int      `json:"end,omitempty"`
 	CastIDs          []string `json:"castIds,omitempty"`
 	InvalidOutput    string   `json:"invalidOutput,omitempty"`
 	JSONRepaired     int      `json:"jsonRepaired,omitempty"`
@@ -193,30 +197,27 @@ func isDramaTextJob(kind string) bool {
 
 // repairInvalidJSONOutput 在原任务已产出有效文字但 JSON 格式损坏时，发一次轻量级格式整理调用，
 // 忠实保留原创作内容而不丢弃已付费的文本。
-func (r *dramaRun) repairInvalidJSONOutput(job *model.DramaJob, issue *dramaTextOutputIssue) (*dramaJobContinued, error) {
+func (r *dramaRun) repairInvalidJSONOutput(job *model.DramaJob, issue *dramaTextOutputIssue) (bool, error) {
 	if !issue.jsonMalformed || len([]rune(strings.TrimSpace(issue.rawText))) < 60 {
-		return nil, nil
-	}
-	if r.production.Status != model.DramaStatusRunning && !job.RunWhilePaused {
-		return nil, nil
+		return false, nil
 	}
 	// 读取并检查是否已执行过 JSON 修复，防止死循环。
-	payloadMap := map[string]any{}
+	payloadMap := map[string]json.RawMessage{}
 	if strings.TrimSpace(job.PayloadJSON) != "" {
-		if err := json.Unmarshal([]byte(job.PayloadJSON), &payloadMap); err != nil {
-			return nil, nil
+		if err := json.Unmarshal([]byte(job.PayloadJSON), &payloadMap); err != nil || payloadMap == nil {
+			return true, r.failJob(job, "无法读取结构化文本任务参数")
 		}
 	}
-	if repaired, _ := payloadMap["jsonRepaired"].(float64); int(repaired) >= 1 {
-		return nil, nil
+	if string(payloadMap["jsonRepaired"]) == "1" {
+		return false, nil
 	}
-	previousPayload := job.PayloadJSON
-	payloadMap["jsonRepaired"] = 1
+	payloadMap["jsonRepaired"] = json.RawMessage("1")
 	encoded, err := json.Marshal(payloadMap)
 	if err != nil {
-		return nil, nil
+		return false, err
 	}
-	job.PayloadJSON = string(encoded)
+	next := *job
+	next.PayloadJSON = string(encoded)
 
 	step := dramaTextJobStep(job.Kind)
 	choice := r.settings.Models.textFor(step)
@@ -226,29 +227,18 @@ func (r *dramaRun) repairInvalidJSONOutput(job *model.DramaJob, issue *dramaText
 	label, schema := dramaSchemaHintForJob(job.Kind)
 	prompt := production.JSONRepairPrompt(label, schema, issue.message, issue.rawText)
 	input := r.textInputJSON(job, production.JSONRepairSystemPrompt(), step, 16384, true)
-	task, submitErr := r.createTaskWith(job, choice, "text", "text", prompt, input)
-	if submitErr != nil {
-		job.PayloadJSON = previousPayload
-		return nil, nil
-	}
-	recordDramaAttempt(job, "", "auto_json_repair", "检测到格式异常，已自动整理输出结构", 0)
-	return &dramaJobContinued{taskID: task.ID}, nil
+	recordDramaAttempt(&next, "", "auto_json_repair", "检测到格式异常，已自动整理输出结构", 0)
+	return r.submitTextContinuation(job, &next, choice, prompt, input)
 }
 
 // scheduleSafeRewrite 当图片/视频模型触发内容安全规范且项目开启了自动合规润色时，
 // 先派发一次轻量文本润色任务，完成后自动用润色后的安全描述重提原媒体任务。
-func (r *dramaRun) scheduleSafeRewrite(job *model.DramaJob, task *model.Task, call model.ApiCallLog) (bool, error) {
-	if !r.settings.AutoSafeRewrite || (job.Kind != model.DramaJobCastImage && job.Kind != model.DramaJobSegmentVideo) {
+func (r *dramaRun) scheduleSafeRewrite(job *model.DramaJob, task *model.Task, call model.ApiCallLog, payload dramaRevisionPayload) (bool, error) {
+	if !r.settings.AutoSafeRewrite {
 		return false, nil
 	}
 	if !isDramaContentPolicyFailure(task, call) || strings.TrimSpace(task.Prompt) == "" {
 		return false, nil
-	}
-	var payload dramaRevisionPayload
-	if strings.TrimSpace(job.PayloadJSON) != "" {
-		if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
-			return false, nil
-		}
 	}
 	if payload.SafeRewritten >= 1 || payload.SafeRewriting {
 		return false, nil
@@ -261,26 +251,35 @@ func (r *dramaRun) scheduleSafeRewrite(job *model.DramaJob, task *model.Task, ca
 	if job.Kind == model.DramaJobCastImage {
 		mediaKind = "image"
 	}
-	previousPayload := job.PayloadJSON
 	payload.SafeRewritten = 1
 	payload.SafeRewriting = true
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return false, nil
+		return false, err
 	}
-	job.PayloadJSON = string(encoded)
+	next := *job
+	next.PayloadJSON = string(encoded)
 	rewritePrompt := production.SafeRewritePrompt(mediaKind, task.Prompt, firstNonEmpty(call.ErrorCode, task.Error))
 	input := r.textInputWithOptions(job, production.SafeRewriteSystemPrompt(), DramaStepPrompt, "", 4096, true)
-	rewriteTask, submitErr := r.createTaskWith(job, choice, "text", "text", rewritePrompt, input)
-	if submitErr != nil {
-		job.PayloadJSON = previousPayload
-		return false, nil
+	recordDramaAttempt(&next, "", "auto_safe_rewrite", "画面描述触发安全规范，已提交合规润色", 0)
+	return r.submitTextContinuation(job, &next, choice, rewritePrompt, input)
+}
+
+// 续任务的尝试记录、载荷与任务绑定由 persistDramaTask 同事务写入，失败时保留原任务。
+func (r *dramaRun) submitTextContinuation(job, next *model.DramaJob, choice DramaModelChoice, prompt string, input map[string]any) (bool, error) {
+	if r.production.Status != model.DramaStatusRunning && !job.RunWhilePaused {
+		return false, &dramaSyncDeferred{err: errDramaContinuationPaused}
 	}
-	recordDramaAttempt(job, "", "auto_safe_rewrite", "画面描述触发安全规范，已自动合规润色后重试", 0)
-	previousTaskID := job.TaskID
-	job.TaskID, job.CostMicrocredits = rewriteTask.ID, 0
-	if err := r.s.repo.BindDramaJobTask(job, model.DramaJobRunning, previousTaskID); err != nil {
+	if _, err := r.createTaskWith(next, choice, "text", "text", prompt, input); err != nil {
+		if errors.Is(err, errDramaSlotChanged) {
+			return true, r.cancelObsoleteJob(job)
+		}
+		var rejected *dramaSubmitRejected
+		if errors.As(err, &rejected) || dramaSubmitDeterministic(err) {
+			return true, r.failJob(job, "自动修复未能提交："+err.Error())
+		}
 		return false, &dramaSyncDeferred{err: err}
 	}
+	*job = *next
 	return true, nil
 }
