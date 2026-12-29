@@ -405,7 +405,7 @@ export function buildAssetMentionReferences(assets: Asset[]): CanvasResourceRefe
                 label: asset.title,
                 title: asset.title,
                 previewUrl,
-                mediaUrl: asset.kind === "video" && !previewUrl ? asset.data.url : undefined,
+                mediaUrl: asset.kind === "video" ? asset.data.url : undefined,
                 storageKey: "storageKey" in asset.data ? asset.data.storageKey : undefined,
                 text,
                 active: false,
@@ -446,6 +446,7 @@ export function buildCanvasAgentMentionReferences(nodes: CanvasNodeData[]): Canv
             previewStorageKey: node.type === CanvasNodeType.Video ? node.metadata?.videoPreview?.storageKey : undefined,
             drawingId: node.type === CanvasNodeType.Drawing ? node.metadata?.drawingId : undefined,
             drawingRevision: node.type === CanvasNodeType.Drawing ? node.metadata?.drawingRevision : undefined,
+            mediaUrl: kind === "video" ? node.metadata?.content : undefined,
             text: node.metadata?.content || nodeGenerationPrompt(node) || node.title,
             active: true,
             sourceType: node.type,
@@ -613,7 +614,7 @@ function labelResourceNodes(nodes: CanvasNodeData[], active: boolean) {
                 previewStorageKey: node.type === CanvasNodeType.Video ? node.metadata?.videoPreview?.storageKey : undefined,
                 drawingId: node.type === CanvasNodeType.Drawing ? node.metadata?.drawingId : undefined,
                 drawingRevision: node.type === CanvasNodeType.Drawing ? node.metadata?.drawingRevision : undefined,
-                mediaUrl: kind === "audio" ? node.metadata?.content : undefined,
+                mediaUrl: kind === "audio" || kind === "video" ? node.metadata?.content : undefined,
                 durationMs: kind === "audio" || kind === "video" ? node.metadata?.durationMs : undefined,
                 text:
                     node.metadata?.workflowKind === "character"

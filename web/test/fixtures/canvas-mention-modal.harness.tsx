@@ -22,6 +22,13 @@ const { useAssetStore } = await import("../../src/stores/use-asset-store");
 const { CanvasReferencePickerBar } = await import("../../src/components/canvas/canvas-reference-picker");
 const { useCanvasViewportController } = await import("../../src/pages/canvas/use-canvas-viewport-controller");
 afterAll(() => dom.happyDOM.abort());
+async function expandMentionItem(scope: ParentNode = document) {
+    if (scope.querySelector(".canvas-resource-mention-item")) return;
+    for (const nav of Array.from(scope.querySelectorAll<HTMLButtonElement>(".canvas-resource-mention-nav-item"))) {
+        await act(async () => nav.click());
+        if (scope.querySelector(".canvas-resource-mention-item")) return;
+    }
+}
 
 test("image reference search filters incompatible canvas and asset media and still inserts allowed assets", async () => {
     const host = document.createElement("div");
@@ -63,9 +70,10 @@ test("image reference search filters incompatible canvas and asset media and sti
         );
         await act(async () => actions.current!.openReferencePicker());
         const menu = () => document.querySelector<HTMLElement>("[data-canvas-resource-mention-menu]")!;
+        await expandMentionItem(menu());
         expect(menu().textContent).toContain("画布测试图片");
         expect(menu().textContent).not.toContain("画布测试视频");
-        const folder = menu().querySelector<HTMLButtonElement>(".canvas-resource-mention-folder")!;
+        const folder = menu().querySelector<HTMLButtonElement>(".canvas-resource-mention-nav-item.is-assets")!;
         await act(async () => folder.click());
         expect(menu().textContent).toContain("资产测试文本");
         expect(menu().textContent).not.toContain("资产测试视频");
@@ -155,6 +163,7 @@ test("添加素材直接展示未连接的画布视频，选择后建立引用",
             ),
         );
         await act(async () => actions.current!.openReferencePicker());
+        await expandMentionItem();
         const item = document.querySelector<HTMLButtonElement>(".canvas-resource-mention-item")!;
         expect(item?.textContent).toContain("画布原片");
         await act(async () => item.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, cancelable: true })));
@@ -201,6 +210,7 @@ test("异步素材选择期间继续输入时保留新正文，重复点击只�
     try {
         await act(async () => render("原正文"));
         await act(async () => actions.current!.openReferencePicker());
+        await expandMentionItem();
         const item = document.querySelector<HTMLButtonElement>(".canvas-resource-mention-item")!;
         await act(async () => {
             item.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
@@ -250,6 +260,7 @@ for (const action of ["关闭菜单", "关闭后移动光标", "重新打开菜�
             editor.focus();
             editor.setSelectionRange(2, 2);
             await act(async () => actions.current!.openReferencePicker());
+            await expandMentionItem();
             const item = document.querySelector<HTMLButtonElement>(".canvas-resource-mention-item")!;
             await act(async () => item.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, cancelable: true })));
             if (action === "卸载编辑器") {
@@ -309,6 +320,7 @@ test("关闭旧菜单后可重新异步选择素材，旧请求返回不影响�
         editor.setSelectionRange(2, 2);
         const select = async () => {
             await act(async () => actions.current!.openReferencePicker());
+            await expandMentionItem();
             await act(async () => document.querySelector<HTMLButtonElement>(".canvas-resource-mention-item")!.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, cancelable: true })));
         };
         await select();

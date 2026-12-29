@@ -175,8 +175,8 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
         });
         const menu = document.querySelector<HTMLElement>("[data-canvas-resource-mention-menu]");
         expect(menu).not.toBeNull();
-        expect(menu?.querySelector("h4")?.textContent).toContain("当前参考内容");
-        expect(menu?.querySelector(".canvas-resource-mention-item strong")?.textContent).toBe("old.png");
+        expect(menu?.querySelector("h4")?.textContent).toContain("已参考");
+        expect(menu?.querySelector(".canvas-resource-mention-item")?.textContent).toContain("old.png");
         await act(async () => root.render(<CreationComposer {...props} referenceDropBusy />));
         await fire(host.querySelector(".creation-chat-composer")!, "drop", transfer);
         expect(drops).toHaveLength(2);

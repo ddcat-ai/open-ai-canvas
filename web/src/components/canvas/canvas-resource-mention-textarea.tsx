@@ -529,6 +529,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                 connectedReferences={menuCanvasReferences}
                 assetReferences={assetReferences}
                 filteredReferences={filteredReferences}
+                promptValue={value}
                 query={mention.query}
                 cursorOffset={mention.end}
                 preferredWidth={mentionMenuWidth}
