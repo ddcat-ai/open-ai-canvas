@@ -3,11 +3,11 @@ import { captureSkillLibraryAccess, hasSkillLibraryAccess, isSkillLibraryAccessC
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { App, Button, Spin } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
-import { History, Link2, Maximize2, PenLine } from "lucide-react";
+import { History, Link2, Maximize2, PanelsTopLeft, PenLine, WandSparkles } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { mediaParseQuery } from "@/services/api/media-parse";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import type { AssetLibraryPickerItem } from "@/components/assets/asset-library-picker-modal";
@@ -18,8 +18,7 @@ import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import { isGenerationCostUncertainError } from "@/lib/canvas/canvas-generation-batch";
 import { imageParameterRequest } from "@/lib/image-parameters";
 import { creationResultAssetIds, creationResultStorageKeysForMessage } from "@/lib/canvas/canvas-asset-handoff";
-import { getActiveUserScope } from "@/lib/user-scope";
-import { audioUploadTitleFromFileName } from "@/lib/audio-upload-title";
+import { captureUserSession, getActiveUserScope, isUserSessionInvalidated } from "@/lib/user-scope";
 import { continueCreationConversationOnCanvas } from "@/services/creation-canvas-conversation";
 import { useAuthEntry } from "@/hooks/use-auth-entry";
 import { useExternalAssetSources } from "@/hooks/use-external-asset-sources";
@@ -58,22 +57,7 @@ import {
     selectedCreationReferences,
     type CreationReference,
 } from "./creation-references";
-import {
-    creationAttachmentFromAudio,
-    creationAttachmentFromDocument,
-    creationAttachmentFromImage,
-    creationAttachmentFromVideo,
-    creationAttachmentKind,
-    creationAudioAsset,
-    creationFileAccepted,
-    creationImageAsset,
-    creationMediaAspectRatio,
-    creationUploadAccept,
-    creationVideoAsset,
-    removeCreationAttachment,
-    splitCreationAttachments,
-    type CreationAttachment,
-} from "./creation-assets";
+import { creationAttachmentKind, creationFileAccepted, creationMediaAspectRatio, creationUploadAccept, removeCreationAttachment, splitCreationAttachments, type CreationAttachment } from "./creation-assets";
 import { creationLibraryDisabledReason, creationLibrarySelectionToAttachments } from "./creation-library";
 import { defaultCreationMode, modeLabels, type CreationConversation, type CreationMessage, type CreationMode, type CreationRetryContext, type CreationSettings, type CreationShotRailEntry, type CreationStatus } from "./creation-types";
 import {
@@ -92,6 +76,8 @@ import {
     type PersistedCreationTask,
 } from "./creation-conversations";
 import { CreationComposer, CreationEmptySuggest, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, StudioModePicker, creationAssetCategoryLabels } from "./creation-workspace";
+import { CreationLandingTools, CreationPromptChoice, type LandingChange } from "./creation-landing-tools";
+import "./creation-landing.css";
 import { appendCreationReference, creationAttachmentFromResult, type CreationReferenceDrop } from "./creation-reference-drop";
 import { declaredInspirationSources } from "@/lib/inspirations/catalog";
 import { fillablePrompt } from "@/lib/inspirations/resolve";
@@ -110,6 +96,10 @@ const AssetLibraryPickerModal = lazy(() => import("@/components/assets/asset-lib
 const InspirationHall = lazy(() => import("@/pages/inspirations"));
 const DiscoverHall = lazy(() => import("@/pages/discover"));
 const loadCreationRuntime = () => import("./creation-runtime");
+const uploadCreationAsset = async (file: File) => (await loadCreationRuntime()).uploadCreationAsset(file);
+
+// 仅保留当前登录会话中的首页输入。换号会更换 signal，附件不写入偏好或历史记录。
+const landingDrafts = new WeakMap<AbortSignal, { conversationId: string; prompt: string; attachments: CreationAttachment[]; references: CreationReference[] }>();
 type CreationRuntime = Awaited<ReturnType<typeof loadCreationRuntime>>;
 
 const TEXT_STREAMING_PREF_KEY = "creation.composer.text-streaming";
@@ -161,7 +151,10 @@ export default function CreatePage() {
     const themeHomeHeading = themePack?.copy?.homeHeading;
     const studioHome = themePack?.homeLayout === "studio" && !workspaceTeamId;
     const [homeMode, setHomeMode] = useState<"generate" | "canvas">("generate");
-    const showCanvases = studioHome && homeMode === "canvas";
+    const landingHome = !workspaceTeamId && !themePack;
+    const useBottomControls = landingHome || studioHome;
+    const showCanvases = useBottomControls && homeMode === "canvas";
+    const [pendingChange, setPendingChange] = useState<LandingChange | null>(null);
     const config = useEffectiveConfig();
     const composerPreferencesHydrated = useCreationPreferencesStore((state) => state.hydrated);
     const rememberMode = useCreationPreferencesStore((state) => state.rememberMode);
@@ -183,10 +176,25 @@ export default function CreatePage() {
     const imageBatchLimit = Math.min(15, useGenerationBatchLimit());
     const activeConversationScope = getActiveUserScope();
     const initialConversationSnapshot = userSessionHydrated ? readCreationConversationSnapshot<CreationConversation>(activeConversationScope) : null;
+    const [params] = useSearchParams();
+    const requestedConversation = params.get("conversation");
+    const draftSession = useMemo(() => {
+        if (!landingHome || !userSessionHydrated || isUserSessionInvalidated()) return;
+        const session = captureUserSession();
+        return session.scope === activeConversationScope ? session.signal : undefined;
+    }, [landingHome, userSessionHydrated, activeConversationScope]);
+    const [initialDraft] = useState(() => {
+        const draft = draftSession && landingDrafts.get(draftSession);
+        if (!draft || (requestedConversation && requestedConversation !== draft.conversationId)) return;
+        if (initialConversationSnapshot?.some((item) => item.id === draft.conversationId && !item.messages.length)) return draft;
+    });
     const [conversations, setConversations] = useState<CreationConversation[]>(() => initialConversationSnapshot || []);
     const conversationsRef = useRef<CreationConversation[]>(initialConversationSnapshot || []);
-    const [activeId, setActiveId] = useState(() => initialConversationSnapshot?.[0]?.id || "");
+    const [activeId, setActiveId] = useState(() => initialDraft?.conversationId || initialConversationSnapshot?.[0]?.id || "");
     const activeIdRef = useRef(activeId);
+    useEffect(() => {
+        setPendingChange(null);
+    }, [activeConversationScope, activeId]);
     const [hydrated, setHydrated] = useState(() => Boolean(initialConversationSnapshot?.length));
     const [conversationStorageReady, setConversationStorageReady] = useState(false);
     const [conversationStorageError, setConversationStorageError] = useState("");
@@ -222,11 +230,11 @@ export default function CreatePage() {
     const inspirationSourcesVisible = userId ? storeInspirationSourcesVisible : (publicHomeHall?.inspirationSourcesVisible ?? storeInspirationSourcesVisible);
     const [conversationScope, setConversationScope] = useState<string | null>(() => (initialConversationSnapshot ? activeConversationScope : null));
     const [mode, setMode] = useState<CreationMode>(() => (workspaceTeamId ? "text" : initialComposerPreferences.mode || defaultCreationMode));
-    const [prompt, setPrompt] = useState("");
-    const [attachments, setAttachments] = useState<CreationAttachment[]>([]);
+    const [prompt, setPrompt] = useState(initialDraft?.prompt ?? "");
+    const [attachments, setAttachments] = useState<CreationAttachment[]>(initialDraft?.attachments ?? []);
     const promptRef = useRef(prompt);
     const attachmentsRef = useRef(attachments);
-    const [draftReferences, setDraftReferences] = useState<CreationReference[]>([]);
+    const [draftReferences, setDraftReferences] = useState<CreationReference[]>(initialDraft?.references ?? []);
     const canUseSkills = useSkillLibraryAccess();
     const [addedSkills, setAddedSkills] = useState<Skill[]>([]);
     const addedSkillsRequestedRef = useRef(false);
@@ -360,6 +368,26 @@ export default function CreatePage() {
         [addedSkills, attachments, draftReferences, canUseSkills],
     );
     const isEmpty = !activeConversation?.messages.length;
+    const conversationReady = userSessionHydrated && hydrated && conversationStorageReady && conversationScope === activeConversationScope;
+    const draftOwner = useRef(draftSession);
+    useLayoutEffect(() => {
+        if (draftSession && draftOwner.current !== draftSession) {
+            const previous = draftOwner.current;
+            draftOwner.current = draftSession;
+            if (previous) {
+                setPrompt("");
+                setAttachments([]);
+                setDraftReferences([]);
+                return;
+            }
+        }
+        if (!draftSession || !conversationReady || !activeId || (requestedConversation && requestedConversation !== activeId)) return;
+        if (isEmpty && (prompt || attachments.length || draftReferences.length)) {
+            landingDrafts.set(draftSession, { conversationId: activeId, prompt, attachments, references: draftReferences });
+        } else {
+            landingDrafts.delete(draftSession);
+        }
+    }, [draftSession, conversationReady, activeId, requestedConversation, isEmpty, prompt, attachments, draftReferences]);
 
     // 空首页从顶部开始；有消息的对话由跟随消息逻辑管理滚动。
     useLayoutEffect(() => {
@@ -450,9 +478,13 @@ export default function CreatePage() {
         setConversationStorageReady(false);
         setConversationStorageError("");
         setHydrated(false);
+        // 本地恢复和云端同步会先后发布空列表，保持正在编辑的空对话身份。
+        const draft = draftSession && landingDrafts.get(draftSession);
+        let emptyConversation = draft && conversationsRef.current.find((item) => item.id === draft.conversationId && !item.messages.length);
         const display = (items: CreationConversation[]) => {
             if (!active()) return;
-            const next = items.length ? items.map((item) => ({ ...item, messages: item.messages.map(restoreHistoryMedia) })) : [newConversation()];
+            if (items.length) emptyConversation = undefined;
+            const next = items.length ? items.map((item) => ({ ...item, messages: item.messages.map(restoreHistoryMedia) })) : [(emptyConversation ??= newConversation())];
             remoteHistorySnapshots.current.add(next);
             conversationsRef.current = next;
             writeCreationConversationSnapshot(scope, next);
@@ -847,32 +879,6 @@ export default function CreatePage() {
         ],
         [assets, externalLibraryItems, mode, videoReferenceLimits],
     );
-    const uploadCreationAsset = async (file: File) => {
-        const { uploadImage, uploadMediaFile } = await loadCreationRuntime();
-        if (file.type.startsWith("video/")) {
-            const uploaded = await uploadMediaFile(file, "create-upload");
-            return {
-                asset: creationVideoAsset({ title: file.name, uploaded, metadata: { source: "create-upload", fileName: file.name } }),
-                attachment: creationAttachmentFromVideo(file, uploaded),
-            };
-        }
-        if (file.type.startsWith("audio/")) {
-            const uploaded = await uploadMediaFile(file, "create-upload");
-            return {
-                asset: creationAudioAsset({ title: audioUploadTitleFromFileName(file.name), uploaded, metadata: { source: "create-upload", fileName: file.name } }),
-                attachment: creationAttachmentFromAudio(file, uploaded),
-            };
-        }
-        if (!file.type.startsWith("image/")) {
-            const uploaded = await uploadMediaFile(file, "create-upload");
-            return { attachment: creationAttachmentFromDocument(file, uploaded) };
-        }
-        const uploaded = await uploadImage(file);
-        return {
-            asset: creationImageAsset({ title: file.name, uploaded, metadata: { source: "create-upload", fileName: file.name } }),
-            attachment: creationAttachmentFromImage(file, uploaded),
-        };
-    };
     const uploadLibraryAssets = async (files: FileList | File[]) => {
         if (!requireCreationLogin()) return [];
         const next = Array.from(files).filter((file) => creationFileAccepted(mode, file));
@@ -1472,7 +1478,7 @@ export default function CreatePage() {
 
     const selectConversationRoute = useCreationConversationRoute({
         scope: activeConversationScope,
-        ready: userSessionHydrated && hydrated && conversationStorageReady && conversationScope === activeConversationScope,
+        ready: conversationReady,
         activeId,
         canSelect: !busy && !openingCanvas,
         ids: conversations.map((conversation) => conversation.id),
@@ -1676,6 +1682,23 @@ export default function CreatePage() {
         window.requestAnimationFrame(() => composerFocusRef.current?.focus({ preventScroll: true }));
     };
 
+    const applyLandingChange = (change: LandingChange, append = false) => {
+        setPendingChange(null);
+        const next = change.prompt === undefined ? prompt : append ? `${prompt}\n\n${change.prompt}` : change.prompt;
+        startPrompt(change.mode, next);
+    };
+    const requestLandingChange = (change: LandingChange) => {
+        if (busy || referenceDropBusy || referenceReplacementBusy) {
+            toast.info(t("create.landing.waitForComposer"));
+            return;
+        }
+        if ((change.prompt !== undefined && prompt.trim() && change.prompt !== prompt) || (attachments.length && change.mode !== mode)) {
+            setPendingChange(change);
+            return;
+        }
+        applyLandingChange(change);
+    };
+
     const composerProps = {
         mode,
         prompt,
@@ -1737,10 +1760,14 @@ export default function CreatePage() {
     };
 
     const showHistorySyncBanner = historySync.phase === "error" || historySync.phase === "conflict" || Boolean(historySync.unresolvedCount) || Boolean(historySync.message);
-    const studioModePicker = studioHome ? (
+    const studioModePicker = useBottomControls ? (
         <StudioModePicker
             active={agentMode ? "agent" : mode}
             onChange={(next) => {
+                if (landingHome && next !== "agent") {
+                    requestLandingChange({ mode: next });
+                    return;
+                }
                 setAgentMode(next === "agent");
                 if (next !== "agent") selectMode(next);
             }}
@@ -1755,7 +1782,16 @@ export default function CreatePage() {
 
     return (
         <>
-            <div className="creation-home relative flex h-full min-h-0 flex-col overflow-hidden">
+            {landingHome && pendingChange && (
+                <CreationPromptChoice
+                    change={pendingChange}
+                    canAppend={pendingChange.prompt !== undefined && !!prompt.trim() && pendingChange.prompt !== prompt}
+                    showReferenceWarning={attachments.length > 0 && pendingChange.mode !== mode}
+                    onCancel={() => setPendingChange(null)}
+                    onApply={(append) => applyLandingChange(pendingChange, append)}
+                />
+            )}
+            <div className={cn("creation-home relative flex h-full min-h-0 flex-col overflow-hidden", landingHome && isEmpty && "creation-landing")}>
                 <p role="status" aria-live="polite" className={showHistorySyncBanner ? "relative z-10 mx-auto px-4 py-1 text-xs text-foreground/55" : "sr-only"}>
                     <span title={historySync.message}>{t(`create.historySync.${historySync.phase}`)}</span>
                     {historySync.message ? <span> · {historySync.message}</span> : null}
@@ -1784,7 +1820,7 @@ export default function CreatePage() {
                 {isEmpty ? (
                     <>
                         <AnimatePresence>
-                            {launchpadCondensed && !agentMode ? (
+                            {launchpadCondensed && !agentMode && !showCanvases ? (
                                 <motion.div
                                     className="creation-floating-prompt"
                                     key="floating-prompt"
@@ -1815,25 +1851,25 @@ export default function CreatePage() {
                             <section ref={launchpadRef} className="creation-launchpad" aria-label={t("create.page.launchpadLabel")}>
                                 <header className="creation-start-heading">
                                     <div>
-                                        <h1>{themeHomeHeading || t("create.page.heading", { brand: brandName })}</h1>
-                                        <p>{t("create.page.subheading")}</p>
+                                        <h1>{themeHomeHeading || t(landingHome ? "create.page.commerceHeading" : "create.page.heading", { brand: brandName })}</h1>
+                                        <p>{t(landingHome ? "create.page.commerceSubheading" : "create.page.subheading")}</p>
                                     </div>
                                 </header>
-                                {studioHome ? (
+                                {useBottomControls ? (
                                     <SegmentedControl<"generate" | "canvas">
-                                        className="studio-home-switch"
+                                        className={landingHome ? "creation-landing-switch" : "studio-home-switch"}
                                         ariaLabel={t("create.page.launchpadLabel")}
                                         value={homeMode}
                                         onChange={setHomeMode}
                                         options={[
-                                            { value: "generate", label: t("create.studio.generate") },
-                                            { value: "canvas", label: t("nav.tools.canvas") },
+                                            { value: "generate", label: t("create.studio.generate"), icon: landingHome && <WandSparkles size={15} aria-hidden /> },
+                                            { value: "canvas", label: t("nav.tools.canvas"), icon: landingHome && <PanelsTopLeft size={15} aria-hidden /> },
                                         ]}
                                     />
                                 ) : null}
                                 {showCanvases ? <CreationRecentCanvases onRequireLogin={() => openAuth()} /> : null}
                                 <div hidden={showCanvases} className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
-                                    {studioHome ? (
+                                    {useBottomControls ? (
                                         <div className="creation-mode-card studio-composer">
                                             {agentMode ? (
                                                 <>
@@ -1845,7 +1881,7 @@ export default function CreatePage() {
                                                 </>
                                             ) : (
                                                 <div className="creation-empty-composer">
-                                                    <CreationComposer {...composerProps} variant="empty" studio={{ modePicker: studioModePicker, history: historyTrigger, canUseSkills }} />
+                                                    <CreationComposer {...composerProps} variant="empty" studio={{ modePicker: studioModePicker, history: historyTrigger, canUseSkills, landing: landingHome }} />
                                                 </div>
                                             )}
                                         </div>
@@ -1871,8 +1907,9 @@ export default function CreatePage() {
                                     )}
                                 </div>
                             </section>
-                            {!workspaceTeamId && !showCanvases && <MediaParseShortcut />}
-                            {!workspaceTeamId && !showCanvases && (
+                            {landingHome && <CreationLandingTools hidden={showCanvases} onPick={requestLandingChange} />}
+                            {!workspaceTeamId && !landingHome && !showCanvases && <MediaParseShortcut />}
+                            {!workspaceTeamId && !landingHome && !showCanvases && (
                                 <CreationEmptySuggest
                                     studio={studioHome}
                                     onStartPrompt={startPrompt}
@@ -1908,7 +1945,7 @@ export default function CreatePage() {
                             >
                                 {!workspaceTeamId && (effectiveHomeHallMode === "discover" || (effectiveHomeHallMode === "both" && bothActiveHall === "discover")) ? <DiscoverHall /> : null}
                                 {!workspaceTeamId && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
-                                    <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />
+                                    <InspirationHall landing={landingHome} onUse={(item) => (landingHome ? requestLandingChange({ mode: item.mode, title: item.title, prompt: fillablePrompt(item) }) : startPrompt(item.mode, fillablePrompt(item)))} />
                                 ) : null}
                             </Suspense>
                             {!workspaceTeamId && <PersonalSpaceCreditOverview />}

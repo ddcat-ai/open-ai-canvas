@@ -240,7 +240,8 @@ description: 从产品功能快速定位主要代码入口
 | 功能 | 页面入口 | 主要协作模块 |
 | --- | --- | --- |
 | 首页与导航 | `web/src/pages/home/`、`web/src/layouts/user-layout.tsx` | `components/layout/workspace-sidebar-nav.tsx`、`workspace-sidebar-checkin.tsx`、`workspace-sidebar-storage-meter.tsx`、`router.tsx` |
-| 创作工作台 | `web/src/pages/create/index.tsx` | `creation-workspace.tsx`、`creation-conversations.ts`、`creation-types.ts`、`creation-assets.ts`、`creation-references.ts` |
+| 创作工作台 | `web/src/pages/create/index.tsx` | `creation-workspace.tsx`、`creation-conversations.ts`、`creation-types.ts`、`creation-references.ts`、`creation-assets.ts`、`creation-upload.ts` |
+| 创作工具导航 | `web/src/pages/create/creation-landing-tools.tsx` | `web/src/lib/creation/tool-destination.ts`、`workbench-links.ts`、`canvas-tools.ts`、`web/src/pages/create/canvas-tool-picker.tsx` |
 | 素材解析（`/toolbox/media-parse`） | `web/src/pages/workbench/media-parse-page.tsx` | `media-parse-result.tsx` 展示结果，`admin/workbench-tools/media-parse-panel.tsx` 管理设置。后端 `internal/mediaparse` 识别平台并转换响应，`internal/app/media_parse.go` 负责调用与结算。 |
 | 登录注册 | `web/src/pages/auth/` | `stores/use-user-store.ts`、`services/api/auth.ts`、后端 `internal/auth/` |
 | 积分与计费 | `web/src/components/layout/workspace-wallet-modal.tsx`、`pages/admin/components/platform-finance-panel.tsx` | `services/api/wallet.ts`、`services/api/payments.ts`、后端 `internal/app/finance.go`、`internal/app/payment.go`、`payment-plugins/`、`plugin-packages/official-payment-*` |

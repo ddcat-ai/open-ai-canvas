@@ -112,9 +112,10 @@ export default function CanvasPage() {
             openingProjectIdRef.current = id;
             setOpeningProjectId(id);
             preloadProject();
-            window.requestAnimationFrame(() => navigate(workspacePath(`/canvas/${id}${forwardedQuery}`), { state: canvasDraftNavigationState(id) }));
+            // 素材转入是一次性中转，返回创作页时不能再从同一链接创建画布。
+            window.requestAnimationFrame(() => navigate(workspacePath(`/canvas/${id}${forwardedQuery}`), { replace: handoffMode, state: canvasDraftNavigationState(id) }));
         },
-        [forwardedQuery, navigate, preloadProject],
+        [forwardedQuery, handoffMode, navigate, preloadProject],
     );
     const createAndEnter = () => {
         trackSiteTrafficAction("new_canvas");

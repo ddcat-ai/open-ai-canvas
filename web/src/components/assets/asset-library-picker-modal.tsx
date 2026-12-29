@@ -1,6 +1,7 @@
 import { App, Button, Dropdown, Popconfirm } from "antd";
 import { useTranslation } from "react-i18next";
 import { AppModal } from "@/components/ui/product/app-modal";
+import { Kbd } from "@/components/ui/base/kbd";
 import { Check, ChevronDown, FileText, FolderOpen, HardDrive, Image as ImageIcon, Info, LibraryBig, LoaderCircle, Music2, Puzzle, RotateCcw, Search, Trash2, Upload, UserRound, Video, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -157,6 +158,8 @@ type Props = {
     includeLocalItemsWithRemote?: boolean;
     /** 远端素材库里的角色卡是否展示并可选（插入画布时会作为角色卡节点）。 */
     allowCharacters?: boolean;
+    /** 仅支持个人素材 ID 的入口不能接收官方素材的直接引用。 */
+    allowOfficial?: boolean;
     /** 调用方能处理 onConfirm 的 pickedItems 时设为 true：远端分页里不在本地缓存的素材也可选。 */
     acceptRemoteItems?: boolean;
     /** 远端条目不依赖本地缓存，仍需按调用方当前能力校验。 */
@@ -177,6 +180,8 @@ type Props = {
     emptyTitle?: string;
     emptyDescription?: string;
     footerNote?: string;
+    /** 快速选择模式支持拖入文件与快捷键确认，标题下方说明确认后将执行的操作。 */
+    quickPick?: { nextStep: string; dropLabel: string };
     loading?: boolean;
     pagination?: { current: number; pageSize: number; total: number; onChange: (page: number, pageSize: number) => void };
     folderActionLabel?: string;
@@ -203,6 +208,7 @@ export function AssetLibraryPickerModal({
     remoteKind,
     includeLocalItemsWithRemote = false,
     allowCharacters = false,
+    allowOfficial = true,
     acceptRemoteItems = false,
     remoteItemDisabledReason,
     mediaKinds = DEFAULT_MEDIA_KINDS,
@@ -220,6 +226,7 @@ export function AssetLibraryPickerModal({
     emptyTitle = translate("library.picker.emptyTitle"),
     emptyDescription = translate("library.picker.emptyDescription"),
     footerNote,
+    quickPick,
     loading = false,
     pagination,
     folderActionLabel = translate("library.picker.folderAction"),
@@ -241,6 +248,7 @@ export function AssetLibraryPickerModal({
     const [uploadedItems, setUploadedItems] = useState<AssetLibraryPickerItem[]>([]);
     const [working, setWorking] = useState(false);
     const [uploadingCount, setUploadingCount] = useState(0);
+    const [draggingFile, setDraggingFile] = useState(false);
     const [error, setError] = useState("");
     const surfaceTone = useAssetPickerSurfaceTone(open);
     const userId = useUserStore((state) => state.user?.id);
@@ -256,7 +264,7 @@ export function AssetLibraryPickerModal({
     // 两个来源同时读取，角标不能随当前选中的来源切换统计口径。
     const remoteEnabled = (remoteLibrary || Boolean(projectId)) && Boolean(userId);
     const officialMediaKind = officialAssetMediaKind(remoteKind, mediaKind);
-    const officialAvailable = !remoteKind || Boolean(officialMediaKind);
+    const officialAvailable = allowOfficial && (!remoteKind || Boolean(officialMediaKind));
     const officialEnabled = open && Boolean(userId) && sessionHydrated && officialAvailable;
     useEffect(() => {
         const timer = window.setTimeout(() => setRemoteKeyword(keyword.trim()), 250);
@@ -424,6 +432,7 @@ export function AssetLibraryPickerModal({
         setSelected(new Set(Array.from(initialSelectedIdsRef.current || []).filter((id) => selectableIds.has(id))));
         setWorking(false);
         setUploadingCount(0);
+        setDraggingFile(false);
         setError("");
     }, [initialCategory, initialFolderId, open]);
 
@@ -624,6 +633,7 @@ export function AssetLibraryPickerModal({
         return value === "all" ? activeSourceItems.length : activeSourceItems.filter((item) => item.category === value).length;
     };
     const activeUpload = isRecycleBin || source === "official" ? undefined : source === "plugin" ? upload?.external : upload;
+    const quick = quickPick && !isRecycleBin ? quickPick : undefined;
     const uploading = uploadingCount > 0;
     const refreshing = useRemoteItems && remoteQuery.isFetching;
     // 已选条目可能来自之前的分页或刚上传的素材，托盘按 ID 在所有已知来源里找回缩略图。
@@ -645,6 +655,7 @@ export function AssetLibraryPickerModal({
         <AppModal
             centered
             open={open}
+            aria-label={quick ? title : undefined}
             footer={null}
             title={null}
             destroyOnHidden
@@ -657,15 +668,53 @@ export function AssetLibraryPickerModal({
             className="workspace-modal workspace-modal-wide asset-library-picker-modal"
             flush
         >
-            <div className="asset-picker-shell" data-asset-picker-surface={surfaceTone} data-canvas-no-zoom>
+            <div
+                className={cn("asset-picker-shell", quick && "asset-picker-quick")}
+                data-asset-picker-surface={surfaceTone}
+                data-canvas-no-zoom
+                onKeyDown={(event) => {
+                    if (!quick || working || !selectedIds.length || event.defaultPrevented || event.repeat || event.nativeEvent.isComposing) return;
+                    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+                    const target = event.target;
+                    if (!(target instanceof HTMLElement) || !event.currentTarget.contains(target) || target.isContentEditable || target.closest("input, textarea, select, [role=combobox]")) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void confirm();
+                }}
+                onDragOver={(event) => {
+                    if (!quickPick || !event.dataTransfer.types.includes("Files")) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const allowed = Boolean(activeUpload) && !working;
+                    event.dataTransfer.dropEffect = allowed ? "copy" : "none";
+                    setDraggingFile(allowed);
+                }}
+                onDragLeave={(event) => {
+                    if (draggingFile && !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDraggingFile(false);
+                }}
+                onDrop={(event) => {
+                    if (!quickPick || !event.dataTransfer.types.includes("Files")) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setDraggingFile(false);
+                    if (activeUpload) void handleUpload(event.dataTransfer.files);
+                }}
+            >
+                {quick && draggingFile && (
+                    <div className="asset-picker-drop" role="status">
+                        <Upload aria-hidden />
+                        {quick.dropLabel}
+                    </div>
+                )}
                 <header className="asset-picker-toolbar">
                     <span className="asset-picker-heading-icon" aria-hidden="true">
-                        {isRecycleBin ? <Trash2 /> : <FolderOpen />}
+                        {isRecycleBin ? <Trash2 /> : quick && remoteKind === "video" ? <Video /> : quick && remoteKind === "image" ? <ImageIcon /> : <FolderOpen />}
                     </span>
                     <div className="asset-picker-heading">
                         <div className="asset-picker-heading-copy">
-                            <span>{eyebrow}</span>
+                            {!quick && <span>{eyebrow}</span>}
                             <strong className="asset-picker-title">{isRecycleBin ? t("library.picker.recycleBin") : title}</strong>
+                            {quick && <span>{quick.nextStep}</span>}
                         </div>
                     </div>
                     <label className="asset-picker-search">
@@ -823,7 +872,7 @@ export function AssetLibraryPickerModal({
                                 <div className="asset-picker-empty">
                                     <FolderOpen />
                                     <strong>{isRecycleBin ? t("library.picker.recycleBinEmpty") : emptyTitle}</strong>
-                                    <span>{isRecycleBin ? t("library.picker.recycleBinDescription") : activeUpload ? t("library.picker.emptyUploadDescription") : emptyDescription}</span>
+                                    <span>{isRecycleBin ? t("library.picker.recycleBinDescription") : activeUpload && !quick ? t("library.picker.emptyUploadDescription") : emptyDescription}</span>
                                 </div>
                             )}
                         </div>
@@ -896,7 +945,9 @@ export function AssetLibraryPickerModal({
                             <span className="asset-picker-footer-note">{footerHint}</span>
                         ) : null}
                     </div>
-                    <span className="asset-picker-count">{t("library.picker.count", { selected: selectedIds.length, total: totalCount })}</span>
+                    <span className="asset-picker-count" aria-live={quick ? "polite" : undefined}>
+                        {t("library.picker.count", { selected: selectedIds.length, total: totalCount })}
+                    </span>
                     {error ? (
                         <span className="asset-picker-footer-error" role="alert">
                             {error}
@@ -939,8 +990,9 @@ export function AssetLibraryPickerModal({
                                 <Button type="text" onClick={onClose} disabled={working}>
                                     {t("common.cancel")}
                                 </Button>
-                                <Button type="primary" icon={<Check />} disabled={working || !selectedIds.length} loading={working && !uploading} onClick={() => void confirm()}>
+                                <Button type="primary" icon={<Check />} disabled={working || !selectedIds.length} loading={working && !uploading} aria-keyshortcuts={quick ? "Control+Enter Meta+Enter" : undefined} onClick={() => void confirm()}>
                                     {confirmLabel(selectedIds.length)}
+                                    {quick && <Kbd aria-hidden>{typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ ↵" : "Ctrl ↵"}</Kbd>}
                                 </Button>
                             </>
                         )}
