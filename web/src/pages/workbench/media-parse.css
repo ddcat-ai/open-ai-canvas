@@ -1,14 +1,10 @@
 /* 素材解析页（/toolbox/media-parse）：消费全站 --user-* / --product-accent-* / --r-* / --motion-* token。 */
 
-.mp-page {
-    background: radial-gradient(680px 260px at 50% -48px, color-mix(in srgb, var(--product-accent-violet) 12%, transparent), transparent 72%), var(--user-page-bg);
-}
-
 .mp-wrap {
     --mp-accent: var(--product-accent-violet);
     --mp-motion: var(--motion-dur-base) var(--motion-ease-out);
     width: min(920px, 100%);
-    margin: clamp(16px, 5vh, 52px) auto 40px;
+    margin: clamp(var(--space-4), 5vh, var(--space-12)) auto var(--space-8);
     color: var(--user-ink);
     font-size: var(--fs-body);
     line-height: 1.6;
@@ -18,7 +14,7 @@
 .mp-flow {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
+    gap: var(--space-4);
 }
 
 .mp-center-state,
@@ -52,64 +48,24 @@
 .mp-hero {
     display: grid;
     justify-items: center;
-    gap: 10px;
+    gap: var(--space-2);
     text-align: center;
-    margin-bottom: 4px;
-}
-
-.mp-hero-eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 12px;
-    border: 1px solid var(--user-border);
-    border-radius: var(--r-full);
-    background: var(--user-surface);
-    color: var(--user-ink-muted);
-    font-size: var(--fs-caption);
-}
-
-.mp-live-dot {
-    position: relative;
-    width: 7px;
-    height: 7px;
-    border-radius: var(--r-full);
-    background: var(--mp-accent);
-    flex-shrink: 0;
-}
-
-.mp-live-dot::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: var(--r-full);
-    background: var(--mp-accent);
-    animation: mp-pulse-ring 2.4s var(--motion-ease-out) infinite;
-}
-
-@keyframes mp-pulse-ring {
-    0% {
-        transform: scale(1);
-        opacity: 0.65;
-    }
-    70%,
-    100% {
-        transform: scale(2.3);
-        opacity: 0;
-    }
+    margin-bottom: var(--space-1);
 }
 
 .mp-hero-heading {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
+    justify-content: center;
+    gap: var(--space-3);
 }
 
 .mp-hero-heading h1,
 .mp-empty-box h1 {
     margin: 0;
-    font-size: clamp(22px, 3cqw, 28px);
-    font-weight: 650;
+    font-size: var(--fs-title);
+    font-weight: 600;
     letter-spacing: var(--ls-title);
     line-height: 1.25;
 }
@@ -142,23 +98,26 @@
 /* ---------- Command Composer ---------- */
 .mp-composer {
     display: grid;
-    gap: 12px;
-    padding: 16px 18px 14px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-5);
     border: 1px solid var(--user-border);
     border-radius: var(--r-2xl);
     background: var(--user-surface);
-    box-shadow: var(--elevation-card);
     transition:
         border-color var(--mp-motion),
         box-shadow var(--mp-motion);
 }
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .mp-composer {
+    background: var(--workspace-panel-bg);
+    -webkit-backdrop-filter: var(--workspace-panel-filter);
+    backdrop-filter: var(--workspace-panel-filter);
+}
 
 .mp-composer:focus-within,
 .mp-composer[data-state="detected"] {
-    border-color: color-mix(in srgb, var(--mp-accent) 56%, var(--user-border));
-    box-shadow:
-        0 0 0 3px color-mix(in srgb, var(--mp-accent) 14%, transparent),
-        var(--elevation-card);
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent);
 }
 
 .mp-composer[data-state="error"] {
@@ -177,8 +136,8 @@
     background: transparent;
     color: var(--user-ink);
     font: inherit;
-    font-size: 15px;
-    line-height: 1.65;
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
 }
 
 .mp-composer textarea::placeholder {
@@ -249,9 +208,11 @@
 
 .mp-composer-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     margin-left: auto;
+    min-width: 0;
 }
 
 .mp-ghost-btn,
@@ -326,18 +287,15 @@
     cursor: pointer;
     transition:
         background-color var(--mp-motion),
-        transform var(--mp-motion),
         opacity var(--mp-motion);
 }
 
 .mp-primary:hover:not(:disabled) {
     background: var(--btn-solid-hover-bg);
-    transform: translateY(-1px);
 }
 
 .mp-primary:active:not(:disabled) {
     background: var(--btn-solid-active-bg);
-    transform: translateY(0);
 }
 
 .mp-primary:disabled {
@@ -595,7 +553,7 @@
     align-items: center;
     gap: 8px;
     padding: 7px 12px 7px 8px;
-    border: 1px solid var(--user-border);
+    border: 0;
     border-radius: var(--r-lg);
     background: var(--user-surface);
     color: var(--user-ink);
@@ -605,10 +563,8 @@
     flex-shrink: 0;
     cursor: pointer;
     transition:
-        transform var(--mp-motion),
-        border-color var(--mp-motion),
-        background-color var(--mp-motion),
-        box-shadow var(--mp-motion);
+        color var(--mp-motion),
+        background-color var(--mp-motion);
 }
 
 .mp-pill img {
@@ -621,17 +577,14 @@
     flex-shrink: 0;
 }
 
-.mp-pill:hover {
-    transform: translateY(-2px);
-    border-color: color-mix(in srgb, var(--mp-accent) 52%, var(--user-border));
-    background: color-mix(in srgb, var(--mp-accent) 6%, var(--user-surface));
-    box-shadow: var(--elevation-card);
+.mp-pill:is(:hover, :focus-visible) {
+    background: var(--user-surface-hover);
 }
 
 .mp-pill[data-active="true"] {
-    border-color: var(--mp-accent);
-    background: color-mix(in srgb, var(--mp-accent) 11%, var(--user-surface));
-    color: var(--mp-accent);
+    box-shadow: inset 0 0 0 1px var(--control-selected-border);
+    background: var(--control-selected-bg);
+    color: var(--control-selected-fg);
 }
 
 .mp-pill[data-maintenance="true"] {
@@ -825,7 +778,7 @@
 
 .mp-dir-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(188px, 100%), 1fr));
     gap: 10px;
 }
 
@@ -834,27 +787,23 @@
     align-items: center;
     gap: 10px;
     padding: 10px;
-    border: 1px solid var(--user-border);
+    border: 0;
     border-radius: var(--r-lg);
     background: var(--user-surface-muted);
     color: var(--user-ink);
     text-align: left;
     cursor: pointer;
-    transition:
-        border-color var(--mp-motion),
-        background-color var(--mp-motion),
-        transform var(--mp-motion);
+    transition: background-color var(--mp-motion);
 }
 
-.mp-dir-item:hover {
-    border-color: color-mix(in srgb, var(--mp-accent) 48%, var(--user-border));
+.mp-dir-item:is(:hover, :focus-visible) {
     background: var(--user-surface-hover);
-    transform: translateY(-1px);
 }
 
 .mp-dir-item[data-active="true"] {
-    border-color: var(--mp-accent);
-    background: color-mix(in srgb, var(--mp-accent) 10%, var(--user-surface));
+    box-shadow: inset 0 0 0 1px var(--control-selected-border);
+    background: var(--control-selected-bg);
+    color: var(--control-selected-fg);
 }
 
 .mp-dir-item img {
@@ -1478,8 +1427,7 @@
     .mp-marquee-dup {
         display: none;
     }
-    .mp-live-dot::after,
-    .mp-scan-beam {
+    :is(.mp-detected-group, .mp-alert, .mp-progress, .mp-guide-card, .mp-result, .mp-scan-beam) {
         animation: none;
     }
 }
@@ -1500,8 +1448,7 @@
     display: none;
 }
 
-.no-motion .mp-live-dot::after,
-.no-motion .mp-scan-beam {
+.no-motion :is(.mp-detected-group, .mp-alert, .mp-progress, .mp-guide-card, .mp-result, .mp-scan-beam) {
     animation: none;
 }
 

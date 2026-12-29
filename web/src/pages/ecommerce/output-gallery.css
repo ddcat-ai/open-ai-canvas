@@ -1,20 +1,25 @@
-/* 电商作品区（方案与作品）。卡片只有媒体底色一层，标题与操作排在媒体下方；--ecs-motion 来自 .ecs-shell。 */
+/* 电商作品区（方案与作品）。--ecs-motion 来自 .ecs-shell。 */
 .commerce-output-gallery {
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
     height: 100%;
+    overflow: hidden;
+    border-radius: var(--r-2xl);
+    background: var(--ecs-gallery-bg, var(--user-surface));
     color: var(--user-ink);
+    container: commerce-gallery / inline-size;
 }
 .commerce-output-gallery-header {
     display: flex;
+    flex: none;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
     min-height: 44px;
-    padding: var(--space-1) var(--space-1) var(--space-3);
+    padding: var(--space-4);
 }
 .commerce-output-title {
     display: flex;
@@ -23,13 +28,14 @@
     min-width: 0;
 }
 .commerce-output-title h2 {
+    flex: none;
     margin: 0;
     font-size: var(--fs-heading);
     font-weight: 600;
     letter-spacing: var(--ls-title, 0);
 }
 .commerce-output-title span {
-    color: var(--user-ink-soft);
+    color: var(--user-ink-muted);
     font-size: var(--fs-caption);
     font-variant-numeric: tabular-nums;
 }
@@ -38,9 +44,11 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+    min-width: 0;
 }
 .commerce-output-filters {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 2px;
     padding: 3px;
     border-radius: var(--r-lg);
@@ -57,15 +65,19 @@
     background: transparent;
     color: var(--user-ink-muted);
     font-size: var(--fs-caption);
+    white-space: nowrap;
     cursor: pointer;
+    transition:
+        color var(--ecs-motion),
+        background-color var(--ecs-motion);
 }
 .commerce-output-filters button:hover {
     color: var(--user-ink);
 }
 .commerce-output-filters button[aria-pressed="true"] {
-    background: var(--user-surface);
-    color: var(--user-ink);
-    box-shadow: 0 1px 2px color-mix(in srgb, var(--user-ink) 10%, transparent);
+    background: var(--control-selected-bg);
+    color: var(--control-selected-fg);
+    box-shadow: inset 0 0 0 1px var(--control-selected-border);
 }
 .commerce-output-filters button span {
     color: var(--user-ink-soft);
@@ -73,12 +85,13 @@
 }
 .commerce-output-scroll {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     flex: 1 1 auto;
     align-content: start;
     gap: var(--space-4);
     min-height: 0;
     overflow-y: auto;
-    padding: 0 var(--space-1) var(--space-6);
+    padding: 0 var(--space-4) var(--space-6);
     scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--user-ink) 18%, transparent) transparent;
@@ -88,48 +101,59 @@
 }
 .commerce-output-empty {
     display: grid;
-    align-content: center;
+    place-content: center;
     justify-items: center;
     gap: var(--space-2);
-    min-height: 320px;
-    padding: var(--space-6);
-    border-radius: var(--r-2xl);
-    background: var(--user-surface);
+    padding-block: var(--space-4) clamp(var(--space-4), 9vh, 96px);
     text-align: center;
-}
-.commerce-output-empty-mark {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    margin-bottom: var(--space-1);
-    border-radius: var(--r-lg);
-    background: var(--user-surface-muted);
+    text-wrap: balance;
     color: var(--user-ink-muted);
+    font-size: var(--fs-ui);
 }
-.commerce-output-empty strong {
+.commerce-output-empty > strong {
     font-size: var(--fs-body);
-    font-weight: 600;
+    color: var(--user-ink);
 }
-.commerce-output-empty > span:last-child {
-    max-width: 40ch;
-    color: var(--user-ink-muted);
-    font-size: var(--fs-caption);
-    line-height: var(--lh-body);
+.commerce-output-samples {
+    display: flex;
+    margin-block-end: var(--space-4);
+}
+.commerce-output-samples > span {
+    width: clamp(48px, 7vh, 72px);
+    aspect-ratio: 1;
+    border: 3px solid var(--user-surface);
+    border-radius: var(--user-radius-media);
+    background: url("/images/creation/tools.webp") 33.333% 66.667% / 400% no-repeat;
+    box-shadow: var(--shadow-md);
+}
+.commerce-output-samples > span:first-child {
+    transform: translate(22%, 8%) rotate(-12deg);
+    background-position-x: 100%;
+}
+.commerce-output-samples > span:nth-child(2) {
+    z-index: 1;
+    transform: translateY(-4%);
+}
+.commerce-output-samples > span:last-child {
+    transform: translate(-22%, 8%) rotate(12deg);
+    background-position-x: 66.667%;
 }
 .commerce-output-batches {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
 }
 .commerce-output-batch {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
     padding: var(--space-4);
-    border-radius: var(--r-2xl);
-    background: var(--user-surface);
+    border-radius: var(--user-radius-card);
+    background: color-mix(in srgb, var(--user-surface-muted) 68%, var(--user-surface));
 }
 .commerce-output-batch > header {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: var(--space-2);
 }
@@ -151,8 +175,16 @@
 }
 .commerce-output-card {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     min-width: 0;
+    padding: var(--space-2);
+    border-radius: var(--user-radius-card);
+    background: var(--user-surface);
+    transition: background-color var(--ecs-motion);
+}
+.commerce-output-card:is(:hover, :focus-within) {
+    background: var(--user-card-hover);
 }
 .commerce-output-card-frame {
     position: relative;
@@ -390,11 +422,13 @@
 /* 流程进度：准备素材 → 选视觉方向 → 确认方案 → 生成图片 → 导出交付。只用前景色深浅区分状态，明暗主题共用。 */
 .commerce-flow {
     display: grid;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
-    margin: 0 var(--space-1) var(--space-3);
+    margin: 0 var(--space-4) var(--space-3);
     padding: var(--space-3) var(--space-4);
-    border-radius: var(--r-2xl);
-    background: var(--user-surface);
+    border-radius: var(--user-radius-card);
+    background: var(--user-surface-muted);
 }
 .commerce-flow ol {
     display: flex;
@@ -409,8 +443,9 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
-    color: var(--user-ink-soft);
+    color: var(--user-ink-muted);
     font-size: var(--fs-caption);
+    transition: color var(--ecs-motion);
 }
 .commerce-flow-step + .commerce-flow-step::before {
     content: "";
@@ -425,16 +460,19 @@
     width: 20px;
     height: 20px;
     border: 1px solid var(--user-border-strong);
-    border-radius: 999px;
-    font-size: 11px;
+    border-radius: var(--r-full);
+    font-size: var(--fs-label);
     font-variant-numeric: tabular-nums;
+    transition:
+        color var(--ecs-motion),
+        background-color var(--ecs-motion);
 }
 .commerce-flow-step.is-done {
     color: var(--user-ink-muted);
 }
 .commerce-flow-step.is-done .commerce-flow-dot {
     border-color: transparent;
-    background: var(--user-surface-muted);
+    background: var(--user-surface);
     color: var(--user-ink);
 }
 .commerce-flow-step.is-current {
@@ -448,6 +486,7 @@
 }
 .commerce-flow-detail {
     margin: 0;
+    overflow-wrap: anywhere;
     color: var(--user-ink-muted);
     font-size: var(--fs-caption);
     line-height: var(--lh-body);
@@ -485,39 +524,53 @@
     }
 }
 
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .commerce-output-gallery-header {
-    padding: var(--space-2) var(--space-2) var(--space-4);
+@container commerce-gallery (max-width: 680px) {
+    .commerce-flow ol {
+        justify-content: space-between;
+        gap: var(--space-1);
+    }
+    .commerce-flow-step {
+        flex-direction: column;
+        gap: var(--space-1);
+        text-align: center;
+    }
+    .commerce-flow-step + .commerce-flow-step::before {
+        display: none;
+    }
+    .commerce-output-gallery-header {
+        padding: var(--space-3);
+    }
+    .commerce-output-scroll {
+        padding-inline: var(--space-3);
+    }
+    .commerce-flow {
+        margin-inline: var(--space-3);
+        padding: var(--space-3);
+    }
+    .commerce-output-batch {
+        padding: var(--space-3);
+    }
+    .commerce-output-filters button {
+        padding-inline: var(--space-2);
+    }
 }
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .commerce-output-batch {
-    background: color-mix(in srgb, var(--user-surface) 74%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
+@container commerce-gallery (max-width: 348px) {
+    .commerce-flow-label {
+        font-size: var(--fs-label);
+    }
 }
-:root:not([data-skin="longying-ink"]) .commerce-output-card {
-    border-radius: var(--user-radius-card);
-    padding: var(--space-2);
-    background: color-mix(in srgb, var(--user-surface-muted) 46%, transparent);
-    transition: background-color var(--user-motion);
+@media (max-height: 480px) {
+    .commerce-output-gallery {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+    .commerce-output-scroll {
+        flex: none;
+        overflow: visible;
+    }
 }
-:root:not([data-skin="longying-ink"]) .commerce-output-card:hover,
-:root:not([data-skin="longying-ink"]) .commerce-output-card:focus-within {
-    background: color-mix(in srgb, var(--user-card-hover) 78%, transparent);
-}
-
-:root:not([data-skin="longying-ink"]) .commerce-output-filters button[aria-pressed="true"] {
-    border-color: color-mix(in srgb, var(--workspace-accent) 30%, var(--user-border));
-    background: color-mix(in srgb, var(--workspace-accent) 12%, var(--user-surface));
-    color: var(--workspace-accent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 18%, transparent);
-}
-html.dark:not([data-skin="longying-ink"]) .commerce-output-filters button[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--workspace-accent) 18%, var(--user-surface));
-    color: var(--user-ink);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 24%, transparent);
-}
-:root:not([data-skin="longying-ink"]) :is(.commerce-output-batch, .commerce-flow, .commerce-delivery, .commerce-output-empty) {
-    border: 1px solid color-mix(in srgb, var(--user-border) 72%, transparent);
-    background: color-mix(in srgb, var(--user-surface) 88%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 13%, transparent);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+@media (hover: none) {
+    .commerce-output-card-check {
+        opacity: 1;
+    }
 }

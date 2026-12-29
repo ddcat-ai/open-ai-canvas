@@ -3,6 +3,7 @@ import { App, Button, Input, Select, type InputRef } from "antd";
 import { AlertCircle, ArrowDownToLine, ArrowUp, ChevronDown, Clapperboard, Image as ImageIcon, LoaderCircle, Minus, Plus, RotateCcw, Save, Sparkles } from "lucide-react";
 import { HistoryIcon, LightbulbIcon } from "@/components/ui/ecommerce-icons";
 import { WorkspacePage } from "@/components/layout/workspace-page";
+import { toolCoverPosition } from "@/constant/creation-presets";
 import { SegmentedControl } from "@/components/ui/base/segmented-control/segmented-control";
 import { AntTooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
@@ -2148,7 +2149,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
     const nextStep = !ecommerceEnabled
         ? "电商创作暂未开放，历史方案和作品仍可查看与下载。"
         : !productReferences.length && !rememberedReferenceCount
-          ? `先在右侧添加${scene?.materials.required || "商品图"}，作品会显示在这里。`
+          ? `先在创作面板添加${scene?.materials.required || "商品图"}，作品会显示在这里。`
           : commerceFlowNextStep(flowSteps);
     const roundDelivered = Boolean(plan && submitted > 0 && completed === total);
     // 商品视频交给视频生成页：带上一张已完成的作品做首帧。两个开关都开着才出现入口。
@@ -2503,6 +2504,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                             <div className="ecs-scene-grid" role="group" aria-label="创作场景">
                                 {commerceScenes.map((item) => (
                                     <button type="button" key={item.label} className="ecs-scene" aria-pressed={selectedQuickType === item.label} onClick={() => chooseQuickType(item)}>
+                                        {item.cover === "white" ? <span aria-hidden="true" className="ecs-scene-art is-white" /> : <span aria-hidden="true" className="ecs-scene-art" style={{ backgroundPosition: toolCoverPosition(item.cover) }} />}
                                         <strong>{item.label}</strong>
                                         <small>{item.planned ? "策划整套" : `${item.count} 张起`}</small>
                                     </button>

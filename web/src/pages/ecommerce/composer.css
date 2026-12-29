@@ -17,13 +17,14 @@
 .ecs-shell {
     --ecs-motion: var(--motion-dur-base) var(--motion-ease-out);
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(380px, 420px);
+    grid-template-columns: minmax(0, 1fr) clamp(360px, 30vw, 420px);
+    grid-template-rows: minmax(0, 1fr);
     gap: var(--space-4);
     width: 100%;
     height: 100%;
     min-width: 0;
     min-height: 0;
-    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+    padding: var(--space-3) var(--space-4) var(--space-4);
     background: var(--user-page-bg);
     color: var(--user-ink);
 }
@@ -44,10 +45,13 @@
     height: 100%;
     overflow: hidden;
     border-radius: var(--r-2xl);
-    background: var(--user-surface);
+    background: var(--ecs-composer-bg, var(--user-surface));
+    container: ecs-composer / inline-size;
 }
 .ecs-composer-head {
     display: flex;
+    flex: none;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
@@ -72,12 +76,19 @@
     color: var(--user-ink-muted);
     font-size: var(--fs-ui);
     font-weight: 500;
+    white-space: nowrap;
     cursor: pointer;
+    transition:
+        background-color var(--ecs-motion),
+        color var(--ecs-motion);
+}
+.ecs-kind-switch button:hover:not(:disabled) {
+    color: var(--user-ink);
 }
 .ecs-kind-switch button.is-active {
-    background: var(--user-surface);
-    color: var(--user-ink);
-    box-shadow: 0 1px 2px color-mix(in srgb, var(--user-ink) 10%, transparent);
+    background: var(--control-selected-bg);
+    color: var(--control-selected-fg);
+    box-shadow: inset 0 0 0 1px var(--control-selected-border);
 }
 .ecs-kind-switch button:disabled {
     color: var(--user-ink-soft);
@@ -86,6 +97,7 @@
 .ecs-head-actions {
     display: flex;
     gap: 2px;
+    margin-inline-start: auto;
 }
 .ecs-icon-button {
     display: inline-grid;
@@ -112,6 +124,7 @@
 }
 .ecs-project-line {
     display: flex;
+    flex: none;
     align-items: baseline;
     gap: var(--space-2);
     min-width: 0;
@@ -126,9 +139,13 @@
     white-space: nowrap;
 }
 .ecs-project-line span {
-    flex: none;
-    color: var(--user-ink-soft);
+    flex: 0 1 auto;
+    max-width: 50%;
+    overflow: hidden;
+    color: var(--user-ink-muted);
     font-size: var(--fs-caption);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .ecs-paused {
     margin: var(--space-3) var(--space-4) 0;
@@ -151,6 +168,7 @@
 }
 .ecs-block {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
     min-width: 0;
     padding: var(--space-4) 0;
@@ -186,6 +204,7 @@
 }
 .ecs-field {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     min-width: 0;
 }
@@ -223,18 +242,23 @@
 }
 .ecs-scene {
     display: grid;
-    gap: 2px;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 2px var(--space-2);
     min-width: 0;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2);
     border: 0;
-    border-radius: var(--r-md);
+    border-radius: var(--user-radius-card);
     background: var(--user-surface-muted);
     color: var(--user-ink);
     text-align: left;
     cursor: pointer;
-    transition: background-color var(--ecs-motion);
+    transition:
+        background-color var(--ecs-motion),
+        box-shadow var(--ecs-motion),
+        color var(--ecs-motion);
 }
-.ecs-scene:hover {
+.ecs-scene:is(:hover, :focus-visible) {
     background: var(--user-surface-hover);
 }
 .ecs-scene[aria-pressed="true"] {
@@ -242,12 +266,29 @@
     box-shadow: inset 0 0 0 1px var(--control-selected-border);
     color: var(--control-selected-fg);
 }
+.ecs-scene-art {
+    grid-row: span 2;
+    width: 30px;
+    aspect-ratio: 1;
+    border-radius: var(--user-radius-media);
+    background: url("/images/creation/tools.webp") no-repeat;
+    background-size: 400%;
+}
+.ecs-scene-art.is-white {
+    background: url("/skill-covers/product-camera.webp") 6% center / auto 132% no-repeat;
+}
+.ecs-scene :is(strong, small) {
+    overflow: hidden;
+    line-height: var(--lh-heading);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 .ecs-scene strong {
     font-size: var(--fs-ui);
     font-weight: 500;
 }
 .ecs-scene small {
-    color: var(--user-ink-soft);
+    color: var(--user-ink-muted);
     font-size: var(--fs-label);
 }
 .ecs-select-row {
@@ -478,7 +519,7 @@
 }
 .ecs-prompt:focus-within {
     background: var(--user-surface);
-    box-shadow: inset 0 0 0 1px var(--user-border-strong);
+    box-shadow: inset 0 0 0 1px var(--ring);
 }
 .ecs-prompt.is-dropping {
     box-shadow: inset 0 0 0 1px var(--control-selected-border);
@@ -769,6 +810,9 @@
 }
 
 /* 底部提交栏 */
+.ecs-composer .ecs-footer-issue {
+    margin: 0 var(--space-4) var(--space-2);
+}
 .ecs-footer {
     display: flex;
     flex: none;
@@ -785,6 +829,8 @@
 }
 .ecs-estimate strong {
     display: flex;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
     align-items: center;
     gap: var(--space-1);
     font-size: var(--fs-ui);
@@ -814,6 +860,7 @@
 /* 本轮流程区：已发送需求、方向选择、方案审阅、进度与错误 */
 .ecs-stage {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
     min-width: 0;
 }
@@ -1004,14 +1051,35 @@
     display: none;
 }
 
-/* ---------- 窄屏 ---------- */
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .ecs-shell {
+    --ecs-composer-bg: var(--workspace-panel-bg);
+    --ecs-gallery-bg: var(--workspace-panel-subtle-bg);
+}
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial :is(.ecs-composer, .commerce-output-gallery) {
+    border: 1px solid color-mix(in srgb, var(--user-border) 62%, transparent);
+    -webkit-backdrop-filter: var(--workspace-panel-filter);
+    backdrop-filter: var(--workspace-panel-filter);
+}
+
+/* 场景按面板实际宽度排布，侧栏展开时也能放下四字标题。 */
+@container ecs-composer (max-width: 388px) {
+    .ecs-scene-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ecs-composer-head {
+        gap: var(--space-1);
+        padding-inline: var(--space-3);
+    }
+    .ecs-kind-switch button {
+        padding-inline: var(--space-2);
+    }
+}
 @media (max-width: 1180px) {
     .ecs-shell {
-        grid-template-columns: minmax(0, 1fr) minmax(340px, 380px);
         gap: var(--space-3);
     }
 }
-@media (max-width: 760px) {
+@media (max-width: 840px) {
     .ecs-shell {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: auto minmax(0, 1fr);
@@ -1025,93 +1093,16 @@
     .ecs-shell[data-mobile-view="works"] .ecs-composer {
         display: none;
     }
-    .ecs-scene-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-height: 480px) {
+    .ecs-composer {
+        overflow-y: auto;
+        overscroll-behavior: contain;
     }
-}
-@media (prefers-reduced-motion: reduce) {
-    .ecs-shell *,
-    .ecs-shell *::before,
-    .ecs-shell *::after {
-        transition: none !important;
+    .ecs-composer-scroll {
+        flex: none;
+        overflow: visible;
     }
-}
-
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .ecs-composer {
-    background: color-mix(in srgb, var(--user-surface) 86%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 11%, transparent);
-    backdrop-filter: blur(18px) saturate(120%);
-    -webkit-backdrop-filter: blur(18px) saturate(120%);
-}
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .ecs-block + .ecs-block {
-    border-top-color: color-mix(in srgb, var(--user-border) 48%, transparent);
-}
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .ecs-scene,
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .ecs-select-row {
-    background: color-mix(in srgb, var(--user-surface-muted) 58%, transparent);
-}
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .ecs-scene:hover,
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .ecs-select-row:hover {
-    background: color-mix(in srgb, var(--user-surface-hover) 82%, transparent);
-}
-
-.ecs-composer .ecs-footer-issue {
-    margin: 0 var(--space-4) var(--space-2);
-}
-
-/* Studio Aurora material for commerce composition controls. */
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial .ecs-shell {
-    background: transparent;
-}
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-spatial :is(.ecs-composer, .commerce-output-batch, .commerce-flow, .commerce-delivery, .commerce-output-empty) {
-    border: 1px solid color-mix(in srgb, var(--user-border) 72%, transparent);
-    background: color-mix(in srgb, var(--user-surface) 88%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 13%, transparent);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-}
-:root:not([data-skin="longying-ink"]) :is(.ecs-kind-switch button.is-active, .ecs-scene[aria-pressed="true"], .ecs-chip[aria-pressed="true"], .ecs-choice[aria-pressed="true"], .ecs-segment button[aria-pressed="true"]) {
-    border-color: color-mix(in srgb, var(--workspace-accent) 30%, var(--user-border));
-    background: color-mix(in srgb, var(--workspace-accent) 12%, var(--user-surface));
-    color: var(--workspace-accent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 18%, transparent);
-}
-html.dark:not([data-skin="longying-ink"]) :is(.ecs-kind-switch button.is-active, .ecs-scene[aria-pressed="true"], .ecs-chip[aria-pressed="true"], .ecs-choice[aria-pressed="true"], .ecs-segment button[aria-pressed="true"]) {
-    border-color: color-mix(in srgb, var(--workspace-accent) 36%, var(--user-border));
-    background: color-mix(in srgb, var(--workspace-accent) 18%, var(--user-surface));
-    color: var(--user-ink);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 24%, transparent);
-}
-.ecs-prompt:focus-within {
-    box-shadow:
-        inset 0 0 0 1px color-mix(in srgb, #3b82f6 52%, transparent),
-        0 0 0 3px color-mix(in srgb, #3b82f6 12%, transparent);
-}
-.commerce-flow-step.is-current .commerce-flow-dot {
-    background: color-mix(in srgb, #6366f1 72%, var(--user-surface));
-    box-shadow: none;
-}
-.flylep-direction-card {
-    transition:
-        background var(--user-motion),
-        border-color var(--user-motion),
-        color var(--user-motion);
-}
-.flylep-direction-card:hover,
-.flylep-direction-card.is-chosen {
-    background: color-mix(in srgb, var(--user-surface-muted) 76%, transparent);
-    border-color: color-mix(in srgb, #6366f1 32%, var(--user-border));
-}
-:root:not([data-skin="longying-ink"]) .commerce-direction-message .flylep-direction-card:hover:not(:disabled) {
-    transform: none;
-    background: var(--user-card-hover);
-    border-color: color-mix(in srgb, var(--workspace-accent) 42%, var(--user-border));
-    box-shadow: none;
-}
-:root:not([data-skin="longying-ink"]) .commerce-direction-message .flylep-direction-card.is-chosen,
-:root:not([data-skin="longying-ink"]) .commerce-direction-message .flylep-direction-card.is-chosen:hover:not(:disabled) {
-    transform: none;
-    box-shadow: inset 0 0 0 1px var(--workspace-accent);
 }
 @media (prefers-reduced-motion: reduce) {
     .ecs-shell *,

@@ -487,30 +487,32 @@ html.dark
     line-height: 1.7;
 }
 .commerce-direction-message .flylep-direction-card {
+    position: relative;
     display: flex;
     align-items: stretch;
-    gap: 12px;
-    padding: 10px;
-    border: 1px solid var(--cm-line);
-    border-radius: 16px;
+    min-width: 0;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 0;
+    border-radius: var(--user-radius-card);
     background: var(--user-surface);
-    box-shadow: none;
+    color: var(--user-ink);
+    text-align: left;
+    cursor: pointer;
     transition:
-        border-color 0.25s,
-        background 0.25s,
-        box-shadow 0.25s,
-        transform 0.25s var(--cm-ease);
+        background-color var(--user-motion),
+        box-shadow var(--user-motion);
 }
-.commerce-direction-message .flylep-direction-card:hover:not(:disabled) {
-    border-color: var(--cm-line-strong);
-    background: var(--user-surface);
-    box-shadow: var(--cm-float-shadow);
-    transform: translateY(-1px);
+.commerce-direction-message button.flylep-direction-card:is(:hover, :focus-visible):not(:disabled, .is-chosen) {
+    background: var(--user-card-hover);
 }
-.commerce-direction-message .flylep-direction-card.is-chosen,
-.commerce-direction-message .flylep-direction-card.is-chosen:hover:not(:disabled) {
-    border-color: var(--cm-accent);
-    box-shadow: 0 0 0 3px var(--cm-accent-soft);
+.commerce-direction-message .flylep-direction-card.is-chosen {
+    background: var(--control-selected-bg);
+    box-shadow: inset 0 0 0 1px var(--control-selected-border);
+}
+.commerce-direction-message .flylep-direction-card:disabled {
+    cursor: wait;
+    opacity: 0.55;
 }
 .commerce-direction-palette {
     flex-basis: 40px;
@@ -2001,7 +2003,6 @@ html.dark
     .flylep-composer-toolbar > :is(button, .flylep-upload-button):hover,
     .flylep-composer .flylep-submit:not(:disabled):hover,
     .flylep-composer .flylep-submit:not(:disabled):hover > svg,
-    .commerce-direction-message .flylep-direction-card:hover:not(:disabled),
     .commerce-direction-message footer button:hover:not(:disabled),
     .ecommerce-page .commerce-canvas-actions .ant-btn:not(:disabled):hover,
     .commerce-followup-retry:hover:not(:disabled) {

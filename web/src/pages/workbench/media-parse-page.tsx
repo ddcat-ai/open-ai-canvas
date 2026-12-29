@@ -400,17 +400,14 @@ function ParseForm({ config, refresh, userID }: { config: ParserConfig; refresh:
     return (
         <div className="mp-flow">
             <header className="mp-hero">
-                <div className="mp-hero-eyebrow">
-                    <span className="mp-live-dot" aria-hidden="true" />
-                    <span>{enabledCount > 0 ? `支持 ${enabledCount} 个主流平台 · ` : ""}视频 / 图集 / 实况 / 音频 / 字幕</span>
-                </div>
                 <div className="mp-hero-heading">
                     <span className="mp-mark" aria-hidden="true">
                         <Link2 size={20} />
                     </span>
                     <h1>素材解析</h1>
+                    {enabledCount > 0 && <span className="mp-count-pill">支持 {enabledCount} 个平台</span>}
                 </div>
-                <p className="mp-intro">点「分享」→「复制链接」，将链接或整段分享口令粘贴到下方即可提取高清原素材。</p>
+                <p className="mp-intro">从作品分享菜单复制链接，粘贴链接或整段分享文案即可提取素材。</p>
             </header>
 
             <section className="mp-composer" data-state={composerState}>
@@ -422,7 +419,8 @@ function ParseForm({ config, refresh, userID }: { config: ParserConfig; refresh:
                     value={text}
                     readOnly={busy}
                     spellCheck={false}
-                    placeholder="粘贴作品链接或整段分享文案（如抖音口令、小红书笔记、B站视频、即梦AI链接…）"
+                    placeholder="粘贴作品链接或分享文案，如抖音口令、小红书笔记、B 站视频链接…"
+                    aria-keyshortcuts="Control+Enter Meta+Enter"
                     onChange={(e) => change(e.target.value)}
                     onKeyDown={(e) => {
                         if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !busy) {
@@ -434,7 +432,7 @@ function ParseForm({ config, refresh, userID }: { config: ParserConfig; refresh:
                 <div className="mp-composer-dock">
                     <div className="mp-detect" aria-live="polite">
                         {!text.trim() ? (
-                            <span className="mp-help">支持提取：视频 · 图集 · 实况照片 · 音频 · 文案 · 字幕</span>
+                            <span className="mp-help">视频 · 图集 · 实况照片 · 音频 · 文案 · 字幕</span>
                         ) : invalid ? (
                             <span className="mp-warning">
                                 <AlertCircle size={15} />

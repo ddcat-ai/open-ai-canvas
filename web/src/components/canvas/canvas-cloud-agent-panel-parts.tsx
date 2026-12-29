@@ -124,15 +124,16 @@ export const AgentLauncher = memo(function AgentLauncher({
     const pathname = workspacePagePath(useLocation().pathname);
     const inParser = pathname === "/toolbox/media-parse";
     const home = pathname === "/" || pathname === "/create";
-    // 素材解析的操作区靠右，默认使用小入口。在这里展开不会改写其他页面的偏好。
-    const [parserCollapsed, setParserCollapsed] = useState(true);
+    // 窄屏创作表单和素材解析右侧有常用操作，局部展开不改写桌面形象偏好。
+    const compactEntry = inParser || (viewport.width < AGENT_LAUNCHER_COMPACT_VIEWPORT_WIDTH && (pathname === "/ecommerce" || pathname === "/toolbox/image" || pathname === "/toolbox/video"));
+    const [compactCollapsed, setCompactCollapsed] = useState(true);
     const [preferredCollapsed, setCollapsed] = useState(readAgentLauncherCollapsed);
-    const collapsed = inParser ? parserCollapsed : preferredCollapsed;
+    const collapsed = compactEntry ? compactCollapsed : preferredCollapsed;
     const toggleCollapsed = () => {
         const next = !collapsed;
         if (next) setReadyBundleURL("");
-        if (inParser) {
-            setParserCollapsed(next);
+        if (compactEntry) {
+            setCompactCollapsed(next);
             return;
         }
         setCollapsed(next);
