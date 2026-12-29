@@ -1,5 +1,15 @@
 export type CanvasNodeStackOrder = string[];
 
+// 空间查询先保留可见节点，再补缓冲和手势预览。绘制前恢复文档顺序，
+// 避免视口边界移动时改变遮挡关系或重排已挂载的媒体元素。
+export function inCanvasPaintOrder<T>(items: T[], rank: ReadonlyMap<string, number>, id: (item: T) => string): T[] {
+    const index = (item: T) => rank.get(id(item)) ?? Number.MAX_SAFE_INTEGER;
+    for (let i = 1; i < items.length; i++) {
+        if (index(items[i - 1]) > index(items[i])) return [...items].sort((a, b) => index(a) - index(b));
+    }
+    return items;
+}
+
 /**
  * Keeps the most recently interacted node at the end of the paint order.
  * This is session-local UI state and is intentionally not persisted with the

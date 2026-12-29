@@ -5,7 +5,8 @@ import { resolveCanvasPointerIntent } from "@/lib/canvas/canvas-selection";
 import { canvasWheelZoomFactor, type CanvasZoomProfile } from "@/lib/canvas/canvas-wheel";
 import { clampCanvasScale, viewportAtAnchor } from "@/lib/canvas/canvas-viewport";
 import { belongsToCanvasChrome, hasCanvasBlockingOverlay, isCanvasControlTarget } from "@/lib/canvas/canvas-keyboard-boundary";
-import { CANVAS_WHEEL_GESTURE_IDLE_MS, canvasMenuWheelBoundary, canvasWheelBelongsToViewport, canvasWheelIntentTarget, createCanvasWheelIntent, isCanvasPopupTarget, scrollCanvasMenuWheel } from "@/lib/canvas/canvas-wheel-intent";
+import { canvasMenuWheelBoundary, canvasWheelBelongsToViewport, canvasWheelIntentTarget, createCanvasWheelIntent, isCanvasPopupTarget, scrollCanvasMenuWheel } from "@/lib/canvas/canvas-wheel-intent";
+import { createCanvasViewportIdle } from "@/lib/canvas/canvas-viewport-idle";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import { adaptiveCanvasGrid, applyCanvasLiveViewport, CANVAS_GRID_BLEED, CANVAS_NAVIGATION_START_EVENT, canvasGridMetrics, setCanvasGestureActive, subscribeCanvasGraphicsViewportPreview, type CanvasDotSpacing } from "@/lib/canvas/canvas-live-viewport";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
@@ -96,7 +97,7 @@ export function CanvasViewport({
     const containerRectRef = useRef<DOMRect | null>(null);
     const frameRef = useRef<number | null>(null);
     const nextViewportRef = useRef<ViewportTransform | null>(null);
-    const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const [idle] = useState(createCanvasViewportIdle);
     const lastPreviewNotifyRef = useRef(0);
     const interactingRef = useRef(false);
     const touchPointsRef = useRef(new Map<number, TouchPoint>());
@@ -110,12 +111,11 @@ export function CanvasViewport({
     const gestureStartRef = useRef(viewport);
     const cancelPending = useCallback(() => {
         if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
-        if (syncTimerRef.current !== null) clearTimeout(syncTimerRef.current);
+        idle.cancel();
         frameRef.current = null;
-        syncTimerRef.current = null;
         nextViewportRef.current = null;
         wheelProfileRef.current = null;
-    }, []);
+    }, [idle]);
     const cancelLongPress = useCallback(() => {
         if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
         longPressTimerRef.current = null;
@@ -189,6 +189,10 @@ export function CanvasViewport({
         };
     }, [containerRef, cancelPending, releasePointers]);
 
+    const commitRef = useRef(onViewportChange);
+    useLayoutEffect(() => {
+        commitRef.current = onViewportChange;
+    }, [onViewportChange]);
     const syncViewport = useCallback(() => {
         // pointerup 可能先于首个 rAF，先把末次输入同步到渲染层，再提交一次。
         const next = nextViewportRef.current ?? viewportRef.current;
@@ -197,8 +201,8 @@ export function CanvasViewport({
         setCanvasGestureActive(containerRef.current, "canvasViewportInteracting", false);
         if (!interactive) return;
         applyCanvasLiveViewport(containerRef.current, next);
-        onViewportChange(next);
-    }, [cancelPending, containerRef, interactive, onViewportChange]);
+        commitRef.current(next);
+    }, [cancelPending, containerRef, interactive]);
 
     const scheduleViewportChange = useCallback(
         (next: ViewportTransform, commitAfterIdle = false) => {
@@ -218,18 +222,20 @@ export function CanvasViewport({
                     applyCanvasLiveViewport(containerRef.current, pending, notify);
                     if (notify) lastPreviewNotifyRef.current = now;
                 });
-            if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-            syncTimerRef.current = commitAfterIdle && !panState.current.isPanning && !pinchStateRef.current.active ? setTimeout(syncViewport, CANVAS_WHEEL_GESTURE_IDLE_MS) : null;
+            if (commitAfterIdle && !panState.current.isPanning && !pinchStateRef.current.active) idle.schedule(() => frameRef.current !== null, syncViewport);
+            else idle.cancel();
         },
-        [containerRef, onViewportPreviewChange, syncViewport],
+        [containerRef, idle, onViewportPreviewChange, syncViewport],
     );
 
     useEffect(() => {
         if (!interactive) return;
         const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.code !== "Space" || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+            if (event.defaultPrevented || event.isComposing || (event.code !== "Space" && !idle.active())) return;
             const target = event.target instanceof Element ? event.target : null;
             if (!belongsToCanvasChrome(target, containerRef.current) || isCanvasControlTarget(target) || isCanvasPopupTarget(target) || hasCanvasBlockingOverlay(target, containerRef.current)) return;
+            if (idle.active() && !["Meta", "Control", "Shift", "Alt"].includes(event.key)) syncViewport();
+            if (event.code !== "Space" || event.altKey || event.ctrlKey || event.metaKey) return;
             event.preventDefault();
             spacePressedRef.current = true;
             setIsSpacePressed(true);
@@ -255,7 +261,7 @@ export function CanvasViewport({
             window.removeEventListener("keyup", handleKeyUp, true);
             window.removeEventListener("blur", handleBlur);
         };
-    }, [interactive, containerRef]);
+    }, [interactive, containerRef, idle, syncViewport]);
 
     const handleWheel = useCallback(
         (event: WheelEvent) => {
@@ -331,7 +337,7 @@ export function CanvasViewport({
         if (!interactive) return;
         const target = canvasPointerTarget(event);
         if (!target) return;
-        if (syncTimerRef.current !== null) syncViewport();
+        if (idle.active()) syncViewport();
         onInterruptNavigation?.();
         if (!panState.current.isPanning && !pinchStateRef.current.active) gestureStartRef.current = viewportRef.current;
         if (event.pointerType !== "touch") return;
@@ -460,7 +466,10 @@ export function CanvasViewport({
                 scaleRef.current = initial.k;
                 onViewportPreviewChange?.(initial);
                 applyCanvasLiveViewport(container, initial);
-            } else if (syncTimerRef.current !== null) syncViewport();
+            } else if (idle.active()) syncViewport();
+        };
+        const onVisibilityChange = () => {
+            if (document.hidden) cancelPointerGesture();
         };
         const handlePointerMove = (event: PointerEvent) => {
             if (event.pointerType === "touch" && touchPointsRef.current.has(event.pointerId)) {
@@ -536,14 +545,18 @@ export function CanvasViewport({
         window.addEventListener("pointercancel", handlePointerEnd);
         window.addEventListener("lostpointercapture", handlePointerEnd);
         window.addEventListener("blur", cancelPointerGesture);
+        window.addEventListener("pagehide", cancelPointerGesture);
+        document.addEventListener("visibilitychange", onVisibilityChange);
         return () => {
             window.removeEventListener("pointermove", handlePointerMove);
             window.removeEventListener("pointerup", handlePointerEnd);
             window.removeEventListener("pointercancel", handlePointerEnd);
             window.removeEventListener("lostpointercapture", handlePointerEnd);
             window.removeEventListener("blur", cancelPointerGesture);
+            window.removeEventListener("pagehide", cancelPointerGesture);
+            document.removeEventListener("visibilitychange", onVisibilityChange);
         };
-    }, [interactive, containerRef, onCanvasDeselect, scheduleViewportChange, syncViewport, cancelLongPress, cancelPending, onViewportPreviewChange, releasePointers]);
+    }, [interactive, containerRef, idle, onCanvasDeselect, scheduleViewportChange, syncViewport, cancelLongPress, cancelPending, onViewportPreviewChange, releasePointers]);
 
     useEffect(() => {
         const container = containerRef.current;

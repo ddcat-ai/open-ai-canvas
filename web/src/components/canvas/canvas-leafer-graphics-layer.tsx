@@ -8,7 +8,7 @@ import type { CanvasNodeResizeMotion } from "@/lib/canvas/canvas-node-resize-mot
 import type { CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-connection";
 import { agentConnectionEntranceDelay, prefersReducedMotion } from "@/lib/canvas/agent-canvas-entrance";
 import { batchCellAnchor, type BatchScroll } from "@/lib/canvas/canvas-batch-references";
-import { refineCanvasTitles, subscribeCanvasGraphicsViewportPreview, subscribeCanvasNodeDragPreview, subscribeCanvasSelectionPreview, type CanvasNodeDragPreview } from "@/lib/canvas/canvas-live-viewport";
+import { refineCanvasTitles, subscribeCanvasEdgeSelectionPreview, subscribeCanvasGraphicsViewportPreview, subscribeCanvasNodeDragPreview, subscribeCanvasSelectionPreview, type CanvasNodeDragPreview } from "@/lib/canvas/canvas-live-viewport";
 import { calculateCanvasPreviewTransform, sameCanvasViewport, shouldRebaseCanvasRaster } from "@/lib/canvas/canvas-leafer-viewport";
 import { canvasRasterPixelRatio, canvasRenderPolicy } from "@/lib/canvas/canvas-render-motion";
 import { startCanvasRenderSession } from "@/lib/canvas/canvas-render-session";
@@ -50,6 +50,7 @@ type UnderlayScene = LeaferScene & {
     connectionIdsByNodeId: Map<string, Set<string>>;
     dragPreview: CanvasNodeDragPreview | null;
     dragPreviewConnectionIds: Set<string>;
+    previewEdges?: ReadonlySet<string>;
     /** 拖拽灰罩是否已生效（节点真移动后），切换时需全量同步连线透明度。 */
     dragDimActive: boolean;
 };
@@ -168,6 +169,17 @@ export function CanvasLeaferGraphicsLayer(props: CanvasLeaferGraphicsLayerProps)
         const unsubscribeSelection = subscribeCanvasSelectionPreview(container, (selection) => {
             syncSelection(overlay.selection, selection, propsRef.current.theme);
         });
+        const unsubscribeEdges = subscribeCanvasEdgeSelectionPreview(container, (ids) => {
+            const previous = underlay.previewEdges;
+            underlay.previewEdges = ids ?? undefined;
+            // 只改变进出选框的描边，无需重建几何或把每帧命中写回页面。
+            previous?.forEach((id) => {
+                if (!ids?.has(id)) underlay.connectionEntries.get(id)?.path.set(connectionStroke(propsRef.current, false));
+            });
+            ids?.forEach((id) => {
+                if (!previous?.has(id)) underlay.connectionEntries.get(id)?.path.set(connectionStroke(propsRef.current, true));
+            });
+        });
         const unsubscribeNodeDrag = subscribeCanvasNodeDragPreview(container, (preview) => {
             applyConnectionDragPreview(underlay, propsRef.current, preview);
             const previous = overlay.dragPreview?.guides;
@@ -181,7 +193,7 @@ export function CanvasLeaferGraphicsLayer(props: CanvasLeaferGraphicsLayerProps)
             // 只刷新这个节点的相邻连线，不重建整张图的连接索引。
             for (const connectionId of underlay.connectionIdsByNodeId.get(nodeId) || []) {
                 const entry = underlay.connectionEntries.get(connectionId);
-                if (entry) syncConnectionPath(entry, propsRef.current, underlay.dragPreview);
+                if (entry) syncConnectionPath(entry, propsRef.current, underlay.dragPreview, underlay.previewEdges);
             }
         });
         resize();
@@ -189,6 +201,7 @@ export function CanvasLeaferGraphicsLayer(props: CanvasLeaferGraphicsLayerProps)
         return () => {
             unsubscribe();
             unsubscribeSelection();
+            unsubscribeEdges();
             unsubscribeNodeDrag();
             unsubscribeResize?.();
             session.dispose();
@@ -312,7 +325,7 @@ function rebuildConnections(scene: UnderlayScene, props: CanvasLeaferGraphicsLay
         entry.from = from;
         entry.to = to;
         if (entry.signature !== signature || scene.dragPreview) {
-            syncConnectionPath(entry, props, scene.dragPreview, previewIds);
+            syncConnectionPath(entry, props, scene.dragPreview, scene.previewEdges, previewIds);
             entry.signature = signature;
         }
         if (entranceDelay !== null && !prefersReducedMotion()) fadeInAgentConnection(entry.path, entranceDelay);
@@ -355,13 +368,16 @@ function connectionSceneSignature(connection: CanvasDisplayConnection["connectio
     ].join("|");
 }
 
-function syncConnectionPath(entry: ConnectionSceneEntry, props: CanvasLeaferGraphicsLayerProps, preview: CanvasNodeDragPreview | null, previewIds: ReadonlySet<string> | null = preview?.nodeIds || null) {
+function connectionStroke(props: CanvasLeaferGraphicsLayerProps, selected: boolean) {
+    return { stroke: selected ? props.theme.connection.beam : props.theme.connection.stroke, strokeWidth: selected ? 1.5 : CANVAS_CONNECTION_STROKE_WIDTH };
+}
+
+function syncConnectionPath(entry: ConnectionSceneEntry, props: CanvasLeaferGraphicsLayerProps, preview: CanvasNodeDragPreview | null, previewEdges?: ReadonlySet<string>, previewIds: ReadonlySet<string> | null = preview?.nodeIds || null) {
     const from = translatePreviewNode(entry.resizeMotion?.resolveNode(entry.from) || entry.from, previewIds, preview);
     const to = translatePreviewNode(entry.resizeMotion?.resolveNode(entry.to) || entry.to, previewIds, preview);
     entry.path.set({
         path: canvasConnectionPath(entry.connection, from, to, props.scriptScrollTopById[entry.from.id] || 0, props.scriptScrollTopById[entry.to.id] || 0, props.batchScrollById?.[entry.from.id], props.batchScrollById?.[entry.to.id]).pathD,
-        stroke: props.theme.connection.stroke,
-        strokeWidth: CANVAS_CONNECTION_STROKE_WIDTH,
+        ...connectionStroke(props, Boolean(previewEdges?.has(entry.connection.id))),
         strokeScaleFixed: true,
         strokeCap: "round",
         // 拖拽灰罩：拖节点期间所有连线都变淡，包括与被拖节点相连的。
@@ -399,7 +415,7 @@ function applyConnectionDragPreview(scene: UnderlayScene, props: CanvasLeaferGra
     for (const connectionId of affectedConnectionIds) {
         const entry = scene.connectionEntries.get(connectionId);
         if (!entry) continue;
-        syncConnectionPath(entry, props, preview, previewIds);
+        syncConnectionPath(entry, props, preview, scene.previewEdges, previewIds);
     }
 }
 

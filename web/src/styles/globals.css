@@ -11808,7 +11808,8 @@
         will-change: transform;
     }
 
-    .canvas-node-shell::after {
+    /* 远景节点没有倾斜交互，不为每个缩略图创建高光层。 */
+    .canvas-interactive-shell::after {
         content: "";
         position: absolute;
         inset: 0;
@@ -13793,7 +13794,7 @@
             width: var(--space-7);
             padding-inline: 0;
         }
-        .canvas-node-composer-header:has(.canvas-video-reference-switch) .canvas-preset-picker-trigger > span {
+        .canvas-node-composer-header:has(.canvas-video-reference-switch) .canvas-preset-picker-trigger > .canvas-preset-picker-label {
             display: none;
         }
     }
@@ -14546,14 +14547,14 @@
         margin-top: auto;
     }
 
-    [data-canvas-viewport-interacting="true"] .canvas-node-shell,
+    [data-canvas-viewport-interacting="true"] .canvas-interactive-shell,
     [data-canvas-viewport-interacting="true"] .canvas-frame-shell,
     [data-canvas-viewport-interacting="true"] .aceternity-comet-card {
         transition: none !important;
     }
 
     /* 平移时优先保证世界层合成，暂时关闭每个媒体卡片的滤镜和阴影绘制。 */
-    [data-canvas-viewport-interacting="true"] :where(.canvas-node-shell, .canvas-frame-shell, .canvas-folder-preview, .canvas-folder-front, .aceternity-comet-card) {
+    [data-canvas-viewport-interacting="true"] :where(.canvas-interactive-shell, .canvas-frame-shell, .canvas-folder-preview, .canvas-folder-front, .aceternity-comet-card) {
         box-shadow: none !important;
         filter: none !important;
         backdrop-filter: none !important;

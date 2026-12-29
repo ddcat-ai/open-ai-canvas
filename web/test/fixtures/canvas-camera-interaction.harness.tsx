@@ -30,7 +30,7 @@ const { CanvasViewport } = await import("@/components/canvas/canvas-viewport");
 const { applyCanvasLiveViewport, refineCanvasTitles, registerActiveCanvasTitle, registerCanvasScreenControl, registerCanvasTitle, setCanvasGestureActive } = await import("@/lib/canvas/canvas-live-viewport");
 const { useCanvasViewportController } = await import("@/pages/canvas/use-canvas-viewport-controller");
 const { startCanvasRenderSession } = await import("@/lib/canvas/canvas-render-session");
-const { useCanvasProgressiveNodeMount } = await import("@/pages/canvas/use-canvas-progressive-node-mount");
+const { useCanvasProgressiveDetail, useCanvasProgressiveNodeMount } = await import("@/pages/canvas/use-canvas-progressive-node-mount");
 const { CANVAS_WHEEL_GESTURE_IDLE_MS } = await import("@/lib/canvas/canvas-wheel-intent");
 const { scopedLocalStorage, setActiveUserScope, getActiveUserScope } = await import("@/lib/user-scope");
 const { useCanvasInteractionPreferences, readInteractionPreferences } = await import("@/components/canvas/canvas-interaction-preferences");
@@ -46,6 +46,9 @@ const frame = (now = performance.now()) => {
 const idle = () =>
     act(async () => {
         await Bun.sleep(CANVAS_WHEEL_GESTURE_IDLE_MS + 45);
+        frame();
+        frame();
+        frame();
     });
 
 test("交互偏好隔离账号，损坏或过期的数据回退到产品默认值", async () => {
@@ -196,6 +199,31 @@ for (const profile of ["standard", "sensitive", "auto"] as const) {
     });
 }
 
+test("长帧后仍等待最后一帧，新滚轮取消旧提交，隐藏页面立即落地且不重复提交", async () =>
+    mount("auto", async ({ viewport, commits, wheel, live }) => {
+        await act(async () => {
+            wheel(-120);
+            await Bun.sleep(CANVAS_WHEEL_GESTURE_IDLE_MS + 45);
+            frame();
+        });
+        expect(commits).toHaveLength(0);
+        expect(viewport.dataset.canvasViewportInteracting).toBe("true");
+        await act(async () => {
+            wheel(-60);
+            frame();
+            frame();
+        });
+        expect(commits).toHaveLength(0);
+        const last = live();
+        await act(async () => {
+            window.dispatchEvent(new Event("pagehide"));
+        });
+        expect(commits).toEqual([last]);
+        expect(viewport.dataset.canvasViewportInteracting).toBeUndefined();
+        await idle();
+        expect(commits).toEqual([last]);
+    }));
+
 test("倍率输入失焦后同一按下事件接管画布，保留新倍率并只提交一次", async () =>
     mount("auto", async ({ viewport, commands, commits, live }) => {
         await act(async () => {
@@ -291,6 +319,59 @@ test("重采样与精化独立计时，连续输入延后精化，提交不重�
         advance(500);
         expect(events).toHaveLength(3);
     }));
+
+test("分帧恢复控件时优先中心、单选和状态变更，手势中暂停，卸载取消", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const containerRef = { current: host };
+    const view = { left: 0, right: 1300, top: 0, bottom: 300 };
+    const nodes = Array.from({ length: 13 }, (_, i) => ({ id: String(i), type: CanvasNodeType.Image, title: String(i), position: { x: i * 100, y: 100 }, width: 100, height: 100, metadata: { storageKey: "resource:" + i } }));
+    const compact = new Map(nodes.map((node) => [node.id, "compact" as const]));
+    const full = new Map(nodes.map((node) => [node.id, "full" as const]));
+    const priority = new Set(["0"]);
+    function TestLayer({ zoom, selecting }: { zoom: boolean; selecting?: boolean }) {
+        const candidates = useMemo(() => (zoom ? nodes.map((node) => (node.id === "1" ? { ...node, metadata: { ...node.metadata, status: "error" as const } } : node)) : nodes), [zoom]);
+        const levels = useCanvasProgressiveDetail(candidates, zoom ? full : compact, priority, view, containerRef, selecting);
+        return (
+            <span>
+                {nodes
+                    .filter(({ id }) => levels.get(id) === "full")
+                    .map(({ id }) => id)
+                    .join(",")}
+            </span>
+        );
+    }
+    try {
+        await act(async () => root.render(<TestLayer zoom={false} />));
+        setCanvasGestureActive(host, "canvasViewportInteracting", true);
+        await act(async () => root.render(<TestLayer zoom />));
+        await act(async () => frame());
+        expect(host.textContent).toBe("0,1");
+        await act(async () => root.render(<TestLayer zoom selecting />));
+        setCanvasGestureActive(host, "canvasViewportInteracting", false);
+        await act(async () => frame());
+        expect(host.textContent).toBe("0,1");
+        await act(async () => root.render(<TestLayer zoom />));
+        await act(async () => frame());
+        const first = host.textContent!.split(",");
+        expect(first).toContain("6");
+        expect(first).not.toContain("12");
+        setCanvasGestureActive(host, "canvasNodeDragging", true);
+        await act(async () => frame());
+        expect(host.textContent).toBe(first.join(","));
+        setCanvasGestureActive(host, "canvasNodeDragging", false);
+        for (let i = 0; i < 6; i++) await act(async () => frame());
+        expect(host.textContent).toBe(nodes.map(({ id }) => id).join(","));
+        await act(async () => root.render(<TestLayer zoom={false} />));
+        await act(async () => root.render(<TestLayer zoom />));
+        expect(frames.size).toBeGreaterThan(0);
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+    expect(frames.size).toBe(0);
+});
 
 test("分帧预取暂停并续载，已挂载节点不挤占新一帧的名额，屏内项即时可用", async () =>
     withViewClock(async (advance) => {

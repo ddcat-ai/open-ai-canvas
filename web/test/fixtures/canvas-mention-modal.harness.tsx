@@ -23,6 +23,46 @@ const { CanvasReferencePickerBar } = await import("../../src/components/canvas/c
 const { useCanvasViewportController } = await import("../../src/pages/canvas/use-canvas-viewport-controller");
 afterAll(() => dom.happyDOM.abort());
 
+test("连接素材从首帧使用缩略图，大图与视频海报分开，保留本地预览和输入原件", async () => {
+    const { useResolvedCanvasResourceReferences, canvasReferenceOriginalUrl } = await import("../../src/components/canvas/use-resolved-canvas-resource-references");
+    const { ReferenceThumbnail } = await import("../../src/components/canvas/canvas-node-prompt-references");
+    const rootElement = document.createElement("div");
+    const root = createRoot(rootElement);
+    const image: CanvasResourceReference = { id: "i", nodeId: "i", label: "图片1", title: "参考图", kind: "image", active: true, storageKey: "resource:photo", previewUrl: "blob:original" };
+    const references: CanvasResourceReference[] = [
+        image,
+        { ...image, id: "v", kind: "video", storageKey: "resource:movie", previewStorageKey: "resource:poster" },
+        { ...image, id: "person", kind: "character" },
+        { ...image, id: "local", storageKey: undefined, previewUrl: "blob:local" },
+        { ...image, id: "drawing", drawingId: "sketch", previewUrl: "blob:drawing" },
+        { ...image, id: "pending", pendingGeneration: true },
+    ];
+    const renders: CanvasResourceReference[][] = [];
+    function Shelf({ enabled }: { enabled: boolean }) {
+        const previews = useResolvedCanvasResourceReferences(references, { resolvePreviews: enabled });
+        renders.push(previews);
+        return <ReferenceThumbnail reference={previews[0]} />;
+    }
+    try {
+        await act(async () => root.render(<Shelf enabled />));
+        for (const preview of renders) {
+            expect(preview[0].previewUrl).toEndWith("/resources/photo/file?variant=thumbnail");
+            expect(canvasReferenceOriginalUrl(preview[0])).toEndWith("/resources/photo/file");
+            expect(preview[1].previewUrl).toEndWith("/resources/poster/file?variant=thumbnail");
+            expect(canvasReferenceOriginalUrl(preview[1])).toEndWith("/resources/poster/file");
+            expect(preview[1].storageKey).toBe("resource:movie");
+            expect(preview[2].previewUrl).toBe(preview[0].previewUrl);
+            expect(preview.slice(3)).toEqual(references.slice(3));
+        }
+        expect(image.previewUrl).toBe("blob:original");
+        expect(rootElement.querySelector("img")?.getAttribute("loading")).toBe("lazy");
+        await act(async () => root.render(<Shelf enabled={false} />));
+        expect(renders.at(-1)).toBe(references);
+    } finally {
+        await act(async () => root.unmount());
+    }
+});
+
 test("image reference search filters incompatible canvas and asset media and still inserts allowed assets", async () => {
     const host = document.createElement("div");
     document.body.append(host);
