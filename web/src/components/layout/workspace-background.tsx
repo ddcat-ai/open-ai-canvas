@@ -45,9 +45,11 @@ export function BackgroundMedia({ value }: { value: ReturnType<typeof background
     );
 }
 
-export function WorkspaceBackground() {
+export function WorkspaceBackground({ visible }: { visible: boolean }) {
     const userId = useUserStore((state) => state.user?.id);
     const theme = useThemeStore((state) => state.theme);
+    // 直接进入画布也要恢复账号的助手形象，编辑器自身负责画布背景。
     const query = useWorkspaceAppearanceQuery(userId);
+    if (!visible) return null;
     return <BackgroundMedia value={backgroundFor(query.data, theme)} />;
 }

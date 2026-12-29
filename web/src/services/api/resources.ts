@@ -1,4 +1,4 @@
-import { captureUserSession, getActiveUserScope } from "@/lib/user-scope";
+import { getActiveUserScope } from "@/lib/user-scope";
 import { workspaceApiPath } from "@/lib/workspace-routes";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { http, apiBaseURL, ApiError } from "@/services/api/request";
@@ -81,7 +81,7 @@ export type ArkPrivateAssetSync = {
 };
 
 export type ResourceUploadMeta = {
-    personal?: boolean;
+    personalUserId?: string;
     width?: number;
     height?: number;
     durationMs?: number;
@@ -271,7 +271,7 @@ const CHUNK_UPLOAD_THRESHOLD = 50 << 20;
 const CHUNK_UPLOAD_RETRIES = 2;
 
 export async function uploadResourceFile(file: Blob, kind: "image" | "video" | "audio" | "file", meta?: ResourceUploadMeta, onProgress?: (uploadedBytes: number, totalBytes: number) => void): Promise<RemoteResource> {
-    const scope = meta?.personal ? captureUserSession().userId : getActiveUserScope();
+    const scope = meta?.personalUserId ?? getActiveUserScope();
     const name = meta?.fileName || (file instanceof File ? file.name : `${kind}.${extensionFromMime(file.type, kind)}`);
     // 分片与 multipart 两条路径的失败都要归一成 ResourceUploadError，
     // 否则调用方只能靠文案猜测该重试还是该报错。
@@ -386,7 +386,7 @@ function uploadRequestConfig(idempotencyKey?: string, bytes?: number) {
 
 function scopedUploadConfig(meta?: ResourceUploadMeta, config?: ReturnType<typeof uploadRequestConfig>) {
     if (meta?.signal?.aborted || (meta?.expectedUserId && meta.expectedUserId !== getActiveUserScope())) throw new DOMException("账号已切换", "AbortError");
-    return { ...config, personal: meta?.personal, signal: meta?.signal, headers: { ...config?.headers, ...(meta?.expectedUserId ? { "X-Canvas-Expected-User": meta.expectedUserId } : {}) } };
+    return { ...config, personal: Boolean(meta?.personalUserId), signal: meta?.signal, headers: { ...config?.headers, ...(meta?.expectedUserId ? { "X-Canvas-Expected-User": meta.expectedUserId } : {}) } };
 }
 
 export function getResource(id: string): Promise<RemoteResource> {

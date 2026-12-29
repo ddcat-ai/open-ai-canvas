@@ -144,7 +144,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
                                     <span className="creation-aurora-frost" />
                                 </div>
                             ) : null}
-                            {showGlobalTopBar ? <WorkspaceBackground /> : null}
+                            <WorkspaceBackground visible={showGlobalTopBar} />
                             {showGlobalTopBar ? <WorkspaceTopBar sidebarOpen={mobileViewport ? mobileSidebarExpanded : !effectiveSidebarCollapsed} onToggleSidebar={toggleSidebar} /> : null}
                             <div className={cn("relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden", showGlobalTopBar && "workspace-route-content")}>{children}</div>
                         </div>

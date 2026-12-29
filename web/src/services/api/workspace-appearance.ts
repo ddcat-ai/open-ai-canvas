@@ -47,6 +47,6 @@ export async function uploadAssistantImage(file: File, userId: string) {
 async function uploadAppearanceMedia(file: File, userId: string) {
     const session = captureUserSession();
     if (session.userId !== userId) throw new DOMException("账号已切换", "AbortError");
-    const resource = await uploadResourceFile(file, file.type === "video/mp4" ? "video" : "image", { expectedUserId: session.scope, personal: true, signal: session.signal });
+    const resource = await uploadResourceFile(file, file.type === "video/mp4" ? "video" : "image", { expectedUserId: session.scope, personalUserId: session.userId, signal: session.signal });
     return resource.id;
 }
