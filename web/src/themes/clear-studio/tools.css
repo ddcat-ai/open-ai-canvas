@@ -1,0 +1,324 @@
+html[data-skin="clear-studio"] {
+    &.dark .studio-tools {
+        --studio-surface: rgb(0 0 0 / 54%);
+    }
+    .studio-tools {
+        container-type: inline-size;
+        color: var(--studio-ink);
+    }
+    .studio-shortcuts {
+        display: flex;
+        align-items: stretch;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 26px;
+    }
+    .studio-shortcut-links {
+        display: contents;
+    }
+    .studio-shortcuts :is(a, button) {
+        flex: 1 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        white-space: nowrap;
+        border: 1px solid var(--studio-line);
+        border-radius: 30px;
+        padding: 0 clamp(8px, 1cqw, 14px);
+        min-height: 34px;
+        background: var(--studio-surface);
+        color: var(--studio-ink);
+        font-size: 13px;
+        font-weight: 550;
+        cursor: pointer;
+    }
+    .studio-shortcut-links :is(a, button)::before {
+        content: "/";
+        color: var(--studio-muted);
+    }
+    .studio-shortcuts :is(a, button):is(:hover, :focus-visible, [aria-expanded="true"]),
+    .studio-tool-directory :is(a, button):hover {
+        background: color-mix(in srgb, var(--studio-ink) 9%, var(--studio-surface));
+        border-color: color-mix(in srgb, var(--studio-ink) 32%, transparent);
+    }
+    .studio-tool-tabs {
+        display: flex;
+        gap: 22px;
+        margin-bottom: 12px;
+    }
+    .studio-tool-tabs button {
+        position: relative;
+        padding: 4px 0;
+        color: var(--studio-muted);
+        font-size: 15px;
+        font-weight: 700;
+        transition: color 0.16s;
+    }
+    .studio-tool-tabs button[aria-pressed="true"] {
+        color: var(--studio-ink);
+    }
+    .studio-tool-tabs button[aria-pressed="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 -2px;
+        height: 3px;
+        border-radius: 3px;
+        background: currentColor;
+    }
+    .studio-tools-body {
+        display: grid;
+        grid-template-columns: 230px 230px minmax(0, 1fr);
+        gap: 12px;
+    }
+    .studio-tools-body[data-video-only] {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .studio-feature {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        min-height: 152px;
+        overflow: hidden;
+        padding: 14px;
+        border-radius: 18px;
+        color: white;
+        text-align: left;
+        isolation: isolate;
+        background: #1c1c1e;
+    }
+    .studio-feature:is(:hover, :focus-visible) {
+        color: white;
+    }
+    .studio-feature img,
+    .studio-feature::before {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+    }
+    .studio-feature img {
+        z-index: -2;
+        object-fit: cover;
+        transition: transform 0.6s ease;
+    }
+    .studio-feature::before {
+        content: "";
+        z-index: -1;
+        background: linear-gradient(180deg, transparent 30%, rgb(0 0 0 / 78%));
+    }
+    .studio-feature:first-child::before {
+        background: linear-gradient(160deg, rgb(167 139 250 / 35%), rgb(15 15 30 / 80%));
+    }
+    .studio-feature strong {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 18px;
+        font-weight: 800;
+        font-style: italic;
+    }
+    .studio-feature .clear-studio-tool-badge {
+        color: color-mix(in srgb, var(--badge-light) 52%, white);
+        font-style: normal;
+    }
+    .studio-feature small {
+        margin-top: 4px;
+        opacity: 0.88;
+        font-size: 12px;
+        line-height: 1.5;
+    }
+    .studio-feature-spark {
+        width: 14px;
+        height: 14px;
+        background: linear-gradient(135deg, #fff, #f9a8d4);
+        clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+    }
+    .studio-tool-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        min-width: 0;
+    }
+    .studio-tool {
+        display: flex;
+        align-items: center;
+        min-width: 0;
+        min-height: 70px;
+        gap: 10px;
+        padding: 12px;
+        border: 1px solid var(--studio-line);
+        border-radius: 14px;
+        background: var(--studio-surface);
+        color: var(--studio-ink);
+        text-align: left;
+    }
+    .studio-tool:hover {
+        border-color: color-mix(in srgb, var(--studio-ink) 28%, transparent);
+        box-shadow: 0 6px 18px rgb(0 0 0 / 10%);
+    }
+    .studio-tool-cover {
+        flex: none;
+        width: 42px;
+        height: 42px;
+        overflow: hidden;
+        border-radius: 10px;
+    }
+    .studio-tool-cover img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform 0.45s ease;
+    }
+    .studio-tool-copy {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+    .studio-tool-copy strong {
+        font-size: 13px;
+        font-weight: 650;
+    }
+    .studio-tool-copy small {
+        overflow: hidden;
+        color: var(--studio-muted);
+        font-size: 11px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .studio-tool-directory {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 3px;
+        max-height: 55dvh;
+        overflow-y: auto;
+    }
+    .studio-tool-directory :is(a, button) {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 10px;
+        color: var(--studio-ink);
+        border-radius: 6px;
+        text-align: left;
+    }
+    :is(.studio-tools, .studio-tool-directory) :is(a, button):focus-visible {
+        outline: 2px solid var(--studio-accent);
+        outline-offset: 2px;
+    }
+    @container (max-width:1024px) {
+        .studio-tools-body {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .studio-tool-grid {
+            grid-column: 1/-1;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+    @container (min-width:641px) and (max-width:940px) {
+        .studio-shortcuts :is(a, button) {
+            flex-basis: calc(25% - 6px);
+            white-space: normal;
+            text-align: center;
+        }
+    }
+    @container (max-width:640px) {
+        .studio-shortcuts {
+            flex-wrap: nowrap;
+            margin-bottom: 14px;
+        }
+        .studio-shortcut-links {
+            display: flex;
+            min-width: 0;
+            flex: 1;
+            gap: 8px;
+            overflow: auto;
+            scrollbar-width: none;
+        }
+        .studio-shortcuts :is(a, button) {
+            gap: 4px;
+            padding-inline: clamp(9px, 2.5cqw, 12px);
+        }
+        .studio-shortcuts > button {
+            flex: none;
+        }
+        .studio-shortcut-links :is(a, button)::before {
+            content: none;
+        }
+        .studio-shortcut-links :is(a, button):focus-visible {
+            outline-offset: -2px;
+        }
+        .studio-tools-body,
+        .studio-tools-body[data-video-only] {
+            grid-template-columns: 1fr;
+        }
+        .studio-tool {
+            gap: 8px;
+            padding: 8px;
+        }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        .studio-tool {
+            animation: studio-tool-appear 0.22s ease backwards;
+            animation-delay: var(--studio-enter-delay, 0s);
+        }
+        .studio-tool:active {
+            scale: 0.96;
+        }
+        .studio-feature-spark {
+            animation: studio-feature-spin 6s linear infinite;
+        }
+    }
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+        .studio-feature:hover img {
+            transform: scale(1.06);
+        }
+        .studio-tool:is(:hover, :focus-visible) img {
+            transform: scale(1.17);
+        }
+        .studio-tools :is(.studio-feature, .studio-tool) {
+            position: relative;
+            transition:
+                transform 0.32s ease,
+                translate 0.32s ease,
+                box-shadow 0.28s ease,
+                scale 0.12s;
+            transform: perspective(850px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+        }
+        .studio-tools :is(.studio-feature, .studio-tool)::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            border-radius: inherit;
+            background: radial-gradient(ellipse 75% 100% at var(--light-x, 50%) var(--light-y, 50%), rgb(255 255 255 / 16%), transparent);
+            opacity: 0;
+            transition: opacity 0.25s;
+        }
+        .studio-tools :is(.studio-feature, .studio-tool):hover {
+            translate: 0 -2px;
+            transition-duration: 0.15s;
+        }
+        .studio-tools :is(.studio-feature, .studio-tool):hover::after {
+            opacity: 1;
+        }
+    }
+}
+@keyframes studio-feature-spin {
+    to {
+        transform: rotate(1turn);
+    }
+}
+@keyframes studio-tool-appear {
+    from {
+        opacity: 0;
+        translate: 0 6px;
+    }
+    to {
+        opacity: 1;
+        translate: 0 0;
+    }
+}

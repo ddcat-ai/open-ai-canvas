@@ -2,6 +2,7 @@ import type { DeepStringRecord } from "../../zh-CN";
 import type { zhCN } from "./zh-CN";
 
 export const koKR: DeepStringRecord<typeof zhCN> = {
+    studio: { generate: "생성", tools: "추천 도구", video: "동영상 만들기" },
     historySync: {
         manage: "기록 사본 보기 ({{count}})",
         backupsTitle: "기록 충돌 사본",

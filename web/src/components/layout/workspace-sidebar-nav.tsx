@@ -21,6 +21,7 @@ import { preloadWorkspaceRoute } from "@/lib/workspace-route-modules";
 import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
+import { useThemePack } from "@/themes/use-theme-pack";
 import { WorkspaceAccountCard } from "./workspace-account-card";
 import { WorkspaceSidebarCheckin } from "./workspace-sidebar-checkin";
 import { WorkspaceSidebarStorageMeter } from "./workspace-sidebar-storage-meter";
@@ -39,6 +40,7 @@ export type WorkspaceNavItem = {
     to?: string;
     shortcut?: string;
     badge?: string | number;
+    studioBadge?: "New" | "Hot";
     action?: "search" | "logout";
     children?: WorkspaceNavItem[];
 };
@@ -47,6 +49,24 @@ type WorkspaceNavGroup = {
     heading?: string;
     items: WorkspaceNavItem[];
 };
+
+const studioToolBadges: Record<string, WorkspaceNavItem["studioBadge"]> = {
+    canvas: "New",
+    projects: "Hot",
+    skills: "New",
+    plugins: "New",
+    "toolbox-video": "New",
+    "toolbox-media-parse": "New",
+    ecommerce: "Hot",
+};
+
+function studioNavGroups(groups: WorkspaceNavGroup[]) {
+    const [workspace, ...tools] = groups;
+    const mainIds = ["home", "canvas", "assets"];
+    const primary = mainIds.flatMap((id) => workspace.items.filter((item) => item.id === id));
+    const remaining = workspace.items.filter((item) => !mainIds.includes(item.id));
+    return [{ items: primary }, { items: remaining }, ...tools].filter((group) => group.items.length).map((group) => ({ ...group, items: group.items.map((item) => ({ ...item, studioBadge: studioToolBadges[item.id] })) }));
+}
 
 // 收起侧栏时只显示短名称。
 const COLLAPSED_TITLE_KEYS: Record<string, string> = {
@@ -231,6 +251,11 @@ function NavItem({
                 <span className="app-workspace-nav-title truncate">{collapsed ? collapsedTitle : item.title}</span>
             </span>
             <span className="app-workspace-nav-meta flex shrink-0 items-center gap-2">
+                {!collapsed && item.studioBadge ? (
+                    <span className="clear-studio-tool-badge" data-label={item.studioBadge}>
+                        {item.studioBadge}
+                    </span>
+                ) : null}
                 {item.shortcut ? <Kbd className="hidden group-hover:inline-flex">{item.shortcut}</Kbd> : null}
                 {item.badge !== undefined ? <span className="flex min-w-5 items-center justify-center rounded-full bg-primary/10 px-2 py-0.5 text-[var(--fs-tiny)] font-medium tabular-nums text-primary">{item.badge}</span> : null}
                 {hasChildren ? <ChevronRight className={cn("size-3.5 shrink-0 text-foreground/40 transition-transform duration-200", isOpen && "rotate-90")} strokeWidth={2} /> : null}
@@ -366,6 +391,7 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
     const { pathname } = useLocation();
     const [searchParams] = useSearchParams();
     const features = useUserStore((state) => state.features);
+    const studio = useThemePack()?.id === "clear-studio";
     const user = useUserStore((state) => state.user);
     const { handleLogout } = useWorkspaceLogout();
     const { t, i18n } = useTranslation();
@@ -433,7 +459,7 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
                 >
                     <div ref={sectionsRef} className="app-workspace-sidebar-sections">
                         <nav className="app-workspace-sidebar-navigation" aria-label={t("nav.sections.create")}>
-                            {groups.map((group, index) => (
+                            {(studio && !teamId ? studioNavGroups(groups) : groups).map((group, index) => (
                                 <NavGroup key={index} group={group} activeId={activeId} onNavigate={onNavigate} onOpenSearch={onOpenSearch} onLogout={() => void handleLogout()} collapsed={collapsed} />
                             ))}
                         </nav>

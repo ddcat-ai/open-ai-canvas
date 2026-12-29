@@ -180,6 +180,24 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
         await act(async () => root.render(<CreationComposer {...props} referenceDropBusy />));
         await fire(host.querySelector(".creation-chat-composer")!, "drop", transfer);
         expect(drops).toHaveLength(2);
+
+        let opened = 0;
+        const studio = { modePicker: <button>模式</button>, history: <button>历史</button>, canUseSkills: true };
+        const home = { ...props, variant: "empty" as const, studio, onOpenLibrary: () => opened++ };
+        await act(async () => root.render(<CreationComposer {...home} />));
+        const upload = host.querySelector<HTMLButtonElement>(".creation-chat-writing-surface .studio-reference")!;
+        await act(async () => upload.click());
+        expect(opened).toBe(1);
+        expect(host.querySelector(".creation-chat-dock")?.textContent).toContain("模式");
+        expect(host.querySelector(".creation-chat-dock")?.textContent).toContain("历史");
+        expect(host.querySelector(".studio-skills")).not.toBeNull();
+        await act(async () => root.render(<CreationComposer {...home} studio={{ ...studio, canUseSkills: false }} attachments={[attachment]} references={references} />));
+        expect(host.querySelector(".studio-skills")).toBeNull();
+        expect(host.querySelector(".studio-reference")).toBeNull();
+        expect(host.querySelector(".creation-reference-card-preview")).not.toBeNull();
+        await act(async () => root.render(<CreationComposer {...home} studio={undefined} />));
+        expect(host.querySelector(".studio-reference")).toBeNull();
+        expect(host.querySelector(".creation-chat-dock")?.textContent).toContain("参考内容");
     } finally {
         await act(async () => root.unmount());
         host.remove();

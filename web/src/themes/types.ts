@@ -27,6 +27,8 @@ export type ThemePack = {
     name: string;
     /** 皮肤数据，安装脚本把它写进后台皮肤库。 */
     skin: SkinDefinition;
+    /** 工作台布局将最近画布与生成区并列切换，并使用固定工具卡片。 */
+    homeLayout?: "studio";
     /** 助手圆球（画布入口、首页 Agent 页签、后台外观预览）；不提供时用上游流光球。 */
     agentOrb?: ComponentType<ThemeAgentOrbProps>;
     /** 站点使用内置动画包时，主题可用圆球与助手名作为轻量入口。 */

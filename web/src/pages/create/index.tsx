@@ -91,7 +91,7 @@ import {
     reconcileCreationTaskMessages,
     type PersistedCreationTask,
 } from "./creation-conversations";
-import { CreationComposer, CreationEmptySuggest, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, creationAssetCategoryLabels } from "./creation-workspace";
+import { CreationComposer, CreationEmptySuggest, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, StudioModePicker, creationAssetCategoryLabels } from "./creation-workspace";
 import { appendCreationReference, creationAttachmentFromResult, type CreationReferenceDrop } from "./creation-reference-drop";
 import { declaredInspirationSources } from "@/lib/inspirations/catalog";
 import { fillablePrompt } from "@/lib/inspirations/resolve";
@@ -157,7 +157,11 @@ export default function CreatePage() {
     const [openingCanvas, setOpeningCanvas] = useState(false);
     const openingCanvasRef = useRef(false);
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
-    const themeHomeHeading = useThemePack()?.copy?.homeHeading;
+    const themePack = useThemePack();
+    const themeHomeHeading = themePack?.copy?.homeHeading;
+    const studioHome = themePack?.homeLayout === "studio" && !workspaceTeamId;
+    const [homeMode, setHomeMode] = useState<"generate" | "canvas">("generate");
+    const showCanvases = studioHome && homeMode === "canvas";
     const config = useEffectiveConfig();
     const composerPreferencesHydrated = useCreationPreferencesStore((state) => state.hydrated);
     const rememberMode = useCreationPreferencesStore((state) => state.rememberMode);
@@ -1664,6 +1668,7 @@ export default function CreatePage() {
         !attachments.some((attachment) => creationAttachmentKind(attachment) === "image") &&
         activeConversation.messages.some((message) => message.mode === "image" && message.status === "done" && (message.resultStorageKeys?.length || message.resultUrls?.length));
     const startPrompt = (nextMode: CreationMode, nextPrompt: string) => {
+        setHomeMode("generate");
         setAgentMode(false);
         selectMode(nextMode);
         setPrompt(nextPrompt);
@@ -1732,6 +1737,15 @@ export default function CreatePage() {
     };
 
     const showHistorySyncBanner = historySync.phase === "error" || historySync.phase === "conflict" || Boolean(historySync.unresolvedCount) || Boolean(historySync.message);
+    const studioModePicker = studioHome ? (
+        <StudioModePicker
+            active={agentMode ? "agent" : mode}
+            onChange={(next) => {
+                setAgentMode(next === "agent");
+                if (next !== "agent") selectMode(next);
+            }}
+        />
+    ) : null;
     const historyTrigger = (
         <button type="button" className="creation-history-entry" aria-label={t("create.page.viewHistory")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}>
             <History aria-hidden="true" />
@@ -1805,30 +1819,62 @@ export default function CreatePage() {
                                         <p>{t("create.page.subheading")}</p>
                                     </div>
                                 </header>
-                                <div className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
-                                    <CreationModeCard
-                                        mode={mode}
-                                        agentActive={agentMode}
-                                        headerAction={historyTrigger}
-                                        onAgentSelect={() => setAgentMode(true)}
-                                        onModeChange={(next) => {
-                                            setAgentMode(false);
-                                            selectMode(next);
-                                        }}
-                                    >
-                                        {agentMode ? (
-                                            <CreationAgentEntry />
-                                        ) : (
-                                            <div className="creation-empty-composer">
-                                                <CreationComposer {...composerProps} variant="empty" />
-                                            </div>
-                                        )}
-                                    </CreationModeCard>
+                                {studioHome ? (
+                                    <SegmentedControl<"generate" | "canvas">
+                                        className="studio-home-switch"
+                                        ariaLabel={t("create.page.launchpadLabel")}
+                                        value={homeMode}
+                                        onChange={setHomeMode}
+                                        options={[
+                                            { value: "generate", label: t("create.studio.generate") },
+                                            { value: "canvas", label: t("nav.tools.canvas") },
+                                        ]}
+                                    />
+                                ) : null}
+                                {showCanvases ? <CreationRecentCanvases onRequireLogin={() => openAuth()} /> : null}
+                                <div hidden={showCanvases} className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
+                                    {studioHome ? (
+                                        <div className="creation-mode-card studio-composer">
+                                            {agentMode ? (
+                                                <>
+                                                    <CreationAgentEntry />
+                                                    <footer className="studio-agent-dock">
+                                                        {studioModePicker}
+                                                        {historyTrigger}
+                                                    </footer>
+                                                </>
+                                            ) : (
+                                                <div className="creation-empty-composer">
+                                                    <CreationComposer {...composerProps} variant="empty" studio={{ modePicker: studioModePicker, history: historyTrigger, canUseSkills }} />
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <CreationModeCard
+                                            mode={mode}
+                                            agentActive={agentMode}
+                                            headerAction={historyTrigger}
+                                            onAgentSelect={() => setAgentMode(true)}
+                                            onModeChange={(next) => {
+                                                setAgentMode(false);
+                                                selectMode(next);
+                                            }}
+                                        >
+                                            {agentMode ? (
+                                                <CreationAgentEntry />
+                                            ) : (
+                                                <div className="creation-empty-composer">
+                                                    <CreationComposer {...composerProps} variant="empty" />
+                                                </div>
+                                            )}
+                                        </CreationModeCard>
+                                    )}
                                 </div>
                             </section>
-                            {!workspaceTeamId && <MediaParseShortcut />}
-                            {!workspaceTeamId && (
+                            {!workspaceTeamId && !showCanvases && <MediaParseShortcut />}
+                            {!workspaceTeamId && !showCanvases && (
                                 <CreationEmptySuggest
+                                    studio={studioHome}
                                     onStartPrompt={startPrompt}
                                     onRequireLogin={() => openAuth()}
                                     onOpenLibrary={() => {
