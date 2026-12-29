@@ -16,7 +16,7 @@
 影策是一个开源的 AI 影视与短剧创作工作台。上传一本小说，流水线会完成改编、拆集、建角色、出分镜，再逐段生成视频并合成成片；需要自由发挥时，可以在无限画布上用节点组织图片、视频、文本和世界引擎场景，也可以让 Agent 直接在画布上动手。模型渠道、技能、插件、素材和计费都可以自部署、自管理。
 
 <p align="center">
-  <img src="assets/screenshots/storyboard.jpg" alt="短剧制作：分镜视图，每段显示镜头、台词、参考图和视频生成状态" width="100%">
+  <img src="assets/screenshots/create.jpg" alt="影策创作首页，展示生成输入框、推荐工具和精选灵感" width="100%">
 </p>
 
 <p align="center">
@@ -26,12 +26,10 @@
 
 > 项目仍在快速开发，数据结构和外部接口可能调整。默认适合个人、本地或可信环境部署；未经安全配置，不要直接作为公网多人服务使用。
 
-## 下个版本：影策世界引擎（内测中）
-
-在 3D 世界里搭场景、排机位、做动画：天气、布景、建筑、花木和角色直接摆进场景，在地面标记 A、B 点后，用一句话告诉 Agent「将角色从 B 点跑步移动到 A 点」，它会补问细节并生成关键帧。镜头可在时间轴上编排推拉摇移、环绕、跟拍和希区柯克变焦等运镜，也可以让 Agent 按大师手法复现；人物御剑飞行时镜头能一路跟随升空。场景可导出白模和深度画面作为视频生成的参考。
+## 加入影策交流群
 
 <p align="center">
-  <img src="assets/screenshots/3d.png" alt="影策世界引擎：古代集市 3D 场景、A/B 标记点、主摄影机、时间轴与 Agent 对话面板" width="100%">
+  <img src="assets/yingce-wechat-group.jpg" alt="微信扫码加入影策 4 群" width="280">
 </p>
 
 ## 赞助商
@@ -77,15 +75,15 @@
 
 ### 一句话开始创作
 
-创作首页把视频、图片、文本和 Agent 放在同一个输入框里。选模型、调比例和清晰度、加参考图，然后直接生成；灵感大厅收录可复用的提示词案例，点开即可继续创作。
+在创作首页选择「生成」，输入描述、添加参考图，再设置模型、画面比例和清晰度。也可以切换到「画布」，把素材和镜头放在一起，和 Agent 协作。
 
 <table>
 <tr>
-<td width="50%"><img src="assets/screenshots/create.jpg" alt="创作首页：视频、图片、文本、Agent 四种模式与灵感大厅"></td>
-<td width="50%"><img src="assets/screenshots/agent.jpg" alt="Agent 模式：新建画布并与 Agent 协作"></td>
+<td width="50%"><img src="assets/screenshots/create.jpg" alt="创作首页的生成输入框、推荐工具和精选灵感"></td>
+<td width="50%"><img src="assets/screenshots/agent.jpg" alt="画布上的 Agent 对话面板，可选择技能、构思故事或梳理节点"></td>
 </tr>
 <tr>
-<td><b>创作首页</b>：最近画布、快捷入口和灵感大厅集中在一页。</td>
+<td><b>创作首页</b>：从推荐工具开始创作，也可以打开「精选灵感」里的案例，复用提示词。</td>
 <td><b>画布 Agent</b>：Agent 结合素材、技能和画布上下文直接在画布上生成和修改，生成操作仍需经过审批和额度检查。</td>
 </tr>
 </table>
@@ -95,7 +93,7 @@
 节点、连线、框选、小地图、撤销重做、导入第三方画布和只读分享都已就绪。图片、视频、文本、音频和世界引擎节点可以互相引用，适合做角色设定、场景概念和镜头实验。
 
 <p align="center">
-  <img src="assets/screenshots/canvas.jpg" alt="无限画布：角色三视图节点与连线" width="100%">
+  <img src="assets/screenshots/canvas.jpg" alt="无限画布上的图片、视频、镜头节点和连线" width="100%">
 </p>
 
 ### 图片与视频工作台
@@ -103,7 +101,7 @@
 按出品目标选模板（如商品白底图、广告英雄出场），上传参考素材，描述画面，确认参数后生成。进行中的任务和历史结果都在右侧。
 
 <p align="center">
-  <img src="assets/screenshots/image-studio.jpg" alt="图片生成工作台：出品目标模板、参考素材、生成结果与历史" width="100%">
+  <img src="assets/screenshots/image-studio.jpg" alt="图片生成工作台的出品场景选择窗口，可选商品白底主图、细节微距和服装上身图等模板" width="100%">
 </p>
 
 ### 技能、插件与素材
@@ -111,15 +109,15 @@
 <table>
 <tr>
 <td width="50%"><img src="assets/screenshots/skills.jpg" alt="技能库：短剧影视、电商营销、创意设计等分类技能"></td>
-<td width="50%"><img src="assets/screenshots/plugins.jpg" alt="插件中心：文本、图片、视频、音频、支付协议和应用插件"></td>
+<td width="50%"><img src="assets/screenshots/plugins.jpg" alt="后台的插件与 MCP 页面，展示插件类型、平台状态和作用范围"></td>
 </tr>
 <tr>
 <td><b>技能库</b>：把分镜方法、角色设计、广告导演思路等沉淀成技能，在对话里用 <code>@技能</code> 调用，也可以从 GitHub 安装社区技能。</td>
-<td><b>插件中心</b>：模型协议以插件形式接入，覆盖主流文本、图片、视频、音频供应商，另有支付协议和应用插件。</td>
+<td><b>插件与 MCP</b>：管理员可以在后台管理应用插件、模型协议和支付协议，查看启用状态和作用范围。</td>
 </tr>
 <tr>
 <td><img src="assets/screenshots/assets.jpg" alt="素材库：按类型和业务分类管理生成结果与上传素材"></td>
-<td><img src="assets/screenshots/tasks.jpg" alt="创作历史：任务状态、模型、所属项目和积分消耗"></td>
+<td><img src="assets/screenshots/tasks.jpg" alt="创作历史中按类型筛选的已完成图片任务、所属画布和积分消耗"></td>
 </tr>
 <tr>
 <td><b>素材库</b>：文本、图片、视频、音频和 3D 模型统一归档，按角色、场景、道具分类，删除前检查引用。</td>
