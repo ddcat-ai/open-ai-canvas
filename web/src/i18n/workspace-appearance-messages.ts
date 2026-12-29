@@ -2,6 +2,7 @@ import type { AppLocale } from "./locales";
 
 export const workspaceAppearanceMessages = {
     "zh-CN": {
+        siteLimit: "本站要求单个文件小于 {{limit}} MiB。",
         title: "个人外观",
         intro: "日间和夜间背景分别保存，登录账号后自动恢复。",
         day: "日间背景",
@@ -17,6 +18,7 @@ export const workspaceAppearanceMessages = {
         saveFailed: "保存失败，请重试。",
     },
     "en-US": {
+        siteLimit: "This site requires files smaller than {{limit}} MiB.",
         title: "Personal appearance",
         intro: "Day and night backgrounds are saved separately and restored when you sign in.",
         day: "Day background",
@@ -32,6 +34,7 @@ export const workspaceAppearanceMessages = {
         saveFailed: "Could not save. Please try again.",
     },
     "fr-FR": {
+        siteLimit: "Ce site exige des fichiers de moins de {{limit}} Mio.",
         title: "Apparence personnelle",
         intro: "Les fonds de jour et de nuit sont enregistrés séparément et restaurés à la connexion.",
         day: "Fond de jour",
@@ -47,6 +50,7 @@ export const workspaceAppearanceMessages = {
         saveFailed: "Échec de l’enregistrement. Réessayez.",
     },
     "de-DE": {
+        siteLimit: "Dateien müssen auf dieser Website kleiner als {{limit}} MiB sein.",
         title: "Persönliches Erscheinungsbild",
         intro: "Tag- und Nachthintergrund werden separat gespeichert und bei der Anmeldung wiederhergestellt.",
         day: "Taghintergrund",
@@ -62,6 +66,7 @@ export const workspaceAppearanceMessages = {
         saveFailed: "Speichern fehlgeschlagen. Bitte erneut versuchen.",
     },
     "ja-JP": {
+        siteLimit: "このサイトでは {{limit}} MiB 未満のファイルを選択してください。",
         title: "個人用の外観",
         intro: "昼と夜の背景は個別に保存され、ログイン時に復元されます。",
         day: "昼の背景",
@@ -77,6 +82,7 @@ export const workspaceAppearanceMessages = {
         saveFailed: "保存できませんでした。もう一度お試しください。",
     },
     "ko-KR": {
+        siteLimit: "이 사이트에서는 {{limit}} MiB 미만의 파일만 허용됩니다.",
         title: "개인 화면 설정",
         intro: "낮과 밤 배경을 따로 저장하고 로그인 시 복원합니다.",
         day: "낮 배경",

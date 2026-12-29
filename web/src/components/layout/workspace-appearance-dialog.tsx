@@ -9,6 +9,7 @@ import { PersonalAssistantControl } from "@/components/settings/personal-assista
 import { useWorkspaceAppearance } from "@/hooks/use-workspace-appearance";
 import { uploadWorkspaceBackground, type WorkspaceAppearancePatch } from "@/services/api/workspace-appearance";
 import { useThemeStore, type ThemeName } from "@/stores/use-theme-store";
+import { useUserStore } from "@/stores/use-user-store";
 import { BackgroundMedia, backgroundFor, backgroundPresets } from "./workspace-background";
 
 const colors = { light: ["#f7f5f0", "#f1f2f3"], dark: ["#111111"] };
@@ -17,6 +18,7 @@ export default function WorkspaceAppearanceDialog({ userId, onClose }: { userId:
     const { t } = useTranslation();
     const [mode, setMode] = useState<ThemeName>(() => useThemeStore.getState().theme);
     const { query, save } = useWorkspaceAppearance(userId);
+    const uploadLimit = useUserStore((state) => state.runtimeLimits.resourceUploadMB);
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState("");
     const input = useRef<HTMLInputElement>(null);
@@ -34,6 +36,10 @@ export default function WorkspaceAppearanceDialog({ userId, onClose }: { userId:
         }
     }
     async function upload(file: File) {
+        if (uploadLimit <= 100 && file.size >= uploadLimit * 1024 * 1024) {
+            setError(t("workspaceAppearance.siteLimit", { limit: uploadLimit }));
+            return;
+        }
         setUploading(true);
         setError("");
         try {
@@ -125,7 +131,9 @@ export default function WorkspaceAppearanceDialog({ userId, onClose }: { userId:
                         <Switch disabled={disabled} checked={!!query.data?.nightBackgroundDimmed} aria-label={t("workspaceAppearance.dim")} onChange={(checked) => void change({ nightBackgroundDimmed: checked })} />
                     </div>
                 ) : null}
-                <p className="text-xs text-muted-foreground">{t("workspaceAppearance.formats")}</p>
+                <p className="text-xs text-muted-foreground">
+                    {t("workspaceAppearance.formats")} {uploadLimit <= 100 ? t("workspaceAppearance.siteLimit", { limit: uploadLimit }) : null}
+                </p>
                 {query.isPending ? <p role="status">{t("nav.sidebar.loading")}</p> : null}
                 {query.isError ? (
                     <div role="alert">
