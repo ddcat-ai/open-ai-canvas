@@ -16,6 +16,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 )
 
@@ -429,7 +430,8 @@ func TestBillingAndTaskAdmissionLockAccountBeforeSharedResourcePostgres(t *testi
 				task.Status, task.ResultJSON = model.TaskStatusSucceeded, input
 			}
 			for _, value := range []any{&resource, &order, &task, &model.CreditAccount{UserID: operation, AvailableMicrocredits: 1000, ReservedMicrocredits: 100}} {
-				if err := db.Create(value).Error; err != nil {
+				// 复核比较订单和资源的版本，需使用 PostgreSQL 实际保存的微秒时间。
+				if err := db.Clauses(clause.Returning{}).Create(value).Error; err != nil {
 					t.Fatal(err)
 				}
 			}
