@@ -112,7 +112,7 @@ func runTask(ctx context.Context, args []string, opts outputOpts) error {
 	wait := fs.Bool("wait", false, "持续轮询直到任务进入终态")
 	interval := fs.Duration("interval", 3*time.Second, "轮询间隔")
 	timeout := fs.Duration("timeout", 10*time.Minute, "等待超时上限")
-	if err := fs.Parse(rest); err != nil {
+	if err := parseCommandArgs(fs, rest, 1); err != nil {
 		return badArgs("%v", err)
 	}
 	if fs.NArg() < 1 {

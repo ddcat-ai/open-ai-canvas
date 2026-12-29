@@ -274,7 +274,7 @@ yc version --json
 ### 2. 画布与节点编排
 
 #### `yc canvas list`（别名 `yc canvas ls`）
-分页列出当前账号下的在线画布摘要。
+分页列出当前账号下的在线画布摘要。JSON 返回的 `nodeCount` 和 `connectionCount` 分别为画布保存的节点数和连线数。
 
 | 参数 | 类型 | 必填 / 默认 | 说明 |
 | --- | --- | --- | --- |
@@ -341,14 +341,16 @@ yc canvas node get canvas_01abc n_shot_01
 #### `yc canvas node add [canvasId]`
 向画布添加新节点，支持本地文件正文、一键上传媒体并挂载、自动无重叠排版与自动连线。
 
+带 ID 的画布命令可以把选项写在 ID 前面或后面。省略 `--type` 时，桥接会按所绑定资源的实际格式识别图片、视频或音频。桥接会复用账号下匹配的素材，找不到时会在保存画布的同一事务内创建素材，占用素材库额度。单独的文件上传先于画布提交，画布提交失败不会撤销上传。
+
 | 参数 | 类型 | 必填 / 默认 | 说明 |
 | --- | --- | --- | --- |
 | `[canvasId]` | `string` | 默认上下文 | 目标画布 ID |
-| `--type` | `enum` | 默认 `text` | 节点类型：`text` \| `image` \| `video` \| `audio` \| `note` |
+| `--type` | `enum` | 自动识别媒体，否则为 `text` | 节点类型：`text` \| `image` \| `video` \| `audio` \| `note` |
 | `--title` | `string` | 可选 | 节点标题 |
 | `--id` | `string` | 可选 | 自定义节点 ID（省略自动生成） |
 | `--content` | `string` | 可选 | 节点正文（传 `-` 从 stdin 读取） |
-| `--content-file` | `path` | 可选 | 从本地文件读取正文（最多 32000 字，传 `-` 读 stdin） |
+| `--content-file` | `path` | 可选 | 从本地文件读取正文（文本最多 32000 字，媒体提示词最多 16000 字，传 `-` 读 stdin） |
 | `--resource` | `string` | 可选 | 绑定已有云端 `resourceId` |
 | `--upload` | `path` | 可选 | 自动上传本地媒体文件并直接挂载到新节点 |
 | `--after` | `string` | 可选 | 自动排版到指定 `nodeId` 右侧 |
@@ -365,6 +367,8 @@ echo "暴雨夜霓虹质感" | yc canvas node add --type note --title "氛围参
 
 #### `yc canvas node update [canvasId] <nodeId>`
 增量更新已有节点的标题、正文或坐标。
+
+正文与新增节点使用相同的长度限制，超限会整次报错。替换文本节点的正文会清除旧正文的富文本格式，单独改标题或坐标会保留格式。对媒体节点更新 `content` 会改提示词，保留已绑定的媒体。
 
 | 参数 | 类型 | 必填 / 默认 | 说明 |
 | --- | --- | --- | --- |
@@ -389,6 +393,10 @@ yc canvas node delete n_old_draft --rev 5
 #### `yc canvas connect [canvasId]`
 在两个已有节点之间建立有向连线。
 
+单条连线、批量操作和 MCP 的 `yingce_apply_canvas_ops` 共用同一套规则。同一方向的连线已经存在时，重复提交不会新增连线。旧版桥接留下的连线在网页打开时即可识别，重连会保留原 ID、排列顺序和锚点。已经从画布删除的连线需要重新提交起点和终点。
+
+旧版桥接创建的文字或图片只存在于节点顶层时，重新提交这条连线会补齐网页所需的正文或媒体引用。已存在的网页正文优先保留。
+
 | 参数 | 类型 | 必填 / 默认 | 说明 |
 | --- | --- | --- | --- |
 | `--from` | `string` | **必填** | 源节点 ID |
@@ -401,6 +409,8 @@ yc canvas connect --from n_ep1 --to n_shot_01
 
 #### `yc canvas batch [canvasId]`
 一次原子提交 1~25 项画布操作（`add_node` / `update_node` / `connect_nodes` / `delete_node`）。
+
+返回值 `applied` 对新增或修复的同向连线只计一次。整批只有重复连线且无需修复时，`applied` 为 `0`，`revision` 保持不变。传入过期的正数 `expectedRevision` 会返回版本冲突。负版本号、重复节点 ID、自连、空更新、不支持的更新字段、非法坐标或删除不存在的节点都会使整批失败。
 
 | 参数 | 类型 | 必填 / 默认 | 说明 |
 | --- | --- | --- | --- |

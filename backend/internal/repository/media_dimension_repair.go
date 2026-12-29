@@ -88,11 +88,16 @@ func (r *Repository) UnknownDimensionLocalVideoResources(afterID string, limit i
 // UserMediaAssetsMentioning 返回当前用户 payload 中出现该存储键的图片/视频素材；
 // LIKE 只做粗筛，调用方必须再按 data.storageKey 精确匹配。
 func (r *Repository) UserMediaAssetsMentioning(userID string, storageKey string, limit int) ([]model.Asset, error) {
+	return r.MediaAssetsByStorageKeyHint(userID, storageKey, []string{"image", "video"}, limit)
+}
+
+// MediaAssetsByStorageKeyHint narrows candidates only. Match data.storageKey exactly before binding.
+func (r *Repository) MediaAssetsByStorageKeyHint(userID, storageKey string, kinds []string, limit int) ([]model.Asset, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
 	var assets []model.Asset
-	err := r.db.Where("user_id = ? AND kind IN ? AND payload_json LIKE ?", userID, []string{"image", "video"}, "%\""+storageKey+"\"%").
+	err := r.db.Where("user_id = ? AND kind IN ? AND payload_json LIKE ?", userID, kinds, "%\""+storageKey+"\"%").
 		Order("id asc").Limit(limit).Find(&assets).Error
 	return assets, err
 }

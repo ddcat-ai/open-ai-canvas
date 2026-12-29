@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"yingce/backend/internal/assets"
+	canvasdoc "yingce/backend/internal/canvas/document"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
@@ -248,6 +249,13 @@ func canvasProjectPayload(project model.CanvasProject) (json.RawMessage, error) 
 		var value json.RawMessage
 		if err := decoder.Decode(&value); err != nil {
 			return nil, err
+		}
+		// GET 和 operations 的对象基线必须一致，否则网页会把旧桥接连线当成悬空边删除。
+		if key == "connections" {
+			value, err = canvasdoc.ProjectBridgeConnections(value)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if replacement, exists := replacements[key]; exists {
 			if _, duplicate := written[key]; duplicate {
