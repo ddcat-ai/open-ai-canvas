@@ -101,6 +101,10 @@ html[data-skin="clear-studio"] {
         }
     }
     @media (max-width: 767px) {
+        .creation-home-scroll .inspiration-hall-actions {
+            max-width: 100%;
+            min-width: 0;
+        }
         .creation-home-scroll {
             padding-block-start: 16px;
         }
