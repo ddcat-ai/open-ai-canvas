@@ -31,6 +31,12 @@ describe("safe upstream error details", () => {
         expect(generationErrorMessage(`模型服务暂时不可用（HTTP 503）；上游：model_not_found request id abc`)).toContain("更换模型");
         expect(generationErrorMessage(`模型服务拒绝请求；上游：image file too large 25MB`)).toContain("压缩图片");
     });
+    test("says that the provider account is out of balance", () => {
+        const message = "模型服务余额不足（HTTP 402），请到渠道供应商充值或更换渠道后重试";
+        const advice = "模型服务余额不足，请到渠道供应商充值或更换渠道后重试。";
+        expect(generationErrorMessage(message)).toBe(advice);
+        expect(generationErrorMessage(`${message}；上游：Insufficient balance.`)).toBe(advice);
+    });
     test("upstream marker does not bypass URL hiding", () => {
         expect(generationErrorMessage("模型服务请求失败；上游：https://private.test")).toBe("模型服务请求失败");
     });
