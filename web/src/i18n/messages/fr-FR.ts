@@ -316,7 +316,7 @@ export const frFR: Messages = {
             title: "Préférences",
             description: "Réglez l'apparence, la langue et les alertes de fin de génération, ainsi que les valeurs par défaut des nouvelles générations.",
             interface: "Apparence et langue",
-            interfaceDescription: "Ne change que l'affichage sur cet appareil.",
+            interfaceDescription: "L’apparence de l’assistant est synchronisée avec votre compte. Le thème et la langue sont enregistrés sur cet appareil.",
             theme: "Thème",
             themeLight: "Clair",
             themeDark: "Sombre",

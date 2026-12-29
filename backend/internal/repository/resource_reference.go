@@ -251,6 +251,7 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 		collector.collectShotArtifacts,
 		collector.collectAssetRepresentations,
 		collector.collectVoiceProfiles,
+		collector.collectUserAppearance,
 		collector.collectShotArtifactResources,
 		collector.collectAnnouncements,
 		collector.collectAnnouncementDrafts,
@@ -631,6 +632,23 @@ func (c *resourceReferenceCollector) collectAssetRepresentations() error {
 	for _, representation := range representations {
 		c.addDirect(ResourceDirectReference{Kind: "素材", ID: representation.ID, Title: representation.Title, ResourceID: representation.ResourceID})
 		c.addDocument(ResourceReferenceDocument{Kind: "素材", ID: representation.ID, Title: representation.Title, PrimaryJSON: representation.MetadataJSON})
+	}
+	return nil
+}
+
+func (c *resourceReferenceCollector) collectUserAppearance() error {
+	preference, err := c.repo.UserAppearance(c.userID)
+	if err != nil {
+		return err
+	}
+	for _, field := range []struct{ id, title string }{
+		{preference.BackgroundResourceID, "日间背景"},
+		{preference.DarkBackgroundResourceID, "夜间背景"},
+		{preference.AssistantResourceID, "助手形象"},
+	} {
+		if c.referencesResource(field.id) {
+			c.addDirect(ResourceDirectReference{Kind: "个人外观", ID: c.userID, Title: field.title, ResourceID: field.id})
+		}
 	}
 	return nil
 }

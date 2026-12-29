@@ -26,7 +26,7 @@ func newProjectSettingsTestService(t *testing.T) (*Service, *gorm.DB) {
 		&model.CreationRun{}, &model.CreationSubmission{},
 		&model.CreationConversationResource{},
 		&model.CloudAgentResourceLease{}, &model.Tool{}, &model.WorkbenchTool{},
-		&model.Announcement{}, &model.AnnouncementImageDraft{},
+		&model.Announcement{}, &model.AnnouncementImageDraft{}, &model.UserAppearance{},
 		&model.DramaProduction{}, &model.DramaCast{}, &model.DramaEpisode{}, &model.DramaSegment{}, &model.DramaTake{},
 		&model.UserFeedback{},
 	); err != nil {

@@ -4,6 +4,7 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createJSONStorage } from "zustand/middleware";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DEFAULT_CANVAS_APPEARANCE } from "../../src/lib/canvas/agent-appearance";
 import { DEFAULT_CLASSIC_SKIN } from "../../src/lib/skin-themes";
 import { useAppearanceStore } from "../../src/stores/use-appearance-store";
@@ -18,6 +19,9 @@ for (const [key, value] of Object.entries({ window: dom, document: dom.document,
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 }
 const { useAppearancePreferencesStore, useEffectiveSkin, useEffectiveCanvasAppearance, usePersonalAppearancePreferences } = await import("../../src/stores/use-appearance-preferences-store");
+const { useWorkspaceAppearance } = await import("../../src/hooks/use-workspace-appearance");
+const { apiClient } = await import("../../src/services/api/request");
+const { setActiveUserScope } = await import("../../src/lib/user-scope");
 useAppearancePreferencesStore.persist.setOptions({ storage: createJSONStorage(() => dom.localStorage) });
 const initialAppearance = useAppearanceStore.getState().appearance;
 const initialUser = useUserStore.getState().user;
@@ -170,4 +174,63 @@ test("custom avatar preferences reject unowned URL inputs, missing uploads and i
     expect(() => update("creator-a", { customAvatar: { type: "live2d", resourceId: "model", entry: "../avatar.model3.json" } })).toThrow();
     expect(() => update("creator-a", { customAvatar: { type: "bundle", resourceId: "https://other.example/avatar" } })).toThrow();
     expect(() => update("creator-a", { customAvatar: { type: "bundle", resourceId: "private-bundle", clipStates: { idle: "../video" } } })).toThrow();
+});
+
+test("account reads preserve legacy choices and apply only confirmed remote assistant updates", async () => {
+    const adapter = apiClient.defaults.adapter;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const id = "creator";
+    setActiveUserScope(id);
+    await account(id);
+    useAppearancePreferencesStore.getState().update(id, { avatar: "classic" });
+    let rejectSave = false;
+    let stored: { assistantAvatar?: { choice: string; customAvatar?: { type: string; resourceId: string } } } = {};
+    apiClient.defaults.adapter = async (config) => {
+        expect(config.url).toBe("/user-data/appearance");
+        expect(config.headers.get("X-Canvas-Expected-User")).toBe(id);
+        if (config.method === "patch" && rejectSave) throw new Error("save failed");
+        if (config.method === "patch") stored = JSON.parse(config.data);
+        return { status: 200, statusText: "OK", headers: {}, config, data: { code: 0, data: stored } };
+    };
+    let controls!: ReturnType<typeof useWorkspaceAppearance>;
+    function Client() {
+        controls = useWorkspaceAppearance(id);
+        return <Preview />;
+    }
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    try {
+        await act(async () => {
+            root!.render(
+                <QueryClientProvider client={client}>
+                    <Client />
+                </QueryClientProvider>,
+            );
+        });
+        await act(async () => {
+            await controls.query.refetch();
+        });
+        expect(useAppearancePreferencesStore.getState().byUser[id].avatar).toBe("classic");
+        const image = { choice: "custom", customAvatar: { type: "image", resourceId: "portrait" } } as const;
+        await act(async () => {
+            await controls.save.mutateAsync({ assistantAvatar: image });
+        });
+        expect(stored.assistantAvatar).toEqual(image);
+        expect(container.querySelector("output")!.dataset.type).toBe("image");
+        rejectSave = true;
+        await act(async () => {
+            await expect(controls.save.mutateAsync({ assistantAvatar: { choice: "orb" } })).rejects.toThrow("save failed");
+        });
+        expect(useAppearancePreferencesStore.getState().byUser[id].avatar).toBe("custom");
+        stored = { assistantAvatar: { choice: "orb" } };
+        await act(async () => {
+            await controls.query.refetch();
+        });
+        expect(container.querySelector("output")!.dataset.type).toBe("orb");
+    } finally {
+        apiClient.defaults.adapter = adapter;
+        setActiveUserScope(null);
+        client.clear();
+    }
 });

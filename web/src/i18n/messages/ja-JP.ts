@@ -316,7 +316,7 @@ export const jaJP: Messages = {
             title: "環境設定",
             description: "外観、表示言語、生成完了の通知と、新しい生成タスクの初期値を設定します。",
             interface: "外観と言語",
-            interfaceDescription: "この端末の表示だけが変わります。",
+            interfaceDescription: "アシスタントの外見はアカウントで同期されます。テーマと言語はこの端末に保存されます。",
             theme: "テーマ",
             themeLight: "ライト",
             themeDark: "ダーク",

@@ -315,7 +315,7 @@ export const enUS: Messages = {
             title: "Preferences",
             description: "Adjust appearance, language and completion alerts, plus the defaults for new generation tasks.",
             interface: "Appearance & language",
-            interfaceDescription: "Only affects the display on this device.",
+            interfaceDescription: "Your assistant appearance syncs with your account. Theme and language are saved on this device.",
             theme: "Theme",
             themeLight: "Light",
             themeDark: "Dark",

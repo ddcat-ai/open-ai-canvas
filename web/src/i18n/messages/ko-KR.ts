@@ -316,7 +316,7 @@ export const koKR: Messages = {
             title: "환경설정",
             description: "외관, 표시 언어, 생성 완료 알림과 새 생성 작업의 기본값을 설정합니다.",
             interface: "외관 및 언어",
-            interfaceDescription: "이 기기의 표시만 바뀝니다.",
+            interfaceDescription: "도우미 외형은 계정에 동기화되며 테마와 언어는 이 기기에 저장됩니다.",
             theme: "테마",
             themeLight: "라이트",
             themeDark: "다크",

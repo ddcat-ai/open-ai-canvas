@@ -131,17 +131,19 @@ function retryAfterMilliseconds(headers: unknown) {
 }
 
 export type HttpRequestConfig = Omit<AxiosRequestConfig, "method" | "url" | "data" | "baseURL"> & {
+    /** 账号级资源始终进入个人空间，即使当前页面位于团队内。 */
+    personal?: boolean;
     allowNotModified?: boolean;
     /** 仅登录、注册和会话恢复等公开认证接口使用；账户业务接口始终绑定当前身份。 */
     session?: "public";
 };
 
 async function send<T>(method: string, url: string, data?: unknown, config?: HttpRequestConfig) {
-    const { allowNotModified, session, ...axiosConfig } = config || {};
-    return request<T>(sendWithSession<BackendEnvelope<T>>({ method, url, data, ...axiosConfig }, session), { allowNotModified });
+    const { allowNotModified, session, personal, ...axiosConfig } = config || {};
+    return request<T>(sendWithSession<BackendEnvelope<T>>({ method, url, data, ...axiosConfig }, session, personal), { allowNotModified });
 }
 
-async function sendWithSession<T>(config: AxiosRequestConfig, mode?: "public"): Promise<AxiosResponse<T>> {
+async function sendWithSession<T>(config: AxiosRequestConfig, mode?: "public", personal = false): Promise<AxiosResponse<T>> {
     const snapshot = captureUserSession(mode === "public");
     const headers = new AxiosHeaders();
     const methodHeaderNames = new Set(["common", "delete", "get", "head", "post", "put", "patch", "options"]);
@@ -162,7 +164,7 @@ async function sendWithSession<T>(config: AxiosRequestConfig, mode?: "public"): 
     config.signal?.addEventListener?.("abort", abort, { once: true });
     if (snapshot.signal.aborted || config.signal?.aborted) abort();
     try {
-        const response = await apiClient.request<T>({ ...config, url: config.url && workspaceApiPath(config.url, undefined, config.method), headers, signal: controller.signal });
+        const response = await apiClient.request<T>({ ...config, url: config.url && workspaceApiPath(config.url, personal ? "" : undefined, config.method), headers, signal: controller.signal });
         assertCurrentUserSession(snapshot, mode === "public");
         return response;
     } catch (error) {

@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 133
+const CurrentSchemaVersion int64 = 134
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -440,6 +440,7 @@ var schemaMigrations = []migration{
 	}},
 	{version: 132, name: "credit_source_buckets", checksum: "sha256:credit-source-buckets-v132", apply: migrateCreditSourceBuckets},
 	{version: 133, name: "resource_objects_backfill", checksum: "sha256:resource-objects-backfill-v133", apply: migrateResourceObjects},
+	{version: 134, name: "user_appearances", checksum: "sha256:user-appearances-v134", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.UserAppearance{}) }},
 }
 
 func migrateCreditSourceBuckets(tx *gorm.DB) error {

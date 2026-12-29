@@ -81,6 +81,7 @@ export type ArkPrivateAssetSync = {
 };
 
 export type ResourceUploadMeta = {
+    personalUserId?: string;
     width?: number;
     height?: number;
     durationMs?: number;
@@ -270,13 +271,14 @@ const CHUNK_UPLOAD_THRESHOLD = 50 << 20;
 const CHUNK_UPLOAD_RETRIES = 2;
 
 export async function uploadResourceFile(file: Blob, kind: "image" | "video" | "audio" | "file", meta?: ResourceUploadMeta, onProgress?: (uploadedBytes: number, totalBytes: number) => void): Promise<RemoteResource> {
+    const scope = meta?.personalUserId ?? getActiveUserScope();
     const name = meta?.fileName || (file instanceof File ? file.name : `${kind}.${extensionFromMime(file.type, kind)}`);
     // 分片与 multipart 两条路径的失败都要归一成 ResourceUploadError，
     // 否则调用方只能靠文案猜测该重试还是该报错。
     try {
         if (file.size > CHUNK_UPLOAD_THRESHOLD) {
             const resource = await uploadFileInChunks(file, name, kind, meta, onProgress);
-            resourceCache.set(resourceCacheKey(resource.id), resource);
+            resourceCache.set(resourceCacheKey(resource.id, scope), resource);
             return resource;
         }
         const formData = new FormData();
@@ -293,7 +295,7 @@ export async function uploadResourceFile(file: Blob, kind: "image" | "video" | "
                   }
                 : undefined,
         });
-        resourceCache.set(resourceCacheKey(data.resource.id), data.resource);
+        resourceCache.set(resourceCacheKey(data.resource.id, scope), data.resource);
         return data.resource;
     } catch (error) {
         throw normalizeUploadError(error);
@@ -384,7 +386,7 @@ function uploadRequestConfig(idempotencyKey?: string, bytes?: number) {
 
 function scopedUploadConfig(meta?: ResourceUploadMeta, config?: ReturnType<typeof uploadRequestConfig>) {
     if (meta?.signal?.aborted || (meta?.expectedUserId && meta.expectedUserId !== getActiveUserScope())) throw new DOMException("账号已切换", "AbortError");
-    return { ...config, signal: meta?.signal, headers: { ...config?.headers, ...(meta?.expectedUserId ? { "X-Canvas-Expected-User": meta.expectedUserId } : {}) } };
+    return { ...config, personal: Boolean(meta?.personalUserId), signal: meta?.signal, headers: { ...config?.headers, ...(meta?.expectedUserId ? { "X-Canvas-Expected-User": meta.expectedUserId } : {}) } };
 }
 
 export function getResource(id: string): Promise<RemoteResource> {
@@ -582,8 +584,8 @@ export function resolveResourceAccessURL(url: string) {
     return new URL(url, `${base.replace(/\/+$/, "")}/`).toString();
 }
 
-function resourceCacheKey(id: string) {
-    return `${getActiveUserScope()}:${id}`;
+function resourceCacheKey(id: string, scope = getActiveUserScope()) {
+    return `${scope}:${id}`;
 }
 
 export function resourceFileUrl(id: string) {

@@ -8,6 +8,7 @@ import { AgentAvatarVideo } from "@/components/canvas/agent-avatar-video";
 import { Live2DAvatar } from "@/components/canvas/live2d-avatar";
 import { AGENT_AVATAR_STATES, DEFAULT_CANVAS_APPEARANCE, agentAvatarClipForState, isAgentAvatarBundleManifest, suggestedAgentAvatarClipStates, type AgentAvatarBundleManifest, type AgentAvatarState } from "@/lib/canvas/agent-appearance";
 import { agentAvatarBundleFileURL, live2DModelURL, uploadAgentAvatarBundle, uploadLive2D } from "@/services/api/appearance";
+import { uploadAssistantImage, workspaceAppearanceResourceUrl } from "@/services/api/workspace-appearance";
 import { useAppearancePreferencesStore, type PersonalAssistantAvatar } from "@/stores/use-appearance-preferences-store";
 import { useUserStore } from "@/stores/use-user-store";
 
@@ -31,7 +32,7 @@ const CONFIGURATION_EXAMPLE = JSON.stringify(
     2,
 );
 
-export function PersonalAvatarDialog({ userId, onClose }: { userId: string; onClose: () => void }) {
+export function PersonalAvatarDialog({ userId, onApply, onClose }: { userId: string; onApply: (custom: PersonalAssistantAvatar) => Promise<void>; onClose: () => void }) {
     const { t } = useTranslation();
     const { message } = App.useApp();
     const reducedMotion = useReducedMotion() ?? false;
@@ -41,6 +42,7 @@ export function PersonalAvatarDialog({ userId, onClose }: { userId: string; onCl
     const [manifest, setManifest] = useState<AgentAvatarBundleManifest | null>(null);
     const [state, setState] = useState<AgentAvatarState>("idle");
     const [uploading, setUploading] = useState(false);
+    const [saving, setSaving] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const [readyURL, setReadyURL] = useState("");
@@ -82,12 +84,13 @@ export function PersonalAvatarDialog({ userId, onClose }: { userId: string; onCl
     const clip = manifest ? agentAvatarClipForState({ ...DEFAULT_CANVAS_APPEARANCE, avatarClipStates: selected?.clipStates }, state, manifest) : "";
     const mediaURL = manifest && clip ? agentAvatarBundleFileURL(resourceId, manifest.clips[clip], "personal") : "";
     const modelURL = type === "live2d" && selected?.entry ? live2DModelURL(resourceId, selected.entry, "personal") : "";
-    const previewURL = mediaURL || modelURL;
+    const imageURL = type === "image" && resourceId ? workspaceAppearanceResourceUrl(resourceId) : "";
+    const previewURL = mediaURL || modelURL || imageURL;
     const ready = Boolean(previewURL && previewURL === readyURL && !error && !loading);
 
     async function upload(file?: File) {
         if (!file || uploading) return;
-        if (!file.name.toLowerCase().endsWith(".zip") || file.size <= 0 || file.size > 128 * 1024 * 1024) {
+        if (type !== "image" && (!file.name.toLowerCase().endsWith(".zip") || file.size <= 0 || file.size > 128 * 1024 * 1024)) {
             message.error(t("personalAvatar.fileError"));
             return;
         }
@@ -95,9 +98,11 @@ export function PersonalAvatarDialog({ userId, onClose }: { userId: string; onCl
         setError("");
         try {
             const next: PersonalAssistantAvatar =
-                type === "bundle"
-                    ? await uploadAgentAvatarBundle(file, "personal").then((bundle) => ({ type: "bundle", resourceId: bundle.resourceId, clipStates: suggestedAgentAvatarClipStates(bundle.manifest) }))
-                    : await uploadLive2D(file, "personal").then((model) => ({ type: "live2d", ...model }));
+                type === "image"
+                    ? { type: "image", resourceId: await uploadAssistantImage(file, userId) }
+                    : type === "bundle"
+                      ? await uploadAgentAvatarBundle(file, "personal").then((bundle) => ({ type: "bundle", resourceId: bundle.resourceId, clipStates: suggestedAgentAvatarClipStates(bundle.manifest) }))
+                      : await uploadLive2D(file, "personal").then((model) => ({ type: "live2d", ...model }));
             if (!mounted.current) return;
             setDraft(next);
             setReadyURL("");
@@ -109,11 +114,20 @@ export function PersonalAvatarDialog({ userId, onClose }: { userId: string; onCl
         }
     }
 
-    function apply() {
+    async function apply() {
         if (!ready || !selected || useUserStore.getState().user?.id !== userId) return;
-        useAppearancePreferencesStore.getState().update(userId, { customAvatar: selected, avatar: "custom" });
-        message.success(t("personalAvatar.saved"));
-        onClose();
+        setSaving(true);
+        try {
+            await onApply(selected);
+            if (mounted.current) {
+                message.success(t("personalAvatar.saved"));
+                onClose();
+            }
+        } catch (cause) {
+            if (mounted.current) message.error(cause instanceof Error ? cause.message : t("personalAvatar.uploadError"));
+        } finally {
+            if (mounted.current) setSaving(false);
+        }
     }
 
     return (
@@ -122,14 +136,14 @@ export function PersonalAvatarDialog({ userId, onClose }: { userId: string; onCl
             title={t("personalAvatar.title")}
             onCancel={onClose}
             width={700}
-            mask={{ closable: !uploading }}
-            closable={!uploading}
+            mask={{ closable: !uploading && !saving }}
+            closable={!uploading && !saving}
             footer={
                 <>
-                    <Button onClick={onClose} disabled={uploading}>
+                    <Button onClick={onClose} disabled={uploading || saving}>
                         {t("personalAvatar.close")}
                     </Button>
-                    <Button type="primary" onClick={apply} disabled={!ready || uploading}>
+                    <Button type="primary" onClick={apply} loading={saving} disabled={!ready || uploading}>
                         {t("personalAvatar.use")}
                     </Button>
                 </>
@@ -140,17 +154,18 @@ export function PersonalAvatarDialog({ userId, onClose }: { userId: string; onCl
                     aria-label={t("personalAvatar.title")}
                     className="w-full"
                     value={type}
-                    disabled={uploading}
+                    disabled={uploading || saving}
                     options={[
                         { value: "bundle", label: t("personalAvatar.bundle") },
                         { value: "live2d", label: t("personalAvatar.live2d") },
+                        { value: "image", label: t("personalAvatar.image") },
                     ]}
                     onChange={(next) => {
                         setType(next);
                         setError("");
                     }}
                 />
-                <p className="text-sm leading-6 text-foreground/80">{t(type === "bundle" ? "personalAvatar.bundleHelp" : "personalAvatar.live2dHelp")}</p>
+                <p className="text-sm leading-6 text-foreground/80">{t(type === "image" ? "personalAvatar.imageHelp" : type === "bundle" ? "personalAvatar.bundleHelp" : "personalAvatar.live2dHelp")}</p>
                 {type === "bundle" ? (
                     <Collapse
                         size="small"
@@ -174,17 +189,17 @@ export function PersonalAvatarDialog({ userId, onClose }: { userId: string; onCl
                 <input
                     ref={input}
                     type="file"
-                    accept=".zip,application/zip"
+                    accept={type === "image" ? "image/png,image/jpeg,image/webp" : ".zip,application/zip"}
                     className="hidden"
-                    aria-label={t("personalAvatar.choose")}
+                    aria-label={t(type === "image" ? "personalAvatar.chooseImage" : "personalAvatar.choose")}
                     onChange={(event) => {
                         const file = event.target.files?.[0];
                         event.currentTarget.value = "";
                         void upload(file);
                     }}
                 />
-                <Button icon={<Upload className="size-4" />} loading={uploading} disabled={uploading} onClick={() => input.current?.click()}>
-                    {t("personalAvatar.choose")}
+                <Button icon={<Upload className="size-4" />} loading={uploading} disabled={uploading || saving} onClick={() => input.current?.click()}>
+                    {t(type === "image" ? "personalAvatar.chooseImage" : "personalAvatar.choose")}
                 </Button>
                 {selected ? (
                     <div className="relative mx-auto h-[280px] w-full max-w-[320px] overflow-hidden rounded-lg border border-border bg-surface-hover" aria-label={t("personalAvatar.title")}>
@@ -203,6 +218,9 @@ export function PersonalAvatarDialog({ userId, onClose }: { userId: string; onCl
                             />
                         ) : null}
                         {modelURL && !error ? <Live2DAvatar key={`${modelURL}:${attempt}`} url={modelURL} width={280} height={280} reducedMotion={reducedMotion} renderPriority={2} onReady={() => setReadyURL(modelURL)} onError={setError} /> : null}
+                        {imageURL && !error ? (
+                            <img key={`${imageURL}:${attempt}`} src={imageURL} alt={t("personalAvatar.image")} className="h-full w-full object-contain" onLoad={() => setReadyURL(imageURL)} onError={() => setError(t("personalAvatar.previewError"))} />
+                        ) : null}
                     </div>
                 ) : null}
                 {manifest && selected ? (

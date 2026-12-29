@@ -444,6 +444,7 @@ func migrations() []tableMigration {
 		migrateTable[model.UserGroup]("user_groups"),
 		migrateTable[model.UserGroupChannel]("user_group_channels"),
 		migrateTable[model.UserAvatar]("user_avatars"),
+		migrateTable[model.UserAppearance]("user_appearances"),
 		migrateTable[model.UserFeedback]("user_feedbacks"),
 		migrateTable[model.DramaProduction]("drama_productions"),
 		migrateTable[model.DramaSettingsPreset]("drama_settings_presets"),

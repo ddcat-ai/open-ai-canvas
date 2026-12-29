@@ -316,7 +316,7 @@ export const zhCN = {
             title: "偏好设置",
             description: "调整界面外观、语言和生成完成提醒，以及新建生成任务时使用的初始值。",
             interface: "外观与语言",
-            interfaceDescription: "只影响本设备上的显示。",
+            interfaceDescription: "助手形象随账号同步，主题和语言保存在此设备。",
             theme: "主题",
             themeLight: "浅色",
             themeDark: "深色",
