@@ -1,0 +1,24 @@
+@savedVideo {
+	method GET
+	path_regexp ^/v1/videos/task_[a-zA-Z0-9_-]+/content$
+	header Authorization "Bearer *"
+	header !Range
+	header !Origin
+}
+handle @savedVideo {
+	reverse_proxy 127.0.0.1:3016 127.0.0.1:3001 {
+		lb_policy first
+		lb_retries 1
+		fail_duration 10s
+		@original {
+			status 204
+			header X-Video-Delivery proxy
+		}
+		handle_response @original {
+			reverse_proxy 127.0.0.1:3001
+		}
+	}
+}
+handle {
+	reverse_proxy 127.0.0.1:3001
+}
