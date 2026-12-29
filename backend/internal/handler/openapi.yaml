@@ -49,6 +49,28 @@ tags:
   - name: discover
     description: 发现广场公开浏览、点赞、模板复刻与管理员上架管理
 paths:
+  /user-data/appearance:
+    parameters:
+      - { $ref: '#/components/parameters/ExpectedHistoryUser' }
+    get:
+      tags: [resources]
+      summary: 读取当前账号的日夜背景与助手选择
+      responses:
+        '200': { description: 'data 为 UserAppearance，未自定义的背景字段为空字符串，助手选择可省略' }
+        '401': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [resources]
+      summary: 保存个人外观，返回当前账号更新后的完整选择
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserAppearancePatch' }
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /admin/settings/database-backup:
     get:
       tags: [admin]
@@ -6394,6 +6416,34 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    UserAppearancePatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: 日夜各选一个资源、纯色或内置预设字段，传空字符串恢复默认。资源必须属于当前账号并已就绪。
+      properties:
+        backgroundResourceId: { type: string, maxLength: 36 }
+        darkBackgroundResourceId: { type: string, maxLength: 36 }
+        backgroundColor: { type: string, pattern: '^(|#[0-9A-Fa-f]{6})$' }
+        darkBackgroundColor: { type: string, pattern: '^(|#[0-9A-Fa-f]{6})$' }
+        backgroundPresetId: { type: string, pattern: '^[1-7]?$' }
+        darkBackgroundPresetId: { type: string, pattern: '^[1-7]?$' }
+        nightBackgroundDimmed: { type: boolean }
+        assistantAvatar:
+          type: object
+          required: [choice]
+          additionalProperties: false
+          properties:
+            choice: { type: string, enum: [site, classic, orb, 'preset:bluefox', 'preset:orangecat', 'preset:robot', 'preset:whitefox', custom] }
+            customAvatar:
+              type: object
+              required: [type, resourceId]
+              additionalProperties: false
+              properties:
+                type: { type: string, enum: [image, live2d, bundle] }
+                resourceId: { type: string, maxLength: 36 }
+                entry: { type: string, description: Live2D 包的模型入口 }
+                clipStates: { type: object, additionalProperties: { type: string } }
     VoiceTarget:
       type: object
       required: [selection, targetId]

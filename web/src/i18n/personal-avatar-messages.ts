@@ -6,6 +6,9 @@ const zh = {
     custom: "我的形象",
     bundle: "状态动画包",
     live2d: "Live2D 模型",
+    image: "静态图片",
+    chooseImage: "选择图片",
+    imageHelp: "上传不超过 10 MiB 的 PNG、JPEG 或 WebP 图片。",
     bundleHelp: "上传 ZIP（不超过 128 MiB，并受账号上传额度限制）。根目录放 avatar.json 和 MP4 视频，至少包含待命动作。视频建议使用 H.264、统一尺寸与人物位置、纯绿色背景；播放器会去除绿幕。普通图片、GIF 或单个视频不能直接作为动画包上传。",
     live2dHelp: "上传已绑定的 Cubism 3/4 运行时 ZIP：一个 .model3.json、.moc3、PNG 纹理，以及可选动作和表情 JSON。ZIP 不超过 128 MiB，不接受立绘、PSD、脚本或音频；上传后先预览，再启用。",
     example: "制作步骤",
@@ -42,6 +45,9 @@ export const personalAvatarMessages: Record<AppLocale, Messages> = {
         custom: "我的形象",
         bundle: "状态动画包",
         live2d: "Live2D 模型",
+        image: "静态图片",
+        chooseImage: "选择图片",
+        imageHelp: "上传不超过 10 MiB 的 PNG、JPEG 或 WebP 图片。",
         bundleHelp: "上传 ZIP（不超过 128 MiB，并受账号上传额度限制）。根目录放 avatar.json 和 MP4 视频，至少包含待命动作。视频建议使用 H.264、统一尺寸与人物位置、纯绿色背景；播放器会去除绿幕。普通图片、GIF 或单个视频不能直接作为动画包上传。",
         live2dHelp: "上传已绑定的 Cubism 3/4 运行时 ZIP：一个 .model3.json、.moc3、PNG 纹理，以及可选动作和表情 JSON。ZIP 不超过 128 MiB，不接受立绘、PSD、脚本或音频；上传后先预览，再启用。",
         example: "制作步骤",
@@ -75,6 +81,9 @@ export const personalAvatarMessages: Record<AppLocale, Messages> = {
         custom: "My avatar",
         bundle: "Animation bundle",
         live2d: "Live2D model",
+        image: "Still image",
+        chooseImage: "Choose image",
+        imageHelp: "Upload a PNG, JPEG or WebP image up to 10 MiB.",
         bundleHelp:
             "Upload a ZIP up to 128 MiB, subject to your account upload quota. Put avatar.json and MP4 clips at the root, including an idle action. Use H.264, consistent dimensions and character placement, and a solid green background for chroma keying. Images, GIFs and single videos are not animation bundles.",
         live2dHelp: "Upload a rigged Cubism 3/4 runtime ZIP containing one .model3.json, .moc3, PNG textures and optional motion/expression JSON. Maximum 128 MiB. Illustrations, PSDs, scripts and audio are unsupported. Preview before applying.",
@@ -109,6 +118,9 @@ export const personalAvatarMessages: Record<AppLocale, Messages> = {
         custom: "Mon avatar",
         bundle: "Pack d’animations",
         live2d: "Modèle Live2D",
+        image: "Image fixe",
+        chooseImage: "Choisir une image",
+        imageHelp: "Importez une image PNG, JPEG ou WebP de 10 Mio maximum.",
         bundleHelp:
             "Importez un ZIP de 128 MiB maximum, selon le quota du compte. Placez avatar.json et les MP4 à la racine, avec une animation au repos. Utilisez H.264, des dimensions et une position constantes et un fond vert uni, supprimé à la lecture. Images, GIF et vidéos seules ne sont pas des packs d’animations.",
         live2dHelp:
@@ -144,6 +156,9 @@ export const personalAvatarMessages: Record<AppLocale, Messages> = {
         custom: "Mein Avatar",
         bundle: "Animationspaket",
         live2d: "Live2D-Modell",
+        image: "Standbild",
+        chooseImage: "Bild auswählen",
+        imageHelp: "Lade ein PNG-, JPEG- oder WebP-Bild mit maximal 10 MiB hoch.",
         bundleHelp:
             "ZIP bis 128 MiB hochladen; das Kontingent des Kontos gilt ebenfalls. avatar.json und MP4-Dateien gehören ins Hauptverzeichnis, einschließlich einer Ruheanimation. H.264, gleiche Abmessungen und Position sowie ein einfarbig grüner Hintergrund werden empfohlen. Grün wird bei der Wiedergabe entfernt. Bilder, GIFs und Einzelvideos sind keine Animationspakete.",
         live2dHelp:
@@ -179,6 +194,9 @@ export const personalAvatarMessages: Record<AppLocale, Messages> = {
         custom: "自分のアバター",
         bundle: "アニメーションパック",
         live2d: "Live2D モデル",
+        image: "静止画",
+        chooseImage: "画像を選択",
+        imageHelp: "10 MiB 以下の PNG、JPEG または WebP 画像をアップロードします。",
         bundleHelp:
             "128 MiB 以下の ZIP をアップロードします（アカウントの上限も適用）。ルートに avatar.json と MP4 を置き、待機動作を含めてください。H.264、統一したサイズと位置、単色の緑背景を推奨します。緑背景は再生時に除去されます。画像・GIF・単独動画は直接使用できません。",
         live2dHelp: "Cubism 3/4 のリグ設定済み実行用 ZIP を使用します。.model3.json 1 個、.moc3、PNG テクスチャ、任意の動作・表情 JSON を含めます。128 MiB 以下。立ち絵・PSD・スクリプト・音声には非対応です。プレビュー後に適用します。",
@@ -213,6 +231,9 @@ export const personalAvatarMessages: Record<AppLocale, Messages> = {
         custom: "내 아바타",
         bundle: "애니메이션 묶음",
         live2d: "Live2D 모델",
+        image: "정지 이미지",
+        chooseImage: "이미지 선택",
+        imageHelp: "10 MiB 이하의 PNG, JPEG 또는 WebP 이미지를 업로드하세요.",
         bundleHelp:
             "128 MiB 이하 ZIP을 업로드합니다. 계정 업로드 한도도 적용됩니다. 루트에 avatar.json과 대기 동작을 포함한 MP4를 넣으세요. H.264, 동일한 크기와 인물 위치, 단색 녹색 배경을 권장합니다. 재생기가 녹색을 제거합니다. 이미지, GIF, 단일 영상은 직접 사용할 수 없습니다.",
         live2dHelp: "리깅된 Cubism 3/4 런타임 ZIP: .model3.json 1개, .moc3, PNG 텍스처와 선택적인 동작·표정 JSON. 최대 128 MiB. 일러스트, PSD, 스크립트, 오디오는 지원하지 않습니다. 미리 본 뒤 적용하세요.",

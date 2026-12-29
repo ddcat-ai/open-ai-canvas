@@ -1,5 +1,5 @@
 import { Button, InputNumber, Select } from "antd";
-import { lazy, Suspense, useState } from "react";
+import { PersonalAssistantControl } from "@/components/settings/personal-assistant-control";
 import { Moon, Sun, Volume2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -15,9 +15,7 @@ import { useAppearancePreferencesStore, usePersonalAppearancePreferences, type P
 import { useUserStore } from "@/stores/use-user-store";
 import { registeredThemePacks } from "@/themes/registry";
 
-const PersonalAvatarDialog = lazy(() => import("@/components/settings/personal-avatar-dialog").then((module) => ({ default: module.PersonalAvatarDialog })));
-
-/** 偏好设置：外观与语言、通知、画布生成默认值。前两组只保存在本设备，生成默认值随账号保存。 */
+/** 偏好设置：外观与语言、通知与画布生成默认值。个人助手形象随账号保存。 */
 export function PreferencesPane() {
     const { t } = useTranslation();
     const config = useConfigStore((state) => state.config);
@@ -30,7 +28,6 @@ export function PreferencesPane() {
     const setGenerationSound = useNotificationPreferencesStore((state) => state.setGenerationSound);
     const userId = useUserStore((state) => state.user?.id);
     const preferences = usePersonalAppearancePreferences();
-    const [avatarDialogOpen, setAvatarDialogOpen] = useState(false);
     const updateAppearance = (patch: Partial<PersonalAppearancePreferences>) => {
         if (userId) useAppearancePreferencesStore.getState().update(userId, patch);
     };
@@ -78,35 +75,7 @@ export function PreferencesPane() {
                         }
                         controlClassName="w-[200px]"
                     />
-                    <SettingsRow
-                        label={t("personalAppearance.avatar")}
-                        control={
-                            <div className="flex flex-wrap items-center gap-2">
-                                <Select
-                                    aria-label={t("personalAppearance.avatar")}
-                                    className="min-w-[160px] flex-1"
-                                    disabled={!userId}
-                                    value={preferences.avatar}
-                                    onChange={(avatar: PersonalAppearancePreferences["avatar"]) => updateAppearance({ avatar })}
-                                    options={[
-                                        { value: "site", label: t("personalAppearance.site") },
-                                        { value: "classic", label: t("personalAppearance.whale") },
-                                        { value: "orb", label: t("personalAppearance.orb") },
-                                        ...(preferences.customAvatar ? [{ value: "custom", label: t("personalAvatar.custom") }] : []),
-                                    ]}
-                                />
-                                <Button disabled={!userId} onClick={() => setAvatarDialogOpen(true)}>
-                                    {t("personalAvatar.upload")}
-                                </Button>
-                            </div>
-                        }
-                        controlClassName="w-full sm:w-[340px]"
-                    />
-                    {avatarDialogOpen && userId ? (
-                        <Suspense fallback={null}>
-                            <PersonalAvatarDialog key={userId} userId={userId} onClose={() => setAvatarDialogOpen(false)} />
-                        </Suspense>
-                    ) : null}
+                    <SettingsRow label={t("personalAppearance.avatar")} control={<PersonalAssistantControl userId={userId} />} controlClassName="w-full sm:w-[340px]" />
                     <SettingsRow label={t("language.label")} description={t("language.description")} align="top" control={null} className="border-b-0 pb-3" />
                     <LanguageOptionGrid />
                 </section>

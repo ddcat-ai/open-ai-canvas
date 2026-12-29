@@ -102,6 +102,9 @@ func (r *Repository) DeleteDetachedResources(resources []model.Resource, deletio
 			query string
 		}{
 			{&model.Announcement{}, "image_resource_id IN ?"},
+			{&model.UserAppearance{}, "background_resource_id IN ?"},
+			{&model.UserAppearance{}, "dark_background_resource_id IN ?"},
+			{&model.UserAppearance{}, "assistant_resource_id IN ?"},
 			{&model.AnnouncementImageDraft{}, "resource_id IN ?"},
 			{&model.AssetRepresentation{}, "resource_id IN ?"},
 			{&model.Project{}, "cover_resource_id IN ?"},

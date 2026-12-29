@@ -316,7 +316,7 @@ export const deDE: Messages = {
             title: "Präferenzen",
             description: "Lege Darstellung, Sprache und Fertig-Hinweise sowie die Standards für neue Generierungen fest.",
             interface: "Darstellung & Sprache",
-            interfaceDescription: "Ändert nur die Anzeige auf diesem Gerät.",
+            interfaceDescription: "Das Aussehen des Assistenten wird mit deinem Konto synchronisiert. Design und Sprache werden auf diesem Gerät gespeichert.",
             theme: "Design",
             themeLight: "Hell",
             themeDark: "Dunkel",

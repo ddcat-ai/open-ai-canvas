@@ -23,6 +23,7 @@ func RegisterUserDataRoutes(r *gin.RouterGroup, svc *service.Service) {
 	registerWorkspaceContentRoutes(r, svc)
 	registerWorkspaceResourceRoutes(r, svc)
 	registerAccountDataRoutes(r, svc)
+	registerUserAppearanceRoutes(r, svc)
 }
 
 func currentContentKey(c *gin.Context, svc *service.Service) (string, error) {

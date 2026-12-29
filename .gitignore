@@ -58,6 +58,8 @@ docs/public/images/*
 !docs/public/images/channel-website-groups.png
 !docs/public/images/channel-batch-configuration.png
 !docs/public/images/canvas-image-version-ratio.png
+!docs/public/images/personal-appearance-light.png
+!docs/public/images/personal-appearance-dark.png
 .env*
 !.env.example
 data/

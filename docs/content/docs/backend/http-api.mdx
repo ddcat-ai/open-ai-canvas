@@ -5,6 +5,12 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 用户外观
+
+`GET /api/user-data/appearance` 返回当前登录账号的日夜背景和助手选择。`PATCH` 同路径接受部分更新并返回完整设置，支持 `X-Canvas-Expected-User`。日间使用 `backgroundResourceId`、`backgroundColor` 或 `backgroundPresetId`，夜间对应 `darkBackgroundResourceId`、`darkBackgroundColor` 或 `darkBackgroundPresetId`。同一时段每次只传一个字段，空字符串恢复站点默认；纯色为 `#RRGGBB`，预设为字符串 `1` 到 `7`。`nightBackgroundDimmed` 单独控制夜间压暗。响应中的两个媒体类型字段由服务端从资源记录确定。
+
+背景复用个人资源上传接口及其限流和配额，允许已就绪的 PNG、JPEG、WebP、GIF 和 MP4，最大 100 MiB。助手选择 `assistantAvatar.choice` 支持 site、classic、orb、内置 preset 和 custom。自定义资源传 `customAvatar`（type、resourceId 及 Live2D 的 entry 或动画包的 clipStates）。助手图片最大 10 MiB，Live2D 和动画包沿用各自的上传验证。仅允许引用当前账号资源，设置接口不接收外部 URL，也不触发生成或计费。
+
 ## 个人音色库
 
 使用登录态访问下列接口。模型选择 `selection` 传 `logicalModelId`，或同时传系统渠道的 `channelId` 和 `model`。写入和上游核对需带上列表返回的 `targetId`。目标渠道模型发生变化时重新打开音色库。
