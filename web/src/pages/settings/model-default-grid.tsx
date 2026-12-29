@@ -46,7 +46,7 @@ export function ModelDefaultGrid({ config, onChange }: { config: AiConfig; onCha
                             <span className="ml-auto shrink-0 text-xs tabular-nums text-foreground/38">{t("account.settings.models.available", { count: models.length })}</span>
                         </div>
                         {models.length ? (
-                            <div role="radiogroup" aria-label={title} className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                            <div role="radiogroup" aria-label={title} className="settings-model-options">
                                 {models.map((model) => {
                                     const channel = resolveModelChannel(config, model);
                                     const selected = config[group.modelKey] === model;

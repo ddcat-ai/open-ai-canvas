@@ -157,7 +157,7 @@ export function PromptPreferencesPane() {
         <div className="flex min-h-full flex-col">
             <header className="shrink-0 pb-4">
                 <div className="flex flex-wrap items-end justify-between gap-4">
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 grow basis-64">
                         <label className="mb-2 block text-xs font-medium text-foreground/55">{t("account.settings.prompts.template")}</label>
                         <Select
                             ariaLabel={t("account.settings.prompts.template")}
@@ -173,7 +173,7 @@ export function PromptPreferencesPane() {
                             }))}
                         />
                     </div>
-                    <div className="flex shrink-0 flex-wrap gap-2">
+                    <div className="flex max-w-full flex-wrap gap-2">
                         <Button icon={<Undo2 className="size-4" />} disabled={!dirty || saving} onClick={() => restoreDraft()}>
                             {t("account.settings.prompts.revert")}
                         </Button>
@@ -206,8 +206,8 @@ export function PromptPreferencesPane() {
                 </Callout>
             ) : null}
 
-            <div className="grid min-h-0 flex-1 gap-4 pt-4 lg:grid-cols-3">
-                <section className="flex min-h-0 flex-col lg:col-span-2">
+            <div className="settings-prompt-columns grid min-h-0 flex-1 gap-4 pt-4">
+                <section className="flex min-h-0 min-w-0 flex-col">
                     <div className="mb-3 shrink-0">
                         <h3 className="text-sm font-semibold">{mode === "inherit" ? t("account.settings.prompts.inheritTitle") : mode === "append" ? t("account.settings.prompts.appendTitle") : t("account.settings.prompts.rewriteTitle")}</h3>
                         <p className="mt-1 text-xs leading-5 text-foreground/50">
@@ -228,7 +228,7 @@ export function PromptPreferencesPane() {
                     )}
                 </section>
 
-                <aside className="min-h-0 pt-4 lg:pl-6 lg:pt-0">
+                <aside className="min-h-0 min-w-0">
                     <Tabs
                         size="small"
                         items={[

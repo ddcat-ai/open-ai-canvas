@@ -245,7 +245,7 @@ export default function BridgePage() {
         const target = document.getElementById(id);
         if (!target) return;
         setActiveSection(id);
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        target.scrollIntoView({ block: "start" });
     };
 
     const refreshAll = () => {
@@ -535,7 +535,7 @@ export default function BridgePage() {
 
                 {/* 右侧全宽内容区 */}
                 <div className="bridge-content">
-                    <section id="bridge-overview" className="bridge-anchor space-y-4">
+                    <section id="bridge-overview" className="bridge-anchor bridge-overview space-y-4">
                         <header className="bridge-hero">
                             <div className="bridge-hero-main">
                                 <span className="bridge-hero-icon" aria-hidden="true">
@@ -543,7 +543,7 @@ export default function BridgePage() {
                                 </span>
                                 <div className="min-w-0">
                                     <div className="bridge-hero-title-row">
-                                        <h1 className="bridge-hero-title">本地连接 (yingce-bridge)</h1>
+                                        <h1 className="bridge-hero-title">本地连接</h1>
                                         {releaseQuery.data?.version ? <span className="bridge-chip is-mono">v{releaseQuery.data.version}</span> : null}
                                     </div>
                                     <p className="bridge-hero-desc">

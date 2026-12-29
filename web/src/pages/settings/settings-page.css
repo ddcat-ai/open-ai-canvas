@@ -1,14 +1,90 @@
 /* 设置导航分组：桌面端按「账户与通用 / 创作 / 渠道与存储 / 帮助与反馈」分组，窄屏仍是一行横向滚动。 */
+.settings-page .settings-nav-panel nav .settings-nav-item {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.settings-nav-panel nav {
+    background: var(--user-surface-muted);
+}
+
 @media (min-width: 768px) {
+    .settings-nav-panel nav {
+        scrollbar-gutter: stable;
+    }
+
     .settings-nav-group + .settings-nav-group {
         margin-top: var(--space-3);
     }
 }
 
 .settings-nav-group-label {
-    margin: var(--space-2) var(--space-4) var(--space-1);
-    color: var(--user-ink-soft, color-mix(in srgb, var(--foreground) 52%, transparent));
+    margin: var(--space-2) var(--space-3) var(--space-1);
+    color: var(--user-ink-muted);
     font-size: var(--fs-label);
     font-weight: 500;
     letter-spacing: var(--ls-caps, 0.04em);
+}
+
+.settings-pane-root {
+    container: settings-content / inline-size;
+}
+
+.settings-model-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+    gap: var(--space-2);
+}
+
+.settings-prompt-columns,
+.settings-diagnostic-summary,
+.settings-diagnostic-range {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.settings-diagnostic-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr));
+}
+
+@container settings-content (min-width: 660px) {
+    .settings-diagnostic-summary {
+        grid-template-columns: minmax(0, 1fr) minmax(240px, 0.72fr);
+        align-items: end;
+    }
+
+    .settings-diagnostic-range {
+        grid-template-columns: minmax(0, 230px) minmax(0, 1fr);
+        align-items: end;
+    }
+}
+
+@container settings-content (min-width: 800px) {
+    .settings-prompt-columns {
+        grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+        gap: var(--space-6);
+    }
+}
+
+.settings-preference-block {
+    container: settings-preferences / inline-size;
+}
+
+.settings-option-input {
+    width: 200px;
+}
+
+.settings-option-input.is-avatar {
+    width: 340px;
+}
+
+@container settings-preferences (max-width: 500px) {
+    .settings-option-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--space-2);
+    }
+
+    .settings-option-row .settings-option-input {
+        width: 100%;
+    }
 }

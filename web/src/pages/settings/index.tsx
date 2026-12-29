@@ -106,13 +106,14 @@ export default function SettingsPage() {
         const navigation = navigationRef.current;
         if (!navigation) return;
         const revealCurrent = () => {
-            if (!window.matchMedia("(max-width: 767px)").matches) return;
             const current = navigation.querySelector<HTMLElement>("[aria-current=page]");
             if (!current) return;
             const bounds = navigation.getBoundingClientRect();
             const item = current.getBoundingClientRect();
             if (item.left < bounds.left) navigation.scrollLeft += item.left - bounds.left;
             else if (item.right > bounds.right) navigation.scrollLeft += item.right - bounds.right;
+            if (item.top < bounds.top) navigation.scrollTop += item.top - bounds.top;
+            else if (item.bottom > bounds.bottom) navigation.scrollTop += item.bottom - bounds.bottom;
         };
         revealCurrent();
         const observer = new ResizeObserver(revealCurrent);
@@ -256,8 +257,8 @@ export default function SettingsPage() {
                 </div>
             ) : null}
             <div className="settings-library-frame flex min-h-0 flex-1 flex-col md:flex-row">
-                <aside className="settings-nav-panel w-full shrink-0 md:w-[200px]">
-                    <nav ref={navigationRef} className="thin-scrollbar flex gap-1 overflow-x-auto p-2 md:block md:p-2" aria-label={t("settings.nav")}>
+                <aside className="settings-nav-panel min-h-0 w-full shrink-0 md:w-[200px]">
+                    <nav ref={navigationRef} className="thin-scrollbar flex gap-1 overflow-x-auto overscroll-contain p-2 md:block md:h-full md:overflow-x-hidden md:overflow-y-auto" aria-label={t("settings.nav")}>
                         {configSectionGroups.map((group) => {
                             const items = visibleConfigSections.filter((section) => section.group === group);
                             if (!items.length) return null;
@@ -278,7 +279,7 @@ export default function SettingsPage() {
                                             >
                                                 <span className={`shrink-0 md:mt-0.5 ${selected ? "text-[var(--workspace-accent)]" : ""}`}>{item.icon}</span>
                                                 <span className="min-w-0">
-                                                    <span className="block whitespace-nowrap text-sm font-medium">{t(`settings.sections.${item.key}.label`)}</span>
+                                                    <span className="block whitespace-nowrap text-sm font-medium md:whitespace-normal">{t(`settings.sections.${item.key}.label`)}</span>
                                                     <span className="mt-1 hidden text-[var(--fs-label)] leading-4 text-current opacity-65 md:block">{t(`settings.sections.${item.key}.description`)}</span>
                                                 </span>
                                             </button>

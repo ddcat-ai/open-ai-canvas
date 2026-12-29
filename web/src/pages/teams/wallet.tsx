@@ -238,5 +238,5 @@ export function TeamWalletPane() {
             </AppModal>
         </div>
     );
-    return <WorkspacePage>{content}</WorkspacePage>;
+    return <WorkspacePage className="studio-collection-page">{content}</WorkspacePage>;
 }

@@ -313,24 +313,25 @@ export function ProfilePane() {
                 </Callout>
             ) : profile ? (
                 <div className="profile-sections">
-                    <section className="profile-overview" aria-labelledby="profile-avatar-title">
-                        <div className="profile-overview-heading">
-                            <h3 id="profile-avatar-title">{t("account.settings.profile.avatarTitle")}</h3>
-                            <p>{t("account.settings.profile.avatarDescription")}</p>
-                        </div>
-                        <div className="profile-overview-main">
-                            <UserAvatar user={profile.user} className="profile-avatar-preview" />
-                            <div className="profile-overview-identity">
-                                <strong>{profile.user.displayName || profile.user.username}</strong>
-                                <span>{t("account.settings.profile.account", { username: profile.user.username })}</span>
+                    <div className="profile-summary">
+                        <section className="profile-overview" aria-labelledby="profile-avatar-title">
+                            <div className="profile-overview-heading">
+                                <h3 id="profile-avatar-title">{t("account.settings.profile.avatarTitle")}</h3>
+                                <p>{t("account.settings.profile.avatarDescription")}</p>
                             </div>
-                            <Button type="primary" icon={<ImagePlus className="size-4" />} disabled={!!pending} onClick={openAvatarDialog}>
-                                {t("account.settings.profile.changeAvatar")}
-                            </Button>
-                        </div>
-                    </section>
-
-                    <PersonalSpaceCreditOverview />
+                            <div className="profile-overview-main">
+                                <UserAvatar user={profile.user} className="profile-avatar-preview" />
+                                <div className="profile-overview-identity">
+                                    <strong>{profile.user.displayName || profile.user.username}</strong>
+                                    <span>{t("account.settings.profile.account", { username: profile.user.username })}</span>
+                                </div>
+                                <Button type="primary" icon={<ImagePlus className="size-4" />} disabled={!!pending} onClick={openAvatarDialog}>
+                                    {t("account.settings.profile.changeAvatar")}
+                                </Button>
+                            </div>
+                        </section>
+                        <PersonalSpaceCreditOverview />
+                    </div>
 
                     {profile.wechatEnabled || profile.wechatBound ? (
                         <Callout

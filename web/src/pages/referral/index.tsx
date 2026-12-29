@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { App, Button, Input, Skeleton } from "antd";
-import { Copy, RefreshCw } from "lucide-react";
+import { Coins, Copy, CreditCard, RefreshCw, UserCheck, Users } from "lucide-react";
 import { useState } from "react";
 import { Navigate } from "react-router";
 import { PageHeader, PaginationBar, WorkspacePage } from "@/components/layout/workspace-page";
@@ -47,19 +47,23 @@ export default function ReferralPage() {
     const total = records.data?.total ?? 0;
 
     return (
-        <WorkspacePage className="referral-page">
-            <PageHeader
-                title="推广中心"
-                description="分享专属链接邀请新用户注册。被邀请用户在线充值积分后，你将按比例获得积分返佣。"
-                actions={
-                    <Button icon={<RefreshCw className="size-3.5" />} loading={overview.isFetching} onClick={refresh}>
-                        刷新
-                    </Button>
-                }
-            />
-            <div className="mt-4 grid gap-4">
+        <WorkspacePage className="studio-collection-page referral-page">
+            <div className="studio-band">
+                <PageHeader
+                    title="推广中心"
+                    description="分享专属链接邀请新用户注册。被邀请用户在线充值积分后，你将按比例获得积分返佣。"
+                    actions={
+                        <Button icon={<RefreshCw className="size-3.5" />} loading={overview.isFetching} onClick={refresh}>
+                            刷新
+                        </Button>
+                    }
+                />
+            </div>
+            <div className="referral-page-content">
                 {overview.isPending ? (
-                    <Skeleton active paragraph={{ rows: 4 }} />
+                    <div className="referral-page-link-card">
+                        <Skeleton active paragraph={{ rows: 4 }} />
+                    </div>
                 ) : overview.error ? (
                     <div className="referral-page-link-card">
                         <p>{overview.error instanceof Error ? overview.error.message : "读取推广信息失败"}</p>
@@ -68,30 +72,35 @@ export default function ReferralPage() {
                         </div>
                     </div>
                 ) : data ? (
-                    <>
+                    <div className="referral-page-overview">
                         <section className="referral-page-link-card" aria-label="我的推广链接">
-                            <h2>我的推广链接</h2>
+                            <div className="referral-page-link-heading">
+                                <h2>我的推广链接</h2>
+                                <span>
+                                    返佣比例 <strong>{formatReferralRate(data.commissionRateBasisPoints)}</strong>
+                                </span>
+                            </div>
                             <div className="referral-page-link-row">
                                 <Input readOnly value={link} aria-label="推广链接" onFocus={(event) => event.currentTarget.select()} />
                                 <Button type="primary" icon={<Copy className="size-3.5" />} onClick={() => void copy(link, "推广链接")}>
                                     复制链接
                                 </Button>
                             </div>
-                            <p>
-                                推广码 <span className="referral-page-code font-semibold">{data.code}</span>
-                                <Button type="link" size="small" onClick={() => void copy(data.code, "推广码")}>
+                            <div className="referral-page-code-row">
+                                推广码 <span className="referral-page-code">{data.code}</span>
+                                <Button type="link" size="small" aria-label="复制推广码" onClick={() => void copy(data.code, "推广码")}>
                                     复制
                                 </Button>
-                                · 当前返佣比例 {formatReferralRate(data.commissionRateBasisPoints)}，按被邀请用户每笔积分充值到账数量计算，返佣以积分发放到你的账户。
-                            </p>
+                            </div>
+                            <p>返佣按被邀请用户每笔充值到账的积分计算，直接发放到你的积分账户。</p>
                         </section>
                         <section className="referral-page-stats" aria-label="推广收益">
-                            <Stat label="邀请注册" value={`${data.stats.inviteeCount} 人`} />
-                            <Stat label="已充值用户" value={`${data.stats.paidInviteeCount} 人`} />
-                            <Stat label="邀请充值金额" value={formatReferralYuan(data.stats.orderAmountFen)} />
-                            <Stat label="累计返佣积分" value={formatReferralCredits(data.stats.commissionMicrocredits)} />
+                            <Stat icon={Users} label="邀请注册" value={`${data.stats.inviteeCount} 人`} />
+                            <Stat icon={UserCheck} label="已充值用户" value={`${data.stats.paidInviteeCount} 人`} />
+                            <Stat icon={CreditCard} label="邀请充值金额" value={formatReferralYuan(data.stats.orderAmountFen)} />
+                            <Stat icon={Coins} label="累计返佣积分" value={formatReferralCredits(data.stats.commissionMicrocredits)} />
                         </section>
-                    </>
+                    </div>
                 ) : null}
                 <section className="referral-page-records" aria-label="推广记录">
                     <SegmentedControl<RecordTab>
@@ -116,10 +125,8 @@ export default function ReferralPage() {
                             invitees.data?.invitees.length ? (
                                 invitees.data.invitees.map((item, index) => (
                                     <div key={`${item.createdAt}-${index}`} className="referral-page-record-row">
-                                        <div>
-                                            {item.name}
-                                            <small>注册于 {formatTime(item.createdAt)}</small>
-                                        </div>
+                                        <div>{item.name}</div>
+                                        <small>注册于 {formatTime(item.createdAt)}</small>
                                     </div>
                                 ))
                             ) : (
@@ -148,10 +155,13 @@ export default function ReferralPage() {
     );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, icon: Icon }: { label: string; value: string; icon: typeof Users }) {
     return (
         <div className="referral-page-stat">
-            <span>{label}</span>
+            <span>
+                {label}
+                <Icon className="size-4" aria-hidden />
+            </span>
             <strong>{value}</strong>
         </div>
     );
