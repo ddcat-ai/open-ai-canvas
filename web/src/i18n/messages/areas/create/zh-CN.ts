@@ -1,5 +1,6 @@
 /** 创作首页、灵感、图片/视频工作台的界面文案（源语言）。键结构是其他语言文件的约束。 */
 export const zhCN = {
+    studio: { generate: "生成", tools: "推荐工具", video: "做视频" },
     historySync: {
         manage: "查看历史副本（{{count}}）",
         backupsTitle: "历史冲突副本",

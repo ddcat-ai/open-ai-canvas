@@ -2,6 +2,7 @@ import type { DeepStringRecord } from "../../zh-CN";
 import type { zhCN } from "./zh-CN";
 
 export const enUS: DeepStringRecord<typeof zhCN> = {
+    studio: { generate: "Generate", tools: "Recommended tools", video: "Create video" },
     historySync: {
         manage: "View history backups ({{count}})",
         backupsTitle: "History conflict backups",

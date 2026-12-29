@@ -55,6 +55,7 @@ docs/content/docs/overview/*
 docs/public/*
 !docs/public/images/
 docs/public/images/*
+!docs/public/images/clear-studio/
 !docs/public/images/channel-website-groups.png
 !docs/public/images/channel-batch-configuration.png
 !docs/public/images/canvas-image-version-ratio.png

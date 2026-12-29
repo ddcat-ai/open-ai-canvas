@@ -1,0 +1,154 @@
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial {
+    --workspace-shell-gutter: 0px;
+    --workspace-card-gap: 0px;
+    --workspace-topbar-height: 52px;
+    --workspace-border: var(--studio-line);
+    --workspace-page: var(--studio-page);
+    --workspace-navigation: var(--studio-side);
+    --workspace-content: var(--studio-page);
+    --workspace-surface-strong: color-mix(in srgb, var(--studio-surface) 50%, var(--studio-page));
+}
+
+@media (min-width: 1024px) {
+    html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial {
+        --workspace-sidebar-width: 220px;
+        --workspace-sidebar-nav-width: 220px;
+    }
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-sidebar {
+    background: color-mix(in srgb, var(--studio-side) 86%, transparent) !important;
+    border-right: 1px solid var(--studio-line);
+    backdrop-filter: blur(18px);
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell .app-workspace-sidebar-nav {
+    background: transparent !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell .app-workspace-sidebar.is-mobile-expanded {
+    background: color-mix(in srgb, var(--studio-side) 25%, var(--studio-page)) !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell .app-workspace-sidebar-brand-row:not(.is-collapsed) {
+    min-height: 72px !important;
+    padding-inline: 14px 10px !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar-nav:not(.is-collapsed) .app-workspace-nav-link {
+    min-height: 35px !important;
+    border-radius: 9px !important;
+    font-size: var(--fs-body) !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell .app-workspace-nav-link.is-active,
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell .app-workspace-nav-link.is-active :is(.app-workspace-nav-icon, .app-workspace-nav-title) {
+    color: var(--studio-ink) !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell .app-workspace-nav-active-pill {
+    background: color-mix(in srgb, var(--studio-ink) 7%, transparent) !important;
+    box-shadow: none !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace :is(.workspace-history-heading, .app-workspace-nav-group-label, .app-workspace-topbar-breadcrumb) {
+    color: var(--studio-muted);
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-topbar {
+    background: transparent !important;
+    border-bottom: 0 !important;
+    box-shadow: none;
+    backdrop-filter: none;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-topbar-wallet {
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-topbar-topup {
+    background: var(--studio-surface) !important;
+    border-color: var(--studio-line) !important;
+    color: var(--studio-ink) !important;
+    border-radius: 999px;
+}
+
+html[data-skin="clear-studio"] :is(.workspace-quiet-popup, .workspace-account-popover, .workspace-mobile-utilities) {
+    --user-surface-raised: color-mix(in srgb, var(--studio-page) 86%, var(--studio-surface));
+    --user-surface-muted: color-mix(in srgb, var(--studio-ink) 6%, transparent);
+    --user-surface-hover: color-mix(in srgb, var(--studio-accent) 10%, transparent);
+    --user-ink: var(--studio-ink);
+    --user-radius-card: 15px;
+    --user-radius-control: 8px;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .canvas-library-page .studio-band {
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    padding-inline: 0;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .canvas-library-page .studio-band .collection-toolbar {
+    border: 1px solid var(--studio-line);
+    border-radius: 14px;
+    background: var(--studio-surface);
+    box-shadow: none;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .canvas-library-page .assets-filter-item.is-active {
+    color: var(--studio-ink);
+    background: color-mix(in srgb, var(--studio-ink) 8%, transparent);
+    border-radius: 8px;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial :is(.asset-library-card, .canvas-collection-card) {
+    border: 1px solid var(--studio-line);
+    border-radius: 16px;
+    background: var(--studio-surface) !important;
+    box-shadow: none !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial :is(.asset-library-card, .canvas-collection-card):is(:hover, :focus-within) {
+    border-color: color-mix(in srgb, var(--studio-ink) 26%, var(--studio-line));
+    background: var(--studio-surface) !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial :is(.asset-library-card, .canvas-collection-card).is-selected {
+    border-color: var(--studio-accent);
+    box-shadow: inset 0 0 0 1px var(--studio-accent) !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace :is(.asset-collection-date, .asset-collection-summary, .canvas-collection-updated) {
+    color: var(--studio-muted);
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .creation-thread-workbench {
+    --creation-text: var(--studio-ink);
+    --user-surface: var(--studio-surface);
+    --user-ink: var(--studio-ink);
+    --user-ink-muted: var(--studio-muted);
+    --user-border: var(--studio-line);
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .creation-thread-workbench .creation-user-message-copy-wrap {
+    border: 1px solid var(--studio-line);
+    border-radius: 16px 16px 5px 16px;
+    background: var(--studio-surface);
+    color: var(--studio-ink);
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .creation-home .creation-thread-composer .creation-chat-composer.is-thread {
+    border: 1px solid var(--studio-line) !important;
+    border-radius: 22px;
+    background: var(--studio-surface) !important;
+    backdrop-filter: blur(16px);
+    box-shadow: 0 4px 18px color-mix(in srgb, var(--studio-ink) 6%, transparent);
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .creation-home .creation-thread-composer .creation-chat-composer.is-thread:focus-within {
+    border-color: color-mix(in srgb, var(--studio-accent) 55%, var(--studio-line)) !important;
+}

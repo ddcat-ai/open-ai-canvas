@@ -2,6 +2,7 @@ import type { DeepStringRecord } from "../../zh-CN";
 import type { zhCN } from "./zh-CN";
 
 export const jaJP: DeepStringRecord<typeof zhCN> = {
+    studio: { generate: "生成", tools: "おすすめツール", video: "動画を作る" },
     historySync: {
         manage: "履歴のコピーを確認（{{count}}）",
         backupsTitle: "履歴の競合コピー",
