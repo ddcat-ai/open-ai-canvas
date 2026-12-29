@@ -3,6 +3,8 @@ import { registerThemePack } from "../registry";
 import "./theme.css";
 import "./shell.css";
 import "./home.css";
+import "./composer.css";
+import "./tools.css";
 
 const { tokens } = DEFAULT_CLASSIC_SKIN;
 const skin = {

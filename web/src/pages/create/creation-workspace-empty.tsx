@@ -2,10 +2,10 @@
 
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import type { CreationMode } from "./creation-assets";
-import { ArrowRight, ArrowUp, ChevronDown, Clapperboard, FileText, Image as ImageIcon, Blocks, Bookmark, FolderOpen, Plus } from "lucide-react";
+import { ArrowRight, ArrowUp, ArrowUpRight, ChevronDown, Clapperboard, FileText, Image as ImageIcon, Blocks, Bookmark, FolderOpen, Plus } from "lucide-react";
 import { Button, Popover } from "antd";
-import { useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useEffect, useMemo, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { ProjectPreview } from "@/components/canvas/canvas-project-card";
 import { RelativeTime } from "@/components/ui/product/relative-time";
@@ -58,7 +58,7 @@ export function CreationEmptyBanner() {
     );
 }
 
-export const creationEmptySuggestions: Array<{ mode: CreationMode; icon: typeof Clapperboard; title: string; hint: string; prompt: string; openLibrary?: boolean; requiresSkills?: boolean }> = [
+export const creationEmptySuggestions: Array<{ mode: CreationMode; icon: typeof Clapperboard; title: string; hint: string; prompt: string; openLibrary?: boolean }> = [
     {
         mode: "video",
         icon: Clapperboard,
@@ -96,7 +96,6 @@ export const creationEmptySuggestions: Array<{ mode: CreationMode; icon: typeof 
     {
         mode: "video",
         icon: Blocks,
-        requiresSkills: true,
         get title() {
             return translate("create.empty.suggest.skillTitle");
         },
@@ -152,24 +151,118 @@ type CreationSuggestionsProps = {
 
 type StudioTile = { id: string; title: string; subtitle: string; cover: string; to: string };
 
-function StudioTools({ slides, studioTiles, onStartPrompt, onOpenLibrary, canUseSkills }: Pick<CreationSuggestionsProps, "onStartPrompt" | "onOpenLibrary"> & { slides: BentoSpotlightSlide[]; studioTiles: StudioTile[]; canUseSkills: boolean }) {
+type StudioAction = { title: string; to: string } | { title: string; run: () => void };
+type StudioBadge = "New" | "Hot";
+
+const studioImageTools = [
+    { title: "对话生图", hint: "描述想法生成图片", cover: "/short-drama-styles/food-healing.jpg", prompt: "请根据我的描述生成图片，画面内容是：" },
+    { title: "换装", hint: "参考服装上身", cover: "/short-drama-styles/urban-live-action.jpg", prompt: "为参考图中的人物换上所提供的服装，保持人物和服装细节一致：" },
+    { title: "换背景", hint: "替换图片场景", cover: "/short-drama-styles/nature-healing.jpg", prompt: "为参考图片更换背景，保留主体并匹配新的环境光与透视：" },
+    { title: "图片修复", hint: "改善清晰度", cover: "/short-drama-styles/cg-realistic.jpg", prompt: "修复参考图片中的模糊与噪点，保留原来的构图和细节：" },
+    { title: "白底主图", hint: "生成商品白底图", cover: "/short-drama-styles/pet-3d.jpg", prompt: "将参考商品置于干净的白色背景，保留原有颜色和轮廓：" },
+    { title: "风格迁移", hint: "参考图片风格", cover: "/short-drama-styles/ink-narrative.jpg", prompt: "保留主体与构图，按照提供的视觉参考统一图片风格：" },
+    { title: "分镜绘制", hint: "拆解镜头画面", cover: "/short-drama-styles/comic-pop.jpg", prompt: "把以下故事绘制成九宫格分镜，保持角色和场景连续：" },
+    { title: "详情图", hint: "呈现商品卖点", cover: "/short-drama-styles/real-life.jpg", prompt: "根据商品图片和卖点，设计竖版商品详情图：" },
+];
+
+function studioSpotlight(event: PointerEvent<HTMLElement>) {
+    if (event.pointerType !== "mouse" || !window.matchMedia("(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)").matches) return;
+    const card = event.currentTarget;
+    const rect = card.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = (event.clientY - rect.top) / rect.height;
+    card.style.setProperty("--light-x", x * 100 + "%");
+    card.style.setProperty("--light-y", y * 100 + "%");
+    card.style.setProperty("--tilt-x", (0.5 - y) * 7 + "deg");
+    card.style.setProperty("--tilt-y", (x - 0.5) * 8 + "deg");
+}
+
+function clearStudioSpotlight(event: PointerEvent<HTMLElement>) {
+    for (const key of ["--light-x", "--light-y", "--tilt-x", "--tilt-y"]) event.currentTarget.style.removeProperty(key);
+}
+
+function StudioControl({ action, children, className, spotlight, onActivate, style }: { action: StudioAction; children: ReactNode; className?: string; spotlight?: boolean; onActivate?: () => void; style?: CSSProperties }) {
+    const props = { className, style, ...(spotlight ? { onPointerMove: studioSpotlight, onPointerLeave: clearStudioSpotlight, onPointerCancel: clearStudioSpotlight } : {}) };
+    if ("to" in action)
+        return (
+            <Link {...props} to={action.to} onClick={onActivate}>
+                {children}
+            </Link>
+        );
+    return (
+        <button
+            {...props}
+            type="button"
+            onClick={() => {
+                onActivate?.();
+                action.run();
+            }}
+        >
+            {children}
+        </button>
+    );
+}
+
+function ToolBadge({ label }: { label?: StudioBadge }) {
+    return label ? (
+        <span className="clear-studio-tool-badge" data-label={label}>
+            {label}
+        </span>
+    ) : null;
+}
+
+function StudioTools({ studioTiles, onStartPrompt, onOpenLibrary, canUseSkills }: Pick<CreationSuggestionsProps, "onStartPrompt" | "onOpenLibrary"> & { studioTiles: StudioTile[]; canUseSkills: boolean }) {
     const { t } = useTranslation();
     const [videoTools, setVideoTools] = useState(false);
-
-    const highlights = slides.filter((slide) => slide.id !== "canvas").slice(0, 2);
-    const canvas = slides.find((slide) => slide.id === "canvas")!;
-    if (highlights.length < 2) highlights.push(canvas);
-    const shortcuts = studioTiles.filter((tile) => !highlights.some((slide) => slide.to === tile.to));
-    if (!highlights.includes(canvas)) shortcuts.unshift({ id: canvas.id, title: canvas.tag, subtitle: canvas.desc, cover: canvas.cover, to: canvas.to });
+    const [allOpen, setAllOpen] = useState(false);
+    const reduced = useReducedMotion();
+    const badges: Record<string, StudioBadge> = { ecommerce: "Hot", projects: "Hot", "video-workbench": "New", "image-workbench": "New" };
+    const canvas = { title: t("nav.sidebar.canvas"), to: workspacePath("/canvas") };
+    const video = studioTiles.some((tile) => tile.id === "video-workbench") ? { title: "视频创作", to: "/toolbox/video" } : { title: "视频创作", run: () => onStartPrompt("video", creationEmptySuggestions[0].prompt) };
+    const features = [
+        { action: video, description: "从脚本和参考图出发，生成连续的动态镜头", cover: "/welcome/spring/3191.webp", badge: "New" as const },
+        { action: { title: "分镜预演", to: canvas.to }, description: "在自由画布编排镜头，预演场景、机位与人物调度", cover: "/welcome/charge/factory-final.webp", badge: "Hot" as const },
+    ];
+    const shortcuts: { action: StudioAction; badge?: StudioBadge }[] = [
+        ...studioTiles.map(({ id, title, to }) => ({ action: { title, to: workspacePath(to) }, badge: badges[id] })),
+        { action: canvas, badge: "New" },
+        ...(canUseSkills ? [{ action: { title: t("nav.tools.skills"), to: "/skills" }, badge: "New" as const }] : []),
+        { action: { title: t("create.empty.suggest.referenceTitle"), run: onOpenLibrary } },
+        ...BENTO_SKILLS.map((skill) => ({ action: { title: skill.title, run: () => onStartPrompt(skill.mode, skill.prompt) } })),
+        { action: { title: t("create.empty.suggest.storyTitle"), run: () => onStartPrompt("text", creationEmptySuggestions[2].prompt) } },
+    ];
+    const catalogue = (
+        <nav className="studio-tool-directory" aria-label="全部工具">
+            {shortcuts.map(({ action, badge }) => (
+                <StudioControl action={action} key={action.title} onActivate={() => setAllOpen(false)}>
+                    {action.title}
+                    <ToolBadge label={badge} />
+                </StudioControl>
+            ))}
+            {studioImageTools.map((tool) => (
+                <StudioControl key={tool.title} action={{ title: tool.title, run: () => onStartPrompt("image", tool.prompt) }} onActivate={() => setAllOpen(false)}>
+                    {tool.title}
+                </StudioControl>
+            ))}
+        </nav>
+    );
     return (
         <section className="studio-tools" aria-label={t("create.empty.suggestLabel")}>
             <nav className="studio-shortcuts" aria-label={t("create.empty.suggestLabel")}>
-                {studioTiles.map((tile) => (
-                    <Link key={tile.id} to={workspacePath(tile.to)}>
-                        {tile.title}
-                    </Link>
-                ))}
-                {canUseSkills ? <Link to={workspacePath("/skills")}>{t("nav.tools.skills")}</Link> : null}
+                <div className="studio-shortcut-links">
+                    {shortcuts.slice(0, 7).map(({ action, badge }) => (
+                        <StudioControl key={action.title} action={action}>
+                            {action.title}
+                            <ToolBadge label={badge} />
+                        </StudioControl>
+                    ))}
+                </div>
+                <Popover trigger="click" placement="bottomRight" open={allOpen} onOpenChange={setAllOpen} content={catalogue}>
+                    <button type="button" aria-expanded={allOpen}>
+                        全部工具
+                        <ArrowUpRight size={14} aria-hidden />
+                    </button>
+                </Popover>
             </nav>
             <div className="studio-tool-tabs" role="group" aria-label={t("create.studio.tools")}>
                 <button type="button" aria-pressed={!videoTools} onClick={() => setVideoTools(false)}>
@@ -179,73 +272,50 @@ function StudioTools({ slides, studioTiles, onStartPrompt, onOpenLibrary, canUse
                     {t("create.studio.video")}
                 </button>
             </div>
-            {videoTools ? (
-                <div className="studio-video-tools">
-                    {creationEmptySuggestions
-                        .filter((item) => item.mode === "video" && (!item.requiresSkills || canUseSkills))
-                        .map((item) => (
-                            <button type="button" className="studio-tool" key={item.title} onClick={() => onStartPrompt(item.mode, item.prompt)}>
-                                <item.icon aria-hidden />
-                                <span>
-                                    <strong>{item.title}</strong>
-                                    <small>{item.hint}</small>
-                                </span>
-                            </button>
-                        ))}
-                    {studioTiles
-                        .filter((tile) => tile.id === "video-workbench" || tile.id === "projects")
-                        .map((tile) => (
-                            <Link className="studio-tool" key={tile.id} to={workspacePath(tile.to)}>
-                                <img src={tile.cover} alt="" />
-                                <span>
-                                    <strong>{tile.title}</strong>
-                                    <small>{tile.subtitle}</small>
-                                </span>
-                            </Link>
-                        ))}
-                </div>
-            ) : (
-                <div className="studio-tools-body">
-                    <div className="studio-featured">
-                        {highlights.map((slide) => (
-                            <Link className="studio-feature" key={slide.id} to={workspacePath(slide.to)}>
-                                <img src={slide.cover} alt="" />
-                                <strong>{slide.tag}</strong>
-                                <small>{slide.desc}</small>
-                            </Link>
-                        ))}
-                    </div>
-                    <div className="studio-tool-grid">
-                        {BENTO_SKILLS.map((item) => (
-                            <button className="studio-tool" type="button" key={item.title} onClick={() => onStartPrompt(item.mode, item.prompt)}>
-                                <img src={item.cover} alt="" />
-                                <strong>{item.title}</strong>
-                            </button>
-                        ))}
-                        {creationEmptySuggestions
-                            .filter((item) => item.mode !== "video")
-                            .slice(0, Math.max(0, 4 - shortcuts.length))
-                            .map((item) => (
-                                <button className="studio-tool" type="button" key={item.title} onClick={() => (item.openLibrary ? onOpenLibrary() : onStartPrompt(item.mode, item.prompt))}>
-                                    <item.icon aria-hidden />
-                                    <span>
-                                        <strong>{item.title}</strong>
-                                        <small>{item.hint}</small>
+            <AnimatePresence mode="wait">
+                <motion.div
+                    key={videoTools ? "video" : "recommended"}
+                    className="studio-tools-body"
+                    data-video-only={videoTools || undefined}
+                    initial={reduced ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduced ? undefined : { opacity: 0 }}
+                    transition={{ duration: reduced ? 0 : 0.22 }}
+                >
+                    {features.map(({ action, description, cover, badge }, index) => (
+                        <StudioControl key={action.title} action={action} className="studio-feature" spotlight={!reduced}>
+                            <img src={cover} alt="" />
+                            <strong>
+                                {!index && <i className="studio-feature-spark" aria-hidden />}
+                                {action.title}
+                                <ToolBadge label={badge} />
+                            </strong>
+                            <small>{description}</small>
+                        </StudioControl>
+                    ))}
+                    {!videoTools && (
+                        <div className="studio-tool-grid">
+                            {studioImageTools.map((tool, index) => (
+                                <StudioControl
+                                    key={tool.title}
+                                    action={{ title: tool.title, run: () => onStartPrompt("image", tool.prompt) }}
+                                    spotlight={!reduced}
+                                    className="studio-tool"
+                                    style={{ "--studio-enter-delay": 0.04 + index * 0.03 + "s" } as CSSProperties}
+                                >
+                                    <span className="studio-tool-cover">
+                                        <img src={tool.cover} alt="" width="42" height="42" />
                                     </span>
-                                </button>
+                                    <span className="studio-tool-copy">
+                                        <strong>{tool.title}</strong>
+                                        <small>{tool.hint}</small>
+                                    </span>
+                                </StudioControl>
                             ))}
-                        {shortcuts.slice(0, 4).map((tile) => (
-                            <Link className="studio-tool" key={tile.id} to={workspacePath(tile.to)}>
-                                <img src={tile.cover} alt="" />
-                                <span>
-                                    <strong>{tile.title}</strong>
-                                    <small>{tile.subtitle}</small>
-                                </span>
-                            </Link>
-                        ))}
-                    </div>
-                </div>
-            )}
+                        </div>
+                    )}
+                </motion.div>
+            </AnimatePresence>
         </section>
     );
 }
@@ -362,7 +432,7 @@ export function CreationEmptySuggest({ studio, onStartPrompt, onOpenLibrary, onR
         return studio ? tiles : tiles.slice(0, 4);
     }, [studio, features.ecommerceEnabled, features.imageWorkbenchEnabled, features.shortDramaEnabled, features.taskCenterEnabled, features.videoWorkbenchEnabled]);
 
-    if (studio) return <StudioTools slides={slides} studioTiles={studioTiles} onStartPrompt={onStartPrompt} onOpenLibrary={onOpenLibrary} canUseSkills={canUseSkills} />;
+    if (studio) return <StudioTools studioTiles={studioTiles} onStartPrompt={onStartPrompt} onOpenLibrary={onOpenLibrary} canUseSkills={canUseSkills} />;
 
     const recentPopoverContent = recentProjects.length ? (
         <div className="creation-recent-popover-list">

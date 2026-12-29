@@ -91,7 +91,7 @@ import {
     reconcileCreationTaskMessages,
     type PersistedCreationTask,
 } from "./creation-conversations";
-import { CreationComposer, CreationEmptySuggest, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, creationAssetCategoryLabels } from "./creation-workspace";
+import { CreationComposer, CreationEmptySuggest, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, StudioModePicker, creationAssetCategoryLabels } from "./creation-workspace";
 import { appendCreationReference, creationAttachmentFromResult, type CreationReferenceDrop } from "./creation-reference-drop";
 import { declaredInspirationSources } from "@/lib/inspirations/catalog";
 import { fillablePrompt } from "@/lib/inspirations/resolve";
@@ -1737,6 +1737,15 @@ export default function CreatePage() {
     };
 
     const showHistorySyncBanner = historySync.phase === "error" || historySync.phase === "conflict" || Boolean(historySync.unresolvedCount) || Boolean(historySync.message);
+    const studioModePicker = studioHome ? (
+        <StudioModePicker
+            active={agentMode ? "agent" : mode}
+            onChange={(next) => {
+                setAgentMode(next === "agent");
+                if (next !== "agent") selectMode(next);
+            }}
+        />
+    ) : null;
     const historyTrigger = (
         <button type="button" className="creation-history-entry" aria-label={t("create.page.viewHistory")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}>
             <History aria-hidden="true" />
@@ -1824,24 +1833,42 @@ export default function CreatePage() {
                                 ) : null}
                                 {showCanvases ? <CreationRecentCanvases onRequireLogin={() => openAuth()} /> : null}
                                 <div hidden={showCanvases} className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
-                                    <CreationModeCard
-                                        mode={mode}
-                                        agentActive={agentMode}
-                                        headerAction={historyTrigger}
-                                        onAgentSelect={() => setAgentMode(true)}
-                                        onModeChange={(next) => {
-                                            setAgentMode(false);
-                                            selectMode(next);
-                                        }}
-                                    >
-                                        {agentMode ? (
-                                            <CreationAgentEntry />
-                                        ) : (
-                                            <div className="creation-empty-composer">
-                                                <CreationComposer {...composerProps} variant="empty" />
-                                            </div>
-                                        )}
-                                    </CreationModeCard>
+                                    {studioHome ? (
+                                        <div className="creation-mode-card studio-composer">
+                                            {agentMode ? (
+                                                <>
+                                                    <CreationAgentEntry />
+                                                    <footer className="studio-agent-dock">
+                                                        {studioModePicker}
+                                                        {historyTrigger}
+                                                    </footer>
+                                                </>
+                                            ) : (
+                                                <div className="creation-empty-composer">
+                                                    <CreationComposer {...composerProps} variant="empty" studio={{ modePicker: studioModePicker, history: historyTrigger, canUseSkills }} />
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <CreationModeCard
+                                            mode={mode}
+                                            agentActive={agentMode}
+                                            headerAction={historyTrigger}
+                                            onAgentSelect={() => setAgentMode(true)}
+                                            onModeChange={(next) => {
+                                                setAgentMode(false);
+                                                selectMode(next);
+                                            }}
+                                        >
+                                            {agentMode ? (
+                                                <CreationAgentEntry />
+                                            ) : (
+                                                <div className="creation-empty-composer">
+                                                    <CreationComposer {...composerProps} variant="empty" />
+                                                </div>
+                                            )}
+                                        </CreationModeCard>
+                                    )}
                                 </div>
                             </section>
                             {!workspaceTeamId && !showCanvases && <MediaParseShortcut />}

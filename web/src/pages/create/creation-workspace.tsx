@@ -6,16 +6,37 @@ import { imageResolutionUsesQuality, imageSizePresets } from "@/lib/image-size-p
 import { createPortal } from "react-dom";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Popover } from "antd";
+import { Button, Dropdown, Popover } from "antd";
 import { useWorkspaceTopBarMount } from "@/components/layout/workspace-top-bar-extension";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { Reorder, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
 import { ThinkingLevelSlider } from "@/components/thinking-level-slider";
-import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Film, History, Image as ImageIcon, LoaderCircle, Maximize2, MessageSquareText, Minimize2, Plus, SlidersHorizontal, Trash2, Waves, X, Orbit, PenLine } from "lucide-react";
+import {
+    ArrowUp,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    Clapperboard,
+    Film,
+    History,
+    Image as ImageIcon,
+    LoaderCircle,
+    Maximize2,
+    MessageSquareText,
+    Minimize2,
+    Plus,
+    SlidersHorizontal,
+    Trash2,
+    WandSparkles,
+    Waves,
+    X,
+    Orbit,
+    PenLine,
+} from "lucide-react";
 
 import { WorkingGlow } from "@/components/ai/working-indicator";
-import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
+import { CanvasResourceMentionTextarea, type CanvasResourceMentionTextareaActions } from "@/components/canvas/canvas-resource-mention-textarea";
 import { VoiceRecordingButton } from "@/components/conversation/voice-recording-button";
 import { SpotlightSurface } from "@/components/ui/aceternity/spotlight-surface";
 import { CreationModelPicker } from "./creation-model-picker";
@@ -151,6 +172,7 @@ export function CreationWorkspaceToolbar({
 
 type ComposerProps = {
     variant: "empty" | "thread";
+    studio?: { modePicker: ReactNode; history: ReactNode; canUseSkills: boolean };
     mode: CreationMode;
     prompt: string;
     setPrompt: (value: string) => void;
@@ -217,6 +239,7 @@ function clampCreationPromptHeight(height: number) {
 }
 
 export function CreationComposer(props: ComposerProps) {
+    const editorActions = useRef<CanvasResourceMentionTextareaActions>(null);
     const { t } = useTranslation();
     const [referenceDragOver, setReferenceDragOver] = useState(false);
     const [previewUrl, setPreviewUrl] = useState("");
@@ -404,6 +427,8 @@ export function CreationComposer(props: ComposerProps) {
     // 首页空态嵌在 CreationModeCard 里：外框、投影和悬停描边由卡片统一提供。指针高光也关掉，
     // 否则高光停在页签下沿，会把选中页签和内容面切成两块。
     const embedded = props.variant === "empty";
+    const studio = embedded && props.studio;
+    const voice = <VoiceRecordingButton className="creation-voice-trigger" disabled={interactionBusy} onTranscribed={(text) => props.setPrompt(props.prompt.trim() ? `${props.prompt} ${text}` : text)} />;
     const clearButton =
         props.prompt.trim() || props.attachments.length || props.references.some((reference) => reference.active) ? (
             <Tooltip title="清空提示词和参考内容">
@@ -449,10 +474,18 @@ export function CreationComposer(props: ComposerProps) {
                 </div>
             ) : null}
             <div className="creation-chat-writing-surface">
+                {studio && referencesSupported && !props.attachments.length ? (
+                    <Tooltip title={addReferenceLabel}>
+                        <button type="button" className="studio-reference" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
+                            <Plus aria-hidden />
+                        </button>
+                    </Tooltip>
+                ) : null}
                 <div className="creation-chat-editor">
                     <div className="creation-chat-editor-input" style={props.variant === "empty" ? { height: promptHeight } : undefined}>
                         <CanvasResourceMentionTextarea
                             ref={props.composerFocusRef}
+                            actionsRef={studio ? editorActions : undefined}
                             value={props.prompt}
                             references={props.references}
                             mentionMenuWidth={400}
@@ -591,8 +624,9 @@ export function CreationComposer(props: ComposerProps) {
             </div>
             <footer className="creation-chat-dock">
                 <div className="creation-chat-controls">
+                    {studio && studio.modePicker}
                     {props.variant === "thread" && !workspaceTeamId ? <ModePicker mode={props.mode} onModeChange={props.onModeChange} /> : null}
-                    {referencesSupported && !props.attachments.length ? (
+                    {!studio && referencesSupported && !props.attachments.length ? (
                         <Tooltip title={addReferenceLabel}>
                             <button type="button" className="creation-chat-control" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
                                 <Plus aria-hidden="true" />
@@ -600,7 +634,7 @@ export function CreationComposer(props: ComposerProps) {
                             </button>
                         </Tooltip>
                     ) : null}
-                    <VoiceRecordingButton className="creation-voice-trigger" disabled={interactionBusy} onTranscribed={(text) => props.setPrompt(props.prompt.trim() ? `${props.prompt} ${text}` : text)} />
+                    {!studio && voice}
                     {canOptimizePrompt ? (
                         <Tooltip title="用 AI 优化提示词">
                             <button type="button" className="creation-chat-control" onClick={() => setPromptOptimizerOpen(true)} aria-label="优化提示词" aria-expanded={promptOptimizerOpen} aria-haspopup="dialog">
@@ -628,9 +662,17 @@ export function CreationComposer(props: ComposerProps) {
                             <ThinkingControl levels={props.textThinkingLevels} value={props.textThinkingRequest} resolvedLevel={props.textThinkingLevel} onChange={props.setTextThinkingLevel} disabled={interactionBusy} />
                         </>
                     ) : null}
+                    {studio && studio.canUseSkills ? (
+                        <button type="button" className="creation-chat-control studio-skills" disabled={interactionBusy} onClick={() => editorActions.current?.openReferencePicker()} aria-label={t("nav.tools.skills")}>
+                            <WandSparkles aria-hidden />
+                            <span>{t("nav.tools.skills")}</span>
+                        </button>
+                    ) : null}
                     {!embedded && clearButton}
                 </div>
                 {embedded && clearButton}
+                {studio && studio.history}
+                {studio && voice}
                 <Button
                     type="text"
                     className={`creation-submit ${showCost ? "has-cost" : ""}`}
@@ -724,6 +766,34 @@ const creationModeItems: { mode: CreationMode; icon: ReactNode; label: string }[
 type CreationModeKey = CreationMode | "agent";
 
 const homeModeOptions: { mode: CreationModeKey; icon: ReactNode; label: string }[] = workspaceTeamId ? creationModeItems.filter((item) => item.mode === "text") : [...creationModeItems, { mode: "agent", icon: <Orbit />, label: "Agent" }];
+
+export function StudioModePicker({ active, onChange }: { active: CreationModeKey; onChange: (next: CreationModeKey) => void }) {
+    const current = homeModeOptions.find((item) => item.mode === active)!;
+    return (
+        <Dropdown
+            trigger={["click"]}
+            placement="bottomLeft"
+            menu={{
+                selectable: true,
+                selectedKeys: [active],
+                items: homeModeOptions.map(({ mode, label, icon }) => ({
+                    key: mode,
+                    label,
+                    icon,
+                    onClick: () => {
+                        if (mode !== active) onChange(mode);
+                    },
+                })),
+            }}
+        >
+            <button type="button" aria-haspopup="menu" aria-label={`创作模式：${current.label}`} className="creation-chat-control studio-mode-picker">
+                {current.icon}
+                <span>{current.label}</span>
+                <ChevronDown aria-hidden />
+            </button>
+        </Dropdown>
+    );
+}
 
 export function CreationModeCard({
     mode,
