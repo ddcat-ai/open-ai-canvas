@@ -39,7 +39,7 @@ type CanvasTopBarProps = Pick<CanvasProjectHeadingProps, "view" | "onViewChange"
 
 export function CanvasProjectHeading({ syncIcon, projectContext, ...tabs }: CanvasProjectHeadingProps) {
     const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
-    const projectName = projectContext?.projectName.trim() || "未命名项目";
+    const projectName = projectContext ? projectContext.projectName.trim() || "未命名项目" : "画布库";
     const projectHint = projectContext?.kind === "drama" ? `打开短剧制作台：${projectName}` : `返回项目：${projectName}`;
     const projectLabel = (
         <>
@@ -66,7 +66,7 @@ export function CanvasProjectHeading({ syncIcon, projectContext, ...tabs }: Canv
                     {projectLabel}
                 </Link>
             ) : (
-                <button type="button" className="canvas-topbar-project-name" title="独立画布，返回画布库" aria-label="未命名项目，返回画布库" disabled={!tabs.ready} onClick={() => void tabs.onNavigate({ type: "library" })}>
+                <button type="button" className="canvas-topbar-project-name" title="独立画布，返回画布库" aria-label="返回画布库" disabled={!tabs.ready} onClick={() => void tabs.onNavigate({ type: "library" })}>
                     {projectLabel}
                 </button>
             )}
@@ -137,31 +137,33 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                         </div>
                     ) : (
                         <div className="canvas-topbar-desktop-actions contents">
-                            <CanvasTopBarTooltip label="搜索画布节点">
-                                <Button type="text" className="canvas-topbar-action" icon={<Search className="size-4" />} onClick={onOpenSearch} aria-label="搜索画布节点" />
-                            </CanvasTopBarTooltip>
-                            <CanvasTopBarTooltip label="导入第三方画布" suppressed={importMenuOpen}>
-                                <Dropdown
-                                    trigger={["click"]}
-                                    placement="bottomRight"
-                                    onOpenChange={setImportMenuOpen}
-                                    menu={{
-                                        items: [
-                                            ...(onImportCanvas ? [{ key: "canvas-zip", icon: <CopyPlus className="size-4" />, label: "导入画布 ZIP", onClick: onImportCanvas }] : []),
-                                            { key: "libtv", icon: <CopyPlus className="size-4" />, label: "导入 LibTV 画布", onClick: onImportLibTV },
-                                            { key: "tapnow", icon: <CloudDownload className="size-4" />, label: "导入 TapNow 画布", onClick: onImportTapNow },
-                                            { key: "jimeng", icon: <ImagePlus className="size-4" />, label: "导入即梦画布", onClick: onImportJimeng },
-                                        ],
-                                    }}
-                                >
-                                    <Button type="text" className="canvas-topbar-action canvas-topbar-import-button" icon={<CloudDownload className="size-4" />} aria-label="导入第三方画布">
-                                        <span className="hidden lg:inline">导入画布</span>
-                                    </Button>
-                                </Dropdown>
-                            </CanvasTopBarTooltip>
-                            <CanvasTopBarTooltip label="进入专注模式（Shift + Ctrl/Cmd + F）">
-                                <Button type="text" className="canvas-topbar-action" icon={<Focus className="size-4" />} onClick={onEnterFocusMode} aria-label="进入专注模式" />
-                            </CanvasTopBarTooltip>
+                            <div className="canvas-topbar-commands" role="group" aria-label="画布工具">
+                                <CanvasTopBarTooltip label="搜索画布节点">
+                                    <Button type="text" className="canvas-topbar-action" icon={<Search className="size-4" />} onClick={onOpenSearch} aria-label="搜索画布节点" />
+                                </CanvasTopBarTooltip>
+                                <CanvasTopBarTooltip label="导入第三方画布" suppressed={importMenuOpen}>
+                                    <Dropdown
+                                        trigger={["click"]}
+                                        placement="bottomRight"
+                                        onOpenChange={setImportMenuOpen}
+                                        menu={{
+                                            items: [
+                                                ...(onImportCanvas ? [{ key: "canvas-zip", icon: <CopyPlus className="size-4" />, label: "导入画布 ZIP", onClick: onImportCanvas }] : []),
+                                                { key: "libtv", icon: <CopyPlus className="size-4" />, label: "导入 LibTV 画布", onClick: onImportLibTV },
+                                                { key: "tapnow", icon: <CloudDownload className="size-4" />, label: "导入 TapNow 画布", onClick: onImportTapNow },
+                                                { key: "jimeng", icon: <ImagePlus className="size-4" />, label: "导入即梦画布", onClick: onImportJimeng },
+                                            ],
+                                        }}
+                                    >
+                                        <Button type="text" className="canvas-topbar-action canvas-topbar-import-button" icon={<CloudDownload className="size-4" />} aria-label="导入第三方画布">
+                                            <span className="hidden lg:inline">导入画布</span>
+                                        </Button>
+                                    </Dropdown>
+                                </CanvasTopBarTooltip>
+                                <CanvasTopBarTooltip label="进入专注模式（Shift + Ctrl/Cmd + F）">
+                                    <Button type="text" className="canvas-topbar-action" icon={<Focus className="size-4" />} onClick={onEnterFocusMode} aria-label="进入专注模式" />
+                                </CanvasTopBarTooltip>
+                            </div>
                             {user && creditsEnabled ? (
                                 <CanvasTopBarTooltip label="打开积分中心">
                                     <button

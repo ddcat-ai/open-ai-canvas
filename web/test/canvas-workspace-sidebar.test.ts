@@ -76,7 +76,7 @@ test("workspace starts collapsed and keeps separated navigation and toggle below
     expect(panel.lastIndexOf("<button")).toBeGreaterThan(panel.indexOf("entries.map"));
     const css = component("canvas-workspace-panel.css");
     const geometry = component("canvas-workspace-rail.css");
-    expect(geometry).toContain("gap: 12px");
+    expect(geometry).toContain("gap: var(--rail-gap)");
     expect(geometry).toContain("padding: 0 0 var(--space-3)");
     expect(geometry).toMatch(/\.canvas-workspace-rail-button\s*\{[^}]*width: 56px;[^}]*height: 57px;[^}]*gap: 3px;/);
     expect(css).toContain(".canvas-workspace-rail > .canvas-workspace-rail-toggle");
@@ -131,7 +131,8 @@ test("project heading, rail and inline panel stay in one corner without intercep
     expect(page).toContain("data-canvas-theme={colorTheme}");
     expect(rail).toContain("background: var(--canvas-frame, var(--canvas-workspace-material));");
     expect(rail).toMatch(/\.canvas-main-with-workspace\[data-canvas-theme="light"\]\s*\{[^}]*--canvas-frame: #fff;[^}]*--canvas-paper: #f6f6f6;/);
-    expect(rail).toMatch(/\[data-canvas-editor\]::after\s*\{[^}]*var\(--canvas-frame-hairline\)/);
+    expect(rail).not.toMatch(/\[data-canvas-editor\]::after\s*\{[^}]*box-shadow/);
+    expect(rail).toMatch(/\[data-canvas-editor\]\s*\{[^}]*overflow: hidden;[^}]*isolation: isolate;/);
     expect(styles).toContain(".canvas-workspace-panel > :is(header, .border-b) {\n    border-bottom: 0 !important;");
     expect(page).toContain('workspaceOpen ? "canvas-workspace-expanded" : ""');
 });

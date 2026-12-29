@@ -123,15 +123,14 @@
    正文区各行高度固定（卡片内边距 8 + 正文底 2 + 页脚 24 + 间距 10 = 标题行底 44px），
    重命名铅笔据此绝对定位到标题行尾；多选、铅笔、更多只在 hover / focus-within 出现，触屏常显。 */
 .app-user-workspace .canvas-collection-grid {
-    --canvas-card-gap-x: 20px;
+    --canvas-card-gap-x: var(--space-4);
     --canvas-card-pad: 8px;
     --canvas-card-media-chip-bg: rgb(12 12 14 / 52%);
     --canvas-card-media-chip-ink: #fff;
-    --canvas-card-hover-shadow: 0 18px 36px -22px rgb(0 0 0 / 45%);
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, max(232px, calc((100% - 4 * var(--canvas-card-gap-x)) / 5))), 1fr));
     align-items: start;
-    gap: 28px var(--canvas-card-gap-x);
+    gap: var(--space-5) var(--canvas-card-gap-x);
     margin: 0;
 }
 .canvas-collection-card {
@@ -796,15 +795,8 @@
         outline: 2px solid var(--user-accent);
         outline-offset: 2px;
     }
-    /* 画布卡带内嵌封面，需要一圈细描边界定外壳；hover 加深描边并给一层柔和落影（不位移，进入动画占用 transform）。 */
     .app-user-workspace .product-collection-card.canvas-collection-card {
-        box-shadow: inset 0 0 0 1px var(--user-border) !important;
-        transition:
-            background var(--user-motion),
-            box-shadow var(--user-motion);
-    }
-    .app-user-workspace .product-collection-card.canvas-collection-card:is(:hover, :focus-within) {
-        box-shadow: none !important;
+        transition: background-color var(--user-motion);
     }
     .app-user-workspace .asset-library-card {
         padding: var(--space-2);
@@ -3108,9 +3100,6 @@ html.dark:not([data-skin="longying-ink"]) .assets-library-page .assets-filter-it
 }
 
 /* Canvas cards keep the exact layout contract while refining media feedback. */
-:root:not([data-skin="longying-ink"]) .app-user-workspace .canvas-collection-card {
-    box-shadow: none !important;
-}
 :root:not([data-skin="longying-ink"]) .app-user-workspace :is(.canvas-collection-badge, .canvas-collection-more, .canvas-collection-select) {
     border: 1px solid color-mix(in srgb, #fff 22%, transparent);
     box-shadow:

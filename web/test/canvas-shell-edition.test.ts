@@ -119,7 +119,7 @@ describe("L01–L03 shell contracts and CSS", () => {
         expect(css).toContain("grid-template-rows: 48px minmax(0, 1fr)");
         expect(css).toContain("width: 56px");
         expect(css).toContain("height: 48px");
-        expect(css).toContain("gap: 12px");
+        expect(css).toMatch(/--rail-gap: clamp\(2px,[^;]+, 12px\);/);
         expect(css).toContain("gap: 3px");
         expect(css).toContain("height: 57px");
         expect(css).toContain("grid-column: 2;");

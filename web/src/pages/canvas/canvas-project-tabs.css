@@ -15,10 +15,14 @@
     height: 28px;
     max-width: min(168px, 26%);
     color: var(--canvas-project-muted);
-    font-weight: 400;
+    font-weight: 500;
+    gap: var(--space-1);
+    padding-inline: var(--space-1);
+    border-radius: var(--r-md);
+    transition: background-color var(--motion-instant) ease-out;
 }
 .canvas-topbar-project-name > svg {
-    display: none;
+    flex: none;
 }
 .canvas-project-title-slot > .canvas-topbar-project-divider {
     flex: 0 0 1px;
@@ -39,8 +43,7 @@
 }
 .canvas-project-title-slot > :is(.canvas-topbar-project-name, .canvas-topbar-project-context):hover:not(:disabled) {
     color: inherit;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    background: var(--dock-command-hover);
 }
 .canvas-topbar-project-name > span,
 .canvas-topbar-project-context,
@@ -122,8 +125,15 @@
 }
 .canvas-project-tab-list > .canvas-project-tab[data-active="true"] {
     flex-shrink: 0;
-    background: color-mix(in srgb, currentColor 8%, transparent);
+    background: var(--canvas-frame-selected, var(--dock-command-hover));
+    font-weight: 500;
     color: inherit;
+}
+@container canvas-tabs (min-width: 340px) {
+    .canvas-project-tab-list > .canvas-project-tab[data-active="true"] {
+        flex-basis: clamp(168px, 52cqi, 222px);
+        max-width: 100%;
+    }
 }
 .canvas-project-tab-list > .canvas-project-tab[data-active="false"]:is(:hover, :focus-within) {
     background: var(--dock-command-hover);
