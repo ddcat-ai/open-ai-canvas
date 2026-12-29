@@ -23,6 +23,7 @@ export function TaskGridCard({ task, effectiveConfig, actingId, onOpen, onRetry 
     const showsProgress = generationTaskShowsProgress(task);
     const failureDetail = failed ? taskDistinctFailureDetail(task) : "";
     const Icon = taskKindIcon(task);
+    const modelLabel = formatModelName(effectiveConfig, task);
     return (
         <article className="product-collection-card task-center-card" data-tone={taskTone(task)}>
             <div className="task-center-card-media">
@@ -71,7 +72,7 @@ export function TaskGridCard({ task, effectiveConfig, actingId, onOpen, onRetry 
                     <p className="task-center-card-note">{stageLabel}</p>
                 ) : (
                     <p className="task-center-card-meta">
-                        <span>{formatModelName(effectiveConfig, task)}</span>
+                        <span title={modelLabel}>{modelLabel}</span>
                         <TaskDate value={task.createdAt} />
                     </p>
                 )}

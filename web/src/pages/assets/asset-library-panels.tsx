@@ -1,7 +1,7 @@
 // 素材库的批量操作条、空态、筛选组、详情抽屉与图片放大。
 
 import { Button, Drawer, Tag } from "antd";
-import { Box, CheckCheck, Clapperboard, Copy, Download, FileText, FileUp, Link2, Maximize2, Mic, Plus, RotateCcw, ShieldCheck, Trash2, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { Box, CheckCheck, Clapperboard, Copy, Download, FileText, FileUp, LayoutGrid, Link2, Maximize2, Mic, Plus, RotateCcw, ShieldCheck, Trash2, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AudioPlayButton, CharacterAssetCover } from "@/components/assets/asset-rich-cover";
 import { CachedResourceImage } from "@/components/cached-resource-image";
@@ -52,7 +52,12 @@ export function AssetsBatchBar({
     return (
         <div className="assets-batch-bar" role="toolbar" aria-label="批量操作">
             <span className="assets-batch-count">
-                已选择 <strong>{count}</strong> 个素材 · 点击卡片多选，Shift 连选
+                <span aria-live="polite" aria-atomic="true">
+                    已选择 <strong>{count}</strong> 个素材
+                </span>
+                <span className="asset-selection-help">
+                    点击卡片多选，<kbd>Shift</kbd> 连选
+                </span>
             </span>
             <div className="assets-batch-actions">
                 <Button size="small" icon={<CheckCheck className="size-3.5" />} disabled={allSelected || busy || pageLoading} onClick={onSelectAll}>
@@ -167,7 +172,7 @@ export function AssetFilterGroup({
             <div className="collection-filter-options">
                 {options.map((option) => {
                     const active = value === option.value;
-                    const Icon = icons?.[option.value];
+                    const Icon = option.value === "all" ? LayoutGrid : icons?.[option.value];
                     return (
                         <button key={option.value} type="button" aria-pressed={active} className={`assets-filter-item ${active ? "is-active" : ""}`} onClick={() => onChange(option.value)}>
                             {Icon ? (

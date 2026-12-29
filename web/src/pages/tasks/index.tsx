@@ -443,14 +443,16 @@ export default function TasksPage() {
                     />
                     {/* 第一行：状态切换和视图；第二行：搜索与筛选。分两行排，窄屏不会把控件挤成一团。 */}
                     <div className="task-center-statusbar">
-                        <TaskStatusFilterBar
-                            stats={taskStats}
-                            value={statusFilter}
-                            onChange={(value) => {
-                                setStatusFilter(value);
-                                setPage(1);
-                            }}
-                        />
+                        <div className="task-center-status-track">
+                            <TaskStatusFilterBar
+                                stats={taskStats}
+                                value={statusFilter}
+                                onChange={(value) => {
+                                    setStatusFilter(value);
+                                    setPage(1);
+                                }}
+                            />
+                        </div>
                         <div className="task-center-view-controls">
                             {viewMode === "list" ? (
                                 <label className="task-center-group-toggle">
@@ -484,7 +486,8 @@ export default function TasksPage() {
                             }}
                         />
                         <Select
-                            className="task-center-filter is-wide"
+                            className="task-center-filter"
+                            ariaLabel={t("library.tasks.detail.canvas")}
                             value={projectFilter}
                             onChange={(value) => {
                                 setProjectFilter(value);
@@ -494,6 +497,7 @@ export default function TasksPage() {
                         />
                         <Select
                             className="task-center-filter"
+                            ariaLabel={t("library.tasks.detail.kind")}
                             value={kindFilter}
                             onChange={(value) => {
                                 setKindFilter(value as TaskKindFilter);
@@ -507,7 +511,8 @@ export default function TasksPage() {
                             ]}
                         />
                         <Select
-                            className="task-center-filter is-wide"
+                            className="task-center-filter"
+                            ariaLabel={t("library.tasks.detail.model")}
                             value={modelFilter}
                             onChange={(value) => {
                                 setModelFilter(value);
@@ -541,6 +546,7 @@ export default function TasksPage() {
                     ) : (
                         <WorkspaceState
                             compact
+                            icon="tasks"
                             title={taskEmptyState(statusFilter).title}
                             description={taskEmptyState(statusFilter).description}
                             action={

@@ -3036,11 +3036,11 @@ html.dark:not([data-skin="longying-ink"]) .assets-library-page .assets-filter-it
 :root:not([data-skin="longying-ink"]) .assets-library-page .assets-collection-filters {
     border-radius: var(--user-radius-card);
     padding: var(--space-3);
-    background: color-mix(in srgb, var(--user-surface) 52%, transparent);
+    background: var(--workspace-panel-subtle-bg);
     box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
 }
 :root:not([data-skin="longying-ink"]) .assets-library-page .assets-library-header {
-    gap: var(--space-3);
+    gap: 0;
     padding-bottom: 0;
     margin-bottom: var(--space-5);
     border-bottom: 0;

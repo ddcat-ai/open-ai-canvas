@@ -112,11 +112,6 @@ export function formatAssetClock(durationMs?: number) {
     return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-export function formatAssetTime(value: string) {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "-" : date.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" });
-}
-
 export function formatAssetDateTime(value: string) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "-";
