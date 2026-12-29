@@ -181,6 +181,12 @@ func (a manifestAdapter) ParseAgent(_ context.Context, body []byte) (AgentResult
 	}
 	response := a.manifest.AgentResponse
 	result := AgentResult{Text: firstPathValue(payload, response.TextPaths...), Reasoning: firstPathValue(payload, response.ReasoningPaths...)}
+	if result.Text == "" && a.manifest.Metadata.AgentWire == TextWireResponses {
+		result.Text = ResponsesOutputText(payload)
+	}
+	if result.Reasoning == "" && a.manifest.Metadata.AgentWire == TextWireResponses {
+		result.Reasoning = ResponsesOutputReasoning(payload)
+	}
 	if response.ToolCallsPath == "" {
 		return result, nil
 	}
@@ -455,8 +461,15 @@ func (a manifestAdapter) parse(payload map[string]any, c PollContext) CreateResu
 	if result.Text == "" {
 		result.Text = firstPathValue(payload, response.TextPaths...)
 	}
+	if result.Text == "" && a.manifest.Metadata.TextWire == TextWireResponses {
+		result.Text = ResponsesOutputText(payload)
+	}
 	if result.Reasoning == "" {
 		result.Reasoning = firstPathValue(payload, response.ReasoningPaths...)
+	}
+	// 拒绝回答时可能只有推理摘要，不能据此把空正文判为生成成功。
+	if result.Reasoning == "" && result.Text != "" && a.manifest.Metadata.TextWire == TextWireResponses {
+		result.Reasoning = ResponsesOutputReasoning(payload)
 	}
 	result.Images = manifestResponseMedia(response.Images, env, "image", response.ResultEphemeral)
 	result.Videos = manifestResponseMedia(response.Videos, env, "video", response.ResultEphemeral)

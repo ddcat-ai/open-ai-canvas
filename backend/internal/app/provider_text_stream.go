@@ -46,16 +46,16 @@ func postStreamingTextResult(ctx context.Context, config providerConfig, path st
 }
 
 func validateTextPayload(payload map[string]interface{}) error {
-	if code, ok := payload["code"].(float64); ok && code != 0 {
-		rawMessage := defaultString(stringField(payload, "msg"), "请求失败")
-		return providerPayloadError{raw: rawMessage, message: providerPayloadErrorMessage(rawMessage)}
+	code, message, failed := providerBusinessFailure(payload)
+	if !failed {
+		return nil
 	}
-	if errValue, ok := payload["error"].(map[string]interface{}); ok {
-		if message := stringField(errValue, "message"); message != "" {
-			return providerPayloadError{raw: message, message: providerPayloadErrorMessage(message)}
-		}
-	}
-	return nil
+	return textPayloadError(code, message)
+}
+
+func textPayloadError(code, message string) error {
+	rawMessage := firstNonEmpty(message, code, "请求失败")
+	return providerPayloadError{raw: rawMessage, message: providerPayloadErrorMessage(rawMessage)}
 }
 
 func streamContentText(value interface{}) string {
@@ -72,28 +72,6 @@ func streamContentText(value interface{}) string {
 		result.WriteString(stringField(record, "text"))
 	}
 	return result.String()
-}
-
-func extractResponseText(payload map[string]interface{}) string {
-	output, ok := payload["output"].([]interface{})
-	if !ok {
-		return ""
-	}
-	var chunks []string
-	for _, item := range output {
-		record, ok := item.(map[string]interface{})
-		if !ok || record["type"] != "message" {
-			continue
-		}
-		content, _ := record["content"].([]interface{})
-		for _, part := range content {
-			partRecord, ok := part.(map[string]interface{})
-			if ok && stringField(partRecord, "text") != "" {
-				chunks = append(chunks, stringField(partRecord, "text"))
-			}
-		}
-	}
-	return strings.Join(chunks, "")
 }
 
 // firstRawString 返回第一个非空字符串，并原样保留首尾空白。流式增量逐 token 到达，

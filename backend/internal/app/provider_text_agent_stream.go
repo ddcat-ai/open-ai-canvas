@@ -436,25 +436,6 @@ func intField(value map[string]interface{}, key string, fallback int) int {
 	return int(number)
 }
 
-func extractResponseReasoning(payload map[string]interface{}) string {
-	var chunks []string
-	for _, value := range interfaceSlice(payload["output"]) {
-		item, _ := value.(map[string]interface{})
-		if stringField(item, "type") != "reasoning" {
-			continue
-		}
-		for _, key := range []string{"summary", "content"} {
-			for _, part := range interfaceSlice(item[key]) {
-				record, _ := part.(map[string]interface{})
-				if text := strings.TrimSpace(stringField(record, "text")); text != "" {
-					chunks = append(chunks, text)
-				}
-			}
-		}
-	}
-	return strings.Join(chunks, "\n")
-}
-
 func interfaceSlice(value interface{}) []interface{} {
 	items, _ := value.([]interface{})
 	return items

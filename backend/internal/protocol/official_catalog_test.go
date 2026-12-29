@@ -296,6 +296,91 @@ func TestOfficialWorldRouterChatProfile(t *testing.T) {
 	}
 }
 
+func TestResponsesProfileReadsMessageParts(t *testing.T) {
+	adapter := officialPackageAdapter(t, "openai-responses.yingce-plugin", "openai-response")
+	body := []byte(`{"output":[
+		{"type":"reasoning","summary":[{"type":"summary_text","text":"summary"}]},
+		{"type":"message","content":[{"type":"output_text","text":"hello"},{"type":"output_text","text":" world"}]},
+		{"type":"function_call","call_id":"call-1","name":"inspect","arguments":"{}"}
+	]}`)
+	created, err := adapter.ParseCreate(context.Background(), body)
+	if err != nil || created.Result == nil || created.Result.Text != "hello world" || created.Result.Reasoning != "summary" {
+		t.Errorf("create response = %#v, err = %v", created.Result, err)
+	}
+	agent, err := adapter.(AgentAdapter).ParseAgent(context.Background(), body)
+	if err != nil || agent.Text != "hello world" || agent.Reasoning != "summary" || len(agent.ToolCalls) != 1 {
+		t.Errorf("agent response = %#v, err = %v", agent, err)
+	}
+	refusal := []byte(`{"output":[{"type":"reasoning","summary":[{"text":"summary"}]},{"type":"message","content":[{"type":"refusal","refusal":"declined"}]}]}`)
+	created, err = adapter.ParseCreate(context.Background(), refusal)
+	if err != nil || created.Result != nil {
+		t.Fatalf("reasoning alone must not turn a refusal into a text result: %#v, %v", created.Result, err)
+	}
+}
+
+func TestOfficialXinduResponsesProfile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "xindu-responses.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	if pkg.Manifest.Metadata.ID != "xindu-responses" || provider.ID != "xindu" || provider.Label != "Xindu" || provider.BaseURL != "https://xindu.xyz/v1" || provider.Auth.Type != "bearer" || provider.Auth.Field != "apiKey" {
+		t.Fatalf("Xindu provider metadata = %#v, manifest = %#v", provider, pkg.Manifest.Metadata)
+	}
+
+	adapter := officialPackageAdapter(t, "xindu-responses.yingce-plugin", "xindu")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:    "gpt-6.3-astra",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if spec.Method != "POST" || spec.Path != "/responses" || body["model"] != "gpt-6.3-astra" {
+		t.Fatalf("Xindu request = %#v, body = %#v", spec, body)
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"xindu ok"}]}],"usage":{"total_tokens":3}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || result.Result.Text != "xindu ok" {
+		t.Fatalf("Xindu response = %#v", result)
+	}
+
+	agent, ok := adapter.(AgentAdapter)
+	if !ok {
+		t.Fatal("Xindu adapter does not implement AgentAdapter")
+	}
+	agentSpec, err := agent.BuildAgent(context.Background(), AgentRequestContext{
+		Model: "gpt-6.3-astra",
+		Request: map[string]any{"responses": map[string]any{
+			"input":       []any{map[string]any{"role": "user", "content": "inspect"}},
+			"tools":       []any{map[string]any{"type": "function", "name": "canvas_get_state"}},
+			"tool_choice": "required",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentBody := manifestTestBody(t, agentSpec)
+	if agentSpec.Method != "POST" || agentSpec.Path != "/responses" || agentBody["model"] != "gpt-6.3-astra" ||
+		firstPathValue(agentBody, "input.0.content") != "inspect" || firstPathValue(agentBody, "tools.0.name") != "canvas_get_state" {
+		t.Fatalf("Xindu agent request = %#v, body = %#v", agentSpec, agentBody)
+	}
+	agentResult, err := agent.ParseAgent(context.Background(), []byte(`{"output":[{"type":"function_call","call_id":"call-xindu","name":"canvas_get_state","arguments":"{\"scope\":\"all\"}"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agentResult.ToolCalls) != 1 || agentResult.ToolCalls[0].ID != "call-xindu" || agentResult.ToolCalls[0].Name != "canvas_get_state" || agentResult.ToolCalls[0].Arguments != `{"scope":"all"}` {
+		t.Fatalf("Xindu agent response = %#v", agentResult)
+	}
+}
+
 func TestOfficialMiniMaxH3ImageProfile(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "minimax-h3-image.yingce-plugin"))
 	if err != nil {
