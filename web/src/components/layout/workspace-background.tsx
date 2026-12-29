@@ -1,4 +1,4 @@
-import { useReducedMotion } from "motion/react";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { useWorkspaceAppearanceQuery } from "@/hooks/use-workspace-appearance";
 import { workspaceAppearanceResourceUrl, type WorkspaceAppearance } from "@/services/api/workspace-appearance";
 import { useThemeStore, type ThemeName } from "@/stores/use-theme-store";
@@ -27,7 +27,7 @@ export function backgroundFor(appearance: WorkspaceAppearance | undefined, mode:
 }
 
 export function BackgroundMedia({ value }: { value: ReturnType<typeof backgroundFor> }) {
-    const reduced = useReducedMotion();
+    const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
     if (!value) return null;
     const { url, color, mime, preset, dim } = value;
     return (
