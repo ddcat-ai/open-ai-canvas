@@ -164,25 +164,7 @@ func testConcurrentTaskResourceDeletion(t *testing.T, db *gorm.DB) {
 	writer := make(chan error, 1)
 	go func() { writer <- New(db.WithContext(ctx)).CreateTaskWithActiveLimit(task, 5) }()
 
-	ticker := time.NewTicker(20 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		var blocked bool
-		err := db.WithContext(ctx).Raw("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid)))", deletionPID).Scan(&blocked).Error
-		if err != nil {
-			t.Fatal(err)
-		}
-		if blocked {
-			break
-		}
-		select {
-		case err := <-writer:
-			t.Fatalf("task writer did not wait for deletion: %v", err)
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-ticker.C:
-		}
-	}
+	waitForPostgresLock(t, ctx, db, deletionPID, writer)
 	if err := deletion.Commit().Error; err != nil {
 		t.Fatal(err)
 	}
@@ -191,5 +173,28 @@ func testConcurrentTaskResourceDeletion(t *testing.T, db *gorm.DB) {
 	}
 	if _, err := New(db).Task(task.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("task write was not rolled back: %v", err)
+	}
+}
+
+func waitForPostgresLock(t *testing.T, ctx context.Context, db *gorm.DB, blockerPID int, writer <-chan error) {
+	t.Helper()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var blocked bool
+		err := db.WithContext(ctx).Raw("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid)))", blockerPID).Scan(&blocked).Error
+		if err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		select {
+		case err := <-writer:
+			t.Fatalf("writer did not wait for transaction %d: %v", blockerPID, err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-ticker.C:
+		}
 	}
 }

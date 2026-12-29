@@ -290,11 +290,8 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 		if updated.RowsAffected != 1 {
 			return ErrTaskStateConflict
 		}
-		if err := New(tx).resyncTaskResourceReferences(taskID); err != nil {
-			return err
-		}
 		if billingOrderID == "" {
-			return nil
+			return New(tx).resyncTaskResourceReferences(taskID)
 		}
 		var order model.BillingOrder
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, "id = ? AND task_id = ? AND status IN ?", billingOrderID, taskID, []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning}).Error; err != nil {
@@ -394,7 +391,8 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 		if billingUpdated.RowsAffected != 1 {
 			return ErrBillingStateConflict
 		}
-		return nil
+		// 与新建、重试一致，先锁预扣账户再锁引用资源，避免共用素材时相互等待。
+		return New(tx).resyncTaskResourceReferences(taskID)
 	})
 }
 

@@ -323,8 +323,8 @@ func (r *Repository) SettleBillingOrder(id string, providerRequestID string) err
 	return r.settleBillingOrder(id, providerRequestID, nil)
 }
 
-// Lock the task before its order, as in retry. Measurement happened outside
-// the transaction, so recheck the delivery, payment and object identities.
+// 与重试、切线共用任务 → 订单 → 账户 → 资源的锁序。音频可能同时被新任务引用。
+// 时长在事务外测得，入账前须重新核对交付、付款方和资源版本。
 func (r *Repository) SettleReviewedAudio(order *model.BillingOrder, task *model.Task, resource *model.Resource, durationMs int64, audit *model.AdminAuditEvent, note string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		lock := clause.Locking{Strength: "UPDATE"}
@@ -341,6 +341,10 @@ func (r *Repository) SettleReviewedAudio(order *model.BillingOrder, task *model.
 			currentOrder.BillingAccountID != order.BillingAccountID || currentOrder.TeamID != "" || currentOrder.MembershipID != "" || currentOrder.BillingMode != "per_second" || currentOrder.Capability != "audio" {
 			return ErrBillingStateConflict
 		}
+		var payer model.CreditAccount
+		if err := tx.Clauses(lock).First(&payer, "id = ? AND kind = ? AND user_id = ?", order.BillingAccountID, model.CreditAccountPersonal, task.UserID).Error; err != nil {
+			return err
+		}
 		var current model.Resource
 		if err := tx.Clauses(lock).First(&current, "id = ? AND user_id = ? AND status = ? AND kind = 'audio'", resource.ID, task.UserID, model.ResourceStatusReady).Error; err != nil {
 			return err
@@ -348,10 +352,6 @@ func (r *Repository) SettleReviewedAudio(order *model.BillingOrder, task *model.
 		if current.Provider != resource.Provider || current.ObjectKey != resource.ObjectKey || current.StorageSettingID != resource.StorageSettingID || current.Endpoint != resource.Endpoint ||
 			current.Bucket != resource.Bucket || current.ETag != resource.ETag || current.Size != resource.Size || !current.UpdatedAt.Equal(resource.UpdatedAt) {
 			return ErrBillingStateConflict
-		}
-		var payer model.CreditAccount
-		if err := tx.Clauses(lock).First(&payer, "id = ? AND kind = ? AND user_id = ?", order.BillingAccountID, model.CreditAccountPersonal, task.UserID).Error; err != nil {
-			return err
 		}
 		repo := New(tx)
 		if err := repo.SettleBillingOrderWithAudioDuration(order.ID, order.ProviderRequestID, durationMs); err != nil {
