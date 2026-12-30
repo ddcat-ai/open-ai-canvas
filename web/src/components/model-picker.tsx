@@ -515,7 +515,7 @@ export function ModelLabel({
     creationVariant,
     showConfiguredModelName,
     label,
-    showIcon,
+    showIcon = true,
     requirements,
     showPrice,
     disabledReason,

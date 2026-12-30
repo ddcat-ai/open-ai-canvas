@@ -265,10 +265,6 @@
 :root[data-skin="longying-ink"] body.app-user-overlays .canvas-model-picker-brand-copy {
     gap: 2px;
 }
-:root[data-skin="longying-ink"] body.app-user-overlays :is(.creation-model-picker-menu, .canvas-model-picker-menu) .canvas-model-picker-option {
-    min-height: 36px;
-    padding: 4px 8px;
-}
 @media (max-width: 639px) {
     :root[data-skin="longying-ink"] body.app-user-overlays .creation-model-picker-popover {
         max-width: calc(100vw - 24px);

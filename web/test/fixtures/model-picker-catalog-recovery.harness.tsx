@@ -26,6 +26,9 @@ mock.module("@/lib/user-session", () => ({
         useModelCatalogStore.setState({ status: "ready" });
     },
 }));
+mock.module("@/components/model-logo", () => ({
+    ModelLogo: ({ icon }: { icon?: string }) => <svg data-icon={icon} />,
+}));
 const { ModelPicker } = await import("../../src/components/model-picker");
 const { createModelChannel, defaultConfig, normalizeConfigSnapshot, useConfigStore } = await import("../../src/stores/use-config-store");
 const { defaultModelCapabilityConfig } = await import("../../src/lib/model-capabilities");
@@ -42,6 +45,7 @@ const channel = createModelChannel({
         category: `分组${suffix.toUpperCase()}`,
         displayName: `模型${suffix.toUpperCase()}`,
         channelLabel: `线路${suffix.toUpperCase()}`,
+        icon: suffix === "a" ? "OpenAI" : "Azure",
         capability: "image" as const,
         unitPriceMicrocredits: 0,
         capabilityConfig: defaultModelCapabilityConfig("openai-image", `image-${suffix}`),
@@ -177,6 +181,7 @@ test("过滤后只剩一个渠道时直接选择模型，保留价格、标签�
     expect(menu().querySelector(".canvas-model-picker-model-heading")).toBeNull();
     expect(menu().textContent).not.toContain("线路B");
     const option = button("绘图");
+    expect(option.querySelector(".canvas-model-picker-option-title > svg")?.getAttribute("data-icon")).toBe("Azure");
     expect(option.querySelector(".model-picker-price")?.textContent).toContain("0.25 积分/次");
     const tags = option.querySelector(".canvas-model-picker-option-copy .canvas-model-picker-channel-tags")!;
     expect(tags.id).toBe(option.getAttribute("aria-describedby"));
@@ -201,6 +206,8 @@ test("同一分类下同名模型只有一个标题，每条渠道独立禁用�
     expect(families[0].querySelectorAll('[role="option"]')).toHaveLength(2);
     expect(menu().querySelector(".canvas-model-picker-mobile-header strong")?.textContent).toBe("图片");
     expect(families[0].querySelectorAll(".canvas-model-picker-model-heading")).toHaveLength(1);
+    expect(families[0].querySelector(".canvas-model-picker-model-heading > svg")?.getAttribute("data-icon")).toBe("OpenAI");
+    expect(families[0].querySelectorAll('[role="option"] [data-icon]')).toHaveLength(0);
     expect(button("线路A").hasAttribute("aria-describedby")).toBe(false);
     expect(button("线路B").getAttribute("aria-selected")).toBe("false");
     expect(button("线路B").querySelector(".canvas-model-picker-option-check")).not.toBeNull();
