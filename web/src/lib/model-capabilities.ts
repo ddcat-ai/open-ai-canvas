@@ -87,6 +87,12 @@ export type ImageCapabilityConfig = {
         promptMaxChars: number;
         maxImages: number;
         maxImageBytes: number;
+        minImageWidth?: number;
+        minImageHeight?: number;
+        maxImageWidth?: number;
+        maxImageHeight?: number;
+        minImageAspectRatio?: number;
+        maxImageAspectRatio?: number;
         maskSupported: boolean;
     };
     size: {
@@ -125,6 +131,12 @@ export type VideoCapabilityConfig = {
         minImages: number;
         maxImages: number;
         maxImageBytes: number;
+        minImageWidth?: number;
+        minImageHeight?: number;
+        maxImageWidth?: number;
+        maxImageHeight?: number;
+        minImageAspectRatio?: number;
+        maxImageAspectRatio?: number;
         maxVideos: number;
         maxVideoBytes: number;
         maxTotalVideoDurationSeconds?: number;
@@ -838,6 +850,50 @@ export function referenceMediaLimitError(kind: "video" | "audio", references: Vi
     if (maxTotalSeconds <= 0) return "";
     const totalMs = durationsMs.reduce<number>((total, duration) => total + Math.max(0, duration || 0), 0);
     return totalMs > maxTotalSeconds * 1000 ? `${label}总时长不能超过 ${maxTotalSeconds} 秒` : "";
+}
+
+export type ImageReferenceBounds = {
+    minImageWidth?: number;
+    minImageHeight?: number;
+    maxImageWidth?: number;
+    maxImageHeight?: number;
+    minImageAspectRatio?: number;
+    maxImageAspectRatio?: number;
+};
+
+/** 按模型能力声明预检参考图尺寸与宽高比，未知宽高（<= 0）跳过校验以兼容历史未探测素材。 */
+export function referenceImageBoundsError(bounds: ImageReferenceBounds | undefined, images: readonly { width?: number; height?: number }[]): string {
+    if (!bounds) return "";
+    const minW = bounds.minImageWidth ?? 0;
+    const minH = bounds.minImageHeight ?? 0;
+    const maxW = bounds.maxImageWidth ?? 0;
+    const maxH = bounds.maxImageHeight ?? 0;
+    const minRatio = bounds.minImageAspectRatio ?? 0;
+    const maxRatio = bounds.maxImageAspectRatio ?? 0;
+    const hasDim = minW > 0 || minH > 0 || maxW > 0 || maxH > 0;
+    const hasRatio = minRatio > 0 || maxRatio > 0;
+    if (!hasDim && !hasRatio) return "";
+
+    for (let idx = 0; idx < images.length; idx += 1) {
+        const width = images[idx]?.width ?? 0;
+        const height = images[idx]?.height ?? 0;
+        if (width <= 0 || height <= 0) continue;
+        if (hasDim && ((minW > 0 && width < minW) || (minH > 0 && height < minH) || (maxW > 0 && width > maxW) || (maxH > 0 && height > maxH))) {
+            const parts: string[] = [];
+            if (minW > 0 || minH > 0) parts.push(`最小 ${minW}×${minH}`);
+            if (maxW > 0 || maxH > 0) parts.push(`最大 ${maxW}×${maxH}`);
+            return `第 ${idx + 1} 张参考图尺寸 ${width}×${height}，不符合当前模型要求（${parts.join("，")}），请调整图片尺寸后再试`;
+        }
+        if (hasRatio) {
+            const ratio = width / height;
+            const tolerance = 1e-6;
+            if ((minRatio > 0 && ratio + tolerance < minRatio) || (maxRatio > 0 && ratio - tolerance > maxRatio)) {
+                const req = minRatio > 0 && maxRatio > 0 ? `宽高比需在 ${minRatio.toFixed(2)}–${maxRatio.toFixed(2)} 之间` : minRatio > 0 ? `宽高比需不小于 ${minRatio.toFixed(2)}` : `宽高比需不大于 ${maxRatio.toFixed(2)}`;
+                return `第 ${idx + 1} 张参考图宽高比约 ${ratio.toFixed(2)}（${width}×${height}），不符合当前模型要求（${req}），请裁剪或更换参考图后再试`;
+            }
+        }
+    }
+    return "";
 }
 
 export function videoDurationAllowed(profile: VideoCapabilityConfig, value: number) {

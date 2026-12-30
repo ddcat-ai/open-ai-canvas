@@ -70,10 +70,16 @@ type ImageLayeringCapabilityConfig struct {
 }
 
 type ImageReferenceConfig struct {
-	PromptMaxChars int   `json:"promptMaxChars"`
-	MaxImages      int   `json:"maxImages"`
-	MaxImageBytes  int64 `json:"maxImageBytes"`
-	MaskSupported  bool  `json:"maskSupported"`
+	PromptMaxChars      int     `json:"promptMaxChars"`
+	MaxImages           int     `json:"maxImages"`
+	MaxImageBytes       int64   `json:"maxImageBytes"`
+	MinImageWidth       int     `json:"minImageWidth,omitempty"`
+	MinImageHeight      int     `json:"minImageHeight,omitempty"`
+	MaxImageWidth       int     `json:"maxImageWidth,omitempty"`
+	MaxImageHeight      int     `json:"maxImageHeight,omitempty"`
+	MinImageAspectRatio float64 `json:"minImageAspectRatio,omitempty"`
+	MaxImageAspectRatio float64 `json:"maxImageAspectRatio,omitempty"`
+	MaskSupported       bool    `json:"maskSupported"`
 }
 
 type ImageSizeConfig struct {
@@ -179,16 +185,22 @@ type VideoScreenSpecConfig struct {
 }
 
 type VideoReferenceConfig struct {
-	PromptMaxChars        int   `json:"promptMaxChars"`
-	MinImages             int   `json:"minImages"`
-	MaxImages             int   `json:"maxImages"`
-	MaxImageBytes         int64 `json:"maxImageBytes"`
-	MaxVideos             int   `json:"maxVideos"`
-	MaxVideoBytes         int64 `json:"maxVideoBytes"`
-	MaxTotalVideoDuration *int  `json:"maxTotalVideoDurationSeconds,omitempty"`
-	MaxAudios             int   `json:"maxAudios"`
-	MaxAudioBytes         int64 `json:"maxAudioBytes"`
-	MaxTotalAudioDuration *int  `json:"maxTotalAudioDurationSeconds,omitempty"`
+	PromptMaxChars        int     `json:"promptMaxChars"`
+	MinImages             int     `json:"minImages"`
+	MaxImages             int     `json:"maxImages"`
+	MaxImageBytes         int64   `json:"maxImageBytes"`
+	MinImageWidth         int     `json:"minImageWidth,omitempty"`
+	MinImageHeight        int     `json:"minImageHeight,omitempty"`
+	MaxImageWidth         int     `json:"maxImageWidth,omitempty"`
+	MaxImageHeight        int     `json:"maxImageHeight,omitempty"`
+	MinImageAspectRatio   float64 `json:"minImageAspectRatio,omitempty"`
+	MaxImageAspectRatio   float64 `json:"maxImageAspectRatio,omitempty"`
+	MaxVideos             int     `json:"maxVideos"`
+	MaxVideoBytes         int64   `json:"maxVideoBytes"`
+	MaxTotalVideoDuration *int    `json:"maxTotalVideoDurationSeconds,omitempty"`
+	MaxAudios             int     `json:"maxAudios"`
+	MaxAudioBytes         int64   `json:"maxAudioBytes"`
+	MaxTotalAudioDuration *int    `json:"maxTotalAudioDurationSeconds,omitempty"`
 }
 
 // DefaultVideoPromptMaxChars 是普通视频模型提示词字符数的默认上限。
