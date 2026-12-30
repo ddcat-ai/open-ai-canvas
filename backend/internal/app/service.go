@@ -64,6 +64,8 @@ type Service struct {
 	pluginRuntime            *pluginRuntime
 	pluginRuntimeErr         error
 	paymentRegistry          *payment.Registry
+	paymentBackoffMu         sync.Mutex
+	paymentBackoffs          map[string]paymentProviderBackoff
 	workerID                 string
 	routeCatalogMu           sync.RWMutex
 	routeCatalogRefreshMu    sync.Mutex

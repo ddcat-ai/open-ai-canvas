@@ -171,3 +171,30 @@ func testXunHuPayConfig() Config {
 		"gateway":       defaultXunHuPayGateway,
 	}
 }
+
+func TestXunHuPayHTTP403PreservesStatusCodeAndUserAgent(t *testing.T) {
+	var seenUA string
+	provider := NewXunHuPayProvider(&http.Client{Transport: xunhupayRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		seenUA = r.Header.Get("User-Agent")
+		return &http.Response{
+			StatusCode: http.StatusForbidden,
+			Body:       io.NopCloser(strings.NewReader("<html>403 Forbidden</html>")),
+			Request:    r,
+		}, nil
+	})})
+	_, err := provider.QueryOrder(context.Background(), testXunHuPayConfig(), QueryRequest{MerchantOrderNo: "order-403"})
+	var providerErr *ProviderError
+	if !errors.As(err, &providerErr) {
+		t.Fatalf("expected ProviderError, got %v", err)
+	}
+	if providerErr.Code != "xunhupay_http_403" || !providerErr.Temporary {
+		t.Fatalf("providerErr = %+v, want code=xunhupay_http_403 Temporary=true", providerErr)
+	}
+	if seenUA == "" || strings.HasPrefix(seenUA, "Go-http-client") {
+		t.Fatalf("expected standard outbound User-Agent, got %q", seenUA)
+	}
+}
+
+type xunhupayRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f xunhupayRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

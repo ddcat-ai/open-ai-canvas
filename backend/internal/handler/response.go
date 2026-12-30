@@ -124,6 +124,10 @@ func logHandlerError(c *gin.Context, status int, err error) {
 			route = "<unmatched>"
 		}
 	}
-	// 普通访问日志会输出 Gin error；这里只记录错误类型，避免密钥或上游响应体进入日志。
-	log.Printf("handler request failed: method=%s route=%s status=%d error_type=%T", method, route, status, err)
+	// 普通访问日志会输出 Gin error；这里只记录错误类型和安全的支付错误码，避免密钥或上游响应体进入日志。
+	providerCode := ""
+	if code := service.PaymentProviderErrorCode(err); code != "" {
+		providerCode = " provider_error_code=" + code
+	}
+	log.Printf("handler request failed: method=%s route=%s status=%d error_type=%T%s", method, route, status, err, providerCode)
 }

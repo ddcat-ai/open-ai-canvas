@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"yingce/backend/internal/outbound"
 )
 
 const (
@@ -230,6 +232,7 @@ func (p *XunHuPayProvider) call(ctx context.Context, config Config, path string,
 		return err
 	}
 	request.Header.Set("Content-Type", "application/json; charset=utf-8")
+	outbound.ApplyDefaultOutboundHeaders(request)
 	response, err := p.client.Do(request)
 	if err != nil {
 		return &ProviderError{Code: "xunhupay_transport_error", Message: "虎皮椒网络请求失败", Temporary: true, Cause: err}
@@ -240,7 +243,11 @@ func (p *XunHuPayProvider) call(ctx context.Context, config Config, path string,
 		return &ProviderError{Code: "xunhupay_response_read_error", Message: "读取虎皮椒响应失败", Temporary: true, Cause: err}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return &ProviderError{Code: "xunhupay_http_error", Message: "虎皮椒接口返回失败", Temporary: response.StatusCode >= 500}
+		return &ProviderError{
+			Code:      fmt.Sprintf("xunhupay_http_%d", response.StatusCode),
+			Message:   "虎皮椒接口返回失败",
+			Temporary: response.StatusCode >= 500 || response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusForbidden,
+		}
 	}
 	var envelope xunhupayEnvelope
 	if err := json.Unmarshal(body, &envelope); err != nil {

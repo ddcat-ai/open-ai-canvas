@@ -154,8 +154,23 @@ type AdminPaymentOrderUser struct {
 
 type AdminPaymentOrderView struct {
 	PaymentOrderView
-	User *AdminPaymentOrderUser `json:"user"`
+	LastError string                 `json:"lastError,omitempty"`
+	User      *AdminPaymentOrderUser `json:"user"`
 }
+
+type paymentProviderBackoff struct {
+	failures int
+	until    time.Time
+}
+
+const (
+	paymentUserQueryMinInterval   = 5 * time.Second
+	paymentPendingQueryInterval   = 60 * time.Second
+	paymentExpiredRetryCooldown   = 5 * time.Minute
+	paymentProviderBackoffBase    = time.Minute
+	paymentProviderWAFBackoffBase = 5 * time.Minute
+	paymentProviderBackoffMax     = 30 * time.Minute
+)
 
 func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, request CreatePaymentOrderRequest) (*PaymentOrderView, error) {
 	if actor == nil {
@@ -256,9 +271,14 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 	}
 	checkout, err := provider.CreateOrder(ctx, values, paymentCreateRequest(order, product.Name, values, config.ID))
 	if err != nil {
-		_ = s.repo.SetPaymentOrderCreateFailure(order.ID, safePaymentError(err))
+		code := safePaymentError(err)
+		_ = s.repo.SetPaymentOrderCreateFailure(order.ID, code)
+		if backoff := s.recordPaymentProviderFailure(order.ProviderID, err, time.Now()); backoff > 0 {
+			log.Printf("payment order create failed: order=%s provider=%s code=%s worker_backoff=%s", order.ID, order.ProviderID, code, backoff)
+		}
 		return nil, WrapAppError(http.StatusBadGateway, "支付渠道下单失败，请稍后重试", err)
 	}
+	s.recordPaymentProviderSuccess(order.ProviderID)
 	if err := s.repo.SetPaymentOrderCheckout(order.ID, checkout.Mode, checkout.Value, checkout.ExpiresAt); err != nil {
 		_ = s.repo.SetPaymentOrderCreateFailure(order.ID, safePaymentError(err))
 		return nil, err
@@ -451,7 +471,7 @@ func (s *Service) QueryPaymentOrder(ctx context.Context, actor *model.User, id s
 		view := paymentOrderView(*order)
 		return &view, nil
 	}
-	if order.LastQueriedAt != nil && time.Since(*order.LastQueriedAt) < 2*time.Second {
+	if order.LastQueriedAt != nil && time.Since(*order.LastQueriedAt) < paymentUserQueryMinInterval {
 		view := paymentOrderView(*order)
 		return &view, nil
 	}
@@ -571,19 +591,20 @@ func (s *Service) queryPaymentOrder(ctx context.Context, order *model.PaymentOrd
 	_ = config
 	result, err := provider.QueryOrder(ctx, values, payment.QueryRequest{MerchantOrderNo: order.MerchantOrderNo})
 	if errors.Is(err, payment.ErrOrderNotFound) {
+		s.recordPaymentProviderSuccess(order.ProviderID)
 		if recordErr := s.repo.RecordPaymentQuery(order.ID, "NOT_FOUND"); recordErr != nil {
 			return recordErr
 		}
 		return nil
 	}
 	if err != nil {
-		// 记录本次查单尝试时间（保留原 provider_status），让失败订单进入 30s 退避，
-		// 避免同一批持续失败的订单占满每批名额。归属内最小缓解，游标退避另见跨包请求。
-		if recordErr := s.repo.RecordPaymentQuery(order.ID, order.ProviderStatus); recordErr != nil {
+		// 记录本次查单尝试时间和脱敏错误码（保留原 provider_status），让失败订单进入冷却并可诊断。
+		if recordErr := s.repo.RecordPaymentQueryFailure(order.ID, safePaymentError(err)); recordErr != nil {
 			log.Printf("payment order query backoff write failed: order_id=%s error_type=%T", order.ID, recordErr)
 		}
 		return WrapAppError(http.StatusBadGateway, "支付渠道查单失败，请稍后重试", err)
 	}
+	s.recordPaymentProviderSuccess(order.ProviderID)
 	if strings.TrimSpace(result.MerchantOrderNo) != order.MerchantOrderNo {
 		return repository.ErrPaymentEvidenceMismatch
 	}
@@ -771,7 +792,7 @@ func (s *Service) AdminPaymentOrderPage(actor *model.User, query PaymentOrderQue
 	}
 	views := make([]AdminPaymentOrderView, 0, len(orders))
 	for _, order := range orders {
-		view := AdminPaymentOrderView{PaymentOrderView: paymentOrderView(order)}
+		view := AdminPaymentOrderView{PaymentOrderView: paymentOrderView(order), LastError: order.LastError}
 		if user, ok := users[order.UserID]; ok {
 			view.User = &AdminPaymentOrderUser{ID: user.ID, Username: user.Username, DisplayName: user.DisplayName, Email: user.Email}
 		}

@@ -472,6 +472,13 @@ func (r *Repository) RecordPaymentQuery(id, providerStatus string) error {
 	}).Error
 }
 
+func (r *Repository) RecordPaymentQueryFailure(id, message string) error {
+	now := time.Now()
+	return r.db.Model(&model.PaymentOrder{}).Where("id = ?", id).Updates(map[string]any{
+		"last_queried_at": &now, "last_error": message, "updated_at": now,
+	}).Error
+}
+
 func (r *Repository) MarkPaymentOrderClosed(id, providerStatus string) error {
 	now := time.Now()
 	return r.db.Transaction(func(tx *gorm.DB) error {
@@ -497,51 +504,81 @@ func (r *Repository) MarkPaymentOrderClosed(id, providerStatus string) error {
 	})
 }
 
-func (r *Repository) RestoreClosingPaymentOrder(id, message string) error {
-	return r.db.Model(&model.PaymentOrder{}).Where("id = ? AND status = ?", id, model.PaymentOrderClosing).Updates(map[string]any{
-		"status": model.PaymentOrderPending, "last_error": message, "updated_at": time.Now(),
-	}).Error
+type ClaimedPaymentOrder struct {
+	Order          model.PaymentOrder
+	PreviousStatus model.PaymentOrderStatus
 }
 
-func (r *Repository) ClaimExpiredPaymentOrders(limit int) ([]model.PaymentOrder, error) {
+func (r *Repository) RestoreClosingPaymentOrder(id string, restoreStatus model.PaymentOrderStatus, message string, recordQueried bool) error {
+	switch restoreStatus {
+	case model.PaymentOrderCreated, model.PaymentOrderPending, model.PaymentOrderCreateFailed:
+	default:
+		restoreStatus = model.PaymentOrderPending
+	}
+	now := time.Now()
+	updates := map[string]any{
+		"status": restoreStatus, "last_error": message, "updated_at": now,
+	}
+	if recordQueried {
+		updates["last_queried_at"] = &now
+	}
+	return r.db.Model(&model.PaymentOrder{}).Where("id = ? AND status = ?", id, model.PaymentOrderClosing).Updates(updates).Error
+}
+
+func (r *Repository) ClaimExpiredPaymentOrders(limit int, retryAfter time.Duration, skipProviders []string) ([]ClaimedPaymentOrder, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 32
 	}
 	now := time.Now()
 	claimable := []model.PaymentOrderStatus{model.PaymentOrderCreated, model.PaymentOrderPending, model.PaymentOrderCreateFailed}
-	var candidates []model.PaymentOrder
-	if err := r.db.Where(
+	query := r.db.Where(
 		"(status IN ? AND expires_at <= ?) OR (status = ? AND updated_at <= ?)",
 		claimable, now, model.PaymentOrderClosing, now.Add(-2*time.Minute),
-	).Order("updated_at asc, expires_at asc, id asc").Limit(limit).Find(&candidates).Error; err != nil {
+	)
+	if retryAfter > 0 {
+		query = query.Where("(last_error = '' OR last_queried_at IS NULL OR last_queried_at <= ?)", now.Add(-retryAfter))
+	}
+	if len(skipProviders) > 0 {
+		query = query.Where("provider_id NOT IN ?", skipProviders)
+	}
+	var candidates []model.PaymentOrder
+	if err := query.Order("updated_at asc, expires_at asc, id asc").Limit(limit).Find(&candidates).Error; err != nil {
 		return nil, err
 	}
-	claimed := make([]model.PaymentOrder, 0, len(candidates))
+	claimed := make([]ClaimedPaymentOrder, 0, len(candidates))
 	for _, candidate := range candidates {
-		query := r.db.Model(&model.PaymentOrder{}).Where("id = ? AND status = ?", candidate.ID, candidate.Status)
+		previousStatus := candidate.Status
+		updateQuery := r.db.Model(&model.PaymentOrder{}).Where("id = ? AND status = ?", candidate.ID, candidate.Status)
 		if candidate.Status == model.PaymentOrderClosing {
-			query = query.Where("updated_at = ?", candidate.UpdatedAt)
+			updateQuery = updateQuery.Where("updated_at = ?", candidate.UpdatedAt)
 		}
-		updated := query.Updates(map[string]any{"status": model.PaymentOrderClosing, "updated_at": time.Now()})
+		updated := updateQuery.Updates(map[string]any{"status": model.PaymentOrderClosing, "updated_at": time.Now()})
 		if updated.Error != nil {
 			return claimed, updated.Error
 		}
 		if updated.RowsAffected == 1 {
 			candidate.Status = model.PaymentOrderClosing
-			claimed = append(claimed, candidate)
+			claimed = append(claimed, ClaimedPaymentOrder{Order: candidate, PreviousStatus: previousStatus})
 		}
 	}
 	return claimed, nil
 }
 
-func (r *Repository) PaymentOrdersNeedingQuery(cutoff time.Time, limit int) ([]model.PaymentOrder, error) {
+func (r *Repository) PaymentOrdersNeedingQuery(cutoff time.Time, limit int, skipProviders []string) ([]model.PaymentOrder, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 32
 	}
+	now := time.Now()
+	query := r.db.Where(
+		"status IN ? AND expires_at > ? AND ((last_queried_at IS NULL AND created_at <= ?) OR last_queried_at <= ?)",
+		[]model.PaymentOrderStatus{model.PaymentOrderCreated, model.PaymentOrderPending, model.PaymentOrderCreateFailed},
+		now, cutoff, cutoff,
+	)
+	if len(skipProviders) > 0 {
+		query = query.Where("provider_id NOT IN ?", skipProviders)
+	}
 	var items []model.PaymentOrder
-	err := r.db.Where("status IN ? AND (last_queried_at IS NULL OR last_queried_at < ?)", []model.PaymentOrderStatus{
-		model.PaymentOrderCreated, model.PaymentOrderPending, model.PaymentOrderCreateFailed,
-	}, cutoff).
+	err := query.
 		Order("CASE WHEN last_queried_at IS NULL THEN 0 ELSE 1 END asc, last_queried_at asc, created_at asc, id asc").
 		Limit(limit).Find(&items).Error
 	return items, err
