@@ -41,8 +41,14 @@ func TestBatchModelUpdateHTTPContract(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	channel := model.ModelChannel{ID: "batch-channel", Scope: model.ChannelScopeSystem, Enabled: true, ModelsJSON: `[]`}
+	channel := model.ModelChannel{ID: "batch-channel", Name: "标准", Scope: model.ChannelScopeSystem, Enabled: true, ModelsJSON: `[]`}
 	if err := db.Create(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.ModelChannel{ID: "other-channel", Name: "备用", Scope: model.ChannelScopeSystem}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.ChannelModel{ID: "other-model", ChannelID: "other-channel", ModelKey: "another-key", Category: "文本", DisplayName: "未分类", ChannelLabel: "渠道1"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	svc := service.New(repository.New(db), t.TempDir())
@@ -69,6 +75,21 @@ func TestBatchModelUpdateHTTPContract(t *testing.T) {
 		return string(data)
 	}
 	for _, path := range []string{"/api/admin/channels/" + channel.ID + "/models/batch-update", "/api/admin/channel-models/batch-update"} {
+		conflict := call("admin", path, payload(map[string]any{"category": " 文本 "}))
+		if conflict.Code != http.StatusBadRequest || !strings.Contains(conflict.Body.String(), "修改渠道名") {
+			t.Fatalf("category conflict: status=%d body=%s", conflict.Code, conflict.Body.String())
+		}
+		for _, label := range []string{" 自定义 ", "  "} {
+			response := call("admin", path, payload(map[string]any{"channelLabel": label}))
+			stored, err := repository.New(db).ChannelModelByID(channel.ID, item.ID)
+			want := strings.TrimSpace(label)
+			if want == "" {
+				want = "渠道1"
+			}
+			if response.Code != http.StatusOK || err != nil || stored.ChannelLabel != want {
+				t.Fatalf("batch label %q: status=%d err=%v", label, response.Code, err)
+			}
+		}
 		for _, role := range []string{"", "user"} {
 			w := call(role, path, payload(map[string]any{"enabled": false}))
 			want := http.StatusForbidden
@@ -209,7 +230,7 @@ func TestBatchModelUpdateHTTPContract(t *testing.T) {
 		}
 	}
 
-	video, err := svc.SaveAdminChannelModel(admin, channel.ID, "", service.ChannelModelRequest{ModelKey: "video-model", Capability: "video", Protocol: string(model.ChannelInterfaceNewAPIVideo), CapabilityConfig: service.DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceNewAPIVideo), "video-model"), PriceTiers: []service.ChannelModelPriceTierRequest{{BillingMode: "fixed_request", PriceConfigured: true, UnitPriceMicrocredits: 31}}})
+	video, err := svc.SaveAdminChannelModel(admin, channel.ID, "", service.ChannelModelRequest{ModelKey: "video-model", DisplayName: "视频模型", Capability: "video", Protocol: string(model.ChannelInterfaceNewAPIVideo), CapabilityConfig: service.DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceNewAPIVideo), "video-model"), PriceTiers: []service.ChannelModelPriceTierRequest{{BillingMode: "fixed_request", PriceConfigured: true, UnitPriceMicrocredits: 31}}})
 	if err != nil {
 		t.Fatal(err)
 	}

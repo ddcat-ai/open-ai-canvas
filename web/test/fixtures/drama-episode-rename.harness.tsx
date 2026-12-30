@@ -299,8 +299,8 @@ test("非当前集只重写提示词，项目步骤模型可切换，失败保�
     const menu = document.querySelector<HTMLElement>(".canvas-model-picker-menu")!;
     await act(async () => menu.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }) as unknown as KeyboardEvent));
     const menuOption = (label: string) => [...menu.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.includes(label))!;
+    await act(async () => menuOption("未分类").click());
     await act(async () => menuOption(defaultModel.label).click());
-    await act(async () => menuOption(`${defaultModel.label}线路`).click());
     expect(post).not.toHaveBeenCalled();
     await act(async () => button("确认重写").click());
     await settle();

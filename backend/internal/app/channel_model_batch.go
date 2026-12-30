@@ -105,6 +105,7 @@ func (s *Service) batchUpdateAdminChannelModels(actor *model.User, channelID str
 			return repository.ErrChannelModelPriceConflict
 		}
 		prepared := make([]batchModelUpdate, 0, len(items))
+		var directory []*model.ChannelModel
 		for i := range items {
 			item := &items[i]
 			req := byID[item.ID]
@@ -117,8 +118,19 @@ func (s *Service) batchUpdateAdminChannelModels(actor *model.User, channelID str
 				return BadAuthRequest("模型 " + item.ModelKey + "：" + err.Error() + "；本次未修改任何模型")
 			}
 			prepared = append(prepared, update)
+			if req.Changes.Category != nil || req.Changes.DisplayName != nil || req.Changes.ChannelLabel != nil || strings.TrimSpace(update.after.ChannelLabel) == "" {
+				directory = append(directory, &prepared[i].after)
+			}
 		}
-		for _, update := range prepared {
+		if err := resolveChannelModelDirectory(repo, directory); err != nil {
+			return err
+		}
+		for index := range prepared {
+			update := &prepared[index]
+			if update.after.ChannelLabel != update.before.ChannelLabel {
+				update.columns["channel_label"] = update.after.ChannelLabel
+				update.changes.ChannelLabel = &update.after.ChannelLabel
+			}
 			if err := repo.UpdateChannelModelBatch(&update.before, &update.after, update.columns, update.replaceTiers, update.changes.PricingEnabled != nil); err != nil {
 				return err
 			}
@@ -170,7 +182,7 @@ func (c BatchChannelModelChanges) fields() []string {
 	for _, field := range []struct {
 		name string
 		set  bool
-	}{{"capability", c.Capability != nil}, {"protocol", c.Protocol != nil}, {"protocolRelease", c.ProtocolRelease != nil}, {"displayName", c.DisplayName != nil}, {"description", c.Description != nil}, {"enabled", c.Enabled != nil}, {"pricingEnabled", c.PricingEnabled != nil}, {"capabilityTemplate", c.CapabilityTemplate != nil}, {"pricingTemplate", c.PricingTemplate != nil}} {
+	}{{"capability", c.Capability != nil}, {"protocol", c.Protocol != nil}, {"protocolRelease", c.ProtocolRelease != nil}, {"category", c.Category != nil}, {"displayName", c.DisplayName != nil}, {"channelLabel", c.ChannelLabel != nil}, {"description", c.Description != nil}, {"enabled", c.Enabled != nil}, {"pricingEnabled", c.PricingEnabled != nil}, {"capabilityTemplate", c.CapabilityTemplate != nil}, {"pricingTemplate", c.PricingTemplate != nil}} {
 		if field.set {
 			result = append(result, field.name)
 		}
@@ -183,15 +195,24 @@ func (s *Service) prepareBatchModelUpdate(repo *repository.Repository, channel *
 	after.PriceTiers = append([]model.ChannelModelPriceTier(nil), before.PriceTiers...)
 	columns := map[string]any{}
 	replaceTiers := changes.PricingTemplate != nil
+	if changes.Category != nil {
+		category, err := normalizeModelCategory(*changes.Category)
+		if err != nil {
+			return batchModelUpdate{}, err
+		}
+		after.Category = category
+		columns["category"] = category
+	}
 	if changes.DisplayName != nil {
-		after.DisplayName = strings.TrimSpace(*changes.DisplayName)
-		if after.DisplayName == "" {
-			after.DisplayName = "未分类"
+		name, err := normalizeModelDisplayName(*changes.DisplayName)
+		if err != nil {
+			return batchModelUpdate{}, err
 		}
-		if len([]rune(after.DisplayName)) > 160 {
-			return batchModelUpdate{}, BadAuthRequest("模型展示名不能超过 160 字")
-		}
-		columns["display_name"] = after.DisplayName
+		after.DisplayName = name
+		columns["display_name"] = name
+	}
+	if changes.ChannelLabel != nil {
+		after.ChannelLabel = *changes.ChannelLabel
 	}
 	if changes.Description != nil {
 		after.Description = strings.TrimSpace(*changes.Description)

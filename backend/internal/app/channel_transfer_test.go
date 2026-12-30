@@ -19,7 +19,7 @@ func seedTransferChannel(t *testing.T, svc *Service, admin *model.User) string {
 	}
 	enabled := true
 	if _, err := svc.SaveAdminChannelModel(admin, channel.ID, "", ChannelModelRequest{
-		ModelKey: "gpt-test", DisplayName: "GPT Test", Icon: "OpenAI", Description: "说明", Capability: "text", Protocol: string(model.ChannelInterfaceChatCompletion),
+		ModelKey: "gpt-test", Category: "GPT", DisplayName: "GPT Test", Icon: "OpenAI", Description: "说明", Capability: "text", Protocol: string(model.ChannelInterfaceChatCompletion),
 		CapabilityConfig: DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceChatCompletion), "gpt-test"),
 		PriceTiers:       []ChannelModelPriceTierRequest{{BillingMode: "fixed_request", UnitPriceMicrocredits: 120000, PriceConfigured: true, Enabled: &enabled}}, Enabled: &enabled,
 	}); err != nil {
@@ -85,7 +85,7 @@ func TestImportSystemChannelsCreatesDisabledAndKeepsExistingSecrets(t *testing.T
 		t.Fatalf("imported channel = %#v", channels)
 	}
 	items, _ := target.repo.ChannelModels(channels[0].ID, true)
-	if len(items) != 1 || items[0].Icon != "OpenAI" || items[0].Description != "说明" || len(items[0].PriceTiers) != 1 || items[0].PriceTiers[0].UnitPriceMicrocredits != 120000 {
+	if len(items) != 1 || items[0].Category != "GPT" || items[0].Icon != "OpenAI" || items[0].Description != "说明" || len(items[0].PriceTiers) != 1 || items[0].PriceTiers[0].UnitPriceMicrocredits != 120000 {
 		t.Fatalf("imported models = %#v", items)
 	}
 

@@ -6,7 +6,9 @@ const capabilityNames = { text: "文本", image: "图片", video: "视频", audi
 
 export function ChannelModelIdentity({ item }: { item: ChannelModel }) {
     const name = item.displayName || item.modelKey;
-    const identifiers = [name !== item.modelKey && item.modelKey, item.providerModelKey && item.providerModelKey !== item.modelKey && `上游 ${item.providerModelKey}`, item.channelLabel && `渠道展示名 ${item.channelLabel}`].filter(Boolean).join(" · ");
+    const identifiers = [item.category || "未分类", name !== item.modelKey && item.modelKey, item.providerModelKey && item.providerModelKey !== item.modelKey && `上游 ${item.providerModelKey}`, item.channelLabel && `渠道展示名 ${item.channelLabel}`]
+        .filter(Boolean)
+        .join(" · ");
     return (
         <div className="flex min-w-0 items-center gap-2">
             <span className="admin-channel-model-icon">

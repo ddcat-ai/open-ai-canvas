@@ -24,9 +24,13 @@ function catalog(count: number): ModelCatalogResponse {
 test("stage pickers use the full shared catalog and round-trip the channel-model row id", () => {
     for (const count of [20, 101]) expect(commerceStageModelCounts(commerceStageModelConfig(catalog(count)))).toEqual({ text: count, vision: count });
     const input = catalog(2);
+    input.displayGroupOrder = ["图文", "文本"];
+    input.channels![1].models[0].category = "图文";
     input.channels![0].models[0].displayName = "同名";
     input.channels![1].models[0].displayName = "同名";
     const config = commerceStageModelConfig(input);
+    expect(config.displayGroupOrder).toEqual(["图文", "文本"]);
+    expect(config.channels[1].modelCosts![0].category).toBe("图文");
     const second = commerceStageModelValue(config, "1");
     expect(second).toBe("channel-1::key-1");
     expect(commerceStageChannelModelId(config, second)).toBe("1");

@@ -64,11 +64,11 @@ test("managed logical models use their configured model label rather than a rout
     expect(options[0]).not.toContain("logical-text");
 });
 
-test("missing labels fall back to recognizable model names without channel encoding", () => {
-    const platform = createModelChannel({ id: "platform", scope: "system", models: ["unknown-text"], modelCosts: [cost("unknown-text", "text", " ", " ")] });
+test("missing system labels fall back to channel names without channel encoding", () => {
+    const platform = createModelChannel({ id: "platform", name: "标准渠道", scope: "system", models: ["unknown-text"], modelCosts: [cost("unknown-text", "text", " ", " ")] });
     const personal = createModelChannel({ id: "personal", name: "个人渠道", scope: "user", models: ["custom-text"] });
     const options = cards(fixture([platform, personal]));
-    expect(options[0]).toContain('title="unknown-text"');
+    expect(options[0]).toContain('title="标准渠道"');
     expect(options[0]).toContain("未分类");
     expect(options[0]).not.toContain("platform::unknown-text");
     expect(options[1]).toContain('title="custom-text"');

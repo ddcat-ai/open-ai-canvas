@@ -265,10 +265,6 @@
 :root[data-skin="longying-ink"] body.app-user-overlays .canvas-model-picker-brand-copy {
     gap: 2px;
 }
-:root[data-skin="longying-ink"] body.app-user-overlays :is(.creation-model-picker-menu, .canvas-model-picker-menu) .canvas-model-picker-option {
-    min-height: 36px;
-    padding: 4px 8px;
-}
 @media (max-width: 639px) {
     :root[data-skin="longying-ink"] body.app-user-overlays .creation-model-picker-popover {
         max-width: calc(100vw - 24px);
@@ -333,13 +329,6 @@
         width: 100vw;
         max-width: 100vw;
         padding-inline: 12px;
-    }
-    :root[data-skin="longying-ink"] body.app-user-overlays .canvas-model-picker-option-heading {
-        flex-wrap: nowrap;
-    }
-    :root[data-skin="longying-ink"] body.app-user-overlays .canvas-model-picker-option-title {
-        flex: 1 1 auto;
-        min-width: 0;
     }
 }
 :root[data-skin="longying-ink"] body.app-user-overlays :is(.creation-choice-grid, .creation-duration-choices) button.is-selected {

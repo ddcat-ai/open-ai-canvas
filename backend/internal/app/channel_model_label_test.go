@@ -15,7 +15,7 @@ func TestChannelModelLabelSaveAndCatalogPreserveChannelIdentity(t *testing.T) {
 	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
 	enabled := true
 	request := ChannelModelRequest{
-		ModelKey: "gpt-test", ProviderModelKey: "upstream-text", DisplayName: "GPT Test", Icon: "OpenAI",
+		ModelKey: "gpt-test", ProviderModelKey: "upstream-text", Category: " GPT ", DisplayName: "GPT Test", Icon: "OpenAI",
 		ChannelLabel: "  优惠渠道-993  ", Capability: "text", Protocol: string(model.ChannelInterfaceChatCompletion),
 		Description:      "  适合分镜脚本，请先确认输入要求。  ",
 		Tags:             []model.ChannelModelTag{{Text: " 限时特价 ", Color: "purple"}, {Text: "官方1折", Color: "gold"}},
@@ -24,10 +24,17 @@ func TestChannelModelLabelSaveAndCatalogPreserveChannelIdentity(t *testing.T) {
 		Enabled:          &enabled,
 	}
 	var firstID string
+	labels := map[string]string{"channel-a": "优惠渠道-993", "channel-b": "企业渠道"}
 	for _, id := range []string{"channel-a", "channel-b"} {
 		channel := model.ModelChannel{ID: id, Scope: model.ChannelScopeSystem, Enabled: true, Name: "Test", BaseURL: "https://example.invalid/v1", APIKey: "synthetic", ModelsJSON: `[]`}
 		if err := db.Create(&channel).Error; err != nil {
 			t.Fatal(err)
+		}
+		if id == "channel-b" {
+			if _, err := svc.SaveAdminChannelModel(admin, id, "", request); err == nil || !strings.Contains(err.Error(), "修改渠道名") {
+				t.Fatalf("duplicate explicit label: %v", err)
+			}
+			request.ChannelLabel = labels[id]
 		}
 		saved, err := svc.SaveAdminChannelModel(admin, id, "", request)
 		if err != nil {
@@ -37,7 +44,7 @@ func TestChannelModelLabelSaveAndCatalogPreserveChannelIdentity(t *testing.T) {
 		if err := db.First(&stored, "id = ?", saved.ID).Error; err != nil {
 			t.Fatal(err)
 		}
-		if stored.ChannelLabel != "优惠渠道-993" || stored.ModelKey != "gpt-test" || stored.ProviderModelKey != "upstream-text" || stored.ChannelID != id {
+		if stored.Category != "GPT" || stored.ChannelLabel != labels[id] || stored.ModelKey != "gpt-test" || stored.ProviderModelKey != "upstream-text" || stored.ChannelID != id {
 			t.Fatalf("stored channel model: %#v", stored)
 		}
 		legacy := publicChannel(channel, false, []model.ChannelModel{*saved})
@@ -47,8 +54,11 @@ func TestChannelModelLabelSaveAndCatalogPreserveChannelIdentity(t *testing.T) {
 		if stored.Description != "适合分镜脚本，请先确认输入要求。" || legacy.ModelCosts[0].Description != stored.Description {
 			t.Fatal("model description was not persisted or projected")
 		}
-		if legacy.ModelCosts[0].ChannelLabel != "优惠渠道-993" {
+		if legacy.ModelCosts[0].ChannelLabel != labels[id] {
 			t.Fatal("session projection lost channel label")
+		}
+		if legacy.ModelCosts[0].Category != "GPT" {
+			t.Fatal("session projection lost model category")
 		}
 		if id == "channel-a" {
 			firstID = saved.ID
@@ -65,7 +75,7 @@ func TestChannelModelLabelSaveAndCatalogPreserveChannelIdentity(t *testing.T) {
 		if len(channel.Models) == 1 && channel.Models[0].Description != "适合分镜脚本，请先确认输入要求。" {
 			t.Fatal("catalog lost model description")
 		}
-		if len(channel.Models) != 1 || channel.Models[0].ChannelLabel != "优惠渠道-993" || !channel.Models[0].Available || channel.Models[0].PriceTiers[0].UnitPriceMicrocredits != 300000 {
+		if len(channel.Models) != 1 || channel.Models[0].Category != "GPT" || channel.Models[0].ChannelLabel != labels[channel.ID] || !channel.Models[0].Available || channel.Models[0].PriceTiers[0].UnitPriceMicrocredits != 300000 {
 			t.Fatalf("catalog lost label or pricing: %#v", channel)
 		}
 	}
@@ -97,8 +107,8 @@ func TestChannelModelLabelSaveAndCatalogPreserveChannelIdentity(t *testing.T) {
 	request.Tags = []model.ChannelModelTag{}
 	request.ExpectedUpdatedAt, request.ExpectedPriceVersion = saved.UpdatedAt, saved.PriceVersion
 	updated, err := svc.SaveAdminChannelModel(admin, "channel-a", firstID, request)
-	if err != nil || updated.ChannelLabel != "" || updated.Description != "" || updated.ID != firstID {
-		t.Fatalf("label clearing changed identity: %#v, %v", updated, err)
+	if err != nil || updated.ChannelLabel != "渠道1" || updated.Description != "" || updated.ID != firstID {
+		t.Fatalf("label regeneration changed identity or skipped its own number: %#v, %v", updated, err)
 	}
 	var cleared model.ChannelModel
 	if err := db.First(&cleared, "id = ?", firstID).Error; err != nil || len(cleared.Tags) != 0 {

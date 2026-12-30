@@ -99,6 +99,7 @@ export type ModelChannel = {
     catalogProviderId?: string;
     modelCosts?: Array<{
         model: string;
+        category?: string;
         displayName?: string;
         channelLabel?: string;
         tags?: ModelTag[];

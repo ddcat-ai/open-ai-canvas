@@ -25,6 +25,7 @@ import { ModelGroupOrderDialog } from "./model-group-order-dialog";
 import { GroupModelOrderDialog } from "./group-model-order-dialog";
 import { useConfigStore } from "@/stores/use-config-store";
 import { saveModelGroupOrder } from "@/services/api/model-group-order";
+import { compareDisplayMembers, displayGroupComparator } from "@/lib/model-display-order";
 import { canDeleteDisplayGroup, countModelsByDisplayGroup, removeDisplayGroupFromOrder } from "./model-display-groups";
 
 type StatusFilter = "all" | "enabled" | "disabled" | "unhealthy";
@@ -76,22 +77,20 @@ export function AllChannelModelsPanel({
     const [protocols, setProtocols] = useState<ModelProtocolDefinition[]>([]);
     const [protocolLoading, setProtocolLoading] = useState(true);
     const [protocolError, setProtocolError] = useState("");
-    // 拖动模型行时浮出已有分组，放到哪个分组就更新哪个模型的展示名（一级目录）。
     const [dragItems, setDragItems] = useState<AdminChannelModelListItem[]>([]);
     const [hoverGroup, setHoverGroup] = useState("");
     const [movingGroup, setMovingGroup] = useState("");
     const [deletingGroup, setDeletingGroup] = useState("");
     const [orderOpen, setOrderOpen] = useState(false);
     const [sortingGroup, setSortingGroup] = useState("");
-    const groupOrder = useConfigStore((state) => state.config.displayGroupOrder);
+    const savedGroupOrder = useConfigStore((state) => state.config.displayGroupOrder);
     const { references } = useAdminContext();
-    const savedGroupOrder = groupOrder ?? [];
+    const compareCategories = useMemo(() => displayGroupComparator(savedGroupOrder), [savedGroupOrder]);
     const groupCounts = useMemo(() => countModelsByDisplayGroup(items), [items]);
     const groupNames = useMemo(() => {
-        const names = Array.from(new Set([...savedGroupOrder, "未分类", ...items.map((item) => item.displayName?.trim() || "未分类"), ...references.channels.flatMap((channel) => channel.modelDisplayNames ?? [])]));
-        const ranks = new Map(savedGroupOrder.map((name, index) => [name, index]));
-        return names.sort((left, right) => (ranks.get(left) ?? Infinity) - (ranks.get(right) ?? Infinity) || left.localeCompare(right, "zh-CN"));
-    }, [items, references.channels, savedGroupOrder]);
+        const names = new Set([...savedGroupOrder, "未分类", ...groupCounts.keys(), ...references.channels.flatMap((channel) => channel.modelCategories ?? [])]);
+        return [...names].sort(compareCategories);
+    }, [compareCategories, groupCounts, references.channels, savedGroupOrder]);
 
     const createGroup = () => {
         let name = "";
@@ -101,7 +100,7 @@ export function AllChannelModelsPanel({
                 <input
                     className="ant-input w-full"
                     aria-label="分组名称"
-                    maxLength={100}
+                    maxLength={80}
                     placeholder="请输入分组名称"
                     onChange={(event) => {
                         name = event.target.value;
@@ -165,7 +164,7 @@ export function AllChannelModelsPanel({
                 priceVersion: item.priceVersion,
                 capabilityVersion: item.capabilityVersion ?? 0,
                 updatedAt: item.updatedAt,
-                changes: { displayName: group },
+                changes: { category: group },
             }));
             await updateAdminAllChannelModels(updates);
             message.success(`已把 ${targetItems.length} 个模型移到「${group}」`);
@@ -245,8 +244,8 @@ export function AllChannelModelsPanel({
         const query = keyword.trim().toLowerCase();
         return items
             .filter((item) => {
-                if (groupFilter && (item.displayName?.trim() || "未分类") !== groupFilter) return false;
-                if (query && !`${item.modelKey} ${item.providerModelKey} ${item.displayName} ${item.channelLabel || ""}`.toLowerCase().includes(query)) return false;
+                if (groupFilter && (item.category?.trim() || "未分类") !== groupFilter) return false;
+                if (query && !`${item.modelKey} ${item.providerModelKey} ${item.category || "未分类"} ${item.displayName} ${item.channelLabel || ""}`.toLowerCase().includes(query)) return false;
                 if (capability !== "all" && item.capability !== capability) return false;
                 if (channelFilter !== "all" && item.channelId !== channelFilter) return false;
                 if (status === "enabled" && !(item.enabled && item.channelEnabled)) return false;
@@ -257,14 +256,8 @@ export function AllChannelModelsPanel({
                 }
                 return true;
             })
-            .sort(
-                (left, right) =>
-                    (left.displayName?.trim() || "未分类").localeCompare(right.displayName?.trim() || "未分类", "zh-CN") ||
-                    (left.sortOrder ?? 0) - (right.sortOrder ?? 0) ||
-                    left.modelKey.localeCompare(right.modelKey) ||
-                    left.channelName.localeCompare(right.channelName, "zh-CN"),
-            );
-    }, [capability, channelFilter, groupFilter, health, items, keyword, status]);
+            .sort((left, right) => compareCategories(left.category?.trim() || "未分类", right.category?.trim() || "未分类") || compareDisplayMembers(left.sortOrder ?? 0, right.sortOrder ?? 0, left.id, right.id));
+    }, [capability, channelFilter, compareCategories, groupFilter, health, items, keyword, status]);
 
     const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
     const enabledCount = filtered.filter((item) => item.enabled && item.channelEnabled).length;
@@ -559,7 +552,7 @@ export function AllChannelModelsPanel({
             <ModelGroupOrderDialog
                 open={orderOpen}
                 groups={groupNames}
-                initialOrder={groupOrder ?? []}
+                initialOrder={savedGroupOrder}
                 onClose={() => setOrderOpen(false)}
                 onSaved={(order) => {
                     useConfigStore.getState().updateConfig("displayGroupOrder", order);

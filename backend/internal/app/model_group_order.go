@@ -7,13 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"unicode/utf8"
 
 	"yingce/backend/internal/model"
 )
 
 // 一级目录排序只影响前台模型选择器的分组顺序，不改变模型归属、价格或调用方式。
-const ModelGroupOrderKey = "model_group_order_v1"
+const ModelGroupOrderKey = "model_category_order_v1"
 
 type ModelGroupOrderRequest struct {
 	Order []string `json:"order"`
@@ -36,8 +35,8 @@ func normalizeModelGroupOrder(order []string) ([]string, error) {
 		if name == "" {
 			continue
 		}
-		if utf8.RuneCountInString(name) > 160 {
-			return nil, BadAuthRequest("目录名称不能超过 160 字")
+		if _, err := normalizeModelCategory(name); err != nil {
+			return nil, err
 		}
 		if seen[name] {
 			continue

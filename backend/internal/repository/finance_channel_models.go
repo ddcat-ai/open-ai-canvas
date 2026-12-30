@@ -72,13 +72,33 @@ func (r *Repository) ChannelModelReferences(channelIDs []string) ([]model.Channe
 		return []model.ChannelModel{}, nil
 	}
 	var items []model.ChannelModel
-	if err := r.db.Select("id", "channel_id", "model_key", "display_name", "sort_order", "enabled").
+	if err := r.db.Select("id", "channel_id", "model_key", "category", "display_name", "sort_order", "enabled").
 		Where("channel_id IN ?", channelIDs).
 		Order("channel_id asc, sort_order asc, created_at asc, id asc").
 		Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil
+}
+
+type ChannelModelDirectoryRow struct {
+	ID, ModelKey, Category, DisplayName, ChannelLabel, ChannelName string
+}
+
+func (r *Repository) ChannelModelDirectoryRowsForUpdate(excludeIDs, displayNames []string) ([]ChannelModelDirectoryRow, error) {
+	if r.Dialect() == "postgres" {
+		if err := r.db.Exec("SELECT pg_advisory_xact_lock(hashtext(?)::bigint)", "channel-model-directory").Error; err != nil {
+			return nil, err
+		}
+	}
+	var rows []ChannelModelDirectoryRow
+	err := r.db.Model(&model.ChannelModel{}).
+		Select("channel_models.id, channel_models.model_key, channel_models.category, channel_models.display_name, channel_models.channel_label, channels.name AS channel_name").
+		Joins("JOIN model_channels AS channels ON channels.id = channel_models.channel_id AND channels.scope = ? AND channels.deleted_at IS NULL", model.ChannelScopeSystem).
+		Where("channel_models.id NOT IN ?", excludeIDs).
+		Where("TRIM(channel_models.display_name) IN ? OR COALESCE(TRIM(channel_models.display_name), '') = ''", displayNames).
+		Find(&rows).Error
+	return rows, err
 }
 
 func (r *Repository) CreateDuplicatedSystemChannel(channel *model.ModelChannel, channelModels []model.ChannelModel, priceTiers []model.ChannelModelPriceTier) error {

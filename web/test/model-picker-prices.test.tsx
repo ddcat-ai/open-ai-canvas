@@ -40,6 +40,14 @@ function fixture() {
 
 const requirements: ModelRequirements = { capability: "video", videoSeconds: "5", options: { vquality: "1080p" } };
 
+test("未配置模型图标时，只有模型标题显示默认图标，渠道行不显示", () => {
+    const config = fixture();
+    const render = (label: string, showIcon: boolean) =>
+        renderToStaticMarkup(<ModelLabel config={config} model={config.model} label={label} showIcon={showIcon} capability="video" theme={canvasThemes.light} creationVariant showConfiguredModelName={false} showPrice={false} showDescription />);
+    expect(render("MiniMax H3", true)).toMatch(/class="canvas-model-picker-option-title"><svg[^>]*lucide-cpu/);
+    expect(render("多图一致性", false)).not.toContain("lucide-cpu");
+});
+
 test("candidate rows show their configured prices instead of applying the previous model's specifications", () => {
     const config = fixture();
     for (const theme of [canvasThemes.light, canvasThemes.dark]) {

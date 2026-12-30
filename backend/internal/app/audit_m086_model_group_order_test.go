@@ -1,10 +1,32 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"yingce/backend/internal/model"
 )
+
+func TestModelCategoryOrderIsIndependentOfLegacyDisplayNames(t *testing.T) {
+	service, db, _, _ := creationTestService(t)
+	admin := &model.User{ID: "test-admin", Role: model.UserRoleAdmin}
+	legacy := model.SystemSetting{Key: "model_group_order_v1", ValueJSON: `{"order":["旧模型名"]}`}
+	if err := db.Create(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
+	if order, err := service.publicModelGroupOrder(); err != nil || len(order) != 0 {
+		t.Fatalf("legacy model names became categories: order=%v err=%v", order, err)
+	}
+	if _, err := service.SaveModelGroupOrder(admin, ModelGroupOrderRequest{Order: []string{strings.Repeat("字", 81)}}); err == nil {
+		t.Fatal("accepted oversized category in directory order")
+	}
+	if _, err := service.SaveModelGroupOrder(admin, ModelGroupOrderRequest{Order: []string{"视频"}}); err != nil {
+		t.Fatal(err)
+	}
+	if row, err := service.repo.SystemSettingOptional(legacy.Key); err != nil || row == nil || row.ValueJSON != legacy.ValueJSON {
+		t.Fatalf("category save changed legacy order: row=%v err=%v", row, err)
+	}
+}
 
 func TestModelGroupOrderCorruptedSettingIsReported(t *testing.T) {
 	s, db, _, _ := creationTestService(t)

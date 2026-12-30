@@ -38,6 +38,19 @@ afterEach(() => {
     setActiveUserScope(null);
 });
 
+test("分类顺序随目录更新，拒绝无效顺序且成功刷新时清除旧排序", async () => {
+    get.mockResolvedValueOnce({ ...catalog("original"), displayGroupOrder: ["视频", "文本"] });
+    await refreshSystemChannels();
+    expect(useConfigStore.getState().config.displayGroupOrder).toEqual(["视频", "文本"]);
+    get.mockResolvedValueOnce({ ...catalog("broken"), displayGroupOrder: "视频" });
+    await expect(refreshSystemChannels()).rejects.toThrow("分类顺序");
+    expect(useConfigStore.getState().config.channels[0].id).toBe("original");
+    expect(useConfigStore.getState().config.displayGroupOrder).toEqual(["视频", "文本"]);
+    get.mockResolvedValueOnce(catalog("fresh"));
+    await refreshSystemChannels();
+    expect(useConfigStore.getState().config.displayGroupOrder).toEqual([]);
+});
+
 test("目录请求失败保留已加载的配置，重试成功后才更新", async () => {
     await refreshSystemChannels();
     const previous = useConfigStore.getState().config;

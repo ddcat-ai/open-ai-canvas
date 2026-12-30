@@ -2465,10 +2465,10 @@ paths:
         无 Cookie 时，X-Canvas-Expected-User 为空或为 guest 才按游客读取；其他预期身份与携带的无效会话仍执行身份校验。
         目录浏览不授予生成权限，报价、能力筛选和任务接口继续要求登录。
         固定 source=system，channels 直接来自系统渠道下的模型列表，models 为空数组；不反查逻辑模型。
-        一级跨渠道按 displayName 分组，二级显示 channelLabel；模型请求仍使用 channelId + modelKey 定位。
-        channelLabel 是后台渠道模型创建和更新时配置的渠道展示名，去除首尾空白后最多 80 字，空字符串表示使用所属渠道名称。
+        一级按 category 分类，二级按 displayName 归组，单渠道可直接选择模型，多渠道才逐条显示 channelLabel；模型请求仍使用 channelId + modelKey 定位。
+        后台配置的 channelLabel 去除首尾空白后最多 80 字，留空保存时在同分类同模型下从渠道1起取最小空号。历史空值回退到所属渠道名称。
         description 是后台渠道模型创建和更新时填写的公开模型描述，去除首尾空白后最多 500 字；空字符串表示未填写。
-        displayName 和 icon 用于一级模型菜单，channelLabel 不参与路由、权限或计费。
+        分类与模型名均完全相同才合并展示。目录字段不参与路由、权限或计费。
         渠道级 publicAlias 已废弃；成本配置和成本快照仅供管理端，不包含在本接口及用户报价中。
       responses:
         "200":
@@ -2490,6 +2490,11 @@ paths:
                       source:
                         type: string
                         enum: [system]
+                      displayGroupOrder:
+                        type: array
+                        description: 一级分类展示顺序，未指定的分类按名称排序。
+                        items:
+                          type: string
                       models:
                         type: array
                         items:
@@ -2508,16 +2513,26 @@ paths:
                               items:
                                 type: object
                                 properties:
+                                  id:
+                                    type: string
+                                    description: 渠道模型行 ID，分类内排序相同时用于确定展示顺序。
                                   modelKey:
                                     type: string
+                                  sortOrder:
+                                    type: integer
+                                    description: 分类内渠道顺序，模型标题按其首条渠道的位置排列。
+                                  category:
+                                    type: string
+                                    maxLength: 80
+                                    default: 未分类
                                   displayName:
                                     type: string
+                                    maxLength: 160
                                   icon:
                                     type: string
                                   channelLabel:
                                     type: string
-                                    maxLength: 80
-                                    default: ""
+                                    description: 渠道展示名，历史空值回退到所属渠道的名称。
                                   textWire:
                                     type: string
                                     enum: [chat-completion, responses, claude-api]
@@ -4528,12 +4543,69 @@ paths:
           description: 信封 data 包含 source（none、selection、history、conflict 或 invalid）、candidates 数组及可选 protocol、reason、selectedAt；冲突或失效时不自动选协议
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
+  /admin/model-group-order:
+    get:
+      tags: [admin]
+      summary: 读取一级模型分类排序
+      responses:
+        "200": {description: 信封 data.order 为已保存的分类名数组，未配置时为空数组}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+    put:
+      tags: [admin]
+      summary: 保存一级模型分类排序
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                order:
+                  type: array
+                  maxItems: 200
+                  items: {type: string, maxLength: 80}
+      responses:
+        "200": {description: 信封 data.order 为去除首尾空白、空项和重复项后的分类名数组}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /admin/channel-models/group-order:
+    put:
+      tags: [admin]
+      summary: 保存一个分类内的完整渠道模型顺序
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [group, ids, expected]
+              properties:
+                group: {type: string, minLength: 1, maxLength: 80, description: 一级分类名，空分类使用「未分类」}
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 10000
+                  uniqueItems: true
+                  items: {type: string}
+                expected:
+                  type: object
+                  description: 渠道模型行 ID 到调整前 sortOrder 的映射，包含停用模型。
+                  additionalProperties: {type: integer}
+      responses:
+        "200": {description: 信封 data.saved 为 true}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
   /admin/channels/{id}/models/batch-update:
     post:
       tags: [admin]
       summary: 同 Key 统一批量修改模型配置
       description: |
         仅管理员可用，请求上限 2 MiB、1–100 个模型。按三项版本校验后，将协议、能力模板、积分模板和稀疏修改合并为最终状态再完整校验。
+        按最终分类和模型名跨渠道查重。先保留非空渠道名，重复则整批拒绝；再为留空项从渠道1起依次分配最小空号。
         任一模型失效、归属不符、版本过期或配置不兼容均整批拒绝；模型、价格档、显式协议记忆与审计同事务提交。
         只修改启停时保留现有成本、售价、SKU 和规则。能力模板不选择协议；无类型模型初始化必须明确提交 capability 与 protocol。
       parameters:
@@ -7186,7 +7258,9 @@ components:
                   capability: {type: string, enum: [text, image, video]}
                   protocol: {type: string}
                   protocolRelease: {type: string, description: 目标插件发行版本 SHA-256 摘要；传空串表示切换到当前启用发行版，省略则沿用原行为}
-                  displayName: {type: string, maxLength: 160}
+                  category: {type: string, maxLength: 80, description: 一级模型分类，空串重置为「未分类」}
+                  displayName: {type: string, maxLength: 160, description: 二级模型名，空串重置为「未分类」}
+                  channelLabel: {type: string, maxLength: 80, description: 三级渠道名，省略保留已有非空值，提交空串或原值为空且省略时自动编号}
                   description: {type: string, maxLength: 500}
                   enabled: {type: boolean}
                   pricingEnabled: {type: boolean, description: 统一切换各价格档的 enabled；停用保留 priceConfigured、金额、成本、SKU 和规则，启用前校验金额完整性}

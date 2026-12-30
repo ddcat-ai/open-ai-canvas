@@ -5,7 +5,8 @@ test("Agent 对话和设置复用创作页模型选择器，并且只展示文�
     const panel = (await Promise.all(["canvas-cloud-agent-panel.tsx", "canvas-cloud-agent-panel-parts.tsx", "canvas-cloud-agent-events.ts"].map((file) => Bun.file(new URL(`../src/components/canvas/${file}`, import.meta.url)).text()))).join("\n");
     const settings = await Bun.file(new URL("../src/components/canvas/canvas-cloud-agent-settings.tsx", import.meta.url)).text();
     const css = await Bun.file(new URL("../src/components/canvas/canvas-cloud-agent.css", import.meta.url)).text();
-    const pickerCss = await Bun.file(new URL("../src/styles/workspace-product.css", import.meta.url)).text();
+    const pickerCss = await Bun.file(new URL("../src/styles/shared/model-picker.css", import.meta.url)).text();
+    const workspaceCss = await Bun.file(new URL("../src/styles/workspace-product.css", import.meta.url)).text();
 
     expect(panel).toContain('capability="text"');
     expect(panel).toContain('variant="creation"');
@@ -21,7 +22,8 @@ test("Agent 对话和设置复用创作页模型选择器，并且只展示文�
     expect(css).toContain(".agent-model-picker-popover");
     expect(css).toContain("z-index: calc(var(--z-modal-overlay) + 1000)");
 
-    const twoPane = pickerCss.match(/\.creation-model-picker-menu\.is-model-list \.canvas-model-picker-two-pane \{[^}]+\}/)?.[0] || "";
+    expect(workspaceCss).not.toContain(".canvas-model-picker-two-pane");
+    const twoPane = pickerCss.match(/\.canvas-model-picker-two-pane \{[^}]+\}/)?.[0] || "";
     expect(twoPane).toContain("min-height: 0");
     // 双栏继承共享样式的拉伸布局，不能恢复按内容撑高的顶部对齐。
     expect(twoPane).not.toMatch(/align-items:\s*(?:start|flex-start)/);

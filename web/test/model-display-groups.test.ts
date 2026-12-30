@@ -2,11 +2,12 @@ import { expect, test } from "bun:test";
 
 import { canDeleteDisplayGroup, countModelsByDisplayGroup, removeDisplayGroupFromOrder } from "../src/pages/admin/channels/model-display-groups";
 
-test("countModelsByDisplayGroup aggregates trimmed display names and groups blank values into 未分类", () => {
-    const counts = countModelsByDisplayGroup([{ displayName: "GPT Image 2.5" }, { displayName: " GPT Image 2.5 " }, { displayName: "" }, { displayName: "   " }, { displayName: undefined }, { displayName: "Seedance 2.6" }]);
-    expect(counts.get("GPT Image 2.5")).toBe(2);
+test("countModelsByDisplayGroup counts routes by category independently of model names", () => {
+    const models = [{ category: "GPT", displayName: "A" }, { category: " GPT ", displayName: "B" }, { category: "" }, { category: "   " }, { category: undefined }, { category: "Seedance", displayName: "A" }];
+    const counts = countModelsByDisplayGroup(models);
+    expect(counts.get("GPT")).toBe(2);
     expect(counts.get("未分类")).toBe(3);
-    expect(counts.get("Seedance 2.6")).toBe(1);
+    expect(counts.get("Seedance")).toBe(1);
     expect(counts.get("Empty Group")).toBeUndefined();
 });
 

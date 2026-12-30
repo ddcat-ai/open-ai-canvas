@@ -26,6 +26,9 @@ mock.module("@/lib/user-session", () => ({
         useModelCatalogStore.setState({ status: "ready" });
     },
 }));
+mock.module("@/components/model-logo", () => ({
+    ModelLogo: ({ icon }: { icon?: string }) => <svg data-icon={icon} />,
+}));
 const { ModelPicker } = await import("../../src/components/model-picker");
 const { createModelChannel, defaultConfig, normalizeConfigSnapshot, useConfigStore } = await import("../../src/stores/use-config-store");
 const { defaultModelCapabilityConfig } = await import("../../src/lib/model-capabilities");
@@ -39,8 +42,10 @@ const channel = createModelChannel({
     models: ["image-a", "image-b"],
     modelCosts: ["a", "b"].map((suffix) => ({
         model: `image-${suffix}`,
-        displayName: `分组${suffix.toUpperCase()}`,
+        category: `分组${suffix.toUpperCase()}`,
+        displayName: `模型${suffix.toUpperCase()}`,
         channelLabel: `线路${suffix.toUpperCase()}`,
+        icon: suffix === "a" ? "OpenAI" : "Azure",
         capability: "image" as const,
         unitPriceMicrocredits: 0,
         capabilityConfig: defaultModelCapabilityConfig("openai-image", `image-${suffix}`),
@@ -56,7 +61,10 @@ beforeEach(() => {
     useModelCatalogStore.setState({ status: "ready" });
 });
 
-async function mount(initial = "picker-test::image-a", settings: { config?: typeof config; live?: boolean; modelFilter?: (model: string) => boolean; catalogSource?: "provided"; startClosed?: boolean } = {}) {
+async function mount(
+    initial = "picker-test::image-a",
+    settings: { config?: typeof config; live?: boolean; modelFilter?: (model: string) => boolean; modelDisabledReason?: (model: string) => string; catalogSource?: "provided"; startClosed?: boolean } = {},
+) {
     const changes: string[] = [];
     function Harness() {
         const [value, setValue] = useState(initial);
@@ -67,8 +75,10 @@ async function mount(initial = "picker-test::image-a", settings: { config?: type
                 value={value}
                 capability="image"
                 showSelectedPrice={false}
+                showOptionPrices
                 onMissingConfig={() => missingConfigurations++}
                 modelFilter={settings.modelFilter}
+                modelDisabledReason={settings.modelDisabledReason}
                 catalogSource={settings.catalogSource}
                 onChange={(next) => {
                     changes.push(next);
@@ -121,7 +131,7 @@ test("目录加载失败提供重试而不误跳配置，恢复后可选择模�
     await click("重新加载");
     expect(reloads).toBe(1);
     await click("分组B");
-    await click("线路B");
+    await click("模型B");
     expect(changes).toEqual(["picker-test::image-b"]);
 });
 
@@ -131,7 +141,7 @@ test("目录刷新失败保留缓存模型的正常选择", async () => {
     expect(menu().textContent).toContain("仍可选择已加载模型");
     await act(async () => menu().dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }) as unknown as KeyboardEvent));
     await click("分组B");
-    await click("线路B");
+    await click("模型B");
     expect(changes).toEqual(["picker-test::image-b"]);
     expect(reloads).toBe(0);
 });
@@ -158,6 +168,74 @@ test("已成功读取的空目录仍保留原有缺少配置回调", async () =>
     expect(changes).toEqual([]);
 });
 
+test("过滤后只剩一个渠道时直接选择模型，保留价格、标签和调用标识", async () => {
+    useUserStore.setState((state) => ({ features: { ...state.features, creditsEnabled: true } }));
+    const shared = {
+        ...channel,
+        modelCosts: channel.modelCosts!.map((item) => ({ ...item, category: "图片", displayName: "绘图", unitPriceMicrocredits: 250_000, tags: [{ text: "限时特价", color: "green" as const }] })),
+    };
+    const { trigger, changes } = await mount("", { config: { ...config, channels: [shared] }, modelFilter: (model) => model.endsWith("image-b") });
+    await click("图片");
+    expect(menu().querySelectorAll('[role="option"]')).toHaveLength(1);
+    expect(menu().querySelector(".canvas-model-picker-channel-list")).toBeNull();
+    expect(menu().querySelector(".canvas-model-picker-model-heading")).toBeNull();
+    expect(menu().textContent).not.toContain("线路B");
+    const option = button("绘图");
+    expect(option.querySelector(".canvas-model-picker-option-title > svg")?.getAttribute("data-icon")).toBe("Azure");
+    expect(option.querySelector(".model-picker-price")?.textContent).toContain("0.25 积分/次");
+    const tags = option.querySelector(".canvas-model-picker-option-copy .canvas-model-picker-channel-tags")!;
+    expect(tags.id).toBe(option.getAttribute("aria-describedby"));
+    expect(tags.textContent).toContain("限时特价");
+    await click("绘图");
+    expect(changes).toEqual(["picker-test::image-b"]);
+    await act(async () => trigger.click());
+    expect(button("绘图").getAttribute("aria-selected")).toBe("true");
+    expect(button("绘图").querySelector(".model-tag")?.textContent).toBe("限时特价");
+});
+
+test("同一分类下同名模型只有一个标题，每条渠道独立禁用、选中并回显", async () => {
+    const shared = {
+        ...channel,
+        modelCosts: channel.modelCosts!.map((item) => ({ ...item, category: "图片", displayName: "绘图", tags: item.model === "image-b" ? [{ text: "推荐渠道", color: "green" as const }] : [] })),
+    };
+    const { trigger, changes } = await mount("", { config: { ...config, channels: [shared] }, modelDisabledReason: (model) => (model.endsWith("image-a") ? "当前线路不可用" : "") });
+    expect(button("图片").textContent).toContain("1 个模型");
+    await click("图片");
+    const families = menu().querySelectorAll('[role="group"][aria-label="绘图"]');
+    expect(families).toHaveLength(1);
+    expect(families[0].querySelectorAll('[role="option"]')).toHaveLength(2);
+    expect(menu().querySelector(".canvas-model-picker-mobile-header strong")?.textContent).toBe("图片");
+    expect(families[0].querySelectorAll(".canvas-model-picker-model-heading")).toHaveLength(1);
+    expect(families[0].querySelector(".canvas-model-picker-model-heading > svg")?.getAttribute("data-icon")).toBe("OpenAI");
+    expect(families[0].querySelectorAll('[role="option"] [data-icon]')).toHaveLength(0);
+    expect(button("线路A").hasAttribute("aria-describedby")).toBe(false);
+    expect(button("线路B").getAttribute("aria-selected")).toBe("false");
+    expect(button("线路B").querySelector(".canvas-model-picker-option-check")).not.toBeNull();
+    const tags = button("线路B").querySelector(".canvas-model-picker-option-copy .canvas-model-picker-channel-tags")!;
+    expect(tags.id).toBe(button("线路B").getAttribute("aria-describedby"));
+    expect(tags.querySelector('.model-tag[data-color="green"]')?.textContent).toBe("推荐渠道");
+    expect(button("线路A").disabled).toBe(true);
+    expect(button("线路A").textContent).toContain("当前线路不可用");
+    await act(async () => tags.querySelector<HTMLElement>(".model-tag")!.click());
+    expect(changes).toEqual(["picker-test::image-b"]);
+    expect(trigger.textContent).toContain("绘图 · 线路B");
+    await act(async () => trigger.click());
+    expect(button("线路B").getAttribute("aria-selected")).toBe("true");
+    expect(button("线路B").querySelector(".canvas-model-picker-option-copy .model-tag")?.textContent).toBe("推荐渠道");
+    expect(button("线路B").querySelector(".canvas-model-picker-option-check svg")).not.toBeNull();
+    expect(button("线路A").querySelector(".canvas-model-picker-option-check svg")).toBeNull();
+});
+
+test("同名模型从键盘展开时焦点落在已选渠道，而不是首条渠道", async () => {
+    const shared = { ...channel, modelCosts: channel.modelCosts!.map((item) => ({ ...item, category: "图片", displayName: "绘图" })) };
+    const { trigger } = await mount("picker-test::image-b", { config: { ...config, channels: [shared] }, startClosed: true });
+    await act(async () => trigger.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }) as unknown as KeyboardEvent));
+    await act(async () => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())));
+    expect(document.activeElement === button("线路B")).toBe(true);
+    await act(async () => menu().dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }) as unknown as KeyboardEvent));
+    expect(document.activeElement === button("线路A")).toBe(true);
+});
+
 test("模型菜单仅在打开时计算目录，键盘重新打开定位到新选中的模型", async () => {
     let otherModelLabelReads = 0;
     const [selectedModel, otherModel] = channel.modelCosts!;
@@ -179,14 +257,14 @@ test("模型菜单仅在打开时计算目录，键盘重新打开定位到新�
     expect(otherModelLabelReads).toBe(0);
     await act(async () => trigger.click());
     expect(otherModelLabelReads).toBeGreaterThan(0);
-    expect(button("线路A").getAttribute("aria-selected")).toBe("true");
+    expect(button("模型A").getAttribute("aria-selected")).toBe("true");
     await click("分组B");
-    await click("线路B");
+    await click("模型B");
     expect(changes).toEqual(["picker-test::image-b"]);
     expect(document.querySelector(".canvas-model-picker-menu")).toBeNull();
 
     await act(async () => trigger.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }) as unknown as KeyboardEvent));
-    expect(button("线路B").getAttribute("aria-selected")).toBe("true");
+    expect(button("模型B").getAttribute("aria-selected")).toBe("true");
     await act(async () => menu().dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as KeyboardEvent));
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(trigger);

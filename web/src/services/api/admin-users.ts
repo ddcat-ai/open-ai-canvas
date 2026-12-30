@@ -73,7 +73,7 @@ export type AdminUserTask = {
 
 export type AdminReferenceData = {
     users: Array<{ id: string; username: string; displayName: string }>;
-    channels: Array<{ id: string; name: string; enabled: boolean; models: string[]; modelDisplayNames?: string[] }>;
+    channels: Array<{ id: string; name: string; enabled: boolean; models: string[]; modelCategories?: string[]; modelDisplayNames?: string[] }>;
 };
 
 export type AdminListParams = { keyword?: string; status?: string; role?: string; group?: string; page?: number; pageSize?: number };

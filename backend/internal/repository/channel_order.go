@@ -23,12 +23,12 @@ func (r *Repository) SaveDisplayGroupModelOrder(group string, ids []string, expe
 			return err
 		}
 		var models []model.ChannelModel
-		if err := tx.Select("id", "display_name", "channel_id", "sort_order").Where("channel_id IN ?", channels).Find(&models).Error; err != nil {
+		if err := tx.Select("id", "category", "channel_id", "sort_order").Where("channel_id IN ?", channels).Find(&models).Error; err != nil {
 			return err
 		}
 		members := make(map[string]model.ChannelModel)
 		for _, row := range models {
-			name := strings.TrimSpace(row.DisplayName)
+			name := strings.TrimSpace(row.Category)
 			if name == "" {
 				name = "未分类"
 			}

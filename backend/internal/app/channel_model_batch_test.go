@@ -35,6 +35,119 @@ func batchRequest(t *testing.T, svc *Service, id string, changes BatchChannelMod
 func batchBool(value bool) *bool     { return &value }
 func batchText(value string) *string { return &value }
 
+func TestBatchChannelModelDirectoryChecksFinalState(t *testing.T) {
+	svc, db, admin := seedBatchUpdates(t)
+	if err := db.Create(&model.ModelChannel{ID: "other", Name: "企业", Scope: model.ChannelScopeSystem}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.ChannelModel{}).Where("id = ?", "a").Update("channel_label", "企业").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.ChannelModel{}).Where("id = ?", "b").Update("channel_id", "other").Error; err != nil {
+		t.Fatal(err)
+	}
+	rename := func(id, name string) BatchChannelModelUpdate {
+		return batchRequest(t, svc, id, BatchChannelModelChanges{DisplayName: batchText(name), Category: batchText("未分类")})
+	}
+	if count, err := svc.BatchUpdateAdminChannelModels(admin, "channel", []BatchChannelModelUpdate{rename("a", " b ")}); count != 0 || err == nil || !strings.Contains(err.Error(), "修改渠道名") {
+		t.Fatalf("conflict with unselected disabled channel: %d, %v", count, err)
+	}
+	if err := db.Model(&model.ChannelModel{}).Where("id = ?", "b").Update("channel_label", "企业").Error; err != nil {
+		t.Fatal(err)
+	}
+	swap := []BatchChannelModelUpdate{rename("a", "b"), rename("b", "a")}
+	if count, err := svc.BatchUpdateAdminAllChannelModels(admin, []BatchChannelModelUpdate{rename("a", "新名称"), rename("b", " 新名称 ")}); count != 0 || err == nil || !strings.Contains(err.Error(), "修改渠道名") {
+		t.Fatalf("duplicate within batch: %d, %v", count, err)
+	}
+	var audits int64
+	if err := db.Model(&model.AdminAuditEvent{}).Count(&audits).Error; err != nil || audits != 0 {
+		t.Fatalf("rejected batch wrote audit events: %d, %v", audits, err)
+	}
+	if count, err := svc.BatchUpdateAdminAllChannelModels(admin, swap); count != 2 || err != nil {
+		t.Fatalf("failed batch changed versions or valid swap rejected: %d, %v", count, err)
+	}
+}
+
+func TestBatchChannelModelDirectoryAllocatesGapsAfterManualLabels(t *testing.T) {
+	svc, db, admin := seedBatchUpdates(t)
+	if err := db.Create(&model.ModelChannel{ID: "legacy", Name: "渠道1", Scope: model.ChannelScopeSystem}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []model.ChannelModel{
+		{ID: "fallback", ChannelID: "legacy", ModelKey: "fallback", DisplayName: "绘图"},
+		{ID: "manual", ChannelID: "legacy", ModelKey: "manual", DisplayName: "绘图", ChannelLabel: "渠道3"},
+	} {
+		if err := db.Create(&item).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	change := func(id, label string) BatchChannelModelUpdate {
+		return batchRequest(t, svc, id, BatchChannelModelChanges{DisplayName: batchText(" 绘图 "), ChannelLabel: batchText(label)})
+	}
+	checkLabels := func(wantA, wantB string) {
+		t.Helper()
+		for id, want := range map[string]string{"a": wantA, "b": wantB} {
+			item, err := svc.repo.ChannelModelByID("channel", id)
+			if err != nil || item.ChannelLabel != want || item.PriceVersion != 1 || item.PriceTiers[0].UnitPriceMicrocredits != 9 {
+				t.Fatalf("model %s: expected label %q and unchanged price, got %+v, %v", id, want, item, err)
+			}
+		}
+	}
+	for _, invalid := range []string{" 渠道1 ", strings.Repeat("字", 81)} {
+		if count, err := svc.BatchUpdateAdminAllChannelModels(admin, []BatchChannelModelUpdate{change("a", ""), change("b", invalid)}); err == nil || count != 0 {
+			t.Fatalf("invalid label accepted: %d, %v", count, err)
+		}
+		checkLabels("", "")
+	}
+	if _, err := svc.BatchUpdateAdminAllChannelModels(admin, []BatchChannelModelUpdate{change("a", "  "), change("b", " 渠道2 ")}); err != nil {
+		t.Fatal(err)
+	}
+	checkLabels("渠道4", "渠道2")
+	if _, err := svc.BatchUpdateAdminChannelModels(admin, "channel", []BatchChannelModelUpdate{change("a", ""), change("b", "")}); err != nil {
+		t.Fatal(err)
+	}
+	checkLabels("渠道2", "渠道4")
+}
+
+func TestBatchCategoryMoveAndOrderPreserveModelIdentity(t *testing.T) {
+	svc, db, admin := seedBatchUpdates(t)
+	if err := db.Model(&model.ChannelModel{}).Where("id = ?", "a").Update("channel_label", "保留名称").Error; err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.repo.ChannelModelByID("channel", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	move := func(id, category string) BatchChannelModelUpdate {
+		return batchRequest(t, svc, id, BatchChannelModelChanges{Category: batchText(category)})
+	}
+	if _, err := svc.BatchUpdateAdminAllChannelModels(admin, []BatchChannelModelUpdate{move("a", "文本"), move("b", strings.Repeat("字", 81))}); err == nil {
+		t.Fatal("accepted oversized category")
+	}
+	if err := svc.SaveDisplayGroupModelOrder(admin, "未分类", []string{"b", "a"}, map[string]int{"a": 0, "b": 0}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.BatchUpdateAdminAllChannelModels(admin, []BatchChannelModelUpdate{move("a", " 文本 "), move("b", "文本")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SaveDisplayGroupModelOrder(admin, "文本", []string{"a", "b"}, map[string]int{"a": 1, "b": 0}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := svc.repo.ChannelModelByID("channel", "a")
+	if err != nil || after.Category != "文本" || after.SortOrder != 0 || after.ModelKey != before.ModelKey || after.DisplayName != before.DisplayName || after.ChannelLabel != before.ChannelLabel || after.PriceVersion != before.PriceVersion || !reflect.DeepEqual(after.PriceTiers, before.PriceTiers) {
+		t.Fatalf("category move changed model identity or pricing: %+v, %v", after, err)
+	}
+	if moved, err := svc.repo.ChannelModelByID("channel", "b"); err != nil || moved.ChannelLabel != "渠道1" {
+		t.Fatalf("category move did not populate legacy label: %v", err)
+	}
+	if _, err := svc.BatchUpdateAdminAllChannelModels(admin, []BatchChannelModelUpdate{move("a", " ")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SaveDisplayGroupModelOrder(admin, "文本", []string{"a", "b"}, map[string]int{"a": 0, "b": 1}); err == nil {
+		t.Fatal("accepted stale category membership")
+	}
+}
+
 func TestBatchModelMetadataPreservesPricingAndIdentity(t *testing.T) {
 	svc, db, admin := seedBatchUpdates(t)
 	before, _ := svc.repo.ChannelModelByID("channel", "a")
@@ -333,15 +446,15 @@ func TestBatchModelAcrossSystemChannels(t *testing.T) {
 	}
 	for channel, id := range map[string]string{"channel": "a", "second": "b"} {
 		item, _ := svc.repo.ChannelModelByID(channel, id)
-		if item.Description != "跨组" {
-			t.Fatal("cross-group update missing")
+		if item.Description != "跨组" || item.ChannelLabel != "渠道1" {
+			t.Fatalf("metadata-only update did not number each model independently: %+v", item)
 		}
 	}
 }
 
 func TestBatchModelJSONRejectsNullUnknownAndMissingVersion(t *testing.T) {
 	valid := `{"modelId":"a","priceVersion":1,"capabilityVersion":0,"updatedAt":"2026-11-09T00:00:00Z","changes":{"enabled":false}}`
-	for _, bad := range []string{strings.Replace(valid, `"enabled":false`, `"enabled":null`, 1), strings.Replace(valid, `"enabled":false`, `"apiKey":"bad"`, 1), strings.Replace(valid, `"capabilityVersion":0,`, "", 1), strings.Replace(valid, `"changes":{"enabled":false}`, `"changes":null`, 1)} {
+	for _, bad := range []string{strings.Replace(valid, `"enabled":false`, `"enabled":null`, 1), strings.Replace(valid, `"enabled":false`, `"channelLabel":null`, 1), strings.Replace(valid, `"enabled":false`, `"apiKey":"bad"`, 1), strings.Replace(valid, `"capabilityVersion":0,`, "", 1), strings.Replace(valid, `"changes":{"enabled":false}`, `"changes":null`, 1)} {
 		var req BatchChannelModelUpdate
 		if err := json.Unmarshal([]byte(bad), &req); err == nil {
 			t.Fatal("invalid JSON accepted")

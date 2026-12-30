@@ -17,6 +17,7 @@ type ChannelModelRequest struct {
 	ExpectedPriceVersion             int64                   `json:"expectedPriceVersion,omitempty"`
 	ProtocolSelectionExplicit        *bool                   `json:"protocolSelectionExplicit,omitempty"`
 	ModelKey                         string                  `json:"modelKey"`
+	Category                         string                  `json:"category"`
 	ProviderModelKey                 string                  `json:"providerModelKey"`
 	DisplayName                      string                  `json:"displayName"`
 	ChannelLabel                     string                  `json:"channelLabel"`
@@ -148,11 +149,34 @@ func (s *Service) SystemChannelHasProtocol(channelID string, protocol model.Chan
 	return false, nil
 }
 
+func normalizeModelCategory(value string) (string, error) {
+	category := firstNonEmpty(value, "未分类")
+	if len([]rune(category)) > 80 {
+		return "", BadAuthRequest("模型分类不能超过 80 字")
+	}
+	return category, nil
+}
+
+func normalizeModelDisplayName(value string) (string, error) {
+	name := firstNonEmpty(value, "未分类")
+	if len([]rune(name)) > 160 {
+		return "", BadAuthRequest("模型展示名不能超过 160 字")
+	}
+	return name, nil
+}
+
 func (s *Service) SaveAdminChannelModel(actor *model.User, channelID string, id string, req ChannelModelRequest) (*model.ChannelModel, error) {
 	if err := s.RequireAdmin(actor); err != nil {
 		return nil, err
 	}
-	channelLabel := strings.TrimSpace(req.ChannelLabel)
+	category, err := normalizeModelCategory(req.Category)
+	if err != nil {
+		return nil, err
+	}
+	displayName, err := normalizeModelDisplayName(req.DisplayName)
+	if err != nil {
+		return nil, err
+	}
 	tags, err := normalizeChannelModelTags(req.Tags)
 	if err != nil {
 		return nil, err
@@ -179,13 +203,6 @@ func (s *Service) SaveAdminChannelModel(actor *model.User, channelID string, id 
 	modelKey, providerModelKey, capability, protocol, err := normalizeChannelModelContractWithRegistry(release.Registry, channel, req)
 	if err != nil {
 		return nil, err
-	}
-	// 空值表示跟随上游 ID；不把默认名称固化，避免上游重命名后遗留旧 ID。
-	if channelLabel == providerModelKey {
-		channelLabel = ""
-	}
-	if len([]rune(channelLabel)) > 80 {
-		return nil, BadAuthRequest("渠道展示名不能超过 80 字")
 	}
 	// 先检查同渠道重复模型，避免无关能力校验或生成无用序列号掩盖真正的冲突。
 	conflict, conflictErr := s.repo.ChannelModelByKeyIncludingDisabled(channelID, modelKey)
@@ -237,12 +254,10 @@ func (s *Service) SaveAdminChannelModel(actor *model.User, channelID string, id 
 		}
 	}
 	item.ModelKey = modelKey
+	item.Category = category
 	item.ProviderModelKey = providerModelKey
-	item.DisplayName = strings.TrimSpace(req.DisplayName)
-	if item.DisplayName == "" {
-		item.DisplayName = "未分类"
-	}
-	item.ChannelLabel = channelLabel
+	item.DisplayName = displayName
+	item.ChannelLabel = req.ChannelLabel
 	item.Tags = tags
 	item.Description = description
 	item.Icon = strings.TrimSpace(req.Icon)
@@ -299,6 +314,9 @@ func (s *Service) SaveAdminChannelModel(actor *model.User, channelID string, id 
 		}
 		if currentChannel.WebsiteID != channel.WebsiteID {
 			return BadAuthRequest("Key 分组归属已变化，请刷新后重试")
+		}
+		if err := resolveChannelModelDirectory(repo, []*model.ChannelModel{item}); err != nil {
+			return err
 		}
 		if err := repo.SaveChannelModelWithPriceTiers(item, tiers); err != nil {
 			return err

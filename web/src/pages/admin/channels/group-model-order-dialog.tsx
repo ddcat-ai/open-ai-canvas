@@ -2,6 +2,7 @@ import { App, Button } from "antd";
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, GripVertical } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AdminModal } from "@/pages/admin/ui/overlays";
+import { compareDisplayMembers } from "@/lib/model-display-order";
 import { listAdminAllChannelModels, saveDisplayGroupModelOrder, type AdminChannelModelListItem } from "@/services/api/admin-channels";
 
 export function GroupModelOrderDialog({ group, onClose, onSaved }: { group: string; onClose: () => void; onSaved: () => Promise<void> }) {
@@ -19,7 +20,7 @@ export function GroupModelOrderDialog({ group, onClose, onSaved }: { group: stri
         listAdminAllChannelModels()
             .then(({ models }) => {
                 if (!active) return;
-                const members = models.filter((m) => (m.displayName?.trim() || "未分类") === group).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.modelKey.localeCompare(b.modelKey) || a.channelName.localeCompare(b.channelName, "zh-CN"));
+                const members = models.filter((item) => (item.category?.trim() || "未分类") === group).sort((left, right) => compareDisplayMembers(left.sortOrder ?? 0, right.sortOrder ?? 0, left.id, right.id));
                 setOriginal(members);
                 setRows(members);
             })
@@ -131,8 +132,12 @@ export function GroupModelOrderDialog({ group, onClose, onSaved }: { group: stri
                         </span>
                         <span className="w-6 text-xs text-foreground/50">{i + 1}</span>
                         <div className="min-w-0 flex-1 break-all">
-                            <div className="text-sm">{m.modelKey}</div>
-                            <div className="text-xs text-foreground/60">{m.channelName}</div>
+                            <div className="text-sm">
+                                {m.displayName || m.modelKey} · {m.channelLabel?.trim() || m.channelName}
+                            </div>
+                            <div className="text-xs text-foreground/60">
+                                {m.channelName} · {m.modelKey}
+                            </div>
                         </div>
                         {(
                             [

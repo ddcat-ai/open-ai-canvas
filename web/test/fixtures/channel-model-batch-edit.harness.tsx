@@ -57,7 +57,7 @@ beforeEach(() => {
     post = spyOn(http, "post").mockResolvedValue({ updated: 1 });
     get = spyOn(http, "get").mockImplementation(async (path) => {
         if (path !== "/admin/references") throw new Error(`Unexpected ${path}`);
-        return { users: [], channels: [{ id: "another-channel", name: "其他渠道", enabled: true, models: [], modelDisplayNames: ["全局已有目录", "Alpha 分组", "全局已有目录"] }] };
+        return { users: [], channels: [{ id: "another-channel", name: "其他渠道", enabled: true, models: [], modelCategories: ["全局已有目录", "Alpha 分组", "全局已有目录"], modelDisplayNames: ["现有名称"] }] };
     });
 });
 afterEach(() => {
@@ -146,15 +146,31 @@ async function mount(overrides: Partial<ComponentProps<typeof ChannelModelBatchE
     };
 }
 
-test("默认四个通用字段与各类型配置均不修改，取消不发送请求", async () => {
+test("默认五个通用字段与各类型配置均不修改，取消不发送请求", async () => {
     const fixture = await mount();
     try {
-        expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(4);
+        expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(6);
         expect([...document.querySelectorAll('input[type="checkbox"]')].every((item) => !(item as HTMLInputElement).checked)).toBe(true);
         expect(button("保存").disabled).toBe(true);
         await click("取消");
         expect(fixture.counters.closed).toBe(1);
         expect(post).not.toHaveBeenCalled();
+    } finally {
+        await fixture.dispose();
+    }
+});
+
+test("勾选渠道名后留空提交空字符串，由后端逐条编号", async () => {
+    const fixture = await mount();
+    try {
+        const field = document.querySelector<HTMLInputElement>('input[aria-label="批量渠道名"]')!;
+        expect(field.disabled).toBe(true);
+        await check("渠道名");
+        expect(field.placeholder).toContain("不填则自动生成渠道1、渠道2");
+        await input("批量渠道名", "手填名称");
+        await input("批量渠道名", "  ");
+        await click("保存");
+        expect(post.mock.calls[0][1].models[0].changes).toEqual({ channelLabel: "" });
     } finally {
         await fixture.dispose();
     }
@@ -181,29 +197,29 @@ test("单组提交名称及清空备注，取消勾选后的字段不提交", as
     }
 });
 
-test("批量名称读取全局目录、搜索选择、自填及清空，并且未勾选不写", async () => {
+test("批量分类仅从分类目录搜索选择、自填及清空，不改模型名", async () => {
     const fixture = await mount();
     try {
-        await check("模型展示名");
-        const field = document.querySelector('input[aria-label="批量模型展示名"]')!;
+        await check("模型分类");
+        const field = document.querySelector('input[aria-label="批量模型分类"]')!;
         await act(async () => field.dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true })));
         let options = [...document.querySelectorAll(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option")].map((item) => item.textContent);
         expect(options.filter((value) => value === "全局已有目录")).toHaveLength(1);
         expect(options).toContain("Alpha 分组");
         expect(options).not.toContain("现有名称");
-        await input("批量模型展示名", "Alpha");
+        await input("批量模型分类", "Alpha");
         options = [...document.querySelectorAll(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option")].map((item) => item.textContent);
         expect(options).toEqual(["Alpha 分组"]);
         await act(async () => (document.querySelector(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option") as HTMLElement).click());
         expect((field as HTMLInputElement).value).toBe("Alpha 分组");
-        await input("批量模型展示名", "新目录");
+        await input("批量模型分类", "新目录");
         expect((field as HTMLInputElement).value).toBe("新目录");
         const clear = field.closest(".ant-select")!.querySelector(".ant-select-clear")!;
         expect(clear).toBeTruthy();
         await act(async () => clear.dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true })));
         expect((field as HTMLInputElement).value).toBe("");
         await click("保存");
-        expect(post.mock.calls[0][1].models[0].changes).toEqual({ displayName: "" });
+        expect(post.mock.calls[0][1].models[0].changes).toEqual({ category: "" });
     } finally {
         await fixture.dispose();
     }

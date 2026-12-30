@@ -202,9 +202,9 @@ func TestAdminReferencesIncludeExistingDisplayNameGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := []model.ChannelModel{
-		{ID: "a", ChannelID: "one", ModelKey: "a", DisplayName: "Shared", Enabled: true},
-		{ID: "b", ChannelID: "one", ModelKey: "b", DisplayName: "Shared", Enabled: false},
-		{ID: "c", ChannelID: "two", ModelKey: "c", DisplayName: "Other", Enabled: false},
+		{ID: "a", ChannelID: "one", ModelKey: "a", Category: " 文本 ", DisplayName: "Shared", Enabled: true},
+		{ID: "b", ChannelID: "one", ModelKey: "b", Category: "文本", DisplayName: "Shared", Enabled: false},
+		{ID: "c", ChannelID: "two", ModelKey: "c", Category: "图片", DisplayName: "Other", Enabled: false},
 		{ID: "d", ChannelID: "two", ModelKey: "d"},
 	}
 	if err := db.Create(&items).Error; err != nil {
@@ -215,12 +215,19 @@ func TestAdminReferencesIncludeExistingDisplayNameGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	groups := map[string]int{}
+	categories := map[string]int{}
 	for _, channel := range result.Channels {
+		for _, name := range channel.ModelCategories {
+			categories[name]++
+		}
 		for _, name := range channel.ModelDisplayNames {
 			groups[name]++
 		}
 	}
 	if len(groups) != 2 || groups["Shared"] != 1 || groups["Other"] != 1 {
 		t.Fatalf("groups = %#v", groups)
+	}
+	if len(categories) != 2 || categories["文本"] != 1 || categories["图片"] != 1 {
+		t.Fatalf("categories = %#v", categories)
 	}
 }
