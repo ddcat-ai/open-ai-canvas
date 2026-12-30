@@ -10,7 +10,30 @@ import { Button, Dropdown, Popover } from "antd";
 import { useWorkspaceTopBarMount } from "@/components/layout/workspace-top-bar-extension";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { Reorder, LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { AlertCircle, ArrowUp, AtSign, Blocks, Check, ChevronDown, ChevronRight, Clapperboard, Copy, Film, History, Image as ImageIcon, LoaderCircle, MessageSquareText, Plus, SlidersHorizontal, Sparkles, Trash2, Waves, X, Orbit, PenLine } from "lucide-react";
+import {
+    AlertCircle,
+    ArrowUp,
+    AtSign,
+    Blocks,
+    Check,
+    ChevronDown,
+    ChevronRight,
+    Clapperboard,
+    Copy,
+    Film,
+    History,
+    Image as ImageIcon,
+    LoaderCircle,
+    MessageSquareText,
+    Plus,
+    SlidersHorizontal,
+    Sparkles,
+    Trash2,
+    Waves,
+    X,
+    Orbit,
+    PenLine,
+} from "lucide-react";
 import { THINKING_LEVELS, type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
 
 import { WorkingGlow } from "@/components/ai/working-indicator";
@@ -551,37 +574,35 @@ export function CreationComposer(props: ComposerProps) {
                                 ) : null}
                             </div>
                         ) : null}
-                        {props.canUseSkills && props.selectedSkills?.length && props.onRemoveSkill ? (
-                            <CreationSelectedSkillsBar skills={props.selectedSkills} disabled={interactionBusy} onRemove={props.onRemoveSkill} onOpen={props.onOpenSkills} />
-                        ) : null}
+                        {props.canUseSkills && props.selectedSkills?.length && props.onRemoveSkill ? <CreationSelectedSkillsBar skills={props.selectedSkills} disabled={interactionBusy} onRemove={props.onRemoveSkill} onOpen={props.onOpenSkills} /> : null}
                         <div className="creation-chat-editor-input" style={props.variant === "empty" ? { height: promptHeight } : undefined}>
-                        <CanvasResourceMentionTextarea
-                            ref={props.composerFocusRef}
-                            actionsRef={mentionActionsRef}
-                            value={props.prompt}
-                            references={props.references}
-                            includeAssetLibrary={!workspaceTeamId}
-                            mentionMenuWidth={640}
-                            mentionMenuLabels={{ connected: t("create.references.currentTitle") }}
-                            sendOnEnter
-                            onFocus={props.onPromptFocus}
-                            onChange={props.setPrompt}
-                            onSubmit={props.onSubmit}
-                            onContentSizeChange={props.variant === "empty" ? handlePromptContentSizeChange : undefined}
-                            containerClassName={`creation-chat-mention-container${props.variant === "empty" ? " h-full" : ""}`}
-                            className="creation-chat-mention-editor creation-scrollbar"
-                            style={{ color: "var(--creation-text)" }}
-                            placeholder={props.placeholderOverride || (props.variant === "empty" ? emptyPlaceholder : placeholder)}
-                            aria-label="创作提示词，可使用 @ 引用当前参考内容或技能；回车发送，Shift+回车换行"
-                            spellCheck
-                            disabled={interactionBusy}
-                            activeDropReferenceId={dropTargetReferenceId}
-                            onReferenceFilesDrop={(reference, files) => {
-                                const target = props.references.find((item) => item.id === reference.id);
-                                if (target?.attachmentId) props.onReplaceReferenceFiles(target.attachmentId, files);
-                            }}
-                        />
-                    </div>
+                            <CanvasResourceMentionTextarea
+                                ref={props.composerFocusRef}
+                                actionsRef={mentionActionsRef}
+                                value={props.prompt}
+                                references={props.references}
+                                includeAssetLibrary={!workspaceTeamId}
+                                mentionMenuWidth={640}
+                                mentionMenuLabels={{ connected: t("create.references.currentTitle") }}
+                                sendOnEnter
+                                onFocus={props.onPromptFocus}
+                                onChange={props.setPrompt}
+                                onSubmit={props.onSubmit}
+                                onContentSizeChange={props.variant === "empty" ? handlePromptContentSizeChange : undefined}
+                                containerClassName={`creation-chat-mention-container${props.variant === "empty" ? " h-full" : ""}`}
+                                className="creation-chat-mention-editor creation-scrollbar"
+                                style={{ color: "var(--creation-text)" }}
+                                placeholder={props.placeholderOverride || (props.variant === "empty" ? emptyPlaceholder : placeholder)}
+                                aria-label="创作提示词，可使用 @ 引用当前参考内容或技能；回车发送，Shift+回车换行"
+                                spellCheck
+                                disabled={interactionBusy}
+                                activeDropReferenceId={dropTargetReferenceId}
+                                onReferenceFilesDrop={(reference, files) => {
+                                    const target = props.references.find((item) => item.id === reference.id);
+                                    if (target?.attachmentId) props.onReplaceReferenceFiles(target.attachmentId, files);
+                                }}
+                            />
+                        </div>
                     </div>
                 </div>
                 {props.referenceError ? (
@@ -608,14 +629,7 @@ export function CreationComposer(props: ComposerProps) {
                         {props.mode === "video" ? <VideoDurationMenu profile={props.videoProfile} seconds={props.seconds} onChange={props.setSeconds} /> : null}
                         {props.canUseSkills && props.onOpenSkills ? (
                             <Tooltip title={props.selectedSkillIds?.length ? `已挂载 ${props.selectedSkillIds.length} 个创作技能` : "选择技能辅助对话与提示词创作"}>
-                                <button
-                                    type="button"
-                                    className="creation-chat-control"
-                                    aria-label="选择创作技能"
-                                    aria-pressed={Boolean(props.selectedSkillIds?.length)}
-                                    disabled={interactionBusy}
-                                    onClick={props.onOpenSkills}
-                                >
+                                <button type="button" className="creation-chat-control" aria-label="选择创作技能" aria-pressed={Boolean(props.selectedSkillIds?.length)} disabled={interactionBusy} onClick={props.onOpenSkills}>
                                     <Blocks aria-hidden="true" />
                                     <span className="creation-jm-collapsible">技能</span>
                                     {props.selectedSkillIds?.length ? <span className="creation-jm-count">{props.selectedSkillIds.length}</span> : null}
@@ -776,17 +790,7 @@ export function StudioModePicker({ active, onChange }: { active: CreationModeKey
     );
 }
 
-export function CreationModeCard({
-    headerAction,
-    children,
-}: {
-    mode: CreationMode;
-    agentActive: boolean;
-    onModeChange: (mode: CreationMode) => void;
-    onAgentSelect: () => void;
-    headerAction?: ReactNode;
-    children: ReactNode;
-}) {
+export function CreationModeCard({ headerAction, children }: { mode: CreationMode; agentActive: boolean; onModeChange: (mode: CreationMode) => void; onAgentSelect: () => void; headerAction?: ReactNode; children: ReactNode }) {
     return (
         <>
             {headerAction ? <div className="creation-mode-card-head">{headerAction}</div> : null}
@@ -963,13 +967,7 @@ function ImageCountMenu({ count, limit, disabled, onChange }: { count: string; l
                             </div>
                             <label className="creation-custom-value">
                                 <span>自定义</span>
-                                <input
-                                    inputMode="numeric"
-                                    pattern="[0-9]*"
-                                    value={current}
-                                    onChange={(event) => onChange(String(Math.max(1, Math.min(limit, Number(event.target.value) || 1))))}
-                                    aria-label={`生成张数，范围 1 到 ${limit}`}
-                                />
+                                <input inputMode="numeric" pattern="[0-9]*" value={current} onChange={(event) => onChange(String(Math.max(1, Math.min(limit, Number(event.target.value) || 1))))} aria-label={`生成张数，范围 1 到 ${limit}`} />
                                 <em>张</em>
                             </label>
                         </div>

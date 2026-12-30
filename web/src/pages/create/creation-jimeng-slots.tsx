@@ -215,14 +215,7 @@ export function CreationReferenceSlotZone({
         return (
             <div className="creation-jimeng-slot-wrap">
                 <div className={`creation-jimeng-slot is-single${dragSlot === "any" ? " is-drag-over" : ""}`} {...bindSlotDrop("any")}>
-                    <button
-                        type="button"
-                        className="creation-jimeng-slot-trigger"
-                        disabled={triggerDisabled}
-                        onClick={() => onOpenLibrary("any")}
-                        aria-label={`添加${slotLabel}`}
-                        title={disabledReason || `点击添加${slotLabel}（支持拖拽上传）`}
-                    >
+                    <button type="button" className="creation-jimeng-slot-trigger" disabled={triggerDisabled} onClick={() => onOpenLibrary("any")} aria-label={`添加${slotLabel}`} title={disabledReason || `点击添加${slotLabel}（支持拖拽上传）`}>
                         <Plus className="creation-jimeng-slot-plus" aria-hidden="true" />
                         <span className="creation-jimeng-slot-label">{slotLabel}</span>
                     </button>
@@ -269,14 +262,7 @@ export function CreationReferenceSlotZone({
                     {stackCategories.map((cat) => {
                         const active = stackFilter === cat.key;
                         return (
-                            <button
-                                key={cat.key}
-                                type="button"
-                                role="tab"
-                                aria-selected={active}
-                                className={`creation-jm-stack-tab${active ? " is-active" : ""}`}
-                                onClick={() => setStackFilter(cat.key)}
-                            >
+                            <button key={cat.key} type="button" role="tab" aria-selected={active} className={`creation-jm-stack-tab${active ? " is-active" : ""}`} onClick={() => setStackFilter(cat.key)}>
                                 <span>{cat.label}</span>
                                 <small>{cat.count}</small>
                             </button>
@@ -389,23 +375,9 @@ const MODE_OPTIONS: ModeOption[] = [
     { key: "agent", label: "Agent 模式", shortLabel: "Agent", description: "自主规划任务、调用工具与画布协同", icon: <Orbit className="size-4" /> },
 ];
 
-export function CreationModeDropdown({
-    mode,
-    disabled,
-    onModeChange,
-    onAgentSelect,
-}: {
-    mode: CreationMode | "agent";
-    disabled?: boolean;
-    onModeChange: (mode: CreationMode) => void;
-    onAgentSelect?: () => void;
-}) {
+export function CreationModeDropdown({ mode, disabled, onModeChange, onAgentSelect }: { mode: CreationMode | "agent"; disabled?: boolean; onModeChange: (mode: CreationMode) => void; onAgentSelect?: () => void }) {
     const [open, setOpen] = useState(false);
-    const options = workspaceTeamId
-        ? MODE_OPTIONS.filter((item) => item.key === "text")
-        : onAgentSelect || mode === "agent"
-          ? MODE_OPTIONS
-          : MODE_OPTIONS.filter((item) => item.key !== "agent");
+    const options = workspaceTeamId ? MODE_OPTIONS.filter((item) => item.key === "text") : onAgentSelect || mode === "agent" ? MODE_OPTIONS : MODE_OPTIONS.filter((item) => item.key !== "agent");
     const current = options.find((item) => item.key === mode) || options[0];
 
     if (options.length <= 1) return null;
@@ -447,13 +419,7 @@ export function CreationModeDropdown({
                 </div>
             }
         >
-            <button
-                type="button"
-                className="creation-chat-control creation-jimeng-mode-pill"
-                disabled={disabled}
-                aria-label={`当前模式：${current.label}，点击切换创作模式`}
-                aria-expanded={open}
-            >
+            <button type="button" className="creation-chat-control creation-jimeng-mode-pill" disabled={disabled} aria-label={`当前模式：${current.label}，点击切换创作模式`} aria-expanded={open}>
                 {current.icon}
                 <span>{current.shortLabel}</span>
                 <ChevronDown className={open ? "is-open" : ""} />
@@ -462,15 +428,7 @@ export function CreationModeDropdown({
     );
 }
 
-export function VideoReferenceModePicker({
-    value,
-    disabled,
-    onChange,
-}: {
-    value: VideoReferenceSubMode;
-    disabled?: boolean;
-    onChange: (next: VideoReferenceSubMode) => void;
-}) {
+export function VideoReferenceModePicker({ value, disabled, onChange }: { value: VideoReferenceSubMode; disabled?: boolean; onChange: (next: VideoReferenceSubMode) => void }) {
     const [open, setOpen] = useState(false);
     const items: Array<{ key: VideoReferenceSubMode; label: string; description: string }> = [
         { key: "all", label: "全能参考", description: "自由混合图片、视频、音频作为参考素材" },

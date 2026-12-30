@@ -1664,7 +1664,6 @@ html:not(.dark) .app-product-overlays .creation-control-popover-surface {
     pointer-events: none;
 }
 
-
 /* ============================================================================
    即梦风格创作操作栏：左侧动态参考槽位 + 底部单行胶囊群 + 右侧精简提交区
    ============================================================================ */
@@ -1808,7 +1807,9 @@ html:not(.dark) .app-product-overlays .creation-control-popover-surface {
     color: #fff;
     cursor: pointer;
     opacity: 0;
-    transition: opacity 140ms ease, transform 140ms ease;
+    transition:
+        opacity 140ms ease,
+        transform 140ms ease;
 }
 
 .creation-jimeng-slot-remove svg {
@@ -1832,7 +1833,10 @@ html:not(.dark) .app-product-overlays .creation-control-popover-surface {
     background: var(--user-surface);
     color: var(--user-ink-muted);
     cursor: pointer;
-    transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
+    transition:
+        background-color 140ms ease,
+        color 140ms ease,
+        transform 140ms ease;
 }
 
 .creation-jimeng-swap svg {
@@ -2108,7 +2112,6 @@ html:not(.dark) .app-product-overlays .creation-control-popover-surface {
     }
 }
 
-
 /* ============================================================================
    即梦式创作输入栏 · 视觉统一层（creation-jm）
    - 卡片：一块完整圆角面板，上层「参考卡 + 输入区」，下层「单行幽灵工具条 + 右侧发送区」
@@ -2266,7 +2269,9 @@ html:not(.dark) .app-product-overlays .creation-control-popover-surface {
         font-weight: 500 !important;
         line-height: 1 !important;
         white-space: nowrap !important;
-        transition: background-color 140ms ease, color 140ms ease !important;
+        transition:
+            background-color 140ms ease,
+            color 140ms ease !important;
     }
     .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control:hover:not(:disabled),
     .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control[aria-expanded="true"],
@@ -2332,7 +2337,9 @@ html:not(.dark) .app-product-overlays .creation-control-popover-surface {
         border-radius: 999px;
         flex-shrink: 0;
         background: color-mix(in srgb, var(--user-ink) 28%, transparent);
-        transition: background-color 140ms ease, box-shadow 140ms ease;
+        transition:
+            background-color 140ms ease,
+            box-shadow 140ms ease;
     }
     .creation-chat-composer.creation-jm .creation-chat-control[aria-pressed="true"] .creation-jm-stream-dot {
         background: #2563eb;
@@ -2567,7 +2574,6 @@ html:not(.dark) .app-product-overlays .creation-control-popover-surface {
     }
 }
 
-
 @layer utilities {
     /* 即梦风格：多素材叠卡 + 紧凑网格管理浮层（支持几十个素材不拥挤） */
     .creation-chat-composer.creation-jm .creation-jimeng-slot.is-stacked::before {
@@ -2617,7 +2623,9 @@ html:not(.dark) .app-product-overlays .creation-control-popover-surface {
         font-size: 12px;
         font-weight: 500;
         cursor: pointer;
-        transition: background-color 140ms ease, color 140ms ease;
+        transition:
+            background-color 140ms ease,
+            color 140ms ease;
     }
     .creation-jm-stack-tab small {
         font-size: 11px;
@@ -2694,7 +2702,9 @@ html:not(.dark) .app-product-overlays .creation-control-popover-surface {
         font-weight: 500;
         white-space: nowrap;
         cursor: pointer;
-        transition: background-color 140ms ease, color 140ms ease;
+        transition:
+            background-color 140ms ease,
+            color 140ms ease;
     }
     .canvas-resource-mention-tab small {
         font-size: 11px;
@@ -2742,7 +2752,9 @@ html:not(.dark) .app-product-overlays .creation-control-popover-surface {
         font-size: 12px;
         font-weight: 500;
         cursor: pointer;
-        transition: background-color 140ms ease, color 140ms ease;
+        transition:
+            background-color 140ms ease,
+            color 140ms ease;
     }
     .creation-jm-stack-add {
         background: rgba(37, 99, 235, 0.1);

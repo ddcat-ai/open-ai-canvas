@@ -22,22 +22,22 @@ function readCreateWorkspaceSource() {
 describe("creation library button", () => {
     test("keeps library selection in the reference area instead of the bottom dock", () => {
         const source = readCreateWorkspaceSource();
-        const dockStart = source.indexOf('<footer className="creation-chat-dock">');
+        const dockStart = source.indexOf('<footer className="creation-chat-dock creation-jimeng-dock">');
         const dockEnd = source.indexOf("</footer>", dockStart);
 
         expect(dockStart).toBeGreaterThanOrEqual(0);
         expect(dockEnd).toBeGreaterThan(dockStart);
         const dockSource = compactSource(source.slice(dockStart, dockEnd));
-        const modePickerIndex = dockSource.indexOf("<ModePicker mode={props.mode}");
+        const modePickerIndex = dockSource.indexOf("<CreationModeDropdown");
 
         expect(modePickerIndex).toBeGreaterThanOrEqual(0);
         expect(source).not.toContain("creation-composer-mode-row");
         expect(dockSource).not.toContain('aria-label="打开素材库选择参考内容"');
         expect(dockSource).not.toContain('aria-label="从本机上传附件"');
-        expect(source).toContain("onClick={props.onOpenLibrary}");
-        expect(source).toContain("creation-reference-add-button");
-        expect(compactSource(source)).toContain('showSelectedPrice={false} showOptionPrices variant="creation"');
-        expect(source).toContain("creation-submit-cost");
+        expect(source).toContain("onOpenLibrary={props.onOpenLibrary}");
+        expect(source).toContain("<CreationReferenceSlotZone");
+        expect(compactSource(source)).toContain('showSelectedPrice={false} showOptionPrices hideTriggerGroup variant="creation"');
+        expect(source).toContain("creation-jimeng-cost");
     });
 
     test("uploads from the library without adding a reference before confirmation", () => {
@@ -81,54 +81,20 @@ describe("creation library button", () => {
         expect(canvasSource).toContain("onClick={() => onInsert(reference)}");
     });
 
-    test("参考内容层叠轨道支持折叠、展开和 Reorder 排序", () => {
+    test("参考内容叠卡浮层支持左侧分类筛选、单条删除与一键清空", () => {
         const source = readCreateWorkspaceSource();
-        const styles = readFileSync(resolve(import.meta.dir, "../src/styles/globals.css"), "utf8");
+        const slots = readFileSync(resolve(import.meta.dir, "../src/pages/create/creation-jimeng-slots.tsx"), "utf8");
 
-        expect(source).toContain('import { Reorder, LayoutGroup, motion, useReducedMotion } from "motion/react"');
-        expect(source).toContain("<Reorder.Group");
-        expect(source).toContain('axis="x"');
-        expect(source).toContain("values={visibleAttachments}");
-        expect(source).toContain("onReorder={reorderVisibleAttachments}");
-        expect(source).toContain('className="creation-reference-card-remove"');
-        expect(source).toContain("onPointerDownCapture");
-        expect(source).toContain("event.stopPropagation()");
-        expect(source).toContain("<Reorder.Item");
-        expect(source).toContain('layout="position"');
-        expect(source).toContain("isExpanded");
-        expect(source).toContain("setReferencePanelExpanded");
-        expect(source).toContain("aria-label={`查看全部 ${props.attachments.length} 个参考内容`}");
-        expect(source).toContain('aria-label="收起素材面板"');
-        expect(source).toContain("清空全部素材");
-        expect(source).toContain('role="group"');
-        expect(source).toContain("aria-pressed={referenceFilter === filter.id}");
-        expect(source).toContain('{ id: "file", label: "文件", count: referenceCounts.file }');
-        expect(source).toContain("canDragReferences");
-        expect(source).toContain("creation-reference-track-wrapper");
-        expect(source).toContain("creation-reference-stack-card");
-        expect(source).toContain("creation-reference-add-button");
-        expect(source).toContain("addReferenceLabel");
-        expect(source).toContain("aria-busy={interactionBusy}");
-        expect(source).toContain("disabled={interactionBusy || !canAddMoreReferences}");
-        expect(source).toContain("creation-reference-track-button");
-        expect(source).toContain("imageReferenceAtPoint");
-        expect(source).toContain("setDropTargetReferenceId");
-        expect(source).toContain("props.onReplaceAttachment(target.attachmentId, item)");
+        expect(slots).toContain("creation-jm-stack-popover");
+        expect(slots).toContain("creation-jm-stack-sidebar");
+        expect(slots).toContain("creation-jm-stack-grid");
+        expect(slots).toContain("onRemoveAttachment(item.id)");
+        expect(slots).toContain("onClearAttachments()");
+        expect(slots).toContain("VideoReferenceModePicker");
         expect(source).toContain("onReferenceFilesDrop=");
         expect(source).toContain("CanvasPromptOptimizerDrawer");
         expect(source).toContain("promptOptimizerOpen");
         expect(source).toContain("provider={props.promptOptimizerProvider}");
-        expect(styles).toContain(".creation-reference-track");
-        expect(styles).toContain(".creation-reference-stack-card");
-        expect(styles).toContain("--stack-rotate: -7deg");
-        expect(styles).toContain(".creation-reference-track.is-expanded");
-        expect(styles).toContain(".creation-reference-stack-card:is(:hover, :focus-within) .creation-reference-card-content");
-        expect(styles).toContain("@media (hover: none)");
-        expect(styles).toMatch(/\.creation-reference-card-remove\s*\{\s*opacity:\s*1;\s*\}/);
-        expect(styles).not.toMatch(/\.creation-reference-track:not\(\.is-expanded\)\s+\.creation-reference-stack-card:nth-child\(n\s*\+\s*5\)\s*\{\s*display:\s*block;\s*\}/);
-        expect(source).toContain("isExpanded: true");
-        expect(source).toContain("else if (!hadAttachments) setReferencePanelExpanded(true)");
-        expect(styles).toContain("creation-reference-filter-tabs button.is-active::after");
     });
 
     test("resolves remote asset images from their stable resource key", () => {
@@ -152,12 +118,13 @@ describe("creation library button", () => {
         expect(removeCreationAttachment(attachments, "last").map((item) => item.id)).toEqual(["first", "middle"]);
     });
 
-    test("删除按钮在指针按下阶段隔离拖拽，素材库入口职责独立", () => {
+    test("删除按钮阻止事件冒泡，素材库入口职责独立", () => {
         const source = compactSource(readCreateWorkspaceSource());
+        const slots = compactSource(readFileSync(resolve(import.meta.dir, "../src/pages/create/creation-jimeng-slots.tsx"), "utf8"));
 
-        expect(source).toContain("onPointerDownCapture={(event) => event.stopPropagation()}");
-        expect(source).toContain("onRemove(item.id)");
-        expect(source).toContain("onClick={props.onOpenLibrary}");
+        expect(slots).toContain("event.stopPropagation();");
+        expect(slots).toContain("onRemoveAttachment(");
+        expect(slots).toContain('onOpenLibrary("any")');
         expect(source).not.toContain("onClick={() => props.fileInputRef.current?.click()}");
     });
 });

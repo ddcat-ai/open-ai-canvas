@@ -1250,9 +1250,7 @@ export default function CreatePage() {
         for (const skill of [...availableSkills, ...mentionedSkills]) {
             if (skill.isAdded) mergedSkillsMap.set(skill.skillId, skill);
         }
-        const combinedSkillIds = hasSkillLibraryAccess()
-            ? Array.from(new Set([...selectedSkillIds.filter((id) => mergedSkillsMap.has(id)), ...mentionedSkills.map((skill) => skill.skillId)]))
-            : [];
+        const combinedSkillIds = hasSkillLibraryAccess() ? Array.from(new Set([...selectedSkillIds.filter((id) => mergedSkillsMap.has(id)), ...mentionedSkills.map((skill) => skill.skillId)])) : [];
         const skillReferences = combinedSkillIds.flatMap((id) => (mergedSkillsMap.has(id) ? [mergedSkillsMap.get(id)!] : []));
         let runtime: CreationRuntime;
         try {
@@ -1289,10 +1287,7 @@ export default function CreatePage() {
             active: true,
             skill,
         }));
-        const messageReferences = [
-            ...references,
-            ...attachedSkillMentionRefs.filter((ref) => !references.some((existing) => existing.id === ref.id)),
-        ];
+        const messageReferences = [...references, ...attachedSkillMentionRefs.filter((ref) => !references.some((existing) => existing.id === ref.id))];
         const editTargetId = editingMessageId;
         const editTargetIndex = editTargetId ? activeConversation.messages.findIndex((item) => item.id === editTargetId) : -1;
         const baseMessages = editTargetIndex >= 0 ? activeConversation.messages.slice(0, editTargetIndex) : activeConversation.messages;
@@ -2179,9 +2174,7 @@ export default function CreatePage() {
                                                     const restoredAttachments = item.attachments ? [...item.attachments] : [];
                                                     attachmentsRef.current = restoredAttachments;
                                                     setAttachments(restoredAttachments);
-                                                    const restoredSkillIds = (item.references || [])
-                                                        .filter((ref) => ref.kind === "skill" && ref.skill?.skillId)
-                                                        .map((ref) => ref.skill!.skillId);
+                                                    const restoredSkillIds = (item.references || []).filter((ref) => ref.kind === "skill" && ref.skill?.skillId).map((ref) => ref.skill!.skillId);
                                                     setSelectedSkillIds(restoredSkillIds);
                                                     setPrompt(text);
                                                     window.requestAnimationFrame(() => composerFocusRef.current?.focus());
@@ -2209,14 +2202,7 @@ export default function CreatePage() {
                 onRename={renameConversationTitle}
             />
             {canUseSkills && !workspaceTeamId ? (
-                <CreationSkillModal
-                    open={skillsOpen}
-                    installedSkills={addedSkills}
-                    selectedSkillIds={selectedSkillIds}
-                    onClose={() => setSkillsOpen(false)}
-                    onToggle={toggleCreationSkill}
-                    onInstalledSkillsChange={setAddedSkills}
-                />
+                <CreationSkillModal open={skillsOpen} installedSkills={addedSkills} selectedSkillIds={selectedSkillIds} onClose={() => setSkillsOpen(false)} onToggle={toggleCreationSkill} onInstalledSkillsChange={setAddedSkills} />
             ) : null}
             {libraryOpen ? (
                 <Suspense fallback={null}>

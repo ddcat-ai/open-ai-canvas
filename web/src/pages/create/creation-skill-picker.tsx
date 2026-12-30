@@ -11,17 +11,7 @@ import { addSkill, listAddedSkills, listSkillLibraryCategories, listSkills, type
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 
-export function CreationSelectedSkillsBar({
-    skills,
-    disabled,
-    onRemove,
-    onOpen,
-}: {
-    skills: Skill[];
-    disabled?: boolean;
-    onRemove: (skillId: string) => void;
-    onOpen?: () => void;
-}) {
+export function CreationSelectedSkillsBar({ skills, disabled, onRemove, onOpen }: { skills: Skill[]; disabled?: boolean; onRemove: (skillId: string) => void; onOpen?: () => void }) {
     if (!skills.length) return null;
     return (
         <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2.5 pb-0.5" role="list" aria-label="已挂载技能">

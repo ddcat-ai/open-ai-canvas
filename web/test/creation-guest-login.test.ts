@@ -39,7 +39,7 @@ test("游客打开素材库、上传、确认选择和拖入替换均进入登�
 
 test("已登录用户正常打开素材库", () => {
     const env = environment({ id: "user" });
-    callback("index.tsx", "openReferenceLibrary", { ...env.scope, requireCreationLogin: env.requireCreationLogin })();
+    callback("index.tsx", "openReferenceLibrary", { ...env.scope, requireCreationLogin: env.requireCreationLogin, pendingFrameSlotRef: { current: null } })();
     expect(env.events).toEqual([["library", true]]);
 });
 
