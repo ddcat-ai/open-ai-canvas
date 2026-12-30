@@ -41,6 +41,7 @@ export type ModelCapabilityConfig = {
     text?: TextCapabilityConfig;
     image?: ImageCapabilityConfig;
     video?: VideoCapabilityConfig;
+    audio?: AudioCapabilityConfig;
 };
 
 export type TextCapabilityConfig = {
@@ -123,7 +124,33 @@ export type ImageCapabilityConfig = {
     maxOutputs: number;
 };
 
+export type VideoCombination = {
+    resolutions?: string[];
+    ratios?: string[];
+    seconds?: number[];
+    maxImages: number;
+    maxVideos: number;
+    maxAudios: number;
+    maxTotalReferences?: number;
+    maxVideoAudioReferences?: number;
+    requiresImage: boolean;
+    audioRequiresImage: boolean;
+    videoRequiresImage: boolean;
+    allowsMute: boolean;
+};
+
+export type AudioCapabilityConfig = {
+    requiredOptions?: string[];
+    instructionsMaxChars?: number;
+    lyricsMaxChars?: number;
+    operations?: string[];
+    defaultOperation?: string;
+    promptMaxChars?: number;
+    promptLengthUnit?: "utf16" | string;
+};
+
 export type VideoCapabilityConfig = {
+    combinations?: VideoCombination[];
     modeLimits?: VideoModelModes[string];
     draft?: { resolution: string; finalResolutions: string[]; referenceOnly?: boolean };
     references: {
@@ -902,4 +929,22 @@ export function videoDurationAllowed(profile: VideoCapabilityConfig, value: numb
     const max = profile.duration.max || min;
     const step = profile.duration.step || 1;
     return value >= min && value <= max && (value - min) % step === 0;
+}
+
+/** 校验是否存在至少一条供货线路同时满足当前视频分辨率、比例、时长、静音和参考素材数量。未配置组合时放行。 */
+export function matchesVideoCombination(combinations: readonly VideoCombination[] | undefined, params: { images: number; videos: number; audios: number; resolution?: string; ratio?: string; seconds?: number; mute?: boolean }): boolean {
+    if (!combinations?.length) return true;
+    const { images, videos, audios, seconds = 0, mute = false } = params;
+    const normRes = (params.resolution || "").trim().toLowerCase().replace(/p$/, "");
+    const normRatio = (params.ratio || "").trim().toLowerCase();
+    return combinations.some((rule) => {
+        if ((mute && !rule.allowsMute) || images > rule.maxImages || videos > rule.maxVideos || audios > rule.maxAudios) return false;
+        if (rule.maxTotalReferences !== undefined && images + videos + audios > rule.maxTotalReferences) return false;
+        if (rule.maxVideoAudioReferences !== undefined && videos + audios > rule.maxVideoAudioReferences) return false;
+        if (images === 0 && (rule.requiresImage || (videos > 0 && rule.videoRequiresImage) || (audios > 0 && rule.audioRequiresImage))) return false;
+        if (seconds > 0 && rule.seconds?.length && !rule.seconds.includes(seconds)) return false;
+        if (normRatio && rule.ratios?.length && !rule.ratios.some((item) => item.trim().toLowerCase() === normRatio)) return false;
+        if (normRes && rule.resolutions?.length && !rule.resolutions.some((item) => item.trim().toLowerCase().replace(/p$/, "") === normRes)) return false;
+        return true;
+    });
 }

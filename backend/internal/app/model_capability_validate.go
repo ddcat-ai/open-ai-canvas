@@ -184,6 +184,9 @@ func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
 }
 
 func validateVideoCapabilityConfig(value *VideoCapabilityConfig) error {
+	if err := validateVideoCombinations(value.Combinations); err != nil {
+		return err
+	}
 	if value.References.PromptMaxChars < 1 || value.References.PromptMaxChars > 1000000 {
 		return BadAuthRequest("提示词最大字符数必须在 1-1000000 之间")
 	}
@@ -349,9 +352,9 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 		}
 		return validateWorkflowProviderConfig(taskInput.Mode, taskInput.Config)
 	}
-	// 普通音频模型沿用主线的能力校验路径；当前专用能力表只覆盖图片和视频。
+	// 音频模型未配置专用能力 JSON 时沿用主线默认行为；配置了 Audio 能力时按配置校验音色/语速/指令/歌词。
 	if taskInput.Mode == "audio" {
-		return nil
+		return s.validateAudioTask(taskInput)
 	}
 	channelID := strings.TrimSpace(taskInput.Config.ChannelID)
 	if channelID == "" {
@@ -437,6 +440,34 @@ func (s *Service) validateTextTaskReferences(input canvasGenerationInput) error 
 		return validateTextReferenceLimits(TextReferenceConfig{}, input)
 	}
 	return validateTextReferenceLimits(profile.Text.References, input)
+}
+
+func (s *Service) validateAudioTask(input canvasGenerationInput) error {
+	channelID := strings.TrimSpace(input.Config.ChannelID)
+	if channelID == "" {
+		channelID = systemChannelIDFromBaseURL(input.Config.BaseURL)
+	}
+	if channelID == "" {
+		if profile := input.Config.CapabilityConfig; profile != nil && profile.Audio != nil {
+			return validateAudioTaskCapability(profile.Audio, input)
+		}
+		return nil
+	}
+	if s == nil || s.repo == nil {
+		return nil
+	}
+	item, err := s.repo.ChannelModelByKey(channelID, providerChannelModelKey(input.Config))
+	if err != nil || item == nil {
+		return nil
+	}
+	profile, err := DecodeModelCapabilityConfig(item.CapabilityConfigJSON)
+	if err != nil {
+		return fmt.Errorf("当前音频模型能力配置无效：%w", err)
+	}
+	if profile == nil || profile.Audio == nil {
+		return nil
+	}
+	return validateAudioTaskCapability(profile.Audio, input)
 }
 
 func validateTextReferenceLimits(references TextReferenceConfig, input canvasGenerationInput) error {
@@ -557,6 +588,25 @@ func validateRegularVideoTask(profile *VideoCapabilityConfig, input canvasGenera
 	}
 	if len(profile.Resolutions) > 0 && !isAutomaticVideoResolution(input.Config.VQuality) && videoResolutionNameRequest(profile, input.Config.VQuality) == "" {
 		return newModelCapabilityArgumentError("quality", "unsupported_value", BadAuthRequest("输出分辨率不在当前模型支持范围内")).withAllowed(profile.Resolutions)
+	}
+	if len(profile.Combinations) > 0 {
+		resolution := input.Config.VQuality
+		if isAutomaticVideoResolution(resolution) {
+			resolution = profile.DefaultResolution
+		}
+		seconds := 0
+		if parsed, err := strconv.Atoi(strings.TrimSpace(input.Config.VideoSeconds)); err == nil {
+			seconds = parsed
+		}
+		mute := profile.GenerateAudio.Supported && firstNonEmpty(input.Config.VideoGenerateAudio, strconv.FormatBool(profile.GenerateAudio.Default)) == "false"
+		inputCounts := map[string]int{
+			"image": len(input.ReferenceImages),
+			"video": len(input.ReferenceVideos),
+			"audio": len(input.ReferenceAudios),
+		}
+		if !matchesVideoCombination(profile.Combinations, inputCounts, resolution, firstNonEmpty(input.Config.Size, profile.DefaultRatio), seconds, mute) {
+			return newModelCapabilityArgumentError("durationSeconds", "invalid_combination", BadAuthRequest(unavailableVideoCombination))
+		}
 	}
 	if !containsCapabilityString(profile.Operations, operation) {
 		return newModelCapabilityArgumentError("logicalModelId", "unsupported_value", BadAuthRequest("当前视频模型不支持该生成模式"))
