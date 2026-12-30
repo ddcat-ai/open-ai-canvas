@@ -17,14 +17,35 @@ test("模型行只保留选中高亮，价格使用独立的彩色标签", async
     expect(price).toContain("color: var(--model-price-ink)");
     expect(price).toContain("font-weight: 600");
     expect(price).not.toContain("background:");
-    expect(styles).toContain(".dark .model-picker-price");
+    expect(price).toContain("var(--status-warning");
+    expect(price).not.toMatch(/#[0-9a-f]{3,8}/i);
     const badge = styles.match(/\.canvas-model-picker-option \.model-picker-price \{([^}]+)\}/)?.[1] || "";
     expect(badge).toContain("border-radius: var(--r-sm)");
     expect(badge).toContain("background: color-mix");
     expect(badge).toContain("padding: 2px 4px");
-    expect(price).toContain("--model-price-ink: #946900");
     expect(component).toContain('<Coins className="model-picker-price-icon" aria-hidden="true" />');
-    expect(styles).toContain("width: min(800px, calc(100vw - 24px))");
+    expect(styles).toContain("--model-picker-selected-bg: var(--control-selected-bg)");
+    expect(styles).toContain("--model-picker-check: var(--control-selected-fg)");
+    expect(styles).toMatch(/\.canvas-model-picker-option\[aria-selected="true"\]\s*\{[^}]*background: var\(--model-picker-selected-bg\)/);
+    expect(styles).toMatch(/\.canvas-model-picker-option-check\s*\{[^}]*background: var\(--model-picker-check\)/);
+    expect(component).toContain('"--model-picker-selected-bg": theme.toolbar.activeBg');
+    expect(component).toContain('"--model-picker-check": theme.node.activeStroke');
+});
+
+test("三级目录保持紧凑双栏，窄屏只显示当前分类与返回入口", async () => {
+    const styles = await Bun.file(new URL("../src/styles/shared/model-picker.css", import.meta.url)).text();
+    expect(styles).toMatch(/\.canvas-model-picker-menu\.is-model-list\s*\{[^}]*width: min\(640px, calc\(100vw - 24px\)\)/);
+    expect(styles).toMatch(/\.canvas-model-picker-two-pane\s*\{[^}]*grid-template-columns: 224px minmax\(0, 1fr\)/);
+    expect(styles).toMatch(/\.canvas-model-picker-brand-rail:has\([^)]+\)\)\s*\{[^}]*contain-intrinsic-block-size: 140px/);
+    expect(styles).toMatch(/\.canvas-model-picker-option\s*\{[^}]*min-height: 36px/);
+    expect(styles).toMatch(/\.canvas-model-picker-option-heading\s*\{[^}]*flex-wrap: wrap/);
+    expect(styles).toMatch(/\.canvas-model-picker-channel-tags\s*\{[^}]*margin-top: var\(--space-1\)/);
+    expect(styles).toMatch(/\.canvas-model-picker-option-check\s*\{[^}]*flex: 0 0 16px/);
+    expect(styles).not.toMatch(/\.canvas-model-picker-option\[aria-selected="true"\][^{]*\{[^}]*(?:font-weight|padding|margin|border-width):/);
+    const mobile = styles.split("@media (max-width: 720px)")[1];
+    expect(mobile).toContain("width: min(400px, calc(100vw - 24px))");
+    expect(mobile).toMatch(/\.canvas-model-picker-brand-rail\s*\{[^}]*display: none/);
+    expect(mobile).toMatch(/\.canvas-model-picker-mobile-header\s*\{[^}]*display: flex/);
 });
 
 test("每次打开菜单都展开当前选中模型所属目录，无有效选中时显示一级目录", async () => {
@@ -36,7 +57,7 @@ test("每次打开菜单都展开当前选中模型所属目录，无有效选�
 
 test("选择模型关闭菜单并将焦点返还触发器，支持通过 Escape 和外部点击关闭", async () => {
     const component = await Bun.file(new URL("../src/components/model-picker.tsx", import.meta.url)).text();
-    const selection = component.match(/onClick=\{\(\) => \{\s*if \(!model\) return;([\s\S]*?)\}\}/)?.[1] || "";
+    const selection = component.match(/onClick=\{\(\) => \{([\s\S]*?onChange\(model\)[\s\S]*?)\}\}/)?.[1] || "";
     expect(selection).toContain("onChange(model)");
     expect(selection).toContain("setOpen(false)");
     expect(selection).toContain("focus()");

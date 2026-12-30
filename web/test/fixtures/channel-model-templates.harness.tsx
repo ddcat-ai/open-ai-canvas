@@ -653,6 +653,27 @@ function savedModel(values = draft()): ChannelModel {
     };
 }
 
+test("完整模型编辑器：渠道名留空不跟随上游，清空后提交空字符串", async () => {
+    const fixture = await mountEditor({ ...savedModel(), channelLabel: "" });
+    try {
+        await tab("基本信息");
+        const label = document.querySelector<HTMLInputElement>('input[id="channelLabel"]')!;
+        expect(label.value).toBe("");
+        expect(label.placeholder).toContain("不填则自动生成渠道1、渠道2");
+        await inputValue('input[id="providerModelKey"]', "upstream-b");
+        expect(label.value).toBe("");
+        await inputValue('input[id="channelLabel"]', "upstream-b");
+        await inputValue('input[id="providerModelKey"]', "upstream-c");
+        expect(label.value).toBe("upstream-b");
+        await inputValue('input[id="channelLabel"]', "  ");
+        await click("保存修改");
+        expect(fixture.saves).toHaveLength(1);
+        expect(fixture.saves[0]).toMatchObject({ channelLabel: "", providerModelKey: "upstream-c" });
+    } finally {
+        await fixture.close();
+    }
+});
+
 test("完整模型编辑器：模板实际金额与币种保存，能力及模型身份不变", async () => {
     const source = { ...draft(), priceCurrency: "CNY" as const };
     source.priceTiers[0].unitPrice = 29;
@@ -731,7 +752,7 @@ test("完整模型编辑器：自动协议建议忽略旧响应，保存不会�
         expect(document.body.textContent).toContain("已预选同网站上次明确保存的协议");
         await click("添加模型");
         expect(fixture.saves).toHaveLength(1);
-        expect(fixture.saves[0]).toMatchObject({ providerModelKey: "model-b", protocol: "text-b", protocolSelectionExplicit: false });
+        expect(fixture.saves[0]).toMatchObject({ providerModelKey: "model-b", channelLabel: "", protocol: "text-b", protocolSelectionExplicit: false });
     } finally {
         await fixture.close();
     }

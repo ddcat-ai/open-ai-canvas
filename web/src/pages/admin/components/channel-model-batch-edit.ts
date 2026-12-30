@@ -54,6 +54,9 @@ export function assertBatchModelSelectionCurrent(items: ChannelModel[], current:
 export function batchChannelModelUpdates(items: ChannelModel[], draft: ChannelModelBatchDraft, protocols: ModelProtocolDefinition[]): BatchChannelModelUpdate[] {
     if (!items.length || items.length > 100) throw new Error("请选择 1–100 个模型");
     if (new Set(items.map((item) => item.id)).size !== items.length) throw new Error("所选模型存在重复项，请重新选择");
+    if (draft.category !== undefined && [...draft.category.trim()].length > 80) throw new Error("模型分类不能超过 80 字");
+    if (draft.displayName !== undefined && [...draft.displayName.trim()].length > 160) throw new Error("模型展示名不能超过 160 字");
+    if (draft.channelLabel !== undefined && [...draft.channelLabel.trim()].length > 80) throw new Error("渠道展示名不能超过 80 字");
     if (draft.description !== undefined && [...draft.description].length > 500) throw new Error("备注最多 500 字");
     const { groups, ...common } = draft;
     const updates = items.flatMap((item) => {
@@ -61,7 +64,9 @@ export function batchChannelModelUpdates(items: ChannelModel[], draft: ChannelMo
             const selected = { ...common, ...groups?.[item.capability || "unset"] };
             if (!Object.values(selected).some((value) => value !== undefined)) return [];
             const changes: BatchChannelModelChanges = {};
+            if (selected.category !== undefined) changes.category = selected.category.trim();
             if (selected.displayName !== undefined) changes.displayName = selected.displayName.trim();
+            if (selected.channelLabel !== undefined) changes.channelLabel = selected.channelLabel.trim();
             if (selected.description !== undefined) changes.description = selected.description.trim();
             if (selected.enabled !== undefined) changes.enabled = selected.enabled;
             if (selected.pricingEnabled !== undefined) changes.pricingEnabled = selected.pricingEnabled;

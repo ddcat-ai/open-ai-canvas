@@ -302,7 +302,7 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 | `POST /api/admin/request-protocols/check` | `{manifest,request,response,phase,taskId?}`；使用生产声明式适配器离线构造请求并解析示例响应，不访问上游或创建任务，返回 `data={create,poll?,download?,parsed?,warnings}` |
 | `POST /api/admin/request-protocols` | `{id,expectedSha256?,check}`；校验通过后按稳定 `id`/`providerId` 递增 SemVer 主版本号并打包为 `.yingce-plugin` 归档发行版，摘要冲突返回 409，返回 `data.protocol` |
 
-`changes` 可包含 `capability`（仅初始化未设置类型的模型）、`protocol`、`protocolRelease`（指定目标插件发行版 SHA-256，传空串切换到当前发行版，省略沿用原行为）、`displayName`、`description`、`enabled`、`pricingEnabled`、`capabilityTemplate`、`pricingTemplate`。省略字段保持原值，不接受以 `null` 隐式清空或设置为零。`capabilityTemplate` 只需 `{capabilityConfig}`，不能用模板内容隐式切换协议；`pricingTemplate` 为 `{priceCurrency,referenceVideoBilling,priceTiers}`，金额和开关按价格档合同明确提供。
+`changes` 可包含 `capability`（仅初始化未设置类型的模型）、`protocol`、`protocolRelease`（指定目标插件发行版 SHA-256，传空串切换到当前发行版，省略沿用原行为）、`category`、`displayName`、`channelLabel`、`description`、`enabled`、`pricingEnabled`、`capabilityTemplate`、`pricingTemplate`。除历史空渠道名自动补号外，省略字段保持原值，不接受以 `null` 隐式清空或设置为零。`capabilityTemplate` 只需 `{capabilityConfig}`，不能用模板内容隐式切换协议；`pricingTemplate` 为 `{priceCurrency,referenceVideoBilling,priceTiers}`，金额和开关按价格档合同明确提供。
 
 `pricingEnabled` 对所选模型全部价格档的「可供用户使用」生效，不修改金额、成本或免费状态。整个批次先组合并校验最终配置，检查模型时间戳及能力 / 价格版本，再在一个事务内写入；任一项失效或类型冲突则整批零写入，返回 HTTP 400、`reason=invalid_argument`。接口拒绝未知字段及多余 JSON 对象，批量请求体上限为 2 MiB。客户端收到成功后刷新失败时，应刷新列表而非重发修改。
 
@@ -812,11 +812,11 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 
 ### 用户模型目录
 
-`GET /model-catalog` 固定返回 `source=system`，查询当前分组允许的启用系统渠道下的渠道模型，目录数据在 `channels[].models[]`，`models` 固定为空数组。不受逻辑模型开关影响，不反查逻辑模型或供应线路。每项的 `modelKey` 是调用标识，`displayName` 是一级分组展示名（未设置时归入 `未分类`），`icon` 是模型图标键，`channelLabel` 是二级渠道展示名。后台渠道模型创建与更新请求使用相同的 `channelLabel` 字段；服务端去除首尾空白后限制为 80 字，空值或与上游模型 ID 相同的值表示不固化该名称，读取时回退到上游模型 ID（默认与上游 ID 保持一致，上游改名时自动跟随）。
+`GET /model-catalog` 固定返回 `source=system`，查询当前分组允许的启用系统渠道下的渠道模型，目录数据在 `channels[].models[]`，`models` 固定为空数组。不受逻辑模型开关影响，不反查逻辑模型或供应线路。每项的 `modelKey` 是调用标识，`icon` 是模型图标键。目录依次使用 `category`（分类）、`displayName`（模型名）、`channelLabel`（渠道名）。后台创建和更新使用同名字段，去除首尾空白后分别限制为 80、160、80 字。空分类按 `未分类` 展示；保存时渠道名留空会自动编号并持久化，历史空值在公开目录中使用所属渠道当前名称，与上游模型 ID 无关。
 
 `channels[].models[].availability` 是当前渠道模型最近 10 次已记录的 `request_kind=create` 调用读模型，时间窗沿用 7 个 UTC 自然日；它只描述历史调用，不代表最终生成任务成功率，也不改变 `available` 的当前路由结论。`recentResults` 是兼容的布尔数组（左旧右新）；`recentRuns: [{ success, seq }]` 顺序相同。`seq` 是同一响应快照内跨渠道模型单调递增的序号：服务端按调用时间排序，同一时间戳用内部日志 ID 确定性打破平局，但不返回日志 ID、用户、请求内容或密钥。前端应将当前分组真实成员去重后合并各成员的 `recentRuns`，按 `seq` 取全组最新 10 条；单个模型仍保留自身最近 10 条语义，不能按成员顺序拼接或用成功率平均值代替。结果按渠道/模型集合与 UTC 时间窗缓存 30 秒。
 
-游客无会话 Cookie 时，`X-Canvas-Expected-User` 为空或为 `guest` 均可浏览默认用户分组的目录及参考价格；登录后按真实账号分组刷新。不公开上游地址、API Key、内部渠道名称和成本配置；默认分组未开放的渠道不会出现在游客目录中。携带无效会话或非 `guest` 的预期用户头时仍校验身份，不降级为游客。`POST /model-catalog/available`、报价与任务创建继续要求登录，目录可见不代表游客可以调用模型。
+游客无会话 Cookie 时，`X-Canvas-Expected-User` 为空或为 `guest` 均可浏览默认用户分组的目录及参考价格；登录后按真实账号分组刷新。不公开上游地址、API Key 和成本配置；渠道级 `name` 和 `displayName` 仍为空，未单独设置 `channelLabel` 的模型会向可见范围内的用户和游客展示所属渠道名。默认分组未开放的渠道不会出现在游客目录中。携带无效会话或非 `guest` 的预期用户头时仍校验身份，不降级为游客。`POST /model-catalog/available`、报价与任务创建继续要求登录，目录可见不代表游客可以调用模型。
 
 文本模型额外返回 `textWire`（`chat-completion` / `responses` / `claude-api`），由协议插件的 `create.path` 识别，不看协议 ID；识别不出时省略。浏览器直连系统代理的提示词优化、编辑器助手和美术点评按它选择 `/chat/completions`、`/responses` 或 `/messages`。`GET /plugins/catalog` 的 provider 同样返回 `textWire`，并在插件 `auth.secretField` 指向 Secret Key 时返回 `requiresSecretKey: true`。系统渠道代理只放行内置合同或插件声明的 POST 路径，出站鉴权按插件 `auth` 声明写，详见 [统一插件运行时](/docs/backend/protocol-plugins)。
 
@@ -824,15 +824,19 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 
 管理员可向 `POST /plugins` 提交 multipart `file` 字段上传 `.yingce-plugin`。空文件、损坏的 ZIP 和当前后端无法识别的插件清单返回 `400 invalid_argument`。重复上传同一请求插件的相同版本和 SHA-256 返回已安装记录，包括内置的请求插件。同版本内容冲突或覆盖内置请求插件返回 `409 conflict`。
 
-渠道模型创建、更新、管理列表、公开目录和会话模型价格信息均使用 `description` 表达模型描述。服务端去除首尾空白后限制为 500 字，允许空字符串清除描述；无管理员权限或超长内容拒绝保存。创作端二级选项常驻展示该字段，不依赖悬浮 Tooltip；未填写的系统模型不按名称生成宣传文案。
+渠道模型创建、更新、管理列表、公开目录和会话模型价格信息均使用 `description` 表达模型描述。服务端去除首尾空白后限制为 500 字，允许空字符串清除描述；无管理员权限或超长内容拒绝保存。创作端渠道选项常驻展示该字段，不依赖悬浮 Tooltip；未填写的系统模型不按名称生成宣传文案。
 
-以上模型接口同时使用 `tags: [{ text, color }]` 传递有序展示标签，例如 `[{"text":"限时特价","color":"purple"},{"text":"官方1折","color":"gold"}]`。最多 5 个，文字去除首尾空白后为 1–12 字且不可重复；颜色仅接受 `purple`、`blue`、`green`、`gold`、`orange`、`pink`。创建/更新由管理员操作，非法标签拒绝整个保存；提交 `tags: []`（或省略字段）清空标签。用户模型选择器在对应二级渠道项中常驻展示，标签不参与路由、价格计算或权限判断。
+以上模型接口同时使用 `tags: [{ text, color }]` 传递有序展示标签，例如 `[{"text":"限时特价","color":"purple"},{"text":"官方1折","color":"gold"}]`。最多 5 个，文字去除首尾空白后为 1–12 字且不可重复；颜色仅接受 `purple`、`blue`、`green`、`gold`、`orange`、`pink`。创建/更新由管理员操作，非法标签拒绝整个保存；提交 `tags: []`（或省略字段）清空标签。用户模型选择器在对应渠道项中常驻展示，标签不参与路由、价格计算或权限判断。
 
-创作端跨渠道按模型 `displayName` 分组为一级菜单（新导入模型默认 `未分类`），二级菜单使用每条模型的 `channelLabel`；未手动设置时与上游模型 ID 保持一致，例如 `MiniMax H3 → minimax-h3`。选中值继续使用 `channelId::modelKey`，报价和生成请求保留该渠道身份。展示字段不参与路由、权限及计费。系统渠道的“前台名称/前台显示别名”已移除，管理 API 不再接受或返回 `publicAlias`。
+创作端仅在 `category` 和 `displayName` 去除首尾空白后均完全相同（区分大小写）时跨渠道合并模型标题，`modelKey` 可以不同。选中值继续使用 `channelId::modelKey`，报价和生成请求保留该渠道身份。展示字段不参与路由、权限及计费。管理 API 不再接受或返回 `publicAlias`。
 
-同一产品在不同渠道中使用相同的模型展示名即可归组，`modelKey` 可以不同；相同 `modelKey` 但展示名不同会分为不同组。一级顺序与图标按后台渠道和模型排序首次出现的位置确定，二级保持后台渠道与模型顺序。即使二级展示名相同，也保留独立选项及各自能力、价格，不自动改写历史配置或交换两个展示字段。
+单条保存保留同渠道 `modelKey` 唯一校验。单条和批量保存按最终分类和模型名跨系统渠道查重，包含停用配置，不含已删除记录。先保留批外实际展示的渠道名及批内非空名称，冲突时返回 400，提示修改渠道名，整批不写入。再为留空项从「渠道1」起取组内最小空号。批量 `changes.channelLabel` 省略时保留已有非空值，历史空值补号；显式传空字符串或纯空白时重新编号。
 
-`GET /admin/references` 的 `channels[]` 同时返回 `modelDisplayNames`，包含系统渠道已创建模型的一级分组名称（含停用模型）。已设置过展示名的分组保留原值，即使与模型 ID 相同也算作已分组；未设置的模型不进入该列表，避免把模型 ID 当成一级分组。编辑器“模型展示名（一级目录）”汇总去重后提供可搜索下拉，点击即可展开全部已有分组，同时允许输入新分组；保存后刷新引用数据。
+一级分类按 `displayGroupOrder` 排列，未列出的分类按名称排序。管理员通过 `GET /admin/model-group-order` 读取排序，使用 `PUT /admin/model-group-order` 提交 `order` 分类名数组（最多 200 项，单项最多 80 字），空数组清除自定义顺序。
+
+分类内先按 `sortOrder`、渠道模型行 ID 排列渠道，二级模型按首条渠道的位置排列。`PUT /admin/channel-models/group-order` 提交分类名 `group`、完整的渠道模型行 ID 数组 `ids` 和原排序映射 `expected`（行 ID → `sortOrder`）。包含停用模型，空分类用 `未分类`；分类成员或原顺序已变更时返回 409，不覆盖新配置。
+
+`GET /admin/references` 的 `channels[]` 分别返回去重后的非空分类 `modelCategories` 和模型名 `modelDisplayNames`，包含停用模型，供编辑器独立搜索或输入。单渠道和跨渠道 `batch-update` 支持 `changes.category` 和 `changes.displayName`：省略的字段保持原值，空字符串重置为 `未分类`。拖拽和批量移动只提交 `category`。系统渠道导入、导出保留分类。
 
 以下接口需要登录 Cookie，返回 `data.quote`，仅校验和报价，不创建任务、账单或冻结余额，不调用供应商生成接口。
 

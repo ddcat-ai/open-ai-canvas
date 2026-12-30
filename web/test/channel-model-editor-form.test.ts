@@ -124,10 +124,11 @@ const protocols = [definition("disabled-text", "text", false), definition("text"
 const protocolsWithAudio = [...protocols, definition("audio", "audio")];
 
 describe("channel model editor drafts", () => {
-    test("new drafts use 未分类 and imported drafts display the upstream ID without overwriting custom names", () => {
-        expect(initialChannelModelValues(null, protocols).displayName).toBe("未分类");
+    test("new and imported drafts leave channel labels empty unless explicitly configured", () => {
+        expect(initialChannelModelValues(null, protocols)).toMatchObject({ category: "未分类", displayName: "未分类", channelLabel: "" });
         const imported = { modelKey: "product-id", providerModelKey: "upstream-id", displayName: "未分类", channelLabel: "", priceTiers: [] } as unknown as ChannelModel;
-        expect(initialChannelModelValues(imported, protocols)).toMatchObject({ displayName: "未分类", channelLabel: "upstream-id" });
+        expect(initialChannelModelValues(imported, protocols)).toMatchObject({ displayName: "未分类", channelLabel: "" });
+        expect(initialChannelModelValues({ ...imported, channelLabel: undefined }, protocols).channelLabel).toBe("");
         expect(initialChannelModelValues({ ...imported, displayName: "product-id", channelLabel: "手动命名" }, protocols)).toMatchObject({ displayName: "product-id", channelLabel: "手动命名" });
     });
     test("Kemei Seedream selection initializes the image profile and preserves pricing", () => {
@@ -192,6 +193,7 @@ describe("channel model editor drafts", () => {
             channelId: "channel-id",
             modelKey: "product-video",
             providerModelKey: "models/vendor-video",
+            category: "视频",
             displayName: "视频模型组",
             channelLabel: "原渠道",
             tags: [{ text: "稳定", color: "green" }],
@@ -217,6 +219,7 @@ describe("channel model editor drafts", () => {
         expect(draft).toMatchObject({
             modelKey: "",
             providerModelKey: "",
+            category: "视频",
             displayName: "视频模型组",
             channelLabel: "原渠道",
             tags: [{ text: "稳定", color: "green" }],

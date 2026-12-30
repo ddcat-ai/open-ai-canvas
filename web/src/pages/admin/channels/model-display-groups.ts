@@ -1,8 +1,7 @@
-/** 计算每个模型展示名（一级目录）下的模型数量，空展示名归入「未分类」。 */
-export function countModelsByDisplayGroup(items: ReadonlyArray<{ displayName?: string | null }>): Map<string, number> {
+export function countModelsByDisplayGroup(items: ReadonlyArray<{ category?: string | null }>): Map<string, number> {
     const counts = new Map<string, number>();
     for (const item of items) {
-        const group = item.displayName?.trim() || "未分类";
+        const group = item.category?.trim() || "未分类";
         counts.set(group, (counts.get(group) ?? 0) + 1);
     }
     return counts;

@@ -9,6 +9,7 @@ export type ChannelModel = {
     channelId: string;
     modelKey: string;
     providerModelKey: string;
+    category: string;
     displayName: string;
     channelLabel?: string;
     tags?: ModelTag[];
@@ -45,6 +46,7 @@ export type ChannelModelMutation = {
     protocolSelectionExplicit?: boolean;
     modelKey: string;
     providerModelKey?: string;
+    category?: string;
     displayName?: string;
     channelLabel?: string;
     tags?: ModelTag[];
@@ -121,7 +123,9 @@ export type BatchChannelModelChanges = {
     protocol?: string;
     /** 目标插件发行版 SHA-256 摘要；传空串切换到当前发行版，省略沿用原行为。 */
     protocolRelease?: string;
+    category?: string;
     displayName?: string;
+    channelLabel?: string;
     description?: string;
     icon?: string;
     enabled?: boolean;

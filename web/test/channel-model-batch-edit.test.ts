@@ -18,6 +18,23 @@ test("批量修改只提交显式勾选字段，保留原始更新时间精度�
     expect(models).toEqual(before);
 });
 
+test("批量移动分类不改模型名，两个字段独立校验并去除首尾空白", () => {
+    const update = (category: string, displayName?: string) => batchChannelModelUpdates([batchModel()], { category, displayName }, batchProtocols)[0].changes;
+    expect(update(" 视频 ")).toEqual({ category: "视频" });
+    expect(update(" ", " 旗舰 ")).toEqual({ category: "", displayName: "旗舰" });
+    expect(() => update("字".repeat(81))).toThrow("模型分类不能超过 80 字");
+    expect(() => update("图像", "字".repeat(161))).toThrow("模型展示名不能超过 160 字");
+});
+
+test("批量渠道名保留手填值，空白交给后端编号，未勾选不提交", () => {
+    const items = [batchModel({ id: "first" }), batchModel({ id: "second" })];
+    const changes = (channelLabel: string) => batchChannelModelUpdates(items, { channelLabel }, []).map((update) => update.changes);
+    expect(changes("  特惠  ")).toEqual([{ channelLabel: "特惠" }, { channelLabel: "特惠" }]);
+    expect(changes("  ")).toEqual([{ channelLabel: "" }, { channelLabel: "" }]);
+    expect(() => changes("字".repeat(81))).toThrow("渠道展示名不能超过 80 字");
+    expect(batchChannelModelUpdates(items, { description: "备注" }, [])[0].changes).toEqual({ description: "备注" });
+});
+
 test("默认不修改、空选择、重复选择、超限和超长备注均拒绝", () => {
     expect(() => batchChannelModelUpdates([batchModel()], {}, batchProtocols)).toThrow("请勾选");
     expect(() => batchChannelModelUpdates([], { enabled: true }, batchProtocols)).toThrow("1–100");

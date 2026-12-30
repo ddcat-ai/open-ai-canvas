@@ -186,16 +186,14 @@ export function refreshSystemChannels({ invalidate = false }: { invalidate?: boo
             const catalog = await getModelCatalog();
             if (!isCurrentSession(generation, userId)) throw new DOMException("账号已切换，请重新加载", "AbortError");
             if (revision !== catalogRevision) return catalogRequest?.promise;
-            const channels = modelCatalogChannels(catalog);
+            const { channels, displayGroupOrder } = systemModelCatalogConfig(catalog);
             if (catalogInitialConfig && useConfigStore.getState().config === catalogInitialConfig) {
                 // 重试仍可初始化首次配置，但不能覆盖等待期间用户做过的编辑。
-                const initialSystemConfig = { ...defaultConfig, channels, imageModels: undefined, videoModels: undefined, textModels: undefined, audioModels: undefined };
+                const initialSystemConfig = { ...defaultConfig, channels, displayGroupOrder, imageModels: undefined, videoModels: undefined, textModels: undefined, audioModels: undefined };
                 useConfigStore.getState().replaceConfig(normalizeConfigSnapshot({ config: initialSystemConfig }).config);
             } else {
                 useConfigStore.getState().mergeSystemChannels(channels);
-            }
-            if (Array.isArray(catalog.displayGroupOrder)) {
-                useConfigStore.getState().updateConfig("displayGroupOrder", catalog.displayGroupOrder);
+                useConfigStore.getState().updateConfig("displayGroupOrder", displayGroupOrder);
             }
             catalogInitialConfig = undefined;
             useModelCatalogStore.setState({ status: "ready" });
@@ -214,12 +212,12 @@ export function refreshSystemChannels({ invalidate = false }: { invalidate?: boo
 }
 
 // 目录仅接受系统渠道模型，避免畸形响应被当成空目录写入配置。
-function modelCatalogChannels(catalog: ModelCatalogResponse): ModelChannel[] {
-    if (catalog.source === "system") {
-        if (!Array.isArray(catalog.channels)) throw new Error("模型目录响应缺少系统渠道列表");
-        return systemChannelModelChannels(catalog.channels);
-    }
-    throw new Error("模型目录响应来源无效");
+export function systemModelCatalogConfig(catalog: ModelCatalogResponse) {
+    if (catalog.source !== "system") throw new Error("模型目录响应无效：来源不是系统渠道");
+    if (!Array.isArray(catalog.channels)) throw new Error("模型目录响应缺少系统渠道列表");
+    const { displayGroupOrder = [] } = catalog;
+    if (!Array.isArray(displayGroupOrder) || displayGroupOrder.some((name) => typeof name !== "string")) throw new Error("模型目录响应的分类顺序无效");
+    return { channels: systemChannelModelChannels(catalog.channels), displayGroupOrder };
 }
 
 // 系统渠道模型转换为前端配置格式
@@ -265,6 +263,7 @@ export function systemChannelModelChannels(channels: PublicChannelCatalog[]): Mo
 
                 return {
                     model: model.modelKey,
+                    category: model.category || "未分类",
                     displayName: model.displayName,
                     channelLabel: model.channelLabel,
                     tags: model.tags || [],

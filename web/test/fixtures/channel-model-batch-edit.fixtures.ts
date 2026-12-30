@@ -46,6 +46,7 @@ export function batchModel(patch: Partial<ChannelModel> = {}): ChannelModel {
         channelId: "channel-1",
         modelKey: "model-key-1",
         providerModelKey: "target-upstream",
+        category: "文本",
         displayName: "现有名称",
         description: "原备注",
         icon: "icon",

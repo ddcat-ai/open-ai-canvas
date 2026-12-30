@@ -187,6 +187,7 @@ export type PublicChannelCatalog = {
 export type PublicChannelModel = {
     id: string;
     modelKey: string;
+    category?: string;
     displayName: string;
     channelLabel?: string;
     tags?: ModelTag[];

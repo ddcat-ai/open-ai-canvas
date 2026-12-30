@@ -85,6 +85,7 @@ type PublicChannelCatalog struct {
 type PublicChannelModel struct {
 	ID               string                        `json:"id"`
 	ModelKey         string                        `json:"modelKey"`
+	Category         string                        `json:"category"`
 	ChannelLabel     string                        `json:"channelLabel"`
 	Tags             []model.ChannelModelTag       `json:"tags"`
 	Description      string                        `json:"description"`
@@ -215,12 +216,11 @@ func (s *Service) publicSystemChannelCatalog(access *userGroupAccess, intent *Mo
 				}
 				continue
 			}
+			publicModel.ChannelLabel = firstNonEmpty(publicModel.ChannelLabel, channel.Name)
 			publicModels = append(publicModels, publicModel)
 		}
 
 		if len(publicModels) > 0 {
-			// 系统渠道的真实名称属于内部部署信息（供应商、中转站、内部命名等），
-			// 不得通过普通用户可访问的创作目录泄漏。前端只依赖 ID 做分组，名称留空后由客户端统一展示为“系统模型”。
 			result = append(result, PublicChannelCatalog{
 				ID:          channel.ID,
 				Name:        "",
@@ -308,7 +308,8 @@ func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelMod
 	return PublicChannelModel{
 		ID:               cm.ID,
 		ModelKey:         cm.ModelKey,
-		ChannelLabel:     firstNonEmpty(cm.ChannelLabel, cm.ModelKey),
+		Category:         firstNonEmpty(cm.Category, "未分类"),
+		ChannelLabel:     cm.ChannelLabel,
 		Tags:             cm.Tags,
 		Description:      cm.Description,
 		DisplayName:      cm.DisplayName,

@@ -88,6 +88,7 @@ type AdminChannelReference struct {
 	Name              string   `json:"name"`
 	Enabled           bool     `json:"enabled"`
 	Models            []string `json:"models"`
+	ModelCategories   []string `json:"modelCategories"`
 	ModelDisplayNames []string `json:"modelDisplayNames"`
 }
 
@@ -144,6 +145,7 @@ type PublicModelChannel struct {
 
 type PublicChannelModelPrice struct {
 	Model                            string                     `json:"model"`
+	Category                         string                     `json:"category"`
 	DisplayName                      string                     `json:"displayName"`
 	ChannelLabel                     string                     `json:"channelLabel"`
 	Tags                             []model.ChannelModelTag    `json:"tags"`
@@ -285,7 +287,7 @@ func publicChannel(channel model.ModelChannel, admin bool, channelModels []model
 					capabilityConfig = normalized
 				}
 			}
-			modelCosts = append(modelCosts, PublicChannelModelPrice{Model: item.ModelKey, DisplayName: item.DisplayName, ChannelLabel: item.ChannelLabel, Tags: item.Tags, Description: item.Description, Icon: item.Icon, Capability: item.Capability, Protocol: item.Protocol, BillingMode: item.BillingMode, UnitPriceMicrocredits: item.UnitPriceMicrocredits, InputTokenPriceMicrocredits: item.InputTokenPriceMicrocredits, OutputTokenPriceMicrocredits: item.OutputTokenPriceMicrocredits, CachedTokenPriceMicrocredits: item.CachedTokenPriceMicrocredits, CacheWriteTokenPriceMicrocredits: item.CacheWriteTokenPriceMicrocredits, CapabilityConfig: capabilityConfig})
+			modelCosts = append(modelCosts, PublicChannelModelPrice{Model: item.ModelKey, Category: firstNonEmpty(item.Category, "未分类"), DisplayName: item.DisplayName, ChannelLabel: item.ChannelLabel, Tags: item.Tags, Description: item.Description, Icon: item.Icon, Capability: item.Capability, Protocol: item.Protocol, BillingMode: item.BillingMode, UnitPriceMicrocredits: item.UnitPriceMicrocredits, InputTokenPriceMicrocredits: item.InputTokenPriceMicrocredits, OutputTokenPriceMicrocredits: item.OutputTokenPriceMicrocredits, CachedTokenPriceMicrocredits: item.CachedTokenPriceMicrocredits, CacheWriteTokenPriceMicrocredits: item.CacheWriteTokenPriceMicrocredits, CapabilityConfig: capabilityConfig})
 		}
 	}
 	if len(models) == 0 {

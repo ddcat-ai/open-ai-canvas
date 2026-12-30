@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 134
+const CurrentSchemaVersion int64 = 135
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -104,6 +104,10 @@ func migrateChannelModelLabel(tx *gorm.DB) error {
 
 func migrateChannelModelDescription(tx *gorm.DB) error {
 	return ensureColumns(tx, &model.ChannelModel{}, "Description")
+}
+
+func migrateChannelModelCategory(tx *gorm.DB) error {
+	return ensureColumnsIfTableExists(tx, &model.ChannelModel{}, "Category")
 }
 
 func migrateChannelModelTags(tx *gorm.DB) error {
@@ -441,6 +445,7 @@ var schemaMigrations = []migration{
 	{version: 132, name: "credit_source_buckets", checksum: "sha256:credit-source-buckets-v132", apply: migrateCreditSourceBuckets},
 	{version: 133, name: "resource_objects_backfill", checksum: "sha256:resource-objects-backfill-v133", apply: migrateResourceObjects},
 	{version: 134, name: "user_appearances", checksum: "sha256:user-appearances-v134", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.UserAppearance{}) }},
+	{version: 135, name: "channel_model_category", checksum: "sha256:channel-model-category-v135", apply: migrateChannelModelCategory},
 }
 
 func migrateCreditSourceBuckets(tx *gorm.DB) error {

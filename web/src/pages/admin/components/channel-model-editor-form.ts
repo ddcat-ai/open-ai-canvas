@@ -12,9 +12,12 @@ import { validImagePricingForm } from "@/lib/image-usage-pricing";
 import type { PriceCurrency } from "@/services/api/user-groups";
 import { priceSelectorProblems } from "./channel-model-templates";
 
+export const channelLabelPlaceholder = "不填则自动生成渠道1、渠道2…";
+
 export type ChannelModelFormValues = {
     modelKey: string;
     providerModelKey?: string;
+    category: string;
     displayName?: string;
     channelLabel?: string;
     tags: ModelTag[];
@@ -80,8 +83,9 @@ export function initialChannelModelValues(item: ChannelModel | null, protocols: 
     return {
         modelKey: item?.modelKey || "",
         providerModelKey: upstreamModel,
+        category: item?.category || "未分类",
         displayName: item?.displayName || "未分类",
-        channelLabel: item?.channelLabel || upstreamModel,
+        channelLabel: item?.channelLabel?.trim() || "",
         tags: item?.tags?.map((tag) => ({ ...tag })) || [],
         description: item?.description || "",
         icon: item?.icon || "",

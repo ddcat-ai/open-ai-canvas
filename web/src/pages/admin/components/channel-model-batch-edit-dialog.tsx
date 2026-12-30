@@ -8,11 +8,12 @@ import { updateAdminAllChannelModels, updateAdminChannelModels, type ChannelMode
 import { useUserStore } from "@/stores/use-user-store";
 import { assertBatchModelSelectionCurrent, batchChannelModelUpdates, batchDraftRequiresProtocol, batchModelGroups, type BatchModelGroupDraft, type BatchModelGroupKey, type ChannelModelBatchDraft } from "./channel-model-batch-edit";
 import { ChannelModelBatchConfig, type BatchGroupSelection } from "./channel-model-batch-config";
+import { channelLabelPlaceholder } from "./channel-model-editor-form";
 import { CAPABILITY_TEMPLATES_CHANGED, capabilityTemplatesKey, readCapabilityTemplates } from "./saved-capability-templates";
 import { PRICING_TEMPLATES_CHANGED, pricingTemplatesKey, readPricingTemplates } from "./saved-pricing-templates";
 import { ModelDisplayNameInput } from "./model-display-name-input";
 
-type Field = "displayName" | "description" | "enabled" | "pricingEnabled";
+type Field = "category" | "displayName" | "channelLabel" | "description" | "enabled" | "pricingEnabled";
 type Props = {
     channelId?: string;
     items: ChannelModel[];
@@ -43,7 +44,9 @@ export function ChannelModelBatchEditDialog({ channelId, items, currentItems, co
     const [, refreshTemplates] = useState(0);
     const [selected, setSelected] = useState<Partial<Record<Field, boolean>>>({});
     const [groupSelections, setGroupSelections] = useState<Partial<Record<BatchModelGroupKey, BatchGroupSelection>>>({});
+    const [category, setCategory] = useState("");
     const [displayName, setDisplayName] = useState("");
+    const [channelLabel, setChannelLabel] = useState("");
     const [description, setDescription] = useState("");
     const [enabled, setEnabled] = useState(true);
     const [pricingEnabled, setPricingEnabled] = useState(true);
@@ -98,7 +101,9 @@ export function ChannelModelBatchEditDialog({ channelId, items, currentItems, co
                 changes.pricingTemplate = saved;
             }
         }
+        if (selected.category) draft.category = category;
         if (selected.displayName) draft.displayName = displayName;
+        if (selected.channelLabel) draft.channelLabel = channelLabel;
         if (selected.description) draft.description = description;
         if (selected.enabled) draft.enabled = enabled;
         if (selected.pricingEnabled) draft.pricingEnabled = pricingEnabled;
@@ -205,16 +210,48 @@ export function ChannelModelBatchEditDialog({ channelId, items, currentItems, co
                 {protocolError && !validationError ? <Alert type="warning" title={protocolError} /> : null}
                 <p className="border-t border-foreground/10 pt-3 text-xs text-foreground/50">以下项目仅修改勾选项</p>
                 {row(
+                    "category",
+                    "模型分类",
+                    <ModelDisplayNameInput
+                        field="category"
+                        aria-label="批量模型分类"
+                        className="w-full"
+                        placeholder={selected.category ? "留空归入未分类" : "不修改"}
+                        disabled={saving || !selected.category}
+                        value={category}
+                        onChange={(value) => {
+                            setCategory(value ?? "");
+                            setSubmitError("");
+                        }}
+                    />,
+                )}
+                {row(
                     "displayName",
                     "模型展示名",
                     <ModelDisplayNameInput
+                        field="displayName"
                         aria-label="批量模型展示名"
                         className="w-full"
                         placeholder={selected.displayName ? "留空归入未分类" : "不修改"}
                         disabled={saving || !selected.displayName}
                         value={displayName}
                         onChange={(value) => {
-                            setDisplayName(value);
+                            setDisplayName(value ?? "");
+                            setSubmitError("");
+                        }}
+                    />,
+                )}
+                {row(
+                    "channelLabel",
+                    "渠道名",
+                    <Input
+                        aria-label="批量渠道名"
+                        placeholder={selected.channelLabel ? channelLabelPlaceholder : "不修改"}
+                        maxLength={80}
+                        disabled={saving || !selected.channelLabel}
+                        value={channelLabel}
+                        onChange={(event) => {
+                            setChannelLabel(event.target.value);
                             setSubmitError("");
                         }}
                     />,

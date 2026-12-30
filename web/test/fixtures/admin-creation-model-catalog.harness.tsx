@@ -31,6 +31,7 @@ import type { PublicChannelModel } from "../../src/services/api/logical-models";
 const model = (domain: string, displayName: string, available = true): PublicChannelModel => ({
     id: displayName,
     modelKey: `${domain}-${displayName}`,
+    category: `${domain}分类`,
     displayName,
     channelLabel: `${displayName}线路`,
     icon: "",
@@ -138,12 +139,13 @@ test("渠道页仅向管理员展示只读创作模型预览，并保留服务�
         await act(async () => retry.click());
         expect(Array.from(preview().querySelectorAll(".ant-segmented-item-label"), (element) => element.textContent)).toEqual(["视频", "图片", "文本"]);
         await act(async () => button(".creation-model-picker").click());
-        expect(menu().textContent).toContain("可见视频");
+        expect(menu().textContent).toContain("video分类");
+        const group = Array.from(menu().querySelectorAll("button")).find((entry) => entry.textContent?.includes("video分类"))!;
+        await act(async () => group.click());
+        expect(menu().textContent).not.toContain("可见视频线路");
         expect(menu().textContent).not.toContain("停用视频");
         expect(menu().textContent).not.toContain("private-video");
-        const group = Array.from(menu().querySelectorAll("button")).find((entry) => entry.textContent?.includes("可见视频"))!;
-        await act(async () => group.click());
-        const route = Array.from(menu().querySelectorAll("button")).find((entry) => entry.textContent?.includes("可见视频线路"))!;
+        const route = Array.from(menu().querySelectorAll<HTMLButtonElement>('[role="option"]')).find((entry) => entry.textContent?.includes("可见视频"))!;
         await act(async () => route.click());
         expect(button(".creation-model-picker").textContent).toContain("可见视频");
         // 视频模拟计价：默认时长报价后显示原价与倍率乘积，改倍率只做前端乘积不发新请求。
@@ -172,20 +174,21 @@ test("渠道页仅向管理员展示只读创作模型预览，并保留服务�
         expect(simResult()).toContain("× 3 条");
         expect(quoteRequests.length).toBe(1);
         await chooseMode("image");
-        expect(menu().textContent).toContain("可见图片");
-        const imageGroup = Array.from(menu().querySelectorAll("button")).find((entry) => entry.textContent?.includes("可见图片"))!;
+        const imageGroup = Array.from(menu().querySelectorAll("button")).find((entry) => entry.textContent?.includes("image分类"))!;
         await act(async () => imageGroup.click());
-        const imageRoute = Array.from(menu().querySelectorAll("button")).find((entry) => entry.textContent?.includes("可见图片线路"))!;
+        expect(menu().textContent).not.toContain("可见图片线路");
+        const imageRoute = Array.from(menu().querySelectorAll<HTMLButtonElement>('[role="option"]')).find((entry) => entry.textContent?.includes("可见图片"))!;
         await act(async () => imageRoute.click());
         await act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
         expect(quoteRequests.at(-1)?.intent.capability).toBe("image");
         expect(simResult()).toContain("预估 原价 5 积分");
         await chooseMode("text");
-        expect(menu().textContent).toContain("可见文本");
+        expect(menu().textContent).toContain("text分类");
         expect(preview().querySelector(".admin-creation-catalog-sim")).toBe(null);
         activeModels = list.filter((entry) => entry.displayName !== "可见视频").concat(model("video", "新增视频"));
         await act(async () => dom.dispatchEvent(new dom.Event(AGENT_CHANNELS_CHANGED)));
         await chooseMode("video");
+        await act(async () => menu().querySelector<HTMLButtonElement>(".canvas-model-picker-brand")!.click());
         expect(menu().textContent).toContain("新增视频");
         expect(menu().textContent).not.toContain("可见视频");
         await act(async () => button(".admin-creation-catalog-dialog .ant-modal-close").click());

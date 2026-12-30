@@ -1,5 +1,5 @@
 import type { ModelCatalogResponse } from "@/services/api/logical-models";
-import { systemChannelModelChannels } from "@/lib/user-session";
+import { systemModelCatalogConfig } from "@/lib/user-session";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { defaultConfig, resolveModelChannel, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 import { encodeChannelModel, modelOptionName } from "@/stores/config-model-options";
@@ -12,8 +12,7 @@ export const COMMERCE_VISION_DISABLED_REASON = "未开启识图：渠道管理 �
  * 持久化身份仍是渠道模型行 ID（channelModelId），不是展示名。
  */
 export function commerceStageModelConfig(catalog: ModelCatalogResponse): AiConfig {
-    if (catalog.source !== "system" || !Array.isArray(catalog.channels)) throw new Error("模型目录响应无效");
-    return { ...defaultConfig, channels: systemChannelModelChannels(catalog.channels) };
+    return { ...defaultConfig, ...systemModelCatalogConfig(catalog) };
 }
 
 /** 渠道模型行 ID → 下拉选择值（channelId::modelKey）；不在当前目录里时返回空串。 */

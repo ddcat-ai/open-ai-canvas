@@ -24,6 +24,7 @@ import { priceSelectorProblems } from "./channel-model-templates";
 import {
     changeChannelModelCapability,
     changeChannelModelProtocol,
+    channelLabelPlaceholder,
     editorSectionForField,
     initialChannelModelValues,
     opensModelParameters,
@@ -67,7 +68,6 @@ export function ChannelModelEditor({
     const enabledHintId = useId();
     const [initialValues] = useState(() => draftValues ?? initialChannelModelValues(editing, protocols));
     const [editVersion] = useState(() => (editing ? { expectedUpdatedAt: editing.updatedAt, expectedPriceVersion: editing.priceVersion } : {}));
-    const previousUpstream = useRef(normalizeUpstreamModelKey(initialValues.providerModelKey || initialValues.modelKey));
     const [activeSection, setActiveSection] = useState<EditorSection>(opensModelParameters(editing) ? "capabilities" : "identity");
     const [saving, setSaving] = useState(false);
     const [testing, setTesting] = useState(false);
@@ -176,11 +176,6 @@ export function ChannelModelEditor({
             setConfigurationChanged(true);
         } else if (changed.providerModelKey !== undefined || changed.modelKey !== undefined) {
             const values = form.getFieldsValue(true);
-            const upstream = normalizeUpstreamModelKey(values.providerModelKey || values.modelKey);
-            if (!values.channelLabel?.trim() || values.channelLabel.trim() === previousUpstream.current) {
-                form.setFieldValue("channelLabel", upstream);
-            }
-            previousUpstream.current = upstream;
             const next = updateChannelModelUpstreamCapabilities(values, protocols);
             if (next !== values) {
                 form.setFieldValue("capabilityConfig", next.capabilityConfig);
@@ -222,8 +217,9 @@ export function ChannelModelEditor({
                 ...editVersion,
                 modelKey: values.modelKey.trim(),
                 providerModelKey: upstreamModel,
+                category: values.category?.trim() || "未分类",
                 displayName: values.displayName?.trim() || "未分类",
-                channelLabel: values.channelLabel?.trim() || upstreamModel,
+                channelLabel: values.channelLabel?.trim() || "",
                 tags: (values.tags || []).map((tag) => ({ text: tag.text.trim(), color: tag.color })),
                 description: values.description?.trim() || "",
                 icon: values.icon?.trim() || "",
@@ -378,22 +374,35 @@ export function ChannelModelEditor({
                                             <Form.Item name="providerModelKey" label="上游模型 ID" tooltip="实际发送给供应商；留空时使用产品模型标识。价格档可配置独立上游 ID，命中时优先于此处。">
                                                 <Input placeholder="留空则使用产品模型标识" />
                                             </Form.Item>
-                                            <Form.Item name="displayName" label="模型展示名（一级目录）" tooltip="跨所有系统渠道按此名称分组；新模型默认未分类。同名模型归入同一组，不改变调用 ID。">
-                                                <ModelDisplayNameInput />
+                                            <Form.Item
+                                                name="category"
+                                                label="模型分类（一级目录）"
+                                                tooltip="分类名称完全相同才会进入同一分类；例如 GPT、Claude。"
+                                                rules={[{ max: 80, message: "模型分类不能超过 80 字", transform: (value) => value?.trim() }]}
+                                            >
+                                                <ModelDisplayNameInput field="category" placeholder="选择已有分类或输入新分类，默认为未分类" />
+                                            </Form.Item>
+                                            <Form.Item
+                                                name="displayName"
+                                                label="模型名（二级目录）"
+                                                tooltip="分类和模型名都完全相同，前台才会合并为一个模型并显示多个渠道；一字不同也不会合并。"
+                                                rules={[{ max: 160, message: "模型名不能超过 160 字", transform: (value) => value?.trim() }]}
+                                            >
+                                                <ModelDisplayNameInput field="displayName" placeholder="选择已有模型名或输入新名称，例如 GPT-5.5" />
                                             </Form.Item>
                                             <Form.Item
                                                 name="channelLabel"
-                                                label="渠道展示名（二级目录）"
-                                                tooltip="默认跟随上游模型 ID；手动名称最多 80 字。"
+                                                label="渠道名（三级目录）"
+                                                tooltip="同一分类、同一模型下的渠道名不能重复。留空时从渠道1开始，自动使用第一个空号。只有一个渠道时，用户直接选择模型。"
                                                 rules={[
                                                     {
                                                         validator: async (_, value: string | undefined) => {
-                                                            if (value?.trim() !== modelUpstream && Array.from(value?.trim() || "").length > 80) throw new Error("渠道展示名不能超过 80 字");
+                                                            if (Array.from(value?.trim() || "").length > 80) throw new Error("渠道展示名不能超过 80 字");
                                                         },
                                                     },
                                                 ]}
                                             >
-                                                <Input maxLength={80} placeholder={modelUpstream || "默认使用上游模型 ID"} />
+                                                <Input maxLength={80} placeholder={channelLabelPlaceholder} />
                                             </Form.Item>
                                             <Form.Item name="icon" label="模型 Logo">
                                                 <ModelIconPicker />

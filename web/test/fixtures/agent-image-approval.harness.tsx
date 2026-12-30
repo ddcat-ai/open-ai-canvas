@@ -44,7 +44,11 @@ const parameters = [
 ];
 let profile = projectImageParameters(defaultImageCapabilityConfig("openai-image", "gpt-image-2"), parameters);
 profile = { ...profile, size: imageSizeConfigWithPresets(profile, presets) };
-const models = ["gpt-image-2", "gpt-image-2.5", "limited-image"];
+const models = [
+    { model: "gpt-image-2", channelLabel: "标准渠道" },
+    { model: "gpt-image-2.5", channelLabel: "增强渠道" },
+    { model: "limited-image", channelLabel: "精简渠道" },
+];
 const limitedProfile = projectImageParameters(
     profile,
     parameters.filter((field) => field.name !== "count" && field.name !== "transparentBackground"),
@@ -54,9 +58,10 @@ const channel = createModelChannel({
     id: "image-system",
     scope: "system",
     interfaceType: "openai-image",
-    models,
-    modelCosts: models.map((model) => ({
+    models: models.map(({ model }) => model),
+    modelCosts: models.map(({ model, channelLabel }) => ({
         model,
+        channelLabel,
         channelModelId: `image-system-${model}`,
         displayName: "GPT-Image-YC",
         capability: "image",
@@ -91,6 +96,16 @@ for (const toolName of ["generate_media", "generate_media_batch"])
         const press = async (label: string) => {
             expect(button(label), label).toBeDefined();
             await act(async () => button(label).click());
+        };
+        const selectChannel = async (label: string) => {
+            await act(async () => host.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!.click());
+            await act(async () => {
+                await new Promise((resolve) => setTimeout(resolve, 30));
+            });
+            const options = [...document.querySelectorAll<HTMLButtonElement>('[role="listbox"] [role="option"]')];
+            const option = options.find((item) => item.textContent?.includes(label));
+            expect(option, `未找到渠道：${label}`).toBeDefined();
+            await act(async () => option!.click());
         };
         const selected = (label: string) => {
             expect(button(label), [...host.querySelectorAll("button")].map((item) => item.textContent).join(", ")).toBeDefined();
@@ -141,24 +156,12 @@ for (const toolName of ["generate_media", "generate_media_batch"])
             expect(button("1").getAttribute("aria-pressed")).toBe("true");
             await press("42");
             await submit(imagePresetForRatio("4k", "9:16").size, "4k", "high");
-            await act(async () => host.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!.click());
-            await act(async () => {
-                await new Promise((resolve) => setTimeout(resolve, 30));
-            });
-            const alternative = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((item) => item.textContent?.includes("gpt-image-2.5"));
-            expect(alternative).toBeDefined();
-            await act(async () => alternative!.click());
+            await selectChannel("增强渠道");
             await press("同意执行");
             expect(submitted).toMatchObject({ channelId: channel.id, channelModelKey: "gpt-image-2.5", size: imagePresetForRatio("4k", "9:16").size, imageResolution: "4k", quality: "high" });
             expect(JSON.parse(submitted!.imageParameters!)).toEqual({ seed: 42, count: 1, transparentBackground });
             expect(imageParameterRequest(profile, submitted!, true)).toMatchObject({ seed: 42, count: 1, transparentBackground });
-            await act(async () => host.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!.click());
-            await act(async () => {
-                await new Promise((resolve) => setTimeout(resolve, 30));
-            });
-            const limited = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((item) => item.textContent?.includes("limited-image"));
-            expect(limited).toBeDefined();
-            await act(async () => limited!.click());
+            await selectChannel("精简渠道");
             await press("同意执行");
             expect(submitted?.channelModelKey).toBe("limited-image");
             expect(JSON.parse(submitted!.imageParameters!)).toEqual({ seed: 42 });

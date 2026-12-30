@@ -125,14 +125,16 @@ func (s *Service) AdminReferences(actor *model.User) (*AdminReferenceData, error
 	for _, channel := range channels {
 		items := modelsByChannel[channel.ID]
 		models := make([]string, 0, len(items))
+		categories := make([]string, 0, len(items))
 		displayNames := make([]string, 0, len(items))
 		for _, item := range items {
 			if item.Enabled {
 				models = append(models, item.ModelKey)
 			}
+			categories = append(categories, strings.TrimSpace(item.Category))
 			displayNames = append(displayNames, strings.TrimSpace(item.DisplayName))
 		}
-		result.Channels = append(result.Channels, AdminChannelReference{ID: channel.ID, Name: channel.Name, Enabled: channel.Enabled, Models: uniqueNonEmpty(models), ModelDisplayNames: uniqueNonEmpty(displayNames)})
+		result.Channels = append(result.Channels, AdminChannelReference{ID: channel.ID, Name: channel.Name, Enabled: channel.Enabled, Models: uniqueNonEmpty(models), ModelCategories: uniqueNonEmpty(categories), ModelDisplayNames: uniqueNonEmpty(displayNames)})
 	}
 	return result, nil
 }
