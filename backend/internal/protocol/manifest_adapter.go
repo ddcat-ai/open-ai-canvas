@@ -578,6 +578,20 @@ func mediaReferencesFromManifestValue(value any, kind string, ephemeral bool) []
 					reference.Metadata[key] = value
 				}
 			}
+			if rawGrid, exists := typed["imageGrid"]; exists {
+				if gridMap, ok := rawGrid.(map[string]any); ok && manifestString(gridMap["mode"]) == "detect-panels" {
+					reference.Metadata["imageGrid"] = map[string]any{"mode": "detect-panels"}
+				}
+			} else if rawGrid, exists := metadata["imageGrid"]; exists {
+				if gridMap, ok := rawGrid.(map[string]any); ok && manifestString(gridMap["mode"]) == "detect-panels" {
+					reference.Metadata["imageGrid"] = map[string]any{"mode": "detect-panels"}
+				}
+			}
+			if sourceKind := firstString(typed, "sourceKind"); sourceKind == "data" || sourceKind == "image_urls" || sourceKind == "grid_image_url" {
+				reference.Metadata["sourceKind"] = sourceKind
+			} else if sourceKind := manifestString(metadata["sourceKind"]); sourceKind == "data" || sourceKind == "image_urls" || sourceKind == "grid_image_url" {
+				reference.Metadata["sourceKind"] = sourceKind
+			}
 			if len(reference.Metadata) == 0 {
 				reference.Metadata = nil
 			}

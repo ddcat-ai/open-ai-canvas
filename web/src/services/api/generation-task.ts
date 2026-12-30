@@ -24,10 +24,34 @@ export { logicalModelIDForConfig };
 
 export type BackendGenerationMode = "text" | "image" | "video" | "audio";
 
+export type BackendGenerationImageGridMetadata = {
+    mode?: "detect-panels";
+    status?: "tile" | "not-detected";
+    rows?: number;
+    columns?: number;
+    index?: number;
+    notice?: string;
+};
+
+export type BackendGenerationImageSourceGrid = {
+    resourceId: string;
+    storageKey: string;
+};
+
 export type BackendGenerationResult = {
     projectAssetImageStatus?: "bound" | "stale";
     mode?: BackendGenerationMode;
-    images?: Array<{ dataUrl: string; storageKey?: string; width?: number; height?: number; bytes?: number; mimeType?: string }>;
+    images?: Array<{
+        dataUrl: string;
+        storageKey?: string;
+        width?: number;
+        height?: number;
+        bytes?: number;
+        mimeType?: string;
+        role?: string;
+        metadata?: { imageGrid?: BackendGenerationImageGridMetadata; sourceGrid?: BackendGenerationImageSourceGrid };
+    }>;
+    sourceImages?: Array<{ resourceId: string; storageKey: string; url?: string; dataUrl?: string; role: "grid" }>;
     video?: { dataUrl: string; storageKey?: string; width?: number; height?: number; durationMs?: number; bytes?: number; mimeType?: string };
     audio?: { dataUrl: string; storageKey?: string; durationMs?: number; bytes?: number; mimeType?: string; format?: string };
     audios?: Array<{ dataUrl: string; storageKey?: string; durationMs?: number; bytes?: number; mimeType?: string; format?: string }>;

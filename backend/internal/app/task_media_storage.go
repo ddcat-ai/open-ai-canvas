@@ -402,6 +402,13 @@ func (s *Service) cleanupMediaCheckpointFiles(task *model.Task) {
 			}
 		}
 	}
+	for _, source := range checkpoint.SourceImages {
+		if path := s.mediaTempPath(source.TempName); path != "" {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				_ = s.log(task.UserID, task.ID, "warn", "清理作品暂存文件失败", "")
+			}
+		}
+	}
 }
 
 // referencedMediaStagingNames 判断暂存文件是否仍被未完成的作品检查点引用。查询失败时
@@ -421,6 +428,11 @@ func (s *Service) referencedMediaStagingNames() func(string) bool {
 				for _, item := range checkpoint.Items {
 					if item.TempName != "" {
 						names[item.TempName] = true
+					}
+				}
+				for _, source := range checkpoint.SourceImages {
+					if source.TempName != "" {
+						names[source.TempName] = true
 					}
 				}
 			}
