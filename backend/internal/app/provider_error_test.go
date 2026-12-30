@@ -147,9 +147,43 @@ func TestProviderFailureDetailsReadsAPIMartNestedTaskError(t *testing.T) {
 func TestProviderFailureDetailsReadsStringDataError(t *testing.T) {
 	code, message := providerFailureDetails(map[string]any{
 		"code": float64(200),
-		"data": map[string]any{"id": "task-ws-fail", "status": "failed", "error": "content policy violation"},
+		"data": map[string]any{"id": "task-ws-fail", "status": "failed", "type": "video", "error": "content policy violation"},
 	})
 	if code != "" || message != "content policy violation" {
 		t.Fatalf("unexpected string error details: code=%q message=%q", code, message)
+	}
+}
+
+func TestProviderFailureDetailsFallsBackToErrorTypeAndErrorMessage(t *testing.T) {
+	code, message := providerFailureDetails(map[string]any{
+		"type": "error",
+		"error": map[string]any{
+			"type":          "upstream_error",
+			"error_message": "bad gateway from upstream",
+		},
+	})
+	if code != "upstream_error" || message != "bad gateway from upstream" {
+		t.Fatalf("unexpected SSE error details: code=%q message=%q", code, message)
+	}
+
+	code, message = providerFailureDetails(map[string]any{
+		"error": map[string]any{
+			"type":    "error",
+			"message": "generic failure",
+		},
+	})
+	if code != "" || message != "generic failure" {
+		t.Fatalf("generic type=error must be ignored, got code=%q message=%q", code, message)
+	}
+
+	code, message = providerFailureDetails(map[string]any{
+		"code": float64(200),
+		"data": map[string]any{
+			"status": "failed",
+			"error":  map[string]any{"type": "server_error", "message": "temporary upstream failure"},
+		},
+	})
+	if code != "server_error" || message != "temporary upstream failure" {
+		t.Fatalf("unexpected data.error type details: code=%q message=%q", code, message)
 	}
 }
