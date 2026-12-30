@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { App, Button, Checkbox, Divider, Input } from "antd";
-import { Info, TriangleAlert, MessageCircle } from "lucide-react";
+import { MessageCircle, ShieldUser } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { VerificationFields } from "@/components/auth/verification-fields";
@@ -214,7 +214,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     if (createdAccount) {
         return (
             <form onSubmit={submit} className="auth-form">
-                <AuthNotice icon={<Info className="size-3.5" />} tone="blue">
+                <AuthNotice>
                     <span ref={recoveryNoticeRef} role="status" tabIndex={-1}>
                         {t("auth.login.registrationSessionPending")}
                     </span>
@@ -240,12 +240,12 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     return (
         <form onSubmit={submit} className="auth-form">
             {settings?.firstUser ? (
-                <AuthNotice icon={<Info className="size-3.5" />} tone="blue">
+                <AuthNotice icon={ShieldUser} role="note">
                     {t("auth.register.firstUser")}
                 </AuthNotice>
             ) : null}
             {pending ? (
-                <AuthNotice icon={<Info className="size-3.5" />} tone="blue">
+                <AuthNotice>
                     <span>
                         {t(pending.direct ? "auth.register.smsTab" : "auth.login.newAccount")}{" "}
                         <button type="button" className="auth-form-link is-strong" onClick={cancelRegistration} disabled={submitting}>
@@ -256,7 +256,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
             ) : null}
             {/* 协议标题只能来自后台配置：读取失败时留下失败态并允许重新读取，不用品牌名顶替。 */}
             {settingsFailed ? (
-                <AuthNotice icon={<TriangleAlert className="size-3.5" />}>
+                <AuthNotice tone="warning">
                     <span>
                         {t("auth.register.settingsFailed")}{" "}
                         <button type="button" className="auth-form-link is-strong" onClick={onReloadSettings}>
@@ -265,7 +265,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     </span>
                 </AuthNotice>
             ) : null}
-            {verificationUnavailable ? <AuthNotice icon={<TriangleAlert className="size-3.5" />}>{t("auth.register.noMethod")}</AuthNotice> : null}
+            {verificationUnavailable ? <AuthNotice tone="warning">{t("auth.register.noMethod")}</AuthNotice> : null}
             {!pending && methods.length > 1 ? (
                 <AuthTabs
                     id={tabsId}

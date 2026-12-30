@@ -210,7 +210,7 @@ export const zhCN = {
             emailRequiredPlaceholder: "邮箱（必填），用于登录与找回密码",
         },
         register: {
-            firstUser: "首个账号自动成为管理员，邮箱验证码暂不要求。",
+            firstUser: "首个账号将自动成为管理员，无需邮箱验证码。",
             closed: "当前已关闭普通注册，请联系管理员创建账号。",
             noMethod: "当前没有可用的注册验证方式，请联系管理员检查短信及邮件配置。",
             username: "用户名",

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Checkbox, Input, Skeleton } from "antd";
-import { Info, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { REFERRAL_CODE_LENGTH, authPageURL, clearReferralCode, formatReferralCodeInput, isValidReferralCode, readReferralCode, safeAuthNext } from "@/lib/auth-entry";
@@ -111,13 +110,13 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
     if (createdAccount) {
         return (
             <form className="auth-form" onSubmit={submit}>
-                <AuthNotice icon={<Info className="size-3.5" />} tone="blue">
+                <AuthNotice>
                     <span ref={recoveryNoticeRef} role="status" tabIndex={-1}>
                         {t("auth.login.registrationSessionPending")}
                     </span>
                 </AuthNotice>
                 {error ? (
-                    <AuthNotice icon={<TriangleAlert className="size-3.5" />}>
+                    <AuthNotice tone="warning">
                         <span role="alert">{error}</span>
                     </AuthNotice>
                 ) : null}
@@ -132,18 +131,16 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
     }
     return (
         <form className="auth-form" onSubmit={submit}>
-            <AuthNotice icon={<Info className="size-3.5" />} tone="blue">
-                {t("auth.wechat.newAccount", { defaultValue: "首次使用微信登录，请完成本站注册。已有账号请先登录，再在个人设置中绑定微信。" })}
-            </AuthNotice>
+            <AuthNotice>{t("auth.wechat.newAccount", { defaultValue: "首次使用微信登录，请完成本站注册。已有账号请先登录，再在个人设置中绑定微信。" })}</AuthNotice>
             {info ? <p className="auth-form-switch">{info.displayName}</p> : null}
             {error ? (
-                <AuthNotice icon={<TriangleAlert className="size-3.5" />}>
+                <AuthNotice tone="warning">
                     <span role="alert">{error}</span>
                 </AuthNotice>
             ) : null}
             {settingsFailed ? <Button onClick={onReloadSettings}>{t("auth.register.reload")}</Button> : null}
-            {settings && !settings.registrationEnabled ? <AuthNotice icon={<TriangleAlert className="size-3.5" />}>{t("auth.wechat.registrationClosed", { defaultValue: "管理员已关闭新用户注册，请使用已有账号登录后绑定微信。" })}</AuthNotice> : null}
-            {settings && required && !method ? <AuthNotice icon={<TriangleAlert className="size-3.5" />}>{t("auth.register.noMethod")}</AuthNotice> : null}
+            {settings && !settings.registrationEnabled ? <AuthNotice tone="warning">{t("auth.wechat.registrationClosed", { defaultValue: "管理员已关闭新用户注册，请使用已有账号登录后绑定微信。" })}</AuthNotice> : null}
+            {settings && required && !method ? <AuthNotice tone="warning">{t("auth.register.noMethod")}</AuthNotice> : null}
             {required && methods.length > 1 ? (
                 <AuthTabs
                     id="wechat-registration-method"
