@@ -3293,6 +3293,16 @@ html.dark:not([data-skin="longying-ink"]) .creation-aurora-orb {
         z-index: 1;
     }
 }
+/* 工作区已指定背景时，皮肤保留控件样式，不再叠加整页纹理和首页插画。 */
+:root:is([data-skin="longying-ink"], [data-skin="yunhe-xianguan"]) .app-workspace-main-row:has(> .workspace-background-media) {
+    & :is(.app-workspace-sidebar, .app-workspace-stage, .app-user-content, .creation-home, .app-workspace-grid) {
+        background-image: none;
+    }
+    & .creation-home::before {
+        content: none;
+    }
+}
+
 html:not(.dark) .app-workspace-shell:not(.is-creation-workspace) .app-workspace-main-row > .workspace-background-media:has(> :is(img, video)) {
     mask-image: var(--workspace-wallpaper-edge), linear-gradient(rgb(0 0 0 / 13%) 0 100%);
 }
