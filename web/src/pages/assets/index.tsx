@@ -33,7 +33,9 @@ import { useCopyText } from "@/hooks/use-copy-text";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { arkLibraryProgressMap } from "@/lib/ark-assets";
 import { ARK_ASSET_CATEGORY, ASSET_ASSIGNABLE_CATEGORY_OPTIONS, ASSET_CATEGORY_LABELS, ASSET_CATEGORY_OPTIONS, defaultAssetCategoryForKind, normalizeAssetCategory } from "@/lib/asset-category";
-import { downloadBrowserMedia } from "@/services/browser-download";
+import { deduplicateDownloadFileNames, formatAssetBatchDownloadNotice, resolveAssetMediaDownload } from "@/lib/asset-media-download";
+import { getActiveUserScope } from "@/lib/user-scope";
+import { downloadBrowserMedia, downloadBrowserMediaBatch } from "@/services/browser-download";
 import { flushAssetStorePersistence, useAssetStore, type AssetCategory, type AssetKind, type ImageAsset } from "@/stores/use-asset-store";
 import { loadAssetLibraryPage, loadAssetsForUse, saveRemoteUserDataNow, localSavedRemotePendingMessage, deleteAssetsWithRemoteSync, deleteAssetWithRemoteSync } from "@/services/user-data-sync";
 import { useUserStore } from "@/stores/use-user-store";
@@ -680,6 +682,44 @@ export default function AssetsPage() {
         }
     };
 
+    const downloadBatchRef = useRef(0);
+    useEffect(() => {
+        return () => {
+            downloadBatchRef.current += 1;
+        };
+    }, []);
+
+    const downloadSelectedAssets = async () => {
+        if (!selectedIds.length || batchWorking) return;
+        const ids = [...selectedIds];
+        const scope = getActiveUserScope();
+        const batchId = ++downloadBatchRef.current;
+        const isCurrent = () => batchId === downloadBatchRef.current && scope === getActiveUserScope();
+        setBatchWorking(true);
+        try {
+            await loadAssetsForUse(ids);
+            if (!isCurrent()) return;
+            const byId = new Map(useAssetStore.getState().assets.map((asset) => [asset.id, asset]));
+            const selectedAssets = ids.map((id) => byId.get(id)).filter((asset): asset is NonNullable<typeof asset> => Boolean(asset));
+            const downloads = selectedAssets.map((asset) => resolveAssetMediaDownload({ title: asset.title, asset })).filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+            if (!downloads.length) {
+                message.warning("所选素材没有可下载的媒体文件");
+                return;
+            }
+            const skipped = selectedAssets.length - downloads.length;
+            const result = await downloadBrowserMediaBatch(deduplicateDownloadFileNames(downloads), isCurrent);
+            if (result.cancelled || !isCurrent()) return;
+            const notice = formatAssetBatchDownloadNotice({ started: result.started, failures: result.failures, skipped });
+            message[notice.level]?.(notice.text);
+        } catch (error) {
+            if (isCurrent()) {
+                message.error(error instanceof Error ? error.message : t("library.assets.downloadFailed"));
+            }
+        } finally {
+            if (batchId === downloadBatchRef.current) setBatchWorking(false);
+        }
+    };
+
     const exportSelectedAssets = async () => {
         if (!selectedIds.length || batchWorking) return;
         const ids = [...selectedIds];
@@ -977,6 +1017,7 @@ export default function AssetsPage() {
                                         setSelectedIds([]);
                                         selectionAnchor.current = undefined;
                                     }}
+                                    onDownloadOriginal={() => void downloadSelectedAssets()}
                                     onExport={() => void exportSelectedAssets()}
                                     onShareTeam={userId && teamsEnabled ? () => setTeamShareIds([...selectedIds]) : undefined}
                                     onRestore={() => void changeAssetStatus(selectedIds, "confirmed")}
