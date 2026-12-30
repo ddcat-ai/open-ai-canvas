@@ -74,6 +74,13 @@ func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
 	if value.References.MaxImages < 0 || value.References.MaxImages > 100 || value.References.MaxImageBytes < 0 {
 		return BadAuthRequest("图片引用限制无效")
 	}
+	if err := validateReferenceImageBoundsConfig(
+		value.References.MinImageWidth, value.References.MinImageHeight,
+		value.References.MaxImageWidth, value.References.MaxImageHeight,
+		value.References.MinImageAspectRatio, value.References.MaxImageAspectRatio,
+	); err != nil {
+		return err
+	}
 	if value.MaxOutputs < 1 || value.MaxOutputs > 100 {
 		return BadAuthRequest("单次图片数量必须在 1-100 之间")
 	}
@@ -190,6 +197,13 @@ func validateVideoCapabilityConfig(value *VideoCapabilityConfig) error {
 	}
 	if value.References.MaxImageBytes < 0 || value.References.MaxVideoBytes < 0 || value.References.MaxAudioBytes < 0 {
 		return BadAuthRequest("引用素材限制不能小于 0")
+	}
+	if err := validateReferenceImageBoundsConfig(
+		value.References.MinImageWidth, value.References.MinImageHeight,
+		value.References.MaxImageWidth, value.References.MaxImageHeight,
+		value.References.MinImageAspectRatio, value.References.MaxImageAspectRatio,
+	); err != nil {
+		return err
 	}
 	if limit := value.References.MaxTotalVideoDuration; limit != nil && (*limit < 0 || int64(*limit) > math.MaxInt64/1000) {
 		return BadAuthRequest("参考视频总时长上限无效")
@@ -493,9 +507,17 @@ func validateRegularVideoTask(profile *VideoCapabilityConfig, input canvasGenera
 	if len(input.ReferenceImages) < profile.References.MinImages {
 		return newModelCapabilityArgumentError("referenceNodeIds", "item_count", BadAuthRequest(fmt.Sprintf("当前视频模型至少需要 %d 张参考图", profile.References.MinImages)))
 	}
-	for _, media := range input.ReferenceImages {
+	for idx, media := range input.ReferenceImages {
 		if profile.References.MaxImageBytes > 0 && media.Bytes > profile.References.MaxImageBytes {
 			return newModelCapabilityArgumentError("referenceNodeIds", "unsupported_value", BadAuthRequest("参考图片文件超过当前模型大小限制"))
+		}
+		if err := validateReferenceImageBounds(
+			idx, media,
+			profile.References.MinImageWidth, profile.References.MinImageHeight,
+			profile.References.MaxImageWidth, profile.References.MaxImageHeight,
+			profile.References.MinImageAspectRatio, profile.References.MaxImageAspectRatio,
+		); err != nil {
+			return err
 		}
 	}
 	var totalVideoMs int64
@@ -553,6 +575,72 @@ func addReferenceDuration(totalMs *int64, durationMs int64, limitSeconds *int) b
 	return true
 }
 
+func validateReferenceImageBoundsConfig(minW, minH, maxW, maxH int, minAspectRatio, maxAspectRatio float64) error {
+	if minW < 0 || minH < 0 || maxW < 0 || maxH < 0 {
+		return BadAuthRequest("参考图像素尺寸限制不能小于 0")
+	}
+	if math.IsNaN(minAspectRatio) || math.IsInf(minAspectRatio, 0) || minAspectRatio < 0 ||
+		math.IsNaN(maxAspectRatio) || math.IsInf(maxAspectRatio, 0) || maxAspectRatio < 0 {
+		return BadAuthRequest("参考图宽高比限制无效")
+	}
+	if (minW > 0 && maxW > 0 && minW > maxW) || (minH > 0 && maxH > 0 && minH > maxH) {
+		return BadAuthRequest("参考图最大像素尺寸不能小于最小像素尺寸")
+	}
+	if minAspectRatio > 0 && maxAspectRatio > 0 && minAspectRatio > maxAspectRatio {
+		return BadAuthRequest("参考图最大宽高比不能小于最小宽高比")
+	}
+	return nil
+}
+
+func validateReferenceImageBounds(idx int, media providerMedia, minW, minH, maxW, maxH int, minAspectRatio, maxAspectRatio float64) error {
+	hasDim := minW > 0 || minH > 0 || maxW > 0 || maxH > 0
+	hasRatio := minAspectRatio > 0 || maxAspectRatio > 0
+	if media.Width <= 0 || media.Height <= 0 || (!hasDim && !hasRatio) {
+		return nil
+	}
+	if hasDim && ((minW > 0 && media.Width < minW) || (minH > 0 && media.Height < minH) ||
+		(maxW > 0 && media.Width > maxW) || (maxH > 0 && media.Height > maxH)) {
+		return newModelCapabilityArgumentError("referenceNodeIds", "unsupported_value", BadAuthRequest(fmt.Sprintf(
+			"第 %d 张参考图尺寸 %d×%d，不符合当前模型要求（%s），请调整图片尺寸后再试",
+			idx+1, media.Width, media.Height, formatImageDimensionRequirement(minW, minH, maxW, maxH),
+		)))
+	}
+	if hasRatio {
+		const ratioTolerance = 1e-6
+		ratio := float64(media.Width) / float64(media.Height)
+		if (minAspectRatio > 0 && ratio+ratioTolerance < minAspectRatio) ||
+			(maxAspectRatio > 0 && ratio-ratioTolerance > maxAspectRatio) {
+			return newModelCapabilityArgumentError("referenceNodeIds", "unsupported_value", BadAuthRequest(fmt.Sprintf(
+				"第 %d 张参考图宽高比约 %.2f（%d×%d），不符合当前模型要求（%s），请裁剪或更换参考图后再试",
+				idx+1, ratio, media.Width, media.Height, formatImageAspectRatioRequirement(minAspectRatio, maxAspectRatio),
+			)))
+		}
+	}
+	return nil
+}
+
+func formatImageDimensionRequirement(minW, minH, maxW, maxH int) string {
+	parts := make([]string, 0, 2)
+	if minW > 0 || minH > 0 {
+		parts = append(parts, fmt.Sprintf("最小 %d×%d", minW, minH))
+	}
+	if maxW > 0 || maxH > 0 {
+		parts = append(parts, fmt.Sprintf("最大 %d×%d", maxW, maxH))
+	}
+	return strings.Join(parts, "，")
+}
+
+func formatImageAspectRatioRequirement(minRatio, maxRatio float64) string {
+	switch {
+	case minRatio > 0 && maxRatio > 0:
+		return fmt.Sprintf("宽高比需在 %.2f–%.2f 之间", minRatio, maxRatio)
+	case minRatio > 0:
+		return fmt.Sprintf("宽高比需不小于 %.2f", minRatio)
+	default:
+		return fmt.Sprintf("宽高比需不大于 %.2f", maxRatio)
+	}
+}
+
 func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInput) error {
 	if profile == nil {
 		return nil
@@ -573,9 +661,17 @@ func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInp
 	if len(input.ReferenceImages) > profile.References.MaxImages {
 		return newModelCapabilityArgumentError("referenceNodeIds", "item_count", BadAuthRequest(fmt.Sprintf("当前图片模型最多支持 %d 张参考图", profile.References.MaxImages)))
 	}
-	for _, media := range input.ReferenceImages {
+	for idx, media := range input.ReferenceImages {
 		if profile.References.MaxImageBytes > 0 && media.Bytes > profile.References.MaxImageBytes {
 			return newModelCapabilityArgumentError("referenceNodeIds", "unsupported_value", BadAuthRequest("参考图片文件超过当前模型大小限制"))
+		}
+		if err := validateReferenceImageBounds(
+			idx, media,
+			profile.References.MinImageWidth, profile.References.MinImageHeight,
+			profile.References.MaxImageWidth, profile.References.MaxImageHeight,
+			profile.References.MinImageAspectRatio, profile.References.MaxImageAspectRatio,
+		); err != nil {
+			return err
 		}
 	}
 	if input.Mask != nil && !profile.References.MaskSupported {

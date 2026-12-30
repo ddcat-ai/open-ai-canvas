@@ -120,6 +120,12 @@ func (s *Service) cachedAdminChannelModelHealth(now time.Time) (*AdminChannelMod
 	return report, nil
 }
 
+// isDeterministicClientReferenceRejection 识别确定性的客户端参考素材拒收记录；
+// 这类失败由用户输入素材尺寸/宽高比不合规引起，不代表上游渠道异常，不应拉低渠道健康度。
+func isDeterministicClientReferenceRejection(log model.ApiCallLog) bool {
+	return log.Status != model.ApiCallStatusSucceeded && strings.EqualFold(strings.TrimSpace(log.ErrorCode), "invalid_reference_media")
+}
+
 // buildAdminChannelModelHealth 要求 logs 按时间倒序（最新在前）。
 func buildAdminChannelModelHealth(logs []model.ApiCallLog, now time.Time) *AdminChannelModelHealthReport {
 	type accumulator struct {
@@ -130,6 +136,9 @@ func buildAdminChannelModelHealth(logs []model.ApiCallLog, now time.Time) *Admin
 	items := map[publicModelAvailabilityKey]*accumulator{}
 	dayAgo := now.Add(-24 * time.Hour)
 	for _, log := range logs {
+		if isDeterministicClientReferenceRejection(log) {
+			continue
+		}
 		key := publicModelAvailabilityKey{channelID: log.ChannelID, modelKey: log.Model}
 		acc := items[key]
 		if acc == nil {

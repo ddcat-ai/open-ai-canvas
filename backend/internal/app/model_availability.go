@@ -95,6 +95,9 @@ func (s *Service) publicModelAvailability(channels []PublicChannelCatalog, now t
 	recentRuns := make(map[publicModelAvailabilityKey][]PublicModelAvailabilityRun)
 	for index := len(logs) - 1; index >= 0; index-- {
 		log := logs[index]
+		if isDeterministicClientReferenceRejection(log) {
+			continue
+		}
 		key := publicModelAvailabilityKey{channelID: log.ChannelID, modelKey: log.Model}
 		if _, ok := known[key]; !ok {
 			continue
@@ -114,6 +117,9 @@ func (s *Service) publicModelAvailability(channels []PublicChannelCatalog, now t
 		trend[index] = make(map[publicModelAvailabilityKey]*publicModelAvailabilityAccumulator)
 	}
 	for _, log := range logs {
+		if isDeterministicClientReferenceRejection(log) {
+			continue
+		}
 		key := publicModelAvailabilityKey{channelID: log.ChannelID, modelKey: log.Model}
 		if _, ok := known[key]; !ok {
 			continue
