@@ -2,7 +2,7 @@ import { App, Button, Dropdown, Popconfirm } from "antd";
 import { useTranslation } from "react-i18next";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Kbd } from "@/components/ui/base/kbd";
-import { Check, ChevronDown, FileText, FolderOpen, HardDrive, Image as ImageIcon, Info, LibraryBig, LoaderCircle, Music2, Puzzle, RotateCcw, Search, Trash2, Upload, UserRound, Video, X } from "lucide-react";
+import { Check, ChevronDown, Download, FileText, FolderOpen, HardDrive, Image as ImageIcon, Info, LibraryBig, LoaderCircle, Music2, Puzzle, RotateCcw, Search, Trash2, Upload, UserRound, Video, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useUserStore } from "@/stores/use-user-store";
@@ -16,7 +16,10 @@ import { PaginationBar } from "@/components/layout/workspace-page";
 import { cn } from "@/lib/utils";
 import { assetCategoryLabel } from "@/lib/asset-category";
 import { translate } from "@/i18n";
+import { deduplicateDownloadFileNames, formatAssetBatchDownloadNotice, resolveAssetMediaDownload, type AssetDownloadCandidate } from "@/lib/asset-media-download";
+import { getActiveUserScope } from "@/lib/user-scope";
 import type { ExternalAssetPickerReference } from "@/lib/plugins/plugin-types";
+import { downloadBrowserMediaBatch } from "@/services/browser-download";
 import { flushAssetStorePersistence, useAssetStore, type Asset } from "@/stores/use-asset-store";
 import { listProjectAssetsPage, type ProjectAsset } from "@/services/api/projects";
 import { deleteAssetsWithRemoteSync, loadAssetLibraryPage, loadAssetsForUse, localSavedRemotePendingMessage, saveRemoteUserDataNow } from "@/services/user-data-sync";
@@ -247,6 +250,7 @@ export function AssetLibraryPickerModal({
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const [uploadedItems, setUploadedItems] = useState<AssetLibraryPickerItem[]>([]);
     const [working, setWorking] = useState(false);
+    const [downloading, setDownloading] = useState(false);
     const [uploadingCount, setUploadingCount] = useState(0);
     const [draggingFile, setDraggingFile] = useState(false);
     const [error, setError] = useState("");
@@ -640,6 +644,60 @@ export function AssetLibraryPickerModal({
     const itemById = new Map<string, AssetLibraryPickerItem>();
     for (const item of [...pickedRemoteRef.current.values(), ...remoteItems, ...allItems]) itemById.set(item.id, item);
     const trayItems = selectedIds.map((id) => itemById.get(id)).filter((item): item is AssetLibraryPickerItem => Boolean(item));
+    const downloadScopeIdentity = `${userId || ""}|${source}|${projectId || ""}`;
+    const activeDownloadScopeRef = useRef("");
+    const downloadBatchRef = useRef(0);
+    useEffect(() => {
+        activeDownloadScopeRef.current = open ? downloadScopeIdentity : "";
+        if (!open) setDownloading(false);
+        return () => {
+            activeDownloadScopeRef.current = "";
+            downloadBatchRef.current += 1;
+        };
+    }, [open, downloadScopeIdentity]);
+
+    const pickerDownloadCandidate = (item: AssetLibraryPickerItem): AssetDownloadCandidate => {
+        const useItemImageSource = !item.asset || item.asset.kind === "image" || item.asset.kind === "entity";
+        return {
+            title: item.title,
+            mediaType: item.mediaKind,
+            storageKey: useItemImageSource ? item.imageStorageKey : undefined,
+            url: useItemImageSource ? item.imageUrl : undefined,
+            asset: item.asset,
+            external: item.external,
+        };
+    };
+    const downloadableTrayDownloads = trayItems.map((item) => resolveAssetMediaDownload(pickerDownloadCandidate(item))).filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+    const downloadableSelectedCount = downloadableTrayDownloads.length;
+    const downloadSelected = async () => {
+        if (working || downloading || !trayItems.length) return;
+        if (!downloadableTrayDownloads.length) {
+            message.warning("所选素材没有可下载的媒体文件");
+            return;
+        }
+        const scope = getActiveUserScope();
+        const batchId = ++downloadBatchRef.current;
+        const isCurrent = () => batchId === downloadBatchRef.current && activeDownloadScopeRef.current === downloadScopeIdentity && scope === getActiveUserScope();
+        const skipped = trayItems.length - downloadableTrayDownloads.length;
+        setDownloading(true);
+        setError("");
+        try {
+            const result = await downloadBrowserMediaBatch(deduplicateDownloadFileNames(downloadableTrayDownloads), isCurrent);
+            if (result.cancelled || !isCurrent()) return;
+            const notice = formatAssetBatchDownloadNotice({ started: result.started, failures: result.failures, skipped });
+            if (notice.level === "error") setError(notice.text);
+            message[notice.level]?.(notice.text);
+        } catch (cause) {
+            if (isCurrent()) {
+                const text = cause instanceof Error ? cause.message : "下载失败，请重试";
+                setError(text);
+                message.error?.(text);
+            }
+        } finally {
+            if (batchId === downloadBatchRef.current) setDownloading(false);
+        }
+    };
+
     const totalCount = effectivePagination ? effectivePagination.total : visibleItems.length;
     const localSourceCount = remoteEnabled && !remoteQuery.isError ? (remoteQuery.isPlaceholderData || !remoteQuery.data ? "…" : remoteQuery.data.total) : filterPickerItems(localItems, category, folderId, keyword, remoteKind || mediaKind).length;
     const officialSourceCount = officialQuery.isPlaceholderData || !officialQuery.data ? "…" : officialQuery.data.total;
@@ -983,8 +1041,20 @@ export function AssetLibraryPickerModal({
                         ) : (
                             <>
                                 {onFolderAction && folderId !== "all" && (folderActionSource !== "local" || source === "local") ? (
-                                    <Button type="text" icon={<FolderOpen />} disabled={working} onClick={() => void runFolderAction()}>
+                                    <Button type="text" icon={<FolderOpen />} disabled={working || downloading} onClick={() => void runFolderAction()}>
                                         {folderActionLabel}
+                                    </Button>
+                                ) : null}
+                                {selectedIds.length > 0 ? (
+                                    <Button
+                                        type="text"
+                                        icon={<Download className="size-3.5" />}
+                                        loading={downloading}
+                                        disabled={working || downloading || !downloadableSelectedCount}
+                                        title={downloadableSelectedCount ? (downloadableSelectedCount === trayItems.length ? `下载已选 ${downloadableSelectedCount} 项素材` : `下载其中可下载的 ${downloadableSelectedCount} 项素材`) : "所选素材暂不支持下载"}
+                                        onClick={() => void downloadSelected()}
+                                    >
+                                        下载{downloadableSelectedCount > 1 ? `（${downloadableSelectedCount}）` : ""}
                                     </Button>
                                 ) : null}
                                 <Button type="text" onClick={onClose} disabled={working}>
