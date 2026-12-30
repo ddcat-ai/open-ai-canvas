@@ -562,6 +562,15 @@ export type CanvasNodeMetadata = {
     taskUpdatedAt?: string;
     generationEffectKeys?: string[];
     generationOutputCount?: number;
+    imageGrid?: {
+        mode?: "detect-panels";
+        status?: "tile" | "not-detected";
+        rows?: number;
+        columns?: number;
+        index?: number;
+        notice?: string;
+    };
+    sourceGrid?: { resourceId: string; storageKey: string };
     agentGenerationContinuation?: {
         id: string;
         taskId: string;

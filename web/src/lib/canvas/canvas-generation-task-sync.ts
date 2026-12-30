@@ -273,7 +273,14 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
             metadata: applyGeneratedMediaResultMetadata(
                 node,
                 imageMetadata(uploaded),
-                { prompt, ...completedTaskMetadata(task), generationOutputCount: 1, ...(extraction ? { layerExtraction: extraction, status: needsRemoval ? "idle" : "success" } : {}) },
+                {
+                    prompt,
+                    ...completedTaskMetadata(task),
+                    generationOutputCount: 1,
+                    imageGrid: listed.metadata?.imageGrid,
+                    sourceGrid: listed.metadata?.sourceGrid,
+                    ...(extraction ? { layerExtraction: extraction, status: needsRemoval ? "idle" : "success" } : {}),
+                },
                 task.model,
             ),
         };
@@ -391,6 +398,7 @@ export async function applyMaterializedGenerationTaskResultToNodes(nodes: Canvas
             const imageAsset = useAssetStore.getState().assets.find((candidate) => candidate.id === item.materializedAssetId);
             if (!imageAsset || imageAsset.kind !== "image") throw new Error("生成任务图片输出素材不存在");
             images[item.outputIndex] = {
+                ...images[item.outputIndex],
                 dataUrl: imageAsset.data.dataUrl || imageAsset.coverUrl,
                 storageKey: imageAsset.data.storageKey,
                 width: imageAsset.data.width,
