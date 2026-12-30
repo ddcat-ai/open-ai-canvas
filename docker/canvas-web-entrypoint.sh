@@ -58,4 +58,14 @@ done
 cleanup
 trap - EXIT HUP INT TERM
 
+# Allow blue-green deployments to point nginx at a slot-specific backend service
+# (e.g. backend-blue:8080 or backend-green:8080) without rebuilding the image.
+backend_upstream=${CANVAS_BACKEND_UPSTREAM:-backend:8080}
+case "$backend_upstream" in
+    *[!A-Za-z0-9.:_-]*) echo "Invalid CANVAS_BACKEND_UPSTREAM: $backend_upstream" >&2; exit 1;;
+esac
+if [ -f /etc/nginx/conf.d/default.conf ]; then
+    sed -i -E "s|http://[^/;[:space:]]+:8080|http://${backend_upstream}|g" /etc/nginx/conf.d/default.conf
+fi
+
 exec nginx -g 'daemon off;'

@@ -127,15 +127,23 @@ type Service struct {
 	// dramaTails 跟踪调度循环之外的尾帧抽取；dramaBackgroundRunner 为空时用后台 worker，测试替换为同步执行。
 	dramaTails            dramaTailWorker
 	dramaBackgroundRunner func(fn func()) bool
+	zenoBalanceMu         sync.Mutex
+	zenoBalanceCache      map[int64]zenoBalanceCacheEntry
 }
 
 const taskWorkerConcurrency = 3
 const taskLogPayloadLimit = 4000
 
 type CreateTaskRequest struct {
-	creationPrepare       *creationTaskPreparation
-	admission             *taskAdmission
-	workbenchKind         string
+	creationPrepare *creationTaskPreparation
+	admission       *taskAdmission
+	// publicAPI marks a task admitted by the authenticated public generation API.
+	// It is intentionally private so JSON clients cannot bypass feature gates.
+	publicAPI     bool
+	workbenchKind string
+	// callerHoldsStorageMu 只给已经持有 Service.storageMu 的内部调用设置。
+	// 文件容量检查不能再锁一次，否则审批改参数会自锁。
+	callerHoldsStorageMu  bool
 	ProjectID             string         `json:"projectId"`
 	Type                  string         `json:"type"`
 	Operation             string         `json:"operation"`
@@ -148,6 +156,9 @@ type CreateTaskRequest struct {
 	Input                 map[string]any `json:"input"`
 	TraceID               string         `json:"-"`
 	RequestID             string         `json:"-"`
+	// CreationSubmissionID is reserved for trusted idempotent callers such as
+	// the public generation API. It is never accepted from JSON clients.
+	CreationSubmissionID string `json:"-"`
 }
 
 type TaskListOptions struct {

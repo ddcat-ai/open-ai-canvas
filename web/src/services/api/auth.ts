@@ -66,6 +66,7 @@ export type AuthSettings = VerificationPolicy & {
     linuxdoEnabled: boolean;
     wechatEnabled?: boolean;
     oidcEnabled?: boolean;
+    zenoEnabled?: boolean;
     emailEnabled: boolean;
     emailCodeRequired: boolean;
     /** 注册必须填写邮箱。旧服务端未返回时按选填处理。 */
@@ -94,6 +95,12 @@ export function oidcLoginURL(next: string, acceptedTerms: boolean) {
     const base = String(apiBaseURL).replace(/\/$/, "");
     const query = new URLSearchParams({ next, acceptedTerms: String(acceptedTerms) });
     return `${base}/auth/oidc/start?${query}`;
+}
+
+export function zenoLoginURL(next: string) {
+    const base = String(apiBaseURL).replace(/\/$/, "");
+    const query = new URLSearchParams({ next });
+    return `${base}/auth/zeno/start?${query}`;
 }
 
 export function getAuthSession() {

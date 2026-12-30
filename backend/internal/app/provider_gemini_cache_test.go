@@ -198,6 +198,72 @@ func TestPrepareOfficialGeminiAgentCacheCreatesAndReusesStablePrefix(t *testing.
 	}
 }
 
+func TestPrepareOfficialGeminiAgentCacheSkipsUnsupportedUpstreamDuringCooldown(t *testing.T) {
+	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
+	var mu sync.Mutex
+	cacheCreates := 0
+	server := newIPv4TestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.URL.Path == "/v1beta/cachedContents" {
+			cacheCreates++
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":{"message":"No available Gemini accounts support explicit context caching"}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	db, err := gorm.Open(sqlite.Open("file:gemini-cache-unsupported-test?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.SystemSetting{}, &model.ApiCallLog{}, &model.CloudAgentGeminiCache{}); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(repository.New(db), t.TempDir())
+	input := canvasGenerationInput{
+		Mode: "text",
+		Config: providerConfig{
+			ChannelID:     "CHANNEL_TEST_UNSUPPORTED",
+			BaseURL:       server.URL,
+			APIFormat:     "gemini",
+			APIKey:        "test-key",
+			Model:         "gemini-4-neon",
+			InterfaceType: officialGeminiAgentInterface,
+		},
+	}
+	t.Cleanup(func() { geminiCacheUnsupportedUntil.Delete(geminiCacheUnsupportedKey(input.Config)) })
+	spec := protocol.RequestSpec{
+		Method:      http.MethodPost,
+		Path:        "/v1beta/models/gemini-4-neon:generateContent",
+		ContentType: "application/json",
+		Body: map[string]any{
+			"systemInstruction": map[string]any{"parts": []any{map[string]any{"text": strings.Repeat("stable system instruction ", 1000)}}},
+			"contents":          []any{map[string]any{"role": "user", "parts": []any{map[string]any{"text": "hi"}}}},
+		},
+	}
+	ctx := context.WithValue(context.Background(), providerAnalyticsKey{}, providerAnalyticsContext{
+		Service: svc, UserID: "user-1", Operation: "cloud_agent_step", Capability: "text",
+	})
+
+	// 第一次探测发现上游明确不支持显式缓存后，进入冷却。
+	if _, used, err := prepareOfficialGeminiAgentCache(ctx, input, spec); err == nil || used {
+		t.Fatalf("first probe should return unsupported error, got used=%v err=%v", used, err)
+	}
+	// 第二次调用直接静默跳过 /cachedContents，不再发起上游请求也不记失败日志。
+	if _, used, err := prepareOfficialGeminiAgentCache(ctx, input, spec); err != nil || used {
+		t.Fatalf("second call during cooldown must skip silently, got used=%v err=%v", used, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if cacheCreates != 1 {
+		t.Fatalf("cache create attempts = %d, want 1", cacheCreates)
+	}
+}
+
 func newIPv4TestServer(t *testing.T, handler http.Handler) *httptest.Server {
 	t.Helper()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")

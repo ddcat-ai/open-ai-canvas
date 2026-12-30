@@ -23,8 +23,11 @@ type TeamSpaceCredit struct {
 }
 
 type SpaceCreditOverview struct {
-	Personal SpaceCreditBalance `json:"personal"`
-	Spaces   []TeamSpaceCredit  `json:"spaces"`
+	Personal        SpaceCreditBalance `json:"personal"`
+	Spaces          []TeamSpaceCredit  `json:"spaces"`
+	ZenoManaged     bool               `json:"zenoManaged,omitempty"`
+	ZenoRechargeURL string             `json:"zenoRechargeUrl,omitempty"`
+	ZenoEmail       string             `json:"zenoEmail,omitempty"`
 }
 
 func (r *Repository) MySpaceCredits(userID string) (*SpaceCreditOverview, error) {

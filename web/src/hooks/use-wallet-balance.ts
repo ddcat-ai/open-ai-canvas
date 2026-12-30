@@ -14,6 +14,9 @@ export type WalletSnapshot = {
     availableMicrocredits: number;
     account: CreditAccount | null;
     policy: WalletSummary["policy"] | null;
+    zenoManaged?: boolean;
+    zenoRechargeUrl?: string;
+    zenoEmail?: string;
 };
 
 export function useWalletBalance(userId?: string, enabled = true) {
@@ -30,7 +33,14 @@ export function useWalletBalance(userId?: string, enabled = true) {
             }
             const wallet = await getWallet(1, 1);
             if (wallet.account.userId !== activeUserId) throw new Error("积分账户与当前用户不一致");
-            return { availableMicrocredits: totalAvailableMicrocredits(wallet.account), account: wallet.account, policy: wallet.policy };
+            return {
+                availableMicrocredits: totalAvailableMicrocredits(wallet.account),
+                account: wallet.account,
+                policy: wallet.policy,
+                zenoManaged: wallet.zenoManaged,
+                zenoRechargeUrl: wallet.zenoRechargeUrl,
+                zenoEmail: wallet.zenoEmail,
+            };
         },
         staleTime: WALLET_STALE_TIME_MS,
         refetchOnWindowFocus: false,
@@ -53,6 +63,9 @@ export function useWalletBalance(userId?: string, enabled = true) {
         availableMicrocredits: query.data?.availableMicrocredits ?? null,
         account: query.data?.account ?? null,
         policy: query.data?.policy ?? null,
+        zenoManaged: Boolean(query.data?.zenoManaged),
+        zenoRechargeUrl: query.data?.zenoRechargeUrl ?? "",
+        zenoEmail: query.data?.zenoEmail ?? "",
         refreshing: query.isFetching,
         refresh: query.refetch,
     };

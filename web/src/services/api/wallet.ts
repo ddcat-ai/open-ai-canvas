@@ -121,6 +121,9 @@ export type WalletSummary = {
         checkinBonusMicrocredits: number;
         checkedInToday: boolean;
     };
+    zenoManaged?: boolean;
+    zenoRechargeUrl?: string;
+    zenoEmail?: string;
 };
 
 export function getWallet(page = 1, pageSize = 30, type: WalletHistoryType = "all") {

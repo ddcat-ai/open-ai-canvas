@@ -26,11 +26,59 @@ const geminiAgentCacheFormatVersion = "v2"
 const (
 	// Cache creation is an optimization and must never consume the model request's
 	// full timeout. If the cache service is slow, the Agent uses the uncached body.
-	geminiCacheCreateTimeout = 3 * time.Second
-	geminiCacheDeleteTimeout = 2 * time.Second
-	geminiCacheLockTimeout   = 750 * time.Millisecond
-	geminiCacheLeaseTTL      = 10 * time.Second
+	geminiCacheCreateTimeout       = 3 * time.Second
+	geminiCacheDeleteTimeout       = 2 * time.Second
+	geminiCacheLockTimeout         = 750 * time.Millisecond
+	geminiCacheLeaseTTL            = 10 * time.Second
+	geminiCacheUnsupportedCooldown = 6 * time.Hour
 )
+
+// geminiCacheUnsupportedUntil 记录明确声明不支持显式 /cachedContents 的上游渠道冷却截止时间，
+// 避免每轮 Agent 调用前都白发一次 503/404 探针并刷屏排障失败日志。
+var geminiCacheUnsupportedUntil sync.Map
+
+func geminiCacheUnsupportedKey(config providerConfig) string {
+	return strings.ToLower(strings.TrimRight(strings.TrimSpace(config.BaseURL), "/")) + "|" + strings.TrimSpace(config.ChannelID)
+}
+
+func isGeminiExplicitCacheOnCooldown(config providerConfig, now time.Time) bool {
+	key := geminiCacheUnsupportedKey(config)
+	raw, ok := geminiCacheUnsupportedUntil.Load(key)
+	if !ok {
+		return false
+	}
+	until, ok := raw.(time.Time)
+	if !ok || !until.After(now) {
+		geminiCacheUnsupportedUntil.Delete(key)
+		return false
+	}
+	return true
+}
+
+func markGeminiExplicitCacheUnsupported(config providerConfig, now time.Time) {
+	geminiCacheUnsupportedUntil.Store(geminiCacheUnsupportedKey(config), now.Add(geminiCacheUnsupportedCooldown))
+}
+
+func isGeminiExplicitCacheUnsupportedError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var httpErr providerHTTPError
+	if errors.As(err, &httpErr) {
+		if httpErr.StatusCode == 404 || httpErr.StatusCode == 405 || httpErr.StatusCode == 501 {
+			return true
+		}
+	}
+	lower := strings.ToLower(err.Error())
+	if strings.Contains(lower, "explicit context caching") {
+		return true
+	}
+	if strings.Contains(lower, "cachedcontents") &&
+		(strings.Contains(lower, "not supported") || strings.Contains(lower, "unsupported") || strings.Contains(lower, "not found") || strings.Contains(lower, "not implemented")) {
+		return true
+	}
+	return false
+}
 
 // geminiCacheKeyLock serializes cache creation for one stable prefix inside a
 // process. The reference count lets idle entries leave the map instead of
@@ -59,6 +107,9 @@ func prepareOfficialGeminiAgentCacheMode(ctx context.Context, input canvasGenera
 		return spec, false, err
 	}
 	if strings.TrimSpace(input.Config.InterfaceType) != officialGeminiAgentInterface {
+		return baseSpec, false, nil
+	}
+	if isGeminiExplicitCacheOnCooldown(input.Config, time.Now()) {
 		return baseSpec, false, nil
 	}
 	body := protocolBodyObject(baseSpec.Body)
@@ -152,6 +203,9 @@ func prepareOfficialGeminiAgentCacheMode(ctx context.Context, input canvasGenera
 	createCtx, createCancel := context.WithTimeout(withProviderRequestKind(ctx, "cache-create"), geminiCacheCreateTimeout)
 	defer createCancel()
 	if err := postGeminiJSON(createCtx, input.Config, "/cachedContents", cacheBody, &response); err != nil {
+		if isGeminiExplicitCacheUnsupportedError(err) {
+			markGeminiExplicitCacheUnsupported(input.Config, time.Now())
+		}
 		return baseSpec, false, fmt.Errorf("创建 Gemini 官方 Prompt Cache 失败：%w", err)
 	}
 	resourceName := strings.TrimSpace(response.Name)

@@ -82,7 +82,7 @@ function VoiceCreator({ selection, view, targetId, action, onCompleted }: Librar
     const client = useQueryClient();
     const [name, setName] = useState("");
     const [description, setDescription] = useState("");
-    const [previewText, setPreviewText] = useState("你好，欢迎来到影策。让我们一起听听这个故事。");
+    const [previewText, setPreviewText] = useState("你好，欢迎来到影绘。让我们一起听听这个故事。");
     const [file, setFile] = useState<File>();
     const [consent, setConsent] = useState(false);
     const [submissionId, setSubmissionId] = useState(createClientUUID);

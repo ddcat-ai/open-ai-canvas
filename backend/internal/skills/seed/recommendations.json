@@ -7,7 +7,7 @@
       "description": "从选题、人物抉择和分集悬念开始，安排喜剧动作和导演机位，将分镜编写为通用、H3 或 Seedance 视频提示词。",
       "icon": "film",
       "skills": [
-        {"skillId": "yingce-short-drama-workflow", "reason": "在影策画布把原文、角色卡、分镜和生成结果接成一轮制作"},
+        {"skillId": "yingce-short-drama-workflow", "reason": "在影绘画布把原文、角色卡、分镜和生成结果接成一轮制作"},
         {"skillId": "emma-topic-development", "reason": "把出海竖屏故事的受众、三次冲突升级和制作风险整理成选题提案"},
         {"skillId": "laoli-script-adaptation", "reason": "把故事或已有剧本改成可拍的分集场次，细化台词和表演"},
         {"skillId": "kunka-character-arc", "reason": "人物转变生硬时，对照前后抉择与关系变化，找出缺少铺垫的那场戏"},

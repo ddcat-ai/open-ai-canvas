@@ -24,8 +24,34 @@ func isStoryboardMetaKey(name string) bool {
 	if storyboardMetaKeys[key] {
 		return true
 	}
-	// “第3场”“第1集”“镜头5”这类编号标题不是说话人。
-	return strings.HasPrefix(key, "第") || strings.HasPrefix(key, "镜头") || strings.HasPrefix(key, "场景")
+	// “第3场”“第1集”“镜头5”“画面接到暖灯下”这类编号标题或视听说明不是说话人。
+	for _, prefix := range []string{"第", "镜头", "场景", "画面", "字幕", "音效", "转场", "特效"} {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isLikelyNarrativeColon(prefix, spoken string) bool {
+	if isStoryboardMetaKey(prefix) {
+		return true
+	}
+	opening, _ := utf8.DecodeRuneInString(spoken)
+	if _, quoted := quotePairs[opening]; quoted {
+		return false
+	}
+	if IsNarrator(prefix) {
+		return false
+	}
+	// 未加引号且冒号前含 6 个及以上汉字的通常是画面/动作引导句（如“光幕同步显示短字段：…”），而非角色名。
+	han := 0
+	for _, r := range prefix {
+		if unicode.Is(unicode.Han, r) {
+			han++
+		}
+	}
+	return han >= 6
 }
 
 var (
@@ -181,12 +207,18 @@ func quotedLines(text string) []DialogueLine {
 			continue
 		}
 		content := strings.TrimSpace(string(runes[i+1 : end]))
+		nextIdx := end + 1
 		i = end
 		key := dialogueKey(content)
 		if len([]rune(key)) < 2 {
 			continue
 		}
-		if len([]rune(key)) < 4 && !strings.ContainsAny(content, "，。！？…!?,~～、；") {
+		hasPunct := strings.ContainsAny(content, "，。！？…!?,~～、；")
+		if len([]rune(key)) < 4 && !hasPunct {
+			continue
+		}
+		// 叙述句中不带句读的短引号紧接“的”，多为回指前文或定语修饰（如：刚才那句“我怕什么”的气势），不算新台词。
+		if !hasPunct && len([]rune(key)) <= 8 && nextIdx < len(runes) && runes[nextIdx] == '的' {
 			continue
 		}
 		lines = append(lines, DialogueLine{Text: content})
@@ -223,7 +255,7 @@ func SourceDialogueLines(text string, format string) ([]DialogueLine, error) {
 	unlabelled := 0
 	for index := 0; index < len(paragraphs); index++ {
 		match := speakerPrefix.FindStringSubmatch(listMarker.ReplaceAllString(strings.TrimSpace(paragraphs[index]), ""))
-		if match == nil || isStoryboardMetaKey(match[1]) {
+		if match == nil || isLikelyNarrativeColon(match[1], strings.TrimSpace(match[2])) {
 			continue
 		}
 		lines = append(lines, quotedLines(strings.Join(paragraphs[unlabelled:index], "\n"))...)
@@ -256,7 +288,7 @@ func MissingDialogue(source, shots []DialogueLine, characters *CastIndex) []stri
 		if IsNarrator(name) {
 			return "旁白"
 		}
-		if id, ok := characters.Lookup(name); ok {
+		if id, ok := characters.LookupSpeaker(name); ok {
 			return id
 		}
 		return NormalizeName(name)

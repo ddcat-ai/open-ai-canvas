@@ -19,7 +19,7 @@ import (
 	"yingce/backend/internal/model"
 )
 
-const mediaStagingBudget int64 = 512 << 20
+const mediaStagingBudget int64 = 2 << 30
 const mediaStagingTTL = 24 * time.Hour
 
 var errMediaStagingFull = errors.New("作品暂存空间不足")
@@ -375,6 +375,8 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 			slog.Warn("start playback transcode failed", "resource_id", resource.ID, "error", transcodeErr)
 		}
 	}
+	// AI 生成的大图落库后立即异步预切缩略图，避免画布首次打开回落拉取几十 MB 原图。
+	s.enqueueResourceThumbnail(resource)
 	return resource, fallbackCause, nil
 }
 

@@ -292,3 +292,177 @@ func TestEcommerceVisionImagesFollowRecognitionModelLimit(t *testing.T) {
 		t.Fatal("a provider without a capability profile must keep the original data URL")
 	}
 }
+
+func TestHydrateGenerationMediaCompressesOversizedTextChatImage(t *testing.T) {
+	s, db := textModelTestService(t)
+	original := textModelTestNoisyPNG(t, 1400, 1000, false)
+	textModelTestResource(t, s, db, "ref-chat-big", original)
+	const modelLimit = 800 * 1024
+	if int64(len(original)) <= modelLimit {
+		t.Fatalf("fixture must exceed limit, got %d bytes", len(original))
+	}
+	input := canvasGenerationInput{
+		Mode:   "text",
+		Prompt: "注意主题 全要保留",
+		ReferenceImages: []providerMedia{{
+			StorageKey: "resource:ref-chat-big",
+			URL:        "https://media.yingpix.com/example.png",
+			MimeType:   "image/png",
+		}},
+		Config: providerConfig{
+			Model:         "gpt-6.3-astra",
+			InterfaceType: string(model.ChannelInterfaceChatCompletion),
+			APIKey:        "test-only",
+			CapabilityConfig: &ModelCapabilityConfig{
+				Text: &TextCapabilityConfig{
+					References: TextReferenceConfig{MaxImages: 10, MaxImageBytes: modelLimit},
+				},
+			},
+		},
+	}
+	if err := s.hydrateGenerationMedia("user", &input, providerMediaHydrationPolicy{preferURL: true}); err != nil {
+		t.Fatalf("hydrateGenerationMedia() error = %v", err)
+	}
+	got := input.ReferenceImages[0]
+	if got.URL != "" {
+		t.Fatalf("oversized text chat image must clear raw URL and send compressed inline copy, got URL=%q", got.URL)
+	}
+	mimeType, payload, ok := splitCreationDataURL(got.DataURL)
+	if !ok || mimeType != "image/jpeg" {
+		t.Fatalf("expected compressed jpeg data URL, got mime=%q ok=%v", mimeType, ok)
+	}
+	data, err := base64.StdEncoding.DecodeString(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int64(len(data)) > modelLimit || got.Bytes != int64(len(data)) {
+		t.Fatalf("compressed bytes=%d (media=%d) exceeds limit=%d", len(data), got.Bytes, modelLimit)
+	}
+}
+
+func TestImageGenerationCompressesOversizedReferenceImage(t *testing.T) {
+	profile := &ImageCapabilityConfig{
+		References: ImageReferenceConfig{MaxImages: 14, MaxImageBytes: 20 << 20},
+		Size:       ImageSizeConfig{Parameter: "aspect_ratio", Values: []string{"16:9"}, Default: "16:9"},
+		MaxOutputs: 4,
+	}
+	baseInput := canvasGenerationInput{
+		Mode:   "image",
+		Prompt: "重构主 KV 保留文字",
+		Config: providerConfig{
+			Model:         "nano-banana-3",
+			InterfaceType: string(model.ChannelInterfaceGeminiImage),
+			Size:          "16:9",
+		},
+		ReferenceImages: []providerMedia{{
+			StorageKey: "resource:ref-kv-25mb",
+			MimeType:   "image/png",
+			Bytes:      25 << 20,
+		}},
+	}
+	if err := validateImageTask(profile, baseInput); err != nil {
+		t.Fatalf("compressible 25MB reference on 20MB image model should pass admission, got: %v", err)
+	}
+
+	tooBig := baseInput
+	tooBig.ReferenceImages = []providerMedia{{StorageKey: "resource:ref-kv-70mb", MimeType: "image/png", Bytes: 70 << 20}}
+	if err := validateImageTask(profile, tooBig); err == nil || !strings.Contains(err.Error(), "参考图片文件超过当前模型大小限制") {
+		t.Fatalf("image over 64MB decode cap must be rejected at admission, got: %v", err)
+	}
+
+	withMask := baseInput
+	withMask.Mask = &providerMedia{StorageKey: "resource:mask"}
+	profileWithMask := *profile
+	profileWithMask.References.MaskSupported = true
+	if err := validateImageTask(&profileWithMask, withMask); err == nil || !strings.Contains(err.Error(), "参考图片文件超过当前模型大小限制") {
+		t.Fatalf("masked edit must not resize reference image, got: %v", err)
+	}
+
+	// 验证执行期水合确实把超限生图参考图压到模型上限内，且保留更高清晰度（>1568px 边长）。
+	s, db := textModelTestService(t)
+	original := textModelTestNoisyPNG(t, 2200, 1200, false)
+	textModelTestResource(t, s, db, "ref-kv-2200", original)
+	const modelLimit = 3 << 20
+	if int64(len(original)) <= modelLimit {
+		t.Fatalf("fixture must exceed limit, got %d bytes", len(original))
+	}
+	hydrateInput := canvasGenerationInput{
+		Mode:   "image",
+		Prompt: "重构主 KV",
+		ReferenceImages: []providerMedia{{
+			StorageKey: "resource:ref-kv-2200",
+			URL:        "https://media.yingpix.com/kv.png",
+			MimeType:   "image/png",
+			Bytes:      int64(len(original)),
+		}},
+		Config: providerConfig{
+			Model:         "nano-banana-3",
+			InterfaceType: string(model.ChannelInterfaceGeminiImage),
+			APIKey:        "test-only",
+			CapabilityConfig: &ModelCapabilityConfig{
+				Image: &ImageCapabilityConfig{
+					References: ImageReferenceConfig{MaxImages: 14, MaxImageBytes: modelLimit},
+				},
+			},
+		},
+	}
+	if err := s.hydrateGenerationMedia("user", &hydrateInput, providerMediaHydrationPolicy{}); err != nil {
+		t.Fatalf("hydrateGenerationMedia() error = %v", err)
+	}
+	got := hydrateInput.ReferenceImages[0]
+	if got.URL != "" {
+		t.Fatalf("oversized image reference must clear raw URL, got URL=%q", got.URL)
+	}
+	if got.Bytes <= 0 || got.Bytes > modelLimit {
+		t.Fatalf("compressed image reference bytes=%d exceeds limit=%d", got.Bytes, modelLimit)
+	}
+	if got.Width != 2200 || got.Height != 1200 {
+		t.Fatalf("expected 4K-capable image reference compression to preserve 2200x1200 dimensions, got %dx%d", got.Width, got.Height)
+	}
+}
+
+func TestVideoGenerationAdmitsCompressibleOversizedReferenceImage(t *testing.T) {
+	profile := &VideoCapabilityConfig{
+		Operations:       []string{"image_to_video"},
+		DefaultOperation: "image_to_video",
+		Ratios:           []string{"9:16"},
+		Resolutions:      []string{"1080p"},
+		Duration:         VideoDurationConfig{Selection: "range", Min: 4, Max: 45, Step: 1, Default: 5},
+		References:       VideoReferenceConfig{MaxImages: 10, MaxImageBytes: 20 << 20},
+	}
+	baseInput := canvasGenerationInput{
+		Mode:   "video",
+		Prompt: "服装面料动态展示",
+		Config: providerConfig{
+			Model:         "happywan",
+			InterfaceType: string(model.ChannelInterfaceNewAPIChannel2),
+			Size:          "9:16",
+			VQuality:      "1080p",
+			VideoSeconds:  "10",
+		},
+		ReferenceImages: []providerMedia{{
+			StorageKey: "resource:ref-21mb",
+			MimeType:   "image/jpeg",
+			Bytes:      21 << 20,
+		}},
+	}
+	if err := validateVideoTask(profile, baseInput); err != nil {
+		t.Fatalf("compressible 21MB reference on 20MB video model should pass admission, got: %v", err)
+	}
+
+	tooBig := baseInput
+	tooBig.ReferenceImages = []providerMedia{{StorageKey: "resource:ref-70mb", MimeType: "image/jpeg", Bytes: 70 << 20}}
+	if err := validateVideoTask(profile, tooBig); err == nil || !strings.Contains(err.Error(), "参考图片文件超过当前模型大小限制") {
+		t.Fatalf("video reference over 64MB decode cap must be rejected, got: %v", err)
+	}
+
+	externalURL := baseInput
+	externalURL.ReferenceImages = []providerMedia{{URL: "https://example.com/huge.jpg", MimeType: "image/jpeg", Bytes: 25 << 20}}
+	if err := validateVideoTask(profile, externalURL); err == nil || !strings.Contains(err.Error(), "参考图片文件超过当前模型大小限制") {
+		t.Fatalf("unmanaged external URL over model limit must still be rejected, got: %v", err)
+	}
+
+	if key := compressedReferenceObjectKey("yingpix/users/u1/image/a.jpg", 20<<20, "image/jpeg"); key != "yingpix/users/u1/image/a.jpg.ref-20mb-v1.jpg" {
+		t.Fatalf("unexpected compressed reference key: %q", key)
+	}
+}

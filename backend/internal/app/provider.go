@@ -405,12 +405,16 @@ func (s *Service) dispatchCanvasTextGenerationTask(ctx context.Context, userID, 
 }
 
 type providerMediaHydrationPolicy struct {
-	forceBase64       bool
-	explicitTransport string
-	requireURL        bool
-	preferURL         bool
-	imageOnly         bool
-	maxBytes          int64
+	forceBase64            bool
+	explicitTransport      string
+	requireURL             bool
+	preferURL              bool
+	imageOnly              bool
+	compressOversizedImage bool
+	compressOversizedToURL bool
+	compressMaxEdge        int
+	compressQuality        int
+	maxBytes               int64
 }
 
 func providerMediaHydrationPolicyFor(ctx context.Context, input canvasGenerationInput) providerMediaHydrationPolicy {
@@ -455,6 +459,14 @@ func providerPrefersMediaURLs(interfaceType string, input canvasGenerationInput)
 }
 
 func (s *Service) resolveProviderConfig(config providerConfig, task *model.Task) (providerConfig, error) {
+	userID := ""
+	if task != nil {
+		userID = task.UserID
+	}
+	return s.resolveProviderConfigForUser(userID, config, task)
+}
+
+func (s *Service) resolveProviderConfigForUser(userID string, config providerConfig, task *model.Task) (providerConfig, error) {
 	config.registry = s.protocolRegistry()
 	if isRunningHubInterface(config.InterfaceType) && strings.TrimSpace(config.BaseURL) == "" {
 		config.BaseURL = "https://www.runninghub.cn"
@@ -552,6 +564,15 @@ func (s *Service) resolveProviderConfig(config providerConfig, task *model.Task)
 	config.APIFormat = channelAPIFormatForProtocol(channel.APIFormat, channelModel.Protocol)
 	config.BaseURL = channel.BaseURL
 	config.APIKey = channel.APIKey
+	if userID != "" {
+		zenoKey, bound, zenoErr := s.resolveUserZenoAPIKey(userID, channel)
+		if zenoErr != nil {
+			return providerConfig{}, zenoErr
+		}
+		if bound && zenoKey != "" {
+			config.APIKey = zenoKey
+		}
+	}
 	config.SecretKey = channel.SecretKey
 	config.Headers, err = ParseOutboundHeadersJSON(channel.HeadersJSON)
 	if err != nil {

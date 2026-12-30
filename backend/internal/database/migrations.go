@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 134
+const CurrentSchemaVersion int64 = 135
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -422,7 +422,16 @@ var schemaMigrations = []migration{
 		}
 		return tx.AutoMigrate(&model.BridgeArtifact{}, &model.BridgeSessionGrant{})
 	}},
-	{version: 131, name: "upload_reservation_cross_limit", checksum: "sha256:upload-reservation-cross-limit-v131-20261223", apply: func(tx *gorm.DB) error {
+	{version: 130, name: "public_api_keys", checksum: "sha256:public-api-keys-v130-20261221", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.PublicAPIKey{}, &model.PublicGenerationRequest{})
+	}},
+	{version: 131, name: "user_zeno_bindings", checksum: "sha256:user-zeno-bindings-v131-20261222", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.UserZenoBinding{})
+	}},
+	{version: 132, name: "credit_source_buckets", checksum: "sha256:credit-source-buckets-v132", apply: migrateCreditSourceBuckets},
+	{version: 133, name: "resource_objects_backfill", checksum: "sha256:resource-objects-backfill-v133", apply: migrateResourceObjects},
+	{version: 134, name: "user_appearances", checksum: "sha256:user-appearances-v134", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.UserAppearance{}) }},
+	{version: 135, name: "upload_reservation_cross_limit", checksum: "sha256:upload-reservation-cross-limit-v131-20261223", apply: func(tx *gorm.DB) error {
 		if !tx.Migrator().HasTable(&model.UploadReservation{}) {
 			if err := tx.AutoMigrate(&model.UploadReservation{}); err != nil {
 				return err
@@ -438,9 +447,6 @@ var schemaMigrations = []migration{
 		}
 		return tx.AutoMigrate(&model.UploadStorageLock{})
 	}},
-	{version: 132, name: "credit_source_buckets", checksum: "sha256:credit-source-buckets-v132", apply: migrateCreditSourceBuckets},
-	{version: 133, name: "resource_objects_backfill", checksum: "sha256:resource-objects-backfill-v133", apply: migrateResourceObjects},
-	{version: 134, name: "user_appearances", checksum: "sha256:user-appearances-v134", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.UserAppearance{}) }},
 }
 
 func migrateCreditSourceBuckets(tx *gorm.DB) error {

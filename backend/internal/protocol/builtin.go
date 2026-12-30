@@ -601,7 +601,7 @@ func parseAsyncMediaPoll(c PollContext, payload map[string]any, capability Capab
 	if status == StatusSucceeded && len(references) == 0 {
 		result = nil
 	}
-	return PollResult{TaskID: defaultValue(firstString(payload, "id", "task_id", "taskId"), c.TaskID), Status: status, Result: result, Message: firstString(payload, "message", "error", "fail_reason")}, nil
+	return PollResult{TaskID: defaultValue(firstString(payload, "id", "task_id", "taskId"), c.TaskID), Status: status, Result: result, Message: firstString(payload, "message", "error_msg", "error_message", "error", "fail_reason")}, nil
 }
 
 // NormalizeStatus 是上游任务状态词表的唯一来源。宿主的调用日志、取消回查等旁路判断必须复用它，

@@ -285,3 +285,58 @@ func TestDialogueOrderMultiplicityAndAttribution(t *testing.T) {
 		t.Fatalf("multiline quoted dialogue: %+v, %v", wrapped, err)
 	}
 }
+
+func TestScriptDialogueCheckIgnoresStageDirectionsAndMatchesSpeakerModifiers(t *testing.T) {
+	const script = `沈砚轻轻呼气：“……回来了。”
+
+光幕同步显示短字段：任务完成｜寿命＋100年｜修为保留。
+
+极短的记忆碎片闪过：被围攻的庭院；他转身挡在薇澜身前。
+
+沈砚小声给自己壮胆：“修为都还在，我怕什么。”
+
+刚才那句“我怕什么”的气势全没了。
+
+画面接到暖灯下：她伏案睡着，沈砚把披肩搭在她肩上。
+
+前世沈砚现场对白：“再来一次。”
+
+薇澜画外音：“他们拦我，我就破了他们的阵。”
+
+前世薇澜：“老师！”`
+
+	lines, err := SourceDialogueLines(script, SourceScript)
+	if err != nil {
+		t.Fatalf("SourceDialogueLines error: %v", err)
+	}
+	if len(lines) != 5 {
+		t.Fatalf("expected 5 dialogue lines without narrative false positives, got %d: %+v", len(lines), lines)
+	}
+
+	characters := NewCastIndex()
+	characters.Add("c-shenyan", "沈砚", "老师", "宿主")
+	characters.Add("c-weilan", "薇澜", "老师的学生")
+
+	shots := []DialogueLine{
+		{Speaker: "沈砚", Text: "……回来了。"},
+		{Speaker: "沈砚", Text: "修为都还在，我怕什么。"},
+		{Speaker: "沈砚", Text: "再来一次。"},
+		{Speaker: "薇澜", Text: "他们拦我，我就破了他们的阵。"},
+		{Speaker: "薇澜", Text: "老师！"},
+	}
+	if missing := MissingDialogue(lines, shots, characters); len(missing) != 0 {
+		t.Fatalf("expected all 5 modified-speaker lines to match, got missing: %v", missing)
+	}
+
+	// 换错说话人或遗漏台词仍必须被检出。
+	wrongSpeaker := slices.Clone(shots)
+	wrongSpeaker[3].Speaker = "沈砚"
+	if missing := MissingDialogue(lines, wrongSpeaker, characters); !slices.Equal(missing, []string{"薇澜画外音：他们拦我，我就破了他们的阵。"}) {
+		t.Fatalf("expected wrong speaker to be flagged, got: %v", missing)
+	}
+
+	// 长别名优先于短别名（“老师的学生”归属薇澜，不误归“老师”沈砚）。
+	if id, ok := characters.LookupSpeaker("老师的学生轻声"); !ok || id != "c-weilan" {
+		t.Fatalf("expected longest alias prefix match c-weilan, got %q (%v)", id, ok)
+	}
+}

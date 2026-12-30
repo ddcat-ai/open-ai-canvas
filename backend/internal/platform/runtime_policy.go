@@ -152,8 +152,8 @@ func DefaultRuntimePolicy() RuntimePolicySetting {
 	return RuntimePolicySetting{
 		Resource: RuntimeResourcePolicy{
 			AgentHistoryQuota:       model.AgentHistoryQuota{AgentHistoryMB: model.DefaultAgentHistoryMB, AgentHistoryGlobalMB: model.DefaultAgentHistoryGlobalMB},
-			ResourceUploadMB:        50,
-			GeneratedFileMB:         64,
+			ResourceUploadMB:        256,
+			GeneratedFileMB:         512,
 			DailyUploadMB:           2048,
 			StoredFileGB:            20,
 			StructuredDataMB:        256,
