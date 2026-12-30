@@ -797,30 +797,13 @@ func (r *Repository) DeleteAssetsAndResources(userID string, assetIDs []string, 
 				return ErrOfficialResourceReferenced
 			}
 		}
-		if deleteReferencedResources {
-			// 彻底删除：移除被删资源的画布历史索引，让删除 worker 可以释放物理对象；
-			// 历史快照正文保留，恢复该版本时由画布断链修复处理失效媒体。
-			if len(resourceIDs) > 0 {
-				// 与历史快照写入串行化，避免清除索引后又插入外键引用。
-				if r.Dialect() == "postgres" {
-					var resources []model.Resource
-					if err := tx.Select("id").Where("id IN ?", resourceIDs).Order("id").Clauses(clause.Locking{Strength: "UPDATE"}).Find(&resources).Error; err != nil {
-						return err
-					}
-				}
-				if err := tx.Where("resource_id IN ?", resourceIDs).Delete(&model.CanvasSnapshotResource{}).Error; err != nil {
-					return err
-				}
-			}
-		} else {
-			if r.Dialect() == "postgres" && len(resourceIDs) > 0 {
+		if len(resourceIDs) > 0 {
+			// 与任务入队、重试和画布历史写入串行化，彻底删除也须在锁内复查任务状态。
+			if r.Dialect() == "postgres" {
 				var lockedResources []model.Resource
 				if err := tx.Select("id").Where("id IN ?", resourceIDs).Order("id").Clauses(clause.Locking{Strength: "UPDATE"}).Find(&lockedResources).Error; err != nil {
 					return err
 				}
-			}
-			if err := New(tx).RequireNoCanvasHistoryReferences(resourceIDs); err != nil {
-				return err
 			}
 			references, err := New(tx).taskResourceReferences(userID, resourceIDs)
 			if err != nil {
@@ -830,6 +813,14 @@ func (r *Repository) DeleteAssetsAndResources(userID string, assetIDs []string, 
 				if reference.BlocksAssetDelete() {
 					return ErrResourceCleanupStillReferenced
 				}
+			}
+			if deleteReferencedResources {
+				// 彻底删除只移除历史索引，保留快照正文供恢复时修复失效媒体。
+				if err := tx.Where("resource_id IN ?", resourceIDs).Delete(&model.CanvasSnapshotResource{}).Error; err != nil {
+					return err
+				}
+			} else if err := New(tx).RequireNoCanvasHistoryReferences(resourceIDs); err != nil {
+				return err
 			}
 		}
 		versionIDs := tx.Model(&model.AssetVersion{}).Select("id").Where("asset_id IN ?", assetIDs)

@@ -254,16 +254,9 @@ func (s *Service) addDocumentReferenceUsages(snapshot repository.ResourceReferen
 		seen[id] = struct{}{}
 	}
 	for _, document := range snapshot.Documents {
-		// 已结束任务的输出和日志仅记录生成历史，不构成素材占用。
-		// 仅在素材删除时放行；孤儿清理仍保留尚未入库的任务产物。
-		switch document.TaskStatus {
-		case model.TaskStatusSucceeded, model.TaskStatusFailed, model.TaskStatusCancelled:
-			if document.Kind == "任务日志" || document.Kind == "任务结果" {
-				continue
-			}
-			if document.Kind == "任务" {
-				document.SecondaryJSON = ""
-			}
+		// 团队任务文档与个人任务索引使用相同规则，历史输入中的 assetId 也不再占用素材。
+		if document.TaskStatus.IsTerminal() && (document.Kind == "任务" || document.Kind == "任务日志" || document.Kind == "任务结果") {
+			continue
 		}
 		if team {
 			for _, raw := range []string{document.PrimaryJSON, document.SecondaryJSON} {

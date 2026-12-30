@@ -139,12 +139,8 @@ func (r *Repository) taskResourceReferences(userID string, resourceIDs []string)
 }
 
 func (reference ResourceDirectReference) BlocksAssetDelete() bool {
-	switch reference.TaskStatus {
-	case model.TaskStatusSucceeded, model.TaskStatusFailed, model.TaskStatusCancelled:
-		return reference.TaskResourceRole != model.TaskResourceResult
-	default:
-		return true
-	}
+	// 按任务当前状态判断，历史输入和输出仍保留在索引中供孤儿清理检查。
+	return !reference.TaskStatus.IsTerminal()
 }
 
 func (r *Repository) requireNoTaskResourceReferences(resources []model.Resource) error {
