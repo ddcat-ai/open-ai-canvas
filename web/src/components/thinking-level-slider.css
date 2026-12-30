@@ -128,14 +128,16 @@
     height: 22px;
     border-radius: var(--radius-full, 999px);
     background: var(--thinking-thumb);
-    border: 1px solid var(--thinking-thumb-border);
+    border: 1px solid color-mix(in srgb, var(--foreground, #111) 16%, transparent);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
 }
 .thinking-level-track input::-moz-range-thumb {
     width: 20px;
     height: 20px;
     border-radius: var(--radius-full, 999px);
     background: var(--thinking-thumb);
-    border: 1px solid var(--thinking-thumb-border);
+    border: 1px solid color-mix(in srgb, var(--foreground, #111) 16%, transparent);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
 }
 .thinking-level-value,
 .thinking-level-unavailable {

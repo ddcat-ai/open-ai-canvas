@@ -15,13 +15,13 @@ export function creationLibraryDisabledReason(mode: CreationMode, kind: string |
     return kind === "video" ? translate("create.library.videoModelNoVideo") : kind === "audio" ? translate("create.library.videoModelNoAudio") : translate("create.library.videoModelNoImage");
 }
 
-export function creationLibrarySelectionToAttachments(ids: string[], items: AssetLibraryPickerItem[], mode: CreationMode, videoLimits?: CreationReferenceLimits): CreationAttachment[] {
+export function creationLibrarySelectionToAttachments(ids: string[], items: AssetLibraryPickerItem[], mode: CreationMode, videoLimits?: CreationReferenceLimits, allowUnsupported = false): CreationAttachment[] {
     const itemsById = new Map(items.map((item) => [item.id, item]));
     return ids.map((id) => {
         const item = itemsById.get(id);
         if (!item) throw new Error(translate("create.library.selectionMissing"));
         const kind = item.external?.item.kind || item.asset?.kind;
-        const disabledReason = item.disabledReason || creationLibraryDisabledReason(mode, kind, videoLimits);
+        const disabledReason = allowUnsupported ? undefined : item.disabledReason || creationLibraryDisabledReason(mode, kind, videoLimits);
         if (disabledReason) throw new Error(translate("create.library.itemDisabled", { title: item.title, reason: disabledReason }));
         if (item.external) return creationAttachmentFromExternalAsset(item.external);
         const asset = item.asset;

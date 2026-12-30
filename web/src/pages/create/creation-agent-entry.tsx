@@ -1,6 +1,6 @@
 import { workspacePath } from "@/lib/workspace-routes";
 import { useTranslation } from "react-i18next";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { App, Button } from "antd";
 import { ArrowUpRight, FolderOpen, ArrowRight } from "lucide-react";
 import { useNavigate } from "react-router";
@@ -11,7 +11,7 @@ import { useUserStore } from "@/stores/use-user-store";
 import { hasRemoteUserDataSyncSession } from "@/services/user-data-sync";
 
 /** 进入时只分配草稿 ID；明确提交创作时再建立同一画布的服务端记录。 */
-export function CreationAgentEntry() {
+export function CreationAgentEntry({ modeSwitcher }: { modeSwitcher?: ReactNode }) {
     const { t } = useTranslation();
     const navigate = useNavigate();
     const { openAuth } = useAuthEntry();
@@ -75,6 +75,11 @@ export function CreationAgentEntry() {
                 <p className="creation-agent-error" role="alert">
                     {error}
                 </p>
+            ) : null}
+            {modeSwitcher ? (
+                <footer className="creation-agent-dock">
+                    <div className="creation-chat-controls creation-jimeng-controls">{modeSwitcher}</div>
+                </footer>
             ) : null}
         </section>
     );
