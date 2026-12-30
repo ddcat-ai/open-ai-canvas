@@ -844,6 +844,40 @@ export function importDramaCast(projectId: string, input: { sourceProjectId: str
     return http.post<{ imported: number; skipped: number; cast: DramaCast[] }>(`${base(projectId)}/cast/import`, input);
 }
 
+export type DramaSpreadsheetImportRow = {
+    key: string;
+    sheet: string;
+    row: number;
+    name: string;
+    kind: string;
+    state: string;
+    aliases?: string[];
+    imageName?: string;
+    action: "create" | "update" | "skip" | "error";
+    castId?: string;
+    errors?: string[];
+};
+
+export type DramaSpreadsheetImportResult = {
+    dryRun: boolean;
+    totalRows: number;
+    validRows: number;
+    errorRows: number;
+    imported: number;
+    updated: number;
+    skipped: number;
+    warnings?: string[];
+    rows: DramaSpreadsheetImportRow[];
+};
+
+export function importDramaCastSpreadsheet(projectId: string, file: File, options: { dryRun?: boolean; replaceExisting?: boolean } = {}) {
+    const form = new FormData();
+    form.append("file", file);
+    if (options.dryRun) form.append("dryRun", "true");
+    if (options.replaceExisting) form.append("replaceExisting", "true");
+    return http.post<DramaSpreadsheetImportResult>(`${base(projectId)}/cast/spreadsheet-import`, form);
+}
+
 /** 按外观、独立风格和参考图方案编排提示词；不保存，也不调用模型。 */
 export function rebuildDramaCastImagePrompt(projectId: string, castId: string, input: DramaCastImageStyle & { appearance?: string }) {
     return http.post<{ imagePrompt: string }>(`${base(projectId)}/cast/${encodeURIComponent(castId)}/image-prompt`, input);
