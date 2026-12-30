@@ -6069,7 +6069,7 @@ paths:
     post:
       tags: [assets]
       summary: 批量彻底删除当前用户素材
-      description: 顶层 JSON 数组，整批属于当前空间。个人空间保留现有强制删除语义；团队空间仅所有者可清理已归档、未被使用的素材。有引用不删除整批。
+      description: 顶层 JSON 数组，整批属于当前空间。任一素材仍被画布、项目或未结束的任务使用时整批拒绝。已成功、失败或取消任务的输入和输出不阻止删除。团队空间仅所有者可清理已归档素材。
       requestBody:
         required: true
         content:
@@ -6117,10 +6117,12 @@ paths:
     delete:
       tags: [assets]
       summary: 彻底删除当前用户素材
-      description: 个人空间执行强制删除。团队空间需要所有者权限，已归档且没有引用才可清理。
+      description: 画布、项目或未结束的任务仍在使用时拒绝删除。已成功、失败或取消任务的输入和输出不阻止删除。团队空间仅所有者可清理已归档素材。
       responses:
         "200":
           $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
         "404":

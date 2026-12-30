@@ -7,7 +7,7 @@ import (
 	"yingce/backend/internal/model"
 )
 
-func TestNonForcedAssetDeleteBlocksTaskResourceReference(t *testing.T) {
+func TestAssetDeleteRechecksActiveTaskResourceReference(t *testing.T) {
 	repo, db := newWP06Repository(t)
 	resource := model.Resource{ID: "res-lock-target", UserID: "u-lock", Provider: "local", ObjectKey: "res-lock-target.png", Status: model.ResourceStatusReady}
 	asset := model.Asset{ID: "asset-lock-target", UserID: "u-lock", Title: "任务引用素材", PayloadJSON: `{"data":{"storageKey":"resource:res-lock-target"}}`}
@@ -18,9 +18,11 @@ func TestNonForcedAssetDeleteBlocksTaskResourceReference(t *testing.T) {
 		}
 	}
 
-	err := repo.DeleteAssetsAndResources("u-lock", []string{asset.ID}, []string{resource.ID}, nil, false)
-	if !errors.Is(err, ErrResourceCleanupStillReferenced) {
-		t.Fatalf("DeleteAssetsAndResources err = %v, want ErrResourceCleanupStillReferenced", err)
+	for _, purge := range []bool{false, true} {
+		err := repo.DeleteAssetsAndResources("u-lock", []string{asset.ID}, []string{resource.ID}, nil, purge)
+		if !errors.Is(err, ErrResourceCleanupStillReferenced) {
+			t.Fatalf("DeleteAssetsAndResources(purge=%t) err = %v, want ErrResourceCleanupStillReferenced", purge, err)
+		}
 	}
 	var assetCount int64
 	if err := db.Model(&model.Asset{}).Where("id = ?", asset.ID).Count(&assetCount).Error; err != nil {

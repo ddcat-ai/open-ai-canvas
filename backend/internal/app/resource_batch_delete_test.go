@@ -44,13 +44,26 @@ func TestPurgeAssetsBatchSharedResourcesAndHistory(t *testing.T) {
 		}
 	}
 
-	// 彻底删除不受任务、画布与画布历史引用拦截（产品约定）；
-	// 但事务后段失败时，素材、版本、表现、历史索引与 Outbox 必须整批回滚。
+	purge := func() error { return svc.PurgeUserAssets("user-1", []string{"first", " second ", "first"}) }
+	if err := purge(); err == nil || !strings.Contains(err.Error(), "任务「batch-task」") {
+		t.Fatalf("running task should block batch purge: %v", err)
+	}
+	if err := db.Model(&model.Task{}).Where("id = ?", "batch-task").Update("status", model.TaskStatusSucceeded).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := purge(); err == nil || !strings.Contains(err.Error(), "画布「batch-canvas」") {
+		t.Fatalf("live canvas should still block batch purge: %v", err)
+	}
+	if err := db.Model(&model.CanvasProject{}).Where("id = ?", "batch-canvas").Update("payload_json", "{}").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// 仅剩历史引用时进入删除事务，后段失败必须整批回滚。
 	if err := db.Exec("CREATE TRIGGER fail_batch_resource_delete BEFORE DELETE ON resources BEGIN SELECT RAISE(ABORT, 'forced failure'); END;").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.PurgeUserAssets("user-1", []string{"first", "second"}); err == nil {
-		t.Fatal("expected rollback")
+	if err := purge(); err == nil || !strings.Contains(err.Error(), "forced failure") {
+		t.Fatalf("expected rollback after resource delete failure: %v", err)
 	}
 	assertCount(&model.Asset{}, 3)
 	assertCount(&model.Resource{}, 4)
@@ -62,17 +75,7 @@ func TestPurgeAssetsBatchSharedResourcesAndHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// D4：任务/画布仍引用时必须拒绝；解除实时引用后批量彻底删除才继续，画布历史索引由事务清理。
-	if err := svc.PurgeUserAssets("user-1", []string{"first", " second ", "first"}); err == nil || !strings.Contains(err.Error(), "引用") {
-		t.Fatalf("referenced purge err = %v, want rejection", err)
-	}
-	if err := db.Model(&model.Task{}).Where("id = ?", "batch-task").Update("input_json", "{}").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Model(&model.CanvasProject{}).Where("id = ?", "batch-canvas").Update("payload_json", "{}").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.PurgeUserAssets("user-1", []string{"first", " second ", "first"}); err != nil {
+	if err := purge(); err != nil {
 		t.Fatal(err)
 	}
 	assertCount(&model.Asset{}, 1)

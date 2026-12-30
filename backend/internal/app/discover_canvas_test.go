@@ -267,6 +267,50 @@ func TestDiscoverCanvasPlanADeepCopyAndLike(t *testing.T) {
 	if err != nil || updatedItem.CloneCount != 1 {
 		t.Fatalf("discover cloneCount = %v, err=%v", updatedItem, err)
 	}
+
+	t.Run("purge copied input after canvas deletion", func(t *testing.T) {
+		task := &model.Task{
+			ID: "clone-video", UserID: viewer.ID, ProjectID: newCanvas.ID, Type: "canvas_video",
+			Status: model.TaskStatusRunning, Prompt: "商品展示", ResultJSON: `{}`,
+			InputJSON: `{"referenceImages":[{"storageKey":"resource:` + copiedRes.ID + `"}]}`,
+		}
+		if err := svc.repo.CreateTaskWithActiveLimit(task, 5); err != nil {
+			t.Fatal(err)
+		}
+		task.Status = model.TaskStatusSucceeded
+		if err := svc.repo.SaveTaskCompletion(task, model.TaskStatusRunning, nil); err != nil {
+			t.Fatal(err)
+		}
+		purge := func() error { return svc.DeleteWorkspaceAssets(viewer.ID, "", cloneRes.CopiedAssetIDs) }
+		if err := purge(); err == nil || !strings.Contains(err.Error(), newCanvas.Title) {
+			t.Fatalf("live canvas should protect its input: %v", err)
+		}
+		if err := svc.DeleteUserCanvasProject(viewer.ID, newCanvas.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := purge(); err != nil {
+			t.Fatalf("purge copied asset after canvas deletion: %v", err)
+		}
+		stored, err := svc.repo.Task(task.ID)
+		if err != nil || stored.ProjectID != "" || !stored.ResourceReferencesIndexed || stored.InputJSON != task.InputJSON {
+			t.Fatalf("expected detached task with original indexed input, got %+v, err=%v", stored, err)
+		}
+		if remaining, err := svc.repo.AssetsForUserIDs(viewer.ID, cloneRes.CopiedAssetIDs); err != nil || len(remaining) != 0 {
+			t.Fatalf("copied assets left=%d, err=%v", len(remaining), err)
+		}
+		if used, err := svc.repo.UserStoredFileBytes(viewer.ID); err != nil || used != 0 {
+			t.Fatalf("copied file still counted against quota: bytes=%d, err=%v", used, err)
+		}
+		if err := svc.StopWorker(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dataDir, "resources", filepath.FromSlash(copiedRes.ObjectKey))); !os.IsNotExist(err) {
+			t.Fatalf("copied file not released: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(dataDir, "resources", filepath.FromSlash(srcRes.ObjectKey))); err != nil {
+			t.Fatalf("template file lost: %v", err)
+		}
+	})
 }
 
 func TestDiscoverCanvasCloneQuotaExceededLeavesNoOrphans(t *testing.T) {
