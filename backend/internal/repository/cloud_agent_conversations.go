@@ -113,7 +113,7 @@ func (r *Repository) requireCurrentCloudAgentParent(task *model.Task) error {
 		Order("created_at DESC, id DESC").First(&latest).Error; err != nil {
 		return err
 	}
-	if latest.ID != parentID || !cloudAgentParentTerminal(parent.Status) || parent.CleanupPending {
+	if latest.ID != parentID || !cloudAgentHistoryTerminal(parent.Status) || parent.CleanupPending {
 		return ErrCloudAgentStaleParent
 	}
 	// A newly admitted child may not have an execution checkpoint yet. Its
@@ -140,8 +140,4 @@ func (r *Repository) requireCurrentCloudAgentParent(task *model.Task) error {
 		}
 	}
 	return nil
-}
-
-func cloudAgentParentTerminal(status string) bool {
-	return status == "completed" || status == "failed" || status == "cancelled" || status == "rejected"
 }

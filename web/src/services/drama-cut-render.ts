@@ -2,7 +2,7 @@ import { FFmpeg } from "@ffmpeg/ffmpeg";
 import workerUrl from "@ffmpeg/ffmpeg/worker?worker&url";
 import coreUrl from "@ffmpeg/core?url";
 import wasmUrl from "@ffmpeg/core/wasm?url";
-import { CUT_FPS, cutFadeWindow, cutFrameSize, cutLayout, cutMotionPoints, overlayPosition, type CutAsset, type EpisodeCut } from "@/lib/drama/episode-cut";
+import { CUT_FPS, cutFadeWindow, cutFrameSize, cutLayout, cutMotionPoints, overlayPosition, type CutAsset, type CutCaptionStyle, type EpisodeCut } from "@/lib/drama/episode-cut";
 import { paintCutCaption, paintCutTitleCard } from "@/lib/drama/cut-caption";
 import { cutCaptionFrames, cutCaptionTrack } from "@/lib/drama/cut-captions";
 import { cutAssetBlob } from "./drama-cut-media";
@@ -25,7 +25,7 @@ async function writeCanvasPng(encoder: FFmpeg, canvas: HTMLCanvasElement, file: 
     await writeCutBlob(encoder, file, png, signal);
 }
 
-async function writeCaptionSequence(encoder: FFmpeg, cues: ReturnType<typeof cutCaptionTrack>, duration: number, frame: ReturnType<typeof cutFrameSize>, signal: AbortSignal) {
+async function writeCaptionSequence(encoder: FFmpeg, cues: ReturnType<typeof cutCaptionTrack>, duration: number, frame: ReturnType<typeof cutFrameSize>, signal: AbortSignal, style?: CutCaptionStyle) {
     const spans = cutCaptionFrames(cues, duration);
     const files = new Map<string, string>();
     const lines = ["ffconcat version 1.0"];
@@ -36,7 +36,7 @@ async function writeCaptionSequence(encoder: FFmpeg, cues: ReturnType<typeof cut
         signal.throwIfAborted();
         let file = files.get(text);
         if (!file) {
-            paintCutCaption(canvas, text);
+            paintCutCaption(canvas, text, style);
             file = `caption-${files.size}.png`;
             await writeCanvasPng(encoder, canvas, file, signal);
             files.set(text, file);
@@ -230,12 +230,13 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
                 }
             }
             const { hasAudio } = source;
-            const inputs = ["-ss", String(clip.inMs / 1000), "-i", "source"];
+            const inputs = clip.asset.still ? ["-i", "source"] : ["-ss", String(clip.inMs / 1000), "-i", "source"];
             if (!hasAudio) inputs.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
             const seconds = (end - start) / 1000;
             const speed = clip.speed ?? 1;
             const { fadeIn, fadeOut, inStart, outEnd } = cutFadeWindow(clip);
             const videoFilters = [
+                ...(clip.asset.still ? [`tpad=stop_mode=clone:stop_duration=${(clip.outMs - clip.inMs) / 1000}`] : []),
                 `trim=duration=${(clip.outMs - clip.inMs) / 1000}`,
                 `setpts=(PTS-STARTPTS)/${speed}`,
                 `fps=${CUT_FPS}`,
@@ -318,15 +319,16 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             const begin = overlay.startMs / 1000;
             await writeCutBlob(encoder, "inset", await cutAssetBlob(overlay.asset, key), signal);
             inputs.push("-i", "inset");
+            const hold = overlay.asset.still ? `tpad=stop_mode=clone:stop_duration=${overlay.durationMs / 1000},` : "";
             filters.push(
-                `[${1 + sources.length}:v:0]trim=duration=${overlay.durationMs / 1000},setpts=PTS-STARTPTS+${begin}/TB,scale=${boxWidth}:${boxHeight}:force_original_aspect_ratio=decrease,setsar=1[pip];[0:v:0][pip]overlay=x=${frame.width * x + boxWidth / 2}-overlay_w/2:y=${frame.height * y + boxHeight / 2}-overlay_h/2:enable='gte(t,${begin})*lt(t,${begin + overlay.durationMs / 1000})':eof_action=pass:repeatlast=0[picture]`,
+                `[${1 + sources.length}:v:0]${hold}trim=duration=${overlay.durationMs / 1000},setpts=PTS-STARTPTS+${begin}/TB,scale=${boxWidth}:${boxHeight}:force_original_aspect_ratio=decrease,setsar=1[pip];[0:v:0][pip]overlay=x=${frame.width * x + boxWidth / 2}-overlay_w/2:y=${frame.height * y + boxHeight / 2}-overlay_h/2:enable='gte(t,${begin})*lt(t,${begin + overlay.durationMs / 1000})':eof_action=pass:repeatlast=0[picture]`,
             );
             picture = "[picture]";
         }
         const cues = cutCaptionTrack(cut);
         if (!audioOnly && cues.some((cue) => cue.startMs < length)) {
             progress({ kind: "indeterminate", label: "正在合成字幕轨…" });
-            await writeCaptionSequence(encoder, cues, length, frame, signal);
+            await writeCaptionSequence(encoder, cues, length, frame, signal, cut.captionStyle);
             const index = 1 + sources.length + Number(Boolean(showOverlay));
             inputs.push("-f", "concat", "-safe", "0", "-i", "captions.txt");
             filters.push(`${showOverlay ? picture : "[0:v:0]"}[${index}:v]overlay[captioned]`);

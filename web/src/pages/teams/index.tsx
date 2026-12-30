@@ -61,7 +61,7 @@ export default function TeamsPage() {
                     }
                 />
             </div>
-            <div className="mt-6">
+            <div className="mt-5">
                 {teams.isError ? <TeamQueryError error={teams.error} retry={teams.refetch} /> : null}
                 {teams.isPending ? <WorkspaceLoadingState label="正在读取团队" detail="正在同步你的公司与小组空间。" rows={2} /> : null}
                 {teams.data?.length === 0 ? (
@@ -76,7 +76,7 @@ export default function TeamsPage() {
                         }
                     />
                 ) : null}
-                <div className="grid items-start gap-4 md:grid-cols-2">
+                <div className="team-space-grid">
                     {!teams.isError &&
                         roots.map((team) => (
                             <section key={team.id} className="team-space-card">
@@ -84,7 +84,9 @@ export default function TeamsPage() {
                                     <span className="space-directory-icon">
                                         <Building2 aria-hidden />
                                     </span>
-                                    <h2 className="min-w-0 flex-1 truncate font-semibold">{team.name}</h2>
+                                    <h2 className="min-w-0 flex-1 truncate font-semibold" title={team.name}>
+                                        {team.name}
+                                    </h2>
                                     <Tag className={team.role === "owner" ? "team-role-pill is-owner" : "team-role-pill"}>{team.role === "owner" ? "所有者" : "成员"}</Tag>
                                     <ArrowRight className="team-space-arrow size-4" aria-hidden />
                                 </Link>
@@ -95,7 +97,9 @@ export default function TeamsPage() {
                                             <li key={group.id}>
                                                 <Link className="team-group-link" to={`/teams/${encodeURIComponent(group.id)}`}>
                                                     <Users className="team-group-icon size-4 shrink-0" aria-hidden />
-                                                    <span className="truncate">{group.name}</span>
+                                                    <span className="truncate" title={group.name}>
+                                                        {group.name}
+                                                    </span>
                                                     <ArrowRight className="team-group-arrow size-3.5" aria-hidden />
                                                 </Link>
                                             </li>

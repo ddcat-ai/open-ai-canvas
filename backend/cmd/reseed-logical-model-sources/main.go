@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -10,11 +9,10 @@ import (
 	"strings"
 
 	"yingce/backend/internal/database"
+	"yingce/backend/internal/migrationguard"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 	"yingce/backend/internal/service"
-
-	"gorm.io/gorm"
 )
 
 // 此命令把“单条系统渠道线路驱动、但尚未绑定来源”的前台模型规范为系统渠道投影。
@@ -54,15 +52,23 @@ func main() {
 		log.Print("dry-run 完成；确认后使用 --apply 写入。未匹配单条系统线路的前台模型不会被修改")
 		return
 	}
-	if err := ensureNoActiveTasks(db, plans); err != nil {
-		log.Fatal(err)
+	ids := make([]string, 0, len(plans))
+	for _, plan := range plans {
+		ids = append(ids, plan.logicalModel.ID)
 	}
-	actor, err := migrationAdmin(db)
+	if err := migrationguard.EnsureNoActiveTasks(db, ids); err != nil {
+		log.Fatalf("存在 queued 或 running 前台模型任务，拒绝刷新：%v", err)
+	}
+	actor, err := migrationguard.MigrationAdmin(db)
 	if err != nil {
 		log.Fatal(err)
 	}
 	svc := service.New(repo, os.Getenv("CANVAS_BACKEND_DATA_DIR"))
 	for _, plan := range plans {
+		legacyModelIDs, err := migrationguard.DecodeLegacyModelIDs(plan.logicalModel.LegacyModelIDsJSON)
+		if err != nil {
+			log.Fatalf("解析前台模型 %s 的旧 ID 映射：%v", plan.logicalModel.Code, err)
+		}
 		if _, err := svc.SaveAdminLogicalModel(actor, plan.logicalModel.ID, service.LogicalModelRequest{
 			Code:                 plan.logicalModel.Code,
 			Name:                 plan.logicalModel.Name,
@@ -71,7 +77,7 @@ func main() {
 			Capability:           plan.source.Capability,
 			Enabled:              plan.logicalModel.Enabled,
 			SortOrder:            plan.logicalModel.SortOrder,
-			LegacyModelIDs:       decodeLegacyModelIDs(plan.logicalModel.LegacyModelIDsJSON),
+			LegacyModelIDs:       legacyModelIDs,
 			SourceChannelModelID: plan.source.ID,
 		}); err != nil {
 			log.Fatalf("刷新前台模型 %s 失败：%v", plan.logicalModel.Code, err)
@@ -115,51 +121,10 @@ func buildPlans(repo *repository.Repository) ([]sourcePlan, error) {
 	sort.Slice(plans, func(i, j int) bool {
 		return plans[i].logicalModel.Code < plans[j].logicalModel.Code
 	})
+	for index := range plans {
+		if _, err := migrationguard.DecodeLegacyModelIDs(plans[index].logicalModel.LegacyModelIDsJSON); err != nil {
+			return nil, fmt.Errorf("解析前台模型 %s 的旧 ID 映射：%w", plans[index].logicalModel.Code, err)
+		}
+	}
 	return plans, nil
-}
-
-func ensureNoActiveTasks(db *gorm.DB, plans []sourcePlan) error {
-	ids := make([]string, 0, len(plans))
-	for _, plan := range plans {
-		ids = append(ids, plan.logicalModel.ID)
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	var active []struct {
-		LogicalModelID string
-		Status         string
-		Count          int64
-	}
-	if err := db.Model(&model.Task{}).
-		Select("logical_model_id, status, count(*) AS count").
-		Where("logical_model_id IN ? AND status IN ?", ids, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning}).
-		Group("logical_model_id, status").
-		Scan(&active).Error; err != nil {
-		return err
-	}
-	if len(active) == 0 {
-		return nil
-	}
-	parts := make([]string, 0, len(active))
-	for _, item := range active {
-		parts = append(parts, fmt.Sprintf("%s/%s=%d", item.LogicalModelID, item.Status, item.Count))
-	}
-	return fmt.Errorf("存在 queued 或 running 前台模型任务，拒绝刷新：%s", strings.Join(parts, ", "))
-}
-
-func migrationAdmin(db *gorm.DB) (*model.User, error) {
-	var actor model.User
-	if err := db.Where("role = ?", model.UserRoleAdmin).Order("created_at asc").First(&actor).Error; err != nil {
-		return nil, fmt.Errorf("需要现有管理员作为迁移审计主体：%w", err)
-	}
-	return &actor, nil
-}
-
-func decodeLegacyModelIDs(raw string) []string {
-	var ids []string
-	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
-		return []string{}
-	}
-	return ids
 }

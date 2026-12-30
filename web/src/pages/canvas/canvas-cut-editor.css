@@ -1,0 +1,504 @@
+.canvas-cut.episode-cut {
+    --drama-line: color-mix(in srgb, var(--foreground) 10%, transparent);
+    --drama-muted: var(--text-secondary);
+    --drama-sunken: var(--media-surface);
+    --drama-ok: var(--status-success);
+    --drama-warn: var(--status-warning);
+    height: 100%;
+    background: var(--media-surface);
+    outline: none;
+    font-size: var(--fs-caption);
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+.canvas-cut-bar,
+.canvas-cut-library header,
+.canvas-cut .cut-inspector header,
+.canvas-cut-alert {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+.canvas-cut-bar {
+    flex: none;
+    padding: var(--space-3) var(--space-4);
+    background: var(--surface);
+    border-bottom: 1px solid var(--drama-line);
+    white-space: nowrap;
+}
+.canvas-cut-bar > .lucide {
+    margin-left: var(--space-3);
+    color: var(--status-loading);
+}
+.canvas-cut-bar h2 {
+    font-size: var(--fs-heading);
+    font-weight: 600;
+}
+.canvas-cut-bar > strong,
+.canvas-cut .cut-inspector h3,
+.canvas-cut-name {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.canvas-cut-bar > strong {
+    border-left: 1px solid var(--workspace-border);
+    margin-inline: var(--space-2);
+    padding-left: var(--space-4);
+    font-weight: 500;
+    font-size: var(--fs-ui);
+}
+.canvas-cut-save {
+    margin-left: auto;
+    margin-right: var(--space-2);
+    color: var(--text-secondary);
+}
+.canvas-cut-export {
+    display: flex;
+}
+.canvas-cut-export > button:first-child {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+    gap: var(--space-1);
+}
+.canvas-cut-export > button:last-child {
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+    border-left: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+}
+.canvas-cut-alert {
+    justify-content: center;
+    padding: var(--space-1) var(--space-3);
+    color: var(--status-error);
+    background: var(--surface);
+    overflow-wrap: anywhere;
+}
+.canvas-cut-body {
+    display: grid;
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-areas: "library viewer inspector" "split split split" "timeline timeline timeline";
+    grid-template-columns: clamp(264px, 22vw, 396px) minmax(0, 1fr) clamp(292px, 22vw, 370px);
+    grid-template-rows: minmax(0, 1fr) 12px minmax(150px, var(--cut-height));
+    column-gap: var(--space-2);
+    padding: var(--space-2) var(--space-2) 0;
+}
+.canvas-cut-library,
+.canvas-cut .cut-inspector,
+.canvas-cut .cut-viewer,
+.canvas-cut .cut-timeline {
+    container-type: size;
+    background: var(--surface);
+    border: 1px solid var(--drama-line);
+    border-radius: var(--radius-lg);
+    padding: var(--space-3);
+    overflow: hidden;
+    min-width: 0;
+    min-height: 0;
+}
+.canvas-cut-library {
+    grid-area: library;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+.canvas-cut-library header span:not(.ant-btn-icon),
+.canvas-cut .cut-inspector header span {
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+.canvas-cut-library header button,
+.canvas-cut .cut-inspector header span {
+    margin-left: auto;
+}
+.canvas-cut-filters,
+.canvas-cut-dock {
+    display: flex;
+    gap: var(--space-1);
+}
+.canvas-cut-filters button,
+.canvas-cut-dock button {
+    flex: 1;
+    padding: var(--space-1);
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+.canvas-cut-filters button:hover,
+.canvas-cut-dock button:hover,
+.canvas-cut-more:hover {
+    background: var(--media-surface);
+    color: var(--foreground);
+}
+.canvas-cut-filters button[aria-pressed="true"],
+.canvas-cut-dock button[aria-pressed="true"] {
+    background: var(--workspace-accent-soft);
+    color: var(--foreground);
+    font-weight: 600;
+}
+.canvas-cut-items {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+    align-content: start;
+    gap: var(--space-3) var(--space-2);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 3px;
+    margin: -3px;
+}
+.canvas-cut-items > p {
+    grid-column: 1 / -1;
+    color: var(--text-secondary);
+    text-align: center;
+    padding: var(--space-4);
+}
+.canvas-cut-item {
+    position: relative;
+    min-width: 0;
+}
+.canvas-cut-item > [data-cut-source] {
+    width: 100%;
+    display: block;
+    cursor: grab;
+    text-align: left;
+    border-radius: var(--radius-md);
+}
+.canvas-cut-item > [data-cut-source]:active {
+    cursor: grabbing;
+}
+.canvas-cut-thumb {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 16/10;
+    border-radius: var(--radius-md);
+    background: var(--media-surface);
+    overflow: hidden;
+    pointer-events: none;
+}
+.canvas-cut-thumb::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    border: 1px solid var(--drama-line);
+}
+.canvas-cut-item:hover .canvas-cut-thumb::after {
+    border-color: var(--status-loading);
+}
+.canvas-cut-thumb > span:last-of-type,
+.canvas-cut-thumb > .lucide {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    background: color-mix(in srgb, var(--color-neutral-950) 72%, transparent);
+    color: var(--color-neutral-0);
+    font-size: var(--fs-label);
+    border-radius: var(--radius-sm);
+}
+.canvas-cut-thumb > span:last-of-type {
+    left: var(--space-1);
+    bottom: var(--space-1);
+    padding: 1px var(--space-1);
+}
+.canvas-cut-thumb > span:last-of-type .lucide {
+    width: 12px;
+    height: 12px;
+}
+.canvas-cut-thumb > .lucide {
+    right: var(--space-1);
+    bottom: var(--space-1);
+    width: 20px;
+    height: 20px;
+    padding: 2px;
+}
+.canvas-cut-name {
+    display: block;
+    line-height: 24px;
+    padding-right: 22px;
+}
+.canvas-cut-more {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 24px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+}
+.canvas-cut-library small,
+.canvas-cut .cut-transport small {
+    font-size: var(--fs-label);
+    color: var(--text-secondary);
+}
+.canvas-cut .cut-inspector {
+    gap: var(--space-3);
+}
+.canvas-cut .cut-panel-tabs {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.canvas-cut .cut-panel-tabs button {
+    font-size: var(--fs-caption);
+}
+.canvas-cut .cut-fields label {
+    font-size: var(--fs-caption);
+}
+.canvas-cut .cut-fields .ant-input-number {
+    width: 100%;
+}
+.canvas-cut .cut-fields strong {
+    overflow-wrap: anywhere;
+}
+.canvas-cut .cut-fields {
+    grid-template-columns: minmax(0, 1fr);
+}
+.canvas-cut-audio {
+    overflow: auto;
+    min-height: 0;
+}
+.canvas-cut .cut-viewer {
+    padding: var(--space-2);
+    gap: var(--space-1);
+}
+.canvas-cut .cut-monitor {
+    border-radius: var(--radius-md);
+    padding: var(--space-2);
+}
+.canvas-cut .cut-frame {
+    border-radius: 0;
+}
+.canvas-cut-empty-tools,
+.canvas-cut-start {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    align-content: center;
+    gap: var(--space-2);
+    color: var(--text-secondary);
+    padding: var(--space-3);
+}
+.canvas-cut-empty-tools {
+    flex: 1;
+}
+.canvas-cut-start {
+    color: color-mix(in srgb, var(--color-neutral-0) 72%, transparent);
+}
+.canvas-cut-start strong {
+    font-size: var(--fs-body);
+    color: var(--color-neutral-0);
+}
+.canvas-cut .canvas-cut-start .lucide,
+.canvas-cut .canvas-cut-empty-tools .lucide {
+    width: 32px;
+    height: 32px;
+    stroke-width: 1.4;
+}
+.canvas-cut .cut-transport {
+    padding: var(--space-1);
+    border: 0;
+    background: transparent;
+    gap: var(--space-1);
+}
+.canvas-cut .cut-transport > div {
+    gap: var(--space-1);
+}
+.canvas-cut .cut-timecode > span {
+    color: var(--text-secondary);
+}
+.canvas-cut-splitter {
+    grid-area: split;
+    display: grid;
+    place-items: center;
+    cursor: ns-resize;
+    touch-action: none;
+}
+.canvas-cut-splitter::before {
+    content: "";
+    display: block;
+    border-radius: var(--radius-sm);
+    width: 48px;
+    height: 4px;
+    background: var(--workspace-border-strong);
+}
+.canvas-cut-splitter:is(:hover, :focus-visible)::before {
+    background: var(--workspace-accent);
+}
+.canvas-cut .cut-timeline {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+    padding: 0;
+}
+.canvas-cut .cut-tools {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--drama-line);
+    flex: none;
+}
+.canvas-cut .cut-track-scroll {
+    flex: 1;
+    padding: var(--space-2) var(--space-3);
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.canvas-cut .cut-picture-lane {
+    height: clamp(46px, 17cqh, 82px);
+}
+.canvas-cut :is(.cut-aux-lane, .cut-source-audio) {
+    height: clamp(26px, 9cqh, 44px);
+}
+.canvas-cut :is(.cut-picture-lane, [data-cut-lane])[style*="--cut-drop-x"] {
+    outline: 1px dashed var(--status-loading);
+    outline-offset: -1px;
+}
+.canvas-cut :is(.cut-picture-lane, [data-cut-lane])[style*="--cut-drop-x"]::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: var(--cut-drop-x);
+    width: 2px;
+    background: var(--status-loading);
+    z-index: var(--z-sticky);
+    pointer-events: none;
+}
+.canvas-cut .cut-lane-title {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--surface);
+    font-size: var(--fs-caption);
+}
+.canvas-cut .cut-lane-title::before {
+    content: "";
+    position: absolute;
+    inset: 0 100% 0 calc(-1 * var(--space-3));
+    background: inherit;
+}
+.canvas-cut .cut-cursor-track i,
+.canvas-cut .cut-cursor-track i::before {
+    background: var(--status-loading);
+}
+.canvas-cut .canvas-cut-drop {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    border: 1px dashed var(--workspace-border-strong);
+    border-radius: inherit;
+    color: var(--text-secondary);
+    font-size: var(--fs-caption);
+}
+.canvas-cut .canvas-cut-drop:hover {
+    color: var(--foreground);
+    background: var(--workspace-accent-soft);
+}
+.canvas-cut-dock {
+    display: none;
+}
+.canvas-cut[data-expanded] .cut-viewer {
+    position: absolute;
+    inset: 0;
+    z-index: var(--z-sticky);
+    border-radius: 0;
+}
+.canvas-cut[data-expanded] :is(.canvas-cut-bar, .canvas-cut-body > :not(.cut-viewer)) {
+    visibility: hidden;
+}
+@media (max-width: 1020px) or (max-height: 565px) {
+    .canvas-cut-body {
+        grid-template-columns: minmax(0, 1fr) clamp(280px, 34vw, 340px);
+        grid-template-areas: "viewer dock" "viewer side" "split split" "timeline timeline";
+        grid-template-rows: auto minmax(0, 1fr) 12px minmax(140px, var(--cut-height));
+    }
+    .canvas-cut .cut-inspector,
+    .canvas-cut-library {
+        grid-area: side;
+    }
+    .canvas-cut-dock {
+        grid-area: dock;
+        display: flex;
+        margin-bottom: var(--space-1);
+    }
+    .canvas-cut-dock button:nth-child(2),
+    .canvas-cut[data-section="properties"] .canvas-cut-library,
+    .canvas-cut:not([data-section="properties"]) .cut-inspector {
+        display: none;
+    }
+    .canvas-cut .cut-transport {
+        justify-content: center;
+        column-gap: var(--space-3);
+    }
+    .canvas-cut .cut-timecode > span,
+    .canvas-cut .cut-transport small {
+        display: none;
+    }
+}
+@media (max-width: 740px) {
+    .canvas-cut-body {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "viewer" "dock" "side";
+        grid-template-rows: minmax(0, 44%) auto minmax(0, 1fr);
+        row-gap: var(--space-1);
+    }
+    .canvas-cut-dock button:nth-child(2) {
+        display: block;
+    }
+    .canvas-cut .cut-timeline {
+        grid-area: side;
+    }
+    .canvas-cut-splitter,
+    .canvas-cut:not([data-section="timeline"]) .cut-timeline,
+    .canvas-cut[data-section="timeline"] .canvas-cut-library,
+    .canvas-cut-bar > strong,
+    .canvas-cut-bar > .lucide,
+    .canvas-cut-bar > button span:not(.ant-btn-icon),
+    .canvas-cut-export button span:not(.ant-btn-icon),
+    .canvas-cut .cut-tools h3,
+    .canvas-cut .cut-tools > .cut-time,
+    .canvas-cut .cut-spacer {
+        display: none;
+    }
+    .canvas-cut-bar {
+        padding: var(--space-2);
+        gap: var(--space-1);
+    }
+    .canvas-cut-bar h2 {
+        font-size: var(--fs-body);
+        margin-right: auto;
+    }
+    .canvas-cut-bar > button {
+        padding-inline: var(--space-2);
+    }
+    .canvas-cut .cut-tools {
+        gap: var(--space-1);
+        padding: var(--space-1);
+    }
+    .canvas-cut .cut-track-scroll {
+        padding: var(--space-1);
+    }
+    .canvas-cut .cut-ticks {
+        font-size: var(--fs-label);
+    }
+    .canvas-cut .cut-ticks span:nth-child(even) {
+        visibility: hidden;
+    }
+}
+@media (max-width: 510px) {
+    .canvas-cut-save {
+        position: absolute;
+        clip-path: inset(50%);
+    }
+    .canvas-cut .cut-transport {
+        column-gap: var(--space-1);
+    }
+}

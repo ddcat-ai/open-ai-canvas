@@ -27,7 +27,7 @@ const (
 	resourceThumbnailQueueSize    = 100
 	resourceThumbnailTimeout      = 20 * time.Second
 	resourceThumbnailRefreshDelay = 2 * time.Second
-	resourceThumbnailSourceBytes  = 64 << 20
+	resourceThumbnailSourceBytes  = assets.ThumbnailSourceBytes
 	resourceThumbnailSourcePixels = 40 << 20
 	resourceThumbnailEdge         = 512
 	resourceThumbnailSmallBytes   = 64 << 10
@@ -41,15 +41,7 @@ type resourceThumbnailWorker struct {
 }
 
 func resourceThumbnailEligible(resource *model.Resource) bool {
-	if resource.Kind != "image" || resource.ObjectKey == "" || resource.Size > resourceThumbnailSourceBytes {
-		return false
-	}
-	switch resource.MimeType {
-	case "image/jpeg", "image/png", "image/webp":
-		return true
-	default:
-		return false
-	}
+	return assets.ThumbnailEligible(resource.Kind, resource.MimeType, resource.ObjectKey, resource.Size)
 }
 
 func (s *Service) startResourceThumbnailWorker() {

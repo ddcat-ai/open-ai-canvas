@@ -37,8 +37,9 @@ test.each(["reset", "discard-future", "evict-past"])("%s 清理已经无法撤�
             projectLoaded: true,
             onApplyNodeHistory: apply,
             onRetainNodeHistory: retain,
-            setNodes: (next) => {
-                nodes = typeof next === "function" ? next(nodes) : next;
+            publishNodes: (next) => {
+                nodes = next.map((node) => ({ ...node, updatedAt: Date.now() }));
+                return nodes;
             },
             setConnections: noop,
             setChatSessions: noop,
@@ -80,11 +81,16 @@ test.each(["reset", "discard-future", "evict-past"])("%s 清理已经无法撤�
         await travel("undoCanvas");
         expect(project.previsScenes).toEqual([]);
         await travel("redoCanvas");
+        expect(history.getHistoryCleanupContext().lastHistory?.nodes).toBe(nodes);
         expect(project.previsScenes).toEqual([scene]);
         if (mode === "evict-past") {
             await change([]);
             await travel("undoCanvas");
+            expect(history.getHistoryCleanupContext().lastHistory?.nodes).toBe(nodes);
+            await act(async () => history.commitHistoryNow());
+            expect(history.historyState.canRedo).toBe(true);
             await travel("redoCanvas");
+            expect(nodes).toEqual([]);
             for (let i = 0; i < 51; i++) await change([{ id: "marker", title: String(i) } as CanvasNodeData]);
         } else {
             await travel("undoCanvas");

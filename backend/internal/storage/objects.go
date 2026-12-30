@@ -36,11 +36,6 @@ func accessURLTTL(setting Settings) time.Duration {
 	return setting.Runtime.AccessURLTTL
 }
 
-func providerAccessURLTTL(setting Settings) time.Duration {
-	setting = NormalizeSettings(setting)
-	return setting.Runtime.ProviderAccessURLTTL
-}
-
 func maxBufferedUploadSize(setting Settings) int64 {
 	setting = NormalizeSettings(setting)
 	return setting.Runtime.MaxBufferedUploadSize

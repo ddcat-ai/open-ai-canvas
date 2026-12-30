@@ -2,7 +2,7 @@ Live2D Cubism Core
 Copyright (C) 2019 Live2D Inc. All rights reserved.
 
 live2dcubismcore.min.js is third-party software, not covered by this
-project's MIT license. Its original copyright and license header is retained.
+project's MITNC-1.1 license. Its original copyright and license header is retained.
 The file identifies itself as "Redistributable Code" under the Live2D
 Proprietary Software License Agreement:
 https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html

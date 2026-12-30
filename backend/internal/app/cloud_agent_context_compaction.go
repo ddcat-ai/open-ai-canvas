@@ -244,6 +244,7 @@ func cloudAgentContextCompactionPrompt(state *cloudAgentRuntime) string {
 // 有它才能保证"压缩调用失败"只是少了一份更好的摘要，而不是整轮没有上下文可用。
 func cloudAgentFallbackCheckpoint(state *cloudAgentRuntime) agentcontext.Checkpoint {
 	checkpoint := agentcontext.Checkpoint{Version: agentcontext.Version}
+	var previousDecisions []string
 	if state.ContextCompaction != nil {
 		checkpoint.CompactedTurnCount = state.ContextCompaction.TurnCount
 	}
@@ -253,7 +254,16 @@ func cloudAgentFallbackCheckpoint(state *cloudAgentRuntime) agentcontext.Checkpo
 		content := strings.TrimSpace(stringField(message, "content"))
 		if stringField(message, cloudAgentContextSourceKey) == "checkpoint" {
 			if previous, err := agentcontext.ParseFrame(content); err == nil {
+				compactedTurnCount := checkpoint.CompactedTurnCount
 				checkpoint = previous
+				checkpoint.Version = agentcontext.Version
+				checkpoint.CompactedTurnCount = max(compactedTurnCount, previous.CompactedTurnCount)
+				previousDecisions = append([]string(nil), previous.Decisions...)
+				// 列表型字段每次从服务端事实重建；只继承摘要正文与未去重的决策。
+				checkpoint.OperationHistory = nil
+				checkpoint.PendingTasks = nil
+				checkpoint.UserPreferences = nil
+				checkpoint.Constraints = nil
 				continue
 			}
 		}
@@ -291,6 +301,7 @@ func cloudAgentFallbackCheckpoint(state *cloudAgentRuntime) agentcontext.Checkpo
 	for _, key := range keys {
 		checkpoint.Decisions = append(checkpoint.Decisions, key+": "+truncateRunes(state.Decisions[key], 1200))
 	}
+	checkpoint.Decisions = cloudAgentUniqueStrings(append(previousDecisions, checkpoint.Decisions...))
 	for _, fact := range cloudAgentContextFacts(state.Events) {
 		encoded := truncateRunes(cloudAgentJSON(fact), 1200)
 		checkpoint.OperationHistory = append(checkpoint.OperationHistory, encoded)
@@ -305,6 +316,19 @@ func cloudAgentFallbackCheckpoint(state *cloudAgentRuntime) agentcontext.Checkpo
 		checkpoint.PendingTasks = checkpoint.PendingTasks[len(checkpoint.PendingTasks)-12:]
 	}
 	return checkpoint
+}
+
+func cloudAgentUniqueStrings(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	return out
 }
 
 // cloudAgentBoundCheckpoint 把检查点压进固定预算：它是"省上下文"的手段，自己不能变成

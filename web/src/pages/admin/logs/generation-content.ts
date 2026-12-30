@@ -1,4 +1,4 @@
-import type { ApiLogGenerationReference } from "@/services/api/auth";
+import { ApiLogGenerationReference } from "@/services/api/admin-api-logs";
 
 export type ApiLogPromptPart = { type: "text"; text: string } | { type: "reference"; text: string; reference: ApiLogGenerationReference };
 

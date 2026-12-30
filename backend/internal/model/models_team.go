@@ -11,6 +11,7 @@ func TeamIDFromContentKey(key string) (string, bool) { return strings.CutPrefix(
 
 const (
 	TeamActive         = "active"
+	TeamDeleted        = "deleted"
 	TeamOwner          = "owner"
 	TeamMember         = "member"
 	TeamLeft           = "left"

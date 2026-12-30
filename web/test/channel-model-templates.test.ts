@@ -5,7 +5,7 @@ import type { ModelProtocolDefinition } from "../src/lib/model-protocols";
 import { initialChannelModelValues, validateChannelModelPrices } from "../src/pages/admin/components/channel-model-editor-form";
 import { defaultPriceTier, priceTierAmountsComplete, priceTierPayloadFromForm, priceTierToForm } from "../src/pages/admin/components/channel-model-price-tier-form";
 import { applyCapabilityTemplate, buildPricingTemplate, capabilityTemplateReason, priceSelectorIssues, pricingDimensions } from "../src/pages/admin/components/channel-model-templates";
-import type { ChannelModelPriceTier } from "../src/services/api/wallet";
+import { ChannelModelPriceTier } from "../src/services/api/admin-pricing";
 
 const protocols: ModelProtocolDefinition[] = await Promise.all(
     ["openai-images", "google-gemini-image"].map(async (name) => {

@@ -7,6 +7,7 @@ import { parseAssetRecord } from "@/lib/asset-record";
 import { parseAssetStorageDocumentRecovering, rebaseAssetSnapshot, serializeAssetStorageDocument, type AssetStorageDocument } from "@/lib/asset-storage-revision";
 import { parseCanvasStorageDocument } from "@/lib/canvas/canvas-storage-revision";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
+import { sha256Hex } from "@/lib/sha256";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { resourceFileUrl, resourceIdFromStorageKey } from "@/services/api/resources";
 import { cleanupUnusedImages, collectImageStorageKeys, resolveImageUrl, uploadImage } from "@/services/image-storage";
@@ -115,6 +116,8 @@ const assetPersistTokens = new Map<string, number>();
 const assetOperations = new Set<Promise<unknown>>();
 const generationAssetFailures = new Map<string, unknown>();
 const generationAssetDefaults = new Map<string, Map<string, Asset>>();
+const legacyAssetMigrations = new Map<string, Promise<void>>();
+const pendingLegacyAssetMigrations = new Map<string, Asset[]>();
 
 // 只记录本次实际创建的生成输入，不能把重读的缓存（可能已编辑）当作默认值。
 export function getGenerationAssetDefaults(id: string): Asset | undefined {
@@ -290,6 +293,7 @@ const assetStorage: PersistStorage<AssetStore> = {
         const hydratedDocument = { ...document, state: { assets } };
         assetMemoryStates.set(scope, { assets });
         recordAssetStorageDocument(scope, hydratedDocument);
+        if (assets.some(isLegacyDataUrlImage)) pendingLegacyAssetMigrations.set(scope, assets);
         return hydratedDocument as unknown as StorageValue<AssetStore>;
     },
     setItem: persistAssetState,
@@ -322,14 +326,48 @@ async function normalizePersistedAsset(asset: Asset): Promise<Asset> {
             data: { ...asset.data, dataUrl: await resolveImageUrl(storageKey, asset.data.dataUrl) },
         };
     }
-    if (!asset.data.dataUrl.startsWith("data:image/")) return asset;
-    const image = await uploadImage(asset.data.dataUrl);
-    return { ...asset, coverUrl: asset.coverUrl.startsWith("data:image/") ? image.url : asset.coverUrl, data: { ...asset.data, dataUrl: image.url, storageKey: image.storageKey, bytes: image.bytes, mimeType: image.mimeType } };
+    return asset;
+}
+
+function isLegacyDataUrlImage(asset: Asset): asset is ImageAsset {
+    return asset.kind === "image" && !asset.data.storageKey && asset.data.dataUrl.startsWith("data:image/");
+}
+
+function scheduleLegacyDataUrlMigration(scope: string, assets: Asset[]) {
+    if (!assets.some(isLegacyDataUrlImage) || legacyAssetMigrations.has(scope)) return;
+    const migration = trackAssetOperation(
+        (async () => {
+            let changed = false;
+            const migrated = await Promise.all(
+                assets.map(async (asset) => {
+                    if (!isLegacyDataUrlImage(asset)) return asset;
+                    try {
+                        const image = await uploadImage(asset.data.dataUrl);
+                        changed = true;
+                        return {
+                            ...asset,
+                            coverUrl: asset.coverUrl.startsWith("data:image/") ? image.url : asset.coverUrl,
+                            data: { ...asset.data, dataUrl: image.url, storageKey: image.storageKey, bytes: image.bytes, mimeType: image.mimeType },
+                        };
+                    } catch (error) {
+                        console.warn("素材本地缓存迁移失败，已保留原始记录", { scope, assetId: asset.id, error });
+                        return asset;
+                    }
+                }),
+            );
+            if (!changed) return;
+            persistAssetState(ASSET_STORE_KEY, { state: { assets: migrated } as StorageValue<AssetStore>["state"], version: 0 });
+        })(),
+    );
+    legacyAssetMigrations.set(scope, migration);
+    const cleanup = () => {
+        if (legacyAssetMigrations.get(scope) === migration) legacyAssetMigrations.delete(scope);
+    };
+    void migration.then(cleanup, cleanup);
 }
 
 export async function generationAssetId(effectKey: string) {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(effectKey));
-    return `generation_${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+    return `generation_${await sha256Hex(effectKey)}`;
 }
 
 export const useAssetStore = create<AssetStore>()(
@@ -490,6 +528,12 @@ export const useAssetStore = create<AssetStore>()(
             partialize: (state) => ({ assets: state.assets }) as StorageValue<AssetStore>["state"],
             onRehydrateStorage: () => () => {
                 useAssetStore.setState({ hydrated: true });
+                const scope = getActiveUserScope();
+                const pending = pendingLegacyAssetMigrations.get(scope);
+                if (pending) {
+                    pendingLegacyAssetMigrations.delete(scope);
+                    scheduleLegacyDataUrlMigration(scope, pending);
+                }
             },
         },
     ),

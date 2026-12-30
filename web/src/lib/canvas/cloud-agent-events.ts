@@ -4,13 +4,121 @@
 // 或工具调用 ID 去重合并（appendUniqueMessage / upsertTextMessage / upsertMediaToolTrace），
 // 而不是简单追加。这里只处理数据，不涉及渲染。
 
-import type { AgentEvent, AgentRun } from "@/services/api/agent";
+import { agentEventPayload, isAgentEvent, type AgentEvent, type AgentRun } from "@/services/api/agent";
 import type { Dispatch, SetStateAction } from "react";
 import type { CloudAgentChatMessage, CloudAgentPlanItem } from "@/components/canvas/canvas-cloud-agent-chat-ui";
 import { AGENT_APPROVAL_SUPERSEDED_BY_NODE } from "@/lib/canvas/agent-media-approval";
 import { agentToolRetry, mergeAgentToolRetry } from "@/lib/canvas/agent-tool-retry";
 import { agentErrorPresentation } from "@/lib/canvas/agent-error-presentation";
 import { mergeAgentMediaBatchProgress } from "@/lib/canvas/cloud-agent-media-batch";
+
+const QUESTION_FIELD_TYPES = ["single_select", "multi_select", "segmented", "text", "textarea", "model_picker"] as const;
+type QuestionFieldType = (typeof QUESTION_FIELD_TYPES)[number];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function scalarString(value: unknown): string | undefined {
+    if (typeof value === "string") return value;
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    return undefined;
+}
+
+function textFromPayload(payload: Record<string, unknown>): string {
+    return scalarString(payload.text || payload.summary || payload.message) || "";
+}
+
+function parsePlanItems(value: unknown): CloudAgentPlanItem[] {
+    if (!Array.isArray(value)) return [];
+    const items: CloudAgentPlanItem[] = [];
+    for (const raw of value) {
+        if (!isRecord(raw) || typeof raw.id !== "string" || typeof raw.title !== "string") continue;
+        const status: CloudAgentPlanItem["status"] = raw.status === "doing" ? "doing" : raw.status === "done" ? "done" : "pending";
+        items.push({ id: raw.id, title: raw.title, status });
+    }
+    return items;
+}
+
+function parseQuestionOptions(value: unknown) {
+    if (!Array.isArray(value)) return [];
+    const options: Array<{ label: string; detail?: string; recommended?: boolean }> = [];
+    for (const raw of value) {
+        if (!isRecord(raw)) continue;
+        const label = scalarString(raw.label)?.trim() || "";
+        if (!label) continue;
+        options.push({ label, detail: raw.detail === undefined ? undefined : scalarString(raw.detail), recommended: raw.recommended === true });
+    }
+    return options;
+}
+
+function parseQuestionFields(value: unknown) {
+    if (!Array.isArray(value)) return [];
+    const fields = [];
+    for (const raw of value) {
+        if (!isRecord(raw)) continue;
+        const id = scalarString(raw.id)?.trim() || "";
+        const title = scalarString(raw.title)?.trim() || scalarString(raw.label)?.trim() || "";
+        if (!id || !title) continue;
+        const rawType = scalarString(raw.type);
+        const type: QuestionFieldType = QUESTION_FIELD_TYPES.includes(rawType as QuestionFieldType) ? (rawType as QuestionFieldType) : "single_select";
+        const rawOptions = Array.isArray(raw.options) ? raw.options : undefined;
+        const options = parseQuestionOptions(rawOptions).map((option, index) => {
+            const rawOption = rawOptions?.[index];
+            return {
+                ...option,
+                id: isRecord(rawOption) && rawOption.id !== undefined ? scalarString(rawOption.id) : undefined,
+            };
+        });
+        const defaultValue = Array.isArray(raw.defaultValue) ? raw.defaultValue.map((item) => scalarString(item) || "") : scalarString(raw.defaultValue);
+        fields.push({
+            id,
+            title,
+            type,
+            options: rawOptions ? options : undefined,
+            defaultValue,
+            required: raw.required === true,
+            allowCustom: raw.allowCustom === true,
+            placeholder: raw.placeholder === undefined ? undefined : scalarString(raw.placeholder),
+            ...(typeof raw.section === "string" && raw.section.trim() ? { section: raw.section.trim() } : {}),
+        });
+    }
+    return fields;
+}
+
+function parseMemoryChanges(value: unknown) {
+    if (!Array.isArray(value)) return [];
+    const changes: Array<{ kind: "add" | "replace" | "remove"; section: string; before?: string; after?: string }> = [];
+    for (const raw of value) {
+        if (!isRecord(raw)) continue;
+        const kind = raw.kind === "replace" || raw.kind === "remove" ? raw.kind : "add";
+        changes.push({
+            kind,
+            section: scalarString(raw.section) || "",
+            before: raw.before === undefined ? undefined : scalarString(raw.before),
+            after: raw.after === undefined ? undefined : scalarString(raw.after),
+        });
+    }
+    return changes;
+}
+
+function parseSkillSuggestions(value: unknown) {
+    if (!Array.isArray(value)) return [];
+    const skills: Array<{ skillId: string; name: string; summary?: string; tag?: string }> = [];
+    for (const raw of value) {
+        if (!isRecord(raw)) continue;
+        const skillId = scalarString(raw.skillId) || "";
+        const name = scalarString(raw.name) || "";
+        if (!skillId || !name) continue;
+        skills.push({
+            skillId,
+            name,
+            summary: raw.summary === undefined ? undefined : scalarString(raw.summary),
+            tag: raw.tag === undefined ? undefined : scalarString(raw.tag),
+        });
+    }
+    return skills;
+}
 
 /** 待用户处理的 Agent 审批（面板状态与事件归约共用）。 */
 export type ApprovalState = { approvalId: string; detail: Record<string, unknown>; reason: string };
@@ -58,26 +166,27 @@ export function applyAgentEvent(
     setApproval: Dispatch<SetStateAction<ApprovalState | null>>,
     requestPreview?: (detail: Record<string, unknown>) => void,
 ) {
-    const payload = event.payload || {};
-    const text = String(payload.text || payload.summary || payload.message || "");
-    if (event.type === "run_status") {
-        const snapshotApproval = payload.approval && typeof payload.approval === "object" ? (payload.approval as AgentRun["approval"]) : undefined;
-        const nextStatus = String(payload.status || "") as AgentRun["status"];
-        const terminal = ["completed", "failed", "cancelled", "rejected"].includes(nextStatus);
+    const payload = agentEventPayload(event);
+    const text = textFromPayload(payload);
+    if (isAgentEvent(event, "run_status")) {
+        const statusPayload = event.payload;
+        const snapshotApproval = statusPayload.approval;
+        const nextStatus = statusPayload.status;
+        const terminal = nextStatus !== undefined && ["completed", "failed", "cancelled", "rejected"].includes(nextStatus);
         setRun((current) =>
             current
                 ? {
                       ...current,
                       status: nextStatus || current.status,
                       updatedAt: event.createdAt,
-                      revision: Number(payload.revision || 0),
-                      cleanupPending: Boolean(payload.cleanupPending),
-                      failureMessage: String(payload.failureMessage || ""),
-                      skills: payload.skills as AgentRun["skills"],
-                      spentCredits: Number(payload.spentCredits || 0),
-                      step: Number(payload.step || 0),
+                      revision: statusPayload.revision ?? 0,
+                      cleanupPending: Boolean(statusPayload.cleanupPending),
+                      failureMessage: statusPayload.failureMessage || "",
+                      skills: statusPayload.skills,
+                      spentCredits: statusPayload.spentCredits ?? 0,
+                      step: statusPayload.step ?? 0,
                       approval: snapshotApproval,
-                      pendingPageObservation: payload.pendingPageObservation as AgentRun["pendingPageObservation"],
+                      pendingPageObservation: statusPayload.pendingPageObservation,
                   }
                 : current,
         );
@@ -85,7 +194,7 @@ export function applyAgentEvent(
             setMessages((current) => current.map((message) => (message.id === `plan-${event.runId}` && message.planItems?.length ? { ...message, planTerminal: true, streaming: false } : message)));
         }
         if (nextStatus === "failed") {
-            setMessages((current) => upsertRunFailure(current, event, String(payload.failureMessage || "")));
+            setMessages((current) => upsertRunFailure(current, event, statusPayload.failureMessage || ""));
         }
         if (snapshotApproval && !snapshotApproval.decision && snapshotApproval.approvalId) {
             setApproval((current) => ({ approvalId: snapshotApproval.approvalId, detail: snapshotApproval, reason: current?.approvalId === snapshotApproval.approvalId ? current.reason : snapshotApproval.reason || "" }));
@@ -94,9 +203,10 @@ export function applyAgentEvent(
         }
         return;
     }
-    if (event.type === "approval_decided") {
+    if (isAgentEvent(event, "approval_decided")) {
+        const decidedPayload = event.payload;
         setApproval(null);
-        if (payload.decision === AGENT_APPROVAL_SUPERSEDED_BY_NODE) {
+        if (decidedPayload.decision === AGENT_APPROVAL_SUPERSEDED_BY_NODE) {
             setMessages((current) =>
                 appendUniqueMessage(current, {
                     id: event.eventId,
@@ -106,7 +216,7 @@ export function applyAgentEvent(
             );
             return;
         }
-        if (payload.decision === "reject") {
+        if (decidedPayload.decision === "reject") {
             setMessages((current) =>
                 appendUniqueMessage(current, {
                     id: event.eventId,
@@ -115,28 +225,28 @@ export function applyAgentEvent(
                 }),
             );
         }
-        if (payload.decision === "approve") {
-            const preview = payload.preview as { kind?: string; title?: string } | undefined;
-            if (preview?.title && ["workspace_form", "workspace_canvas", "admin_channel", "drama_settings", "drama_shot"].includes(preview.kind || "")) {
+        if (decidedPayload.decision === "approve") {
+            const preview = decidedPayload.preview;
+            if (preview?.title && typeof preview.title === "string" && ["workspace_form", "workspace_canvas", "admin_channel", "drama_settings", "drama_shot"].includes(String(preview.kind || ""))) {
                 setMessages((current) => appendUniqueMessage(current, { id: event.eventId, role: "system", text: `已同意${preview.title}` }));
             }
         }
         return;
     }
-    if (event.type === "progress_summary") {
+    if (isAgentEvent(event, "progress_summary")) {
         setMessages((current) => appendUniqueMessage(current, { id: event.eventId, role: "system", text: text || "Agent 正在整理执行计划" }));
         return;
     }
-    if (event.type === "assistant_delta") {
-        setMessages((current) => upsertTextMessage(current, String(payload.messageId || "assistant"), text, true));
+    if (isAgentEvent(event, "assistant_delta")) {
+        setMessages((current) => upsertTextMessage(current, event.payload.messageId || "assistant", text, true));
         return;
     }
-    if (event.type === "reasoning_delta" || event.type === "reasoning_message") {
-        const id = String(payload.messageId || `${event.runId}:reasoning`);
+    if (isAgentEvent(event, "reasoning_delta") || isAgentEvent(event, "reasoning_message")) {
+        const id = event.payload.messageId || `${event.runId}:reasoning`;
         setMessages((current) => upsertTextMessage(current, id, text, event.type === "reasoning_delta").map((item) => (item.id === id ? { ...item, reasoning: true } : item)));
         return;
     }
-    if (event.type === "media_batch_progress") {
+    if (isAgentEvent(event, "media_batch_progress")) {
         const batchId = typeof payload.batchId === "string" ? payload.batchId : "";
         if (!batchId) return;
         const id = `media-batch-${event.runId}-${batchId}`;
@@ -152,9 +262,10 @@ export function applyAgentEvent(
         });
         return;
     }
-    if (event.type === "plan_updated" && Array.isArray(payload.items)) {
+    if (isAgentEvent(event, "plan_updated")) {
+        if (!Array.isArray(event.payload.items)) return;
+        const planItems = parsePlanItems(event.payload.items);
         const id = `plan-${event.runId}`;
-        const planItems = payload.items as CloudAgentPlanItem[];
         setMessages((current) => {
             const index = current.findIndex((entry) => entry.id === id);
             const message: CloudAgentChatMessage = { id, role: "tool", text: "", planItems };
@@ -165,22 +276,28 @@ export function applyAgentEvent(
         });
         return;
     }
-    if (event.type === "page_observation_requested") {
+    if (isAgentEvent(event, "page_observation_requested")) {
         setMessages((current) => appendUniqueMessage(current, { id: event.eventId, role: "system", text: text || "等待浏览器页面回执" }));
         return;
     }
-    if (event.type === "page_observation") {
-        const message: CloudAgentChatMessage = { id: event.eventId, role: "tool", title: String(payload.toolName || "workspace_page_control"), text, detail: { ...payload, eventType: event.type } };
+    if (isAgentEvent(event, "page_observation")) {
+        const message: CloudAgentChatMessage = {
+            id: event.eventId,
+            role: "tool",
+            title: typeof event.payload.toolName === "string" && event.payload.toolName ? event.payload.toolName : "workspace_page_control",
+            text,
+            detail: { ...event.payload, eventType: event.type },
+        };
         setMessages((current) => appendUniqueMessage(current, message));
         return;
     }
-    if (event.type === "page_observation_timeout") {
+    if (isAgentEvent(event, "page_observation_timeout")) {
         setMessages((current) => appendUniqueMessage(current, { id: event.eventId, role: "error", title: "页面操作未确认", text: text || "页面没有及时回传结果，操作是否完成无法确认" }));
         return;
     }
-    if (event.type === "user_interjection") {
+    if (isAgentEvent(event, "user_interjection")) {
         if (!text) return;
-        const messageId = String(payload.messageId || event.eventId);
+        const messageId = event.payload.messageId || event.eventId;
         // 本窗口发出的插话已有「发送中」气泡：服务端回显即表示已接收，改为等待送达，不再追加第二个。
         setMessages((current) =>
             current.some((item) => item.id === messageId)
@@ -189,9 +306,9 @@ export function applyAgentEvent(
         );
         return;
     }
-    if (event.type === "user_interjection_dropped") {
-        const messageId = String(payload.messageId || event.eventId);
-        const reason = String(payload.reason || "本轮已结束");
+    if (isAgentEvent(event, "user_interjection_dropped")) {
+        const messageId = event.payload.messageId || event.eventId;
+        const reason = event.payload.reason || "本轮已结束";
         // 原话不再写回输入框（会覆盖正在输入的草稿）：消息上提供「作为下一轮发送 / 编辑」。
         setMessages((current) => {
             const marked = current.map((item) => (item.id === messageId && item.interjection !== "requeued" ? { ...item, interjection: "undelivered" as const } : item));
@@ -199,41 +316,41 @@ export function applyAgentEvent(
         });
         return;
     }
-    if (event.type === "user_interjection_delivered") {
+    if (isAgentEvent(event, "user_interjection_delivered")) {
         // 送达后已进入模型上下文，撤回入口必须消失。
-        const messageId = String(payload.messageId || "");
+        const messageId = event.payload.messageId || "";
         setMessages((current) => current.map((item) => (item.id === messageId && (item.interjection === "sent" || item.interjection === "sending") ? { ...item, interjection: "delivered" as const } : item)));
         return;
     }
-    if (event.type === "user_interjection_withdrawn") {
-        const messageId = String(payload.messageId || "");
+    if (isAgentEvent(event, "user_interjection_withdrawn")) {
+        const messageId = event.payload.messageId || "";
         // 撤回的原话由发起撤回的那个窗口放回排队队首，这里只更新状态，不碰输入框。
         setMessages((current) => current.map((item) => (item.id === messageId ? { ...item, interjection: "withdrawn" as const } : item)));
         return;
     }
-    if (event.type === "run_cancelled") {
+    if (isAgentEvent(event, "run_cancelled")) {
         setMessages((current) => appendUniqueMessage(current, { id: event.eventId, role: "system", text: text || "已停止本轮" }));
         return;
     }
-    if (event.type === "context_compaction_requested") {
+    if (isAgentEvent(event, "context_compaction_requested")) {
         const id = compactionMessageID(event, payload);
-        const compactionId = typeof payload.compactionId === "string" ? payload.compactionId : undefined;
+        const compactionId = event.payload.compactionId;
         setMessages((current) =>
             appendUniqueMessage(current, {
                 id,
                 role: "system",
                 text: "正在整理上下文",
-                compaction: { status: "pending", compactionId, reason: String(payload.reason || "") },
+                compaction: { status: "pending", compactionId, reason: event.payload.reason || "" },
             }),
         );
         return;
     }
-    if (event.type === "context_compacted") {
-        const explicitId = typeof payload.compactionId === "string" && payload.compactionId.trim() ? `compaction-${event.runId}-${payload.compactionId}` : undefined;
+    if (isAgentEvent(event, "context_compacted")) {
+        const explicitId = event.payload.compactionId?.trim() ? `compaction-${event.runId}-${event.payload.compactionId}` : undefined;
         const fallbackId = compactionMessageID(event, payload);
-        const tokensBefore = typeof payload.tokensBefore === "number" ? payload.tokensBefore : undefined;
-        const estimatedTokensAfter = typeof payload.estimatedTokensAfter === "number" ? payload.estimatedTokensAfter : undefined;
-        const compaction = { status: "completed" as const, compactionId: typeof payload.compactionId === "string" ? payload.compactionId : undefined, tokensBefore, estimatedTokensAfter, reason: String(payload.reason || "") };
+        const tokensBefore = event.payload.tokensBefore;
+        const estimatedTokensAfter = event.payload.estimatedTokensAfter;
+        const compaction = { status: "completed" as const, compactionId: event.payload.compactionId, tokensBefore, estimatedTokensAfter, reason: event.payload.reason || "" };
         setMessages((current) => {
             const existing = explicitId
                 ? current.findIndex((item) => item.id === explicitId)
@@ -251,11 +368,11 @@ export function applyAgentEvent(
         });
         return;
     }
-    if (event.type === "context_compaction_failed") {
-        const explicitId = typeof payload.compactionId === "string" && payload.compactionId.trim() ? `compaction-${event.runId}-${payload.compactionId}` : undefined;
+    if (isAgentEvent(event, "context_compaction_failed")) {
+        const explicitId = event.payload.compactionId?.trim() ? `compaction-${event.runId}-${event.payload.compactionId}` : undefined;
         const fallbackId = compactionMessageID(event, payload);
-        const aborted = payload.cancelled === true || payload.aborted === true;
-        const errorText = String(payload.errorMessage || payload.text || "上下文压缩失败");
+        const aborted = event.payload.cancelled === true || event.payload.aborted === true;
+        const errorText = event.payload.errorMessage || event.payload.text || "上下文压缩失败";
         setMessages((current) => {
             const existing = explicitId
                 ? current.findIndex((item) => item.id === explicitId)
@@ -264,7 +381,7 @@ export function applyAgentEvent(
                       .reverse()
                       .find(({ item }) => item.compaction?.status === "pending")?.index ?? -1);
             const id = existing >= 0 ? current[existing]?.id || fallbackId : fallbackId;
-            const compaction = { status: aborted ? ("aborted" as const) : ("failed" as const), compactionId: typeof payload.compactionId === "string" ? payload.compactionId : undefined, reason: String(payload.reason || ""), errorMessage: errorText };
+            const compaction = { status: aborted ? ("aborted" as const) : ("failed" as const), compactionId: event.payload.compactionId, reason: event.payload.reason || "", errorMessage: errorText };
             if (existing >= 0) {
                 const next = [...current];
                 next[existing] = { ...next[existing], text: errorText, errorSeverity: "warning", compaction };
@@ -274,46 +391,17 @@ export function applyAgentEvent(
         });
         return;
     }
-    if (event.type === "user_question") {
-        const options = Array.isArray(payload.options)
-            ? (payload.options as Array<{ label?: unknown; detail?: unknown; recommended?: unknown }>)
-                  .map((option) => ({
-                      label: String(option?.label || "").trim(),
-                      detail: option?.detail === undefined ? undefined : String(option.detail),
-                      recommended: option?.recommended === true,
-                  }))
-                  .filter((option) => option.label)
-            : [];
-        const fields = Array.isArray(payload.fields)
-            ? (payload.fields as Array<Record<string, unknown>>)
-                  .map((field) => ({
-                      id: String(field.id || "").trim(),
-                      title: String(field.title || field.label || "").trim(),
-                      type: ["single_select", "multi_select", "segmented", "text", "textarea", "model_picker"].includes(String(field.type))
-                          ? (String(field.type) as "single_select" | "multi_select" | "segmented" | "text" | "textarea" | "model_picker")
-                          : "single_select",
-                      options: Array.isArray(field.options)
-                          ? (field.options as Array<Record<string, unknown>>)
-                                .map((option) => ({
-                                    id: option.id === undefined ? undefined : String(option.id),
-                                    label: String(option.label || "").trim(),
-                                    detail: option.detail === undefined ? undefined : String(option.detail),
-                                    recommended: option.recommended === true,
-                                }))
-                                .filter((option) => option.label)
-                          : undefined,
-                      defaultValue: Array.isArray(field.defaultValue) ? field.defaultValue.map(String) : field.defaultValue === undefined ? undefined : String(field.defaultValue),
-                      required: field.required === true,
-                      allowCustom: field.allowCustom === true,
-                      placeholder: field.placeholder === undefined ? undefined : String(field.placeholder),
-                      ...(typeof field.section === "string" && field.section.trim() ? { section: field.section.trim() } : {}),
-                  }))
-                  .filter((field) => field.id && field.title)
-            : [];
-        const question = String(payload.question || "").trim();
-        const isForm = fields.length > 0 || payload.kind === "form";
+    if (isAgentEvent(event, "user_question")) {
+        const questionPayload = event.payload;
+        const options = parseQuestionOptions(questionPayload.options);
+        const fields = parseQuestionFields(questionPayload.fields);
+        const question = typeof questionPayload.question === "string" ? questionPayload.question.trim() : "";
+        const isForm = fields.length > 0 || questionPayload.kind === "form";
         if (!question || (!isForm && options.length < 2)) return;
         const id = `question-${event.runId}:${event.seq ?? event.eventId}`;
+        const questionId = scalarString(questionPayload.questionId) ?? id;
+        const round = Number.isFinite(Number(questionPayload.round)) ? Number(questionPayload.round) : undefined;
+        const maxRounds = Number.isFinite(Number(questionPayload.maxRounds)) ? Number(questionPayload.maxRounds) : undefined;
         setMessages((current) =>
             appendUniqueMessage(current, {
                 id,
@@ -324,88 +412,83 @@ export function applyAgentEvent(
                     options,
                     fields: isForm ? fields : undefined,
                     kind: isForm ? "form" : "choice",
-                    questionId: payload.questionId === undefined ? id : String(payload.questionId),
-                    allowFreeform: payload.allowFreeform !== false,
-                    round: Number.isFinite(Number(payload.round)) ? Number(payload.round) : undefined,
-                    maxRounds: Number.isFinite(Number(payload.maxRounds)) ? Number(payload.maxRounds) : undefined,
-                    ...(isForm && payload.recordDecision === true ? { recordDecision: true } : {}),
+                    questionId,
+                    allowFreeform: questionPayload.allowFreeform !== false,
+                    round,
+                    maxRounds,
+                    ...(isForm && questionPayload.recordDecision === true ? { recordDecision: true } : {}),
                 },
             }),
         );
         return;
     }
-    if (event.type === "assistant_message") {
-        setMessages((current) => upsertTextMessage(current, String(payload.messageId || event.eventId), text, false));
+    if (isAgentEvent(event, "assistant_message") || isAgentEvent(event, "assistant_snapshot")) {
+        setMessages((current) => upsertTextMessage(current, event.payload.messageId || event.eventId, text, false));
         return;
     }
-    if (event.type === "assistant_snapshot") {
-        setMessages((current) => upsertTextMessage(current, String(payload.messageId || event.eventId), text, false));
+    if (isAgentEvent(event, "approval_requested")) {
+        const approvalId = event.payload.approvalId || "";
+        setApproval((current) => ({ approvalId, detail: event.payload, reason: current?.approvalId === approvalId ? current.reason : "" }));
         return;
     }
-    if (event.type === "approval_requested") {
-        const approvalId = String(payload.approvalId || "");
-        setApproval((current) => ({ approvalId, detail: payload, reason: current?.approvalId === approvalId ? current.reason : "" }));
-        return;
-    }
-    if (event.type === "memory_updated") {
-        const revisionId = String(payload.revisionId || "");
-        const changes = Array.isArray(payload.changes)
-            ? (payload.changes as Array<Record<string, unknown>>).map((change) => ({
-                  kind: (["add", "replace", "remove"].includes(String(change.kind)) ? String(change.kind) : "add") as "add" | "replace" | "remove",
-                  section: String(change.section || ""),
-                  before: change.before === undefined ? undefined : String(change.before),
-                  after: change.after === undefined ? undefined : String(change.after),
-              }))
-            : [];
-        const memoryUpdate = { revisionId, status: payload.status === "pending_review" ? ("pending" as const) : ("applied" as const), summary: String(payload.summary || ""), changes };
+    if (isAgentEvent(event, "memory_updated")) {
+        const revisionId = event.payload.revisionId || "";
+        const changes = parseMemoryChanges(event.payload.changes);
+        const memoryUpdate = { revisionId, status: event.payload.status === "pending_review" ? ("pending" as const) : ("applied" as const), summary: event.payload.summary || "", changes };
         setMessages((current) => appendUniqueMessage(current, { id: `memory-${revisionId || event.eventId}`, role: "system", text: text || "长期记忆已更新", memoryUpdate }));
         return;
     }
-    if (event.type === "skill_install_suggested") {
-        const skills = Array.isArray(payload.skills)
-            ? (payload.skills as Array<Record<string, unknown>>)
-                  .map((skill) => ({ skillId: String(skill.skillId || ""), name: String(skill.name || ""), summary: skill.summary === undefined ? undefined : String(skill.summary), tag: skill.tag === undefined ? undefined : String(skill.tag) }))
-                  .filter((skill) => skill.skillId && skill.name)
-            : [];
+    if (isAgentEvent(event, "skill_install_suggested")) {
+        const skills = parseSkillSuggestions(event.payload.skills);
         if (!skills.length) return;
-        const reason = String(payload.reason || "");
+        const reason = event.payload.reason || "";
         setMessages((current) => appendUniqueMessage(current, { id: `skill-suggestion-${event.runId}`, role: "system", text: reason || "Agent 推荐安装技能", skillSuggestion: { reason, skills } }));
         return;
     }
     // 这两个工具成功时已有专门的记忆卡片和安装卡片，不再重复渲染通用工具行；失败仍按工具行展示。
-    if (event.type === "tool_completed" && (payload.toolName === "memory_update" || payload.toolName === "skill_recommend")) return;
-    if (event.type === "tool_completed" && toolDetailRecord(payload.result).cacheReplay === true) return;
-    if (event.type === "canvas_undone") {
+    if (isAgentEvent(event, "tool_completed") && (event.payload.toolName === "memory_update" || event.payload.toolName === "skill_recommend")) return;
+    if (isAgentEvent(event, "tool_completed") && toolDetailRecord(event.payload.result).cacheReplay === true) return;
+    if (isAgentEvent(event, "canvas_undone")) {
+        const stepId = event.payload.stepId;
         setMessages((current) =>
             current.map((item) => {
                 const detail = toolDetailRecord(item.detail);
-                if (detail.runId !== event.runId || detail.callId !== payload.stepId) return item;
+                if (detail.runId !== event.runId || detail.callId !== stepId) return item;
                 return { ...item, detail: { ...detail, undoStatus: "undone" } };
             }),
         );
         return;
     }
-    if (event.type === "canvas_updated" && (Array.isArray(payload.actions) || payload.undo)) {
-        if (payload.operation === "generate_media_submit" || payload.operation === "generate_media_complete") return;
-        const { canvasPatch: _patch, ...detail } = payload;
-        const id = payload.callId ? `canvas-${event.runId}-${payload.callId}` : event.eventId;
-        setMessages((current) => upsertCloudAgentCanvasMutation(current, { id, role: "tool", title: "canvas_apply_ops", text: String(payload.text || "画布操作已完成"), detail: { ...detail, runId: event.runId, eventType: event.type } }));
+    if (isAgentEvent(event, "canvas_updated") && (Array.isArray(event.payload.actions) || event.payload.undo)) {
+        const canvasPayload = event.payload;
+        if (canvasPayload.operation === "generate_media_submit" || canvasPayload.operation === "generate_media_complete") return;
+        const { canvasPatch: _patch, ...detail } = canvasPayload;
+        const id = canvasPayload.callId ? `canvas-${event.runId}-${canvasPayload.callId}` : event.eventId;
+        setMessages((current) =>
+            upsertCloudAgentCanvasMutation(current, {
+                id,
+                role: "tool",
+                title: "canvas_apply_ops",
+                text: canvasPayload.text || "画布操作已完成",
+                detail: { ...detail, runId: event.runId, eventType: event.type },
+            }),
+        );
         return;
     }
     if (event.type.startsWith("tool_") && agentToolRetry(payload)) {
-        const message: CloudAgentChatMessage = { id: event.eventId, role: "tool", title: String(payload.toolName || "工具执行"), text, detail: { ...payload, eventType: event.type } };
+        const message: CloudAgentChatMessage = { id: event.eventId, role: "tool", title: truncateToolTitle(payload), text, detail: { ...payload, eventType: event.type } };
         setMessages((current) => mergeAgentToolRetry(current, message));
         if (event.type === "tool_failed") return;
     }
-    if (event.type === "tool_completed" && payload.toolName === "previs_preview") {
-        const result = payload.result && typeof payload.result === "object" ? (payload.result as Record<string, unknown>) : {};
+    if (isAgentEvent(event, "tool_completed") && event.payload.toolName === "previs_preview") {
+        const result = toolDetailRecord(event.payload.result);
         requestPreview?.({
-            sceneId: String(result.sceneId || ""),
-            canvasId: String(result.canvasId || ""),
-            shotId: String(result.shotId || ""),
+            sceneId: scalarString(result.sceneId) || "",
+            canvasId: scalarString(result.canvasId) || "",
+            shotId: scalarString(result.shotId) || "",
             duration: Number(result.duration || 0),
             fps: Number(result.fps || 0),
-            previewRequestId: String(result.previewRequestId || payload.callId || ""),
+            previewRequestId: scalarString(result.previewRequestId) || event.payload.callId || "",
         });
         setMessages((current) =>
             appendUniqueMessage(current, {
@@ -413,24 +496,30 @@ export function applyAgentEvent(
                 role: "tool",
                 title: "previs_preview",
                 text: text || "已请求世界引擎生成白模预演",
-                detail: { ...payload, eventType: event.type },
+                detail: { ...event.payload, eventType: event.type },
             }),
         );
         return;
     }
-    if (event.type === "tool_completed" && typeof payload.callId === "string" && CANVAS_MUTATION_TOOLS.has(String(payload.toolName || ""))) {
-        const id = `canvas-${event.runId}-${payload.callId}`;
-        const message: CloudAgentChatMessage = { id, role: "tool", title: String(payload.toolName), text: text || "画布操作已完成", detail: { ...payload, runId: event.runId, eventType: event.type, completionEventType: event.type } };
+    if (isAgentEvent(event, "tool_completed") && typeof event.payload.callId === "string" && CANVAS_MUTATION_TOOLS.has(event.payload.toolName || "")) {
+        const id = `canvas-${event.runId}-${event.payload.callId}`;
+        const message: CloudAgentChatMessage = {
+            id,
+            role: "tool",
+            title: event.payload.toolName || "工具执行",
+            text: text || "画布操作已完成",
+            detail: { ...event.payload, runId: event.runId, eventType: event.type, completionEventType: event.type },
+        };
         setMessages((current) => upsertCloudAgentCanvasMutation(current, message));
         return;
     }
-    if (event.type === "generation_task_created") {
-        const message: CloudAgentChatMessage = { id: event.eventId, role: "tool", title: "generate_media", text: text || event.type, detail: { ...payload, eventType: event.type } };
+    if (isAgentEvent(event, "generation_task_created")) {
+        const message: CloudAgentChatMessage = { id: event.eventId, role: "tool", title: "generate_media", text: text || event.type, detail: { ...event.payload, eventType: event.type } };
         setMessages((current) => upsertMediaToolTrace(current, message));
         return;
     }
     if (event.type.startsWith("tool_")) {
-        const message: CloudAgentChatMessage = { id: event.eventId, role: "tool", title: String(payload.toolName || payload.title || "工具执行"), text: text || event.type, detail: { ...payload, eventType: event.type } };
+        const message: CloudAgentChatMessage = { id: event.eventId, role: "tool", title: truncateToolTitle(payload), text: text || event.type, detail: { ...payload, eventType: event.type } };
         if (payload.toolName === "generate_media") {
             setMessages((current) => upsertMediaToolTrace(current, message));
         } else {
@@ -438,7 +527,13 @@ export function applyAgentEvent(
         }
         return;
     }
-    if (event.type === "run_failed" || event.type === "error") setMessages((current) => upsertRunFailure(current, event, text));
+    if (isAgentEvent(event, "run_failed") || isAgentEvent(event, "error")) setMessages((current) => upsertRunFailure(current, event, text));
+}
+
+function truncateToolTitle(payload: Record<string, unknown>): string {
+    if (typeof payload.toolName === "string" && payload.toolName) return payload.toolName;
+    if (typeof payload.title === "string" && payload.title) return payload.title;
+    return "工具执行";
 }
 
 function upsertRunFailure(current: CloudAgentChatMessage[], event: AgentEvent, text: string) {

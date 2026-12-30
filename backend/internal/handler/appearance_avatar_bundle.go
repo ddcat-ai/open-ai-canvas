@@ -6,70 +6,26 @@ import (
 	"strings"
 	"time"
 
+	"mime/multipart"
+
 	"github.com/gin-gonic/gin"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/service"
 )
 
 func registerAgentAvatarBundleRoutes(r *gin.RouterGroup, svc *service.Service) {
-	upload := func(admin bool) gin.HandlerFunc {
-		return func(c *gin.Context) {
-			actor, err := currentUser(c, svc)
-			if err != nil {
-				failService(c, err)
-				return
-			}
-			if admin {
-				if err := svc.RequireAdmin(actor); err != nil {
-					failService(c, err)
-					return
-				}
-			}
-			policy, available := loadRuntimePolicy(c, svc)
-			if !available || !enforceRateLimit(c, "avatar-bundle-upload:"+actor.ID, policy.Request.ResourceUploadPerMinute, time.Minute) {
-				return
-			}
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.AgentAvatarBundleMaxBytes+(1<<20))
-			file, err := c.FormFile("file")
-			if c.Request.MultipartForm != nil {
-				defer c.Request.MultipartForm.RemoveAll()
-			}
-			if err != nil {
-				fail(c, http.StatusBadRequest, err)
-				return
-			}
-			var result *service.AgentAvatarBundleImport
-			if admin {
-				result, err = svc.UploadAgentAvatarBundle(actor, file)
-			} else {
-				result, err = svc.UploadPersonalAgentAvatarBundle(actor, file)
-			}
-			if err != nil {
-				failService(c, err)
-				return
-			}
-			ok(c, gin.H{"bundle": result})
-		}
-	}
-	r.POST("/admin/settings/appearance/avatar-bundles", upload(true))
-	r.POST("/appearance/avatar-bundles", upload(false))
+	r.POST("/admin/settings/appearance/avatar-bundles", appearanceUploadHandler(svc, true, "avatar-bundle-upload", service.AgentAvatarBundleMaxBytes, "bundle", func(actor *model.User, file *multipart.FileHeader) (any, error) {
+		return svc.UploadAgentAvatarBundle(actor, file)
+	}))
+	r.POST("/appearance/avatar-bundles", appearanceUploadHandler(svc, false, "avatar-bundle-upload", service.AgentAvatarBundleMaxBytes, "bundle", func(actor *model.User, file *multipart.FileHeader) (any, error) {
+		return svc.UploadPersonalAgentAvatarBundle(actor, file)
+	}))
 
 	serve := func(scope string) gin.HandlerFunc {
 		return func(c *gin.Context) {
-			var actor *model.User
-			if scope != "public" {
-				var err error
-				actor, err = currentUser(c, svc)
-				if err != nil {
-					failService(c, err)
-					return
-				}
-				if scope == "admin" {
-					if err := svc.RequireAdmin(actor); err != nil {
-						failService(c, err)
-						return
-					}
-				}
+			actor, allowed := appearanceScopeActor(c, svc, scope)
+			if !allowed {
+				return
 			}
 			name := strings.TrimPrefix(c.Param("file"), "/")
 			var data []byte

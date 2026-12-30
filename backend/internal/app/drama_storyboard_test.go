@@ -55,7 +55,7 @@ func TestDramaOversizedWriterDraftKeepsItsEnding(t *testing.T) {
 	text := strings.Repeat("字", dramaMaxSegmentPromptRunes) + "最后一句"
 	result, _ := json.Marshal(map[string]string{"text": text})
 	payload, _ := json.Marshal(dramaRevisionPayload{Revision: segment.Revision, Condensed: dramaPromptCondenseAttempts})
-	run := &dramaRun{s: svc}
+	run := &dramaRun{s: svc, project: &model.Project{ID: project}}
 	err = run.applySegmentPrompt(&model.DramaJob{ShotID: segment.ID, PayloadJSON: string(payload)}, &model.Task{ResultJSON: string(result)})
 	var issue *dramaTextOutputIssue
 	if !errors.As(err, &issue) || !issue.condenseExhausted {

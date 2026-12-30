@@ -169,12 +169,12 @@ func settleEcommerceAgentOrder(tx *gorm.DB, run *model.EcommerceAgentRun, succes
 	if err := tx.Model(&order).Updates(map[string]any{"status": model.BillingStatusSettled, "quantity": successes, "actual_amount_microcredits": actual, "refunded_amount_microcredits": refund, "image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video, "settled_at": now, "updated_at": now}).Error; err != nil {
 		return err
 	}
-	entry := model.CreditLedgerEntry{ID: newRepositoryID(), UserID: run.UserID, Type: model.CreditLedgerConsume, AmountMicrocredits: -actual, ReservedDeltaMicrocredits: -settlement.OrderReserved.General, AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits, BillingOrderID: order.ID, Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: fmt.Sprintf("电商出图成功 %d/%d 页", successes, run.PageCount)}
+	entry := model.CreditLedgerEntry{ID: newRepositoryID(), UserID: run.UserID, Type: model.CreditLedgerConsume, AmountMicrocredits: -actual, ReservedDeltaMicrocredits: -settlement.OrderReserved.General.total(), AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits, BillingOrderID: order.ID, Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: fmt.Sprintf("电商出图成功 %d/%d 页", successes, run.PageCount)}
 	if err := tx.Create(&entry).Error; err != nil {
 		return err
 	}
 	if refund > 0 {
-		entry = model.CreditLedgerEntry{ID: newRepositoryID(), UserID: run.UserID, Type: model.CreditLedgerRefund, AmountMicrocredits: refund, AvailableDeltaMicrocredits: settlement.Refund.General, AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits, BillingOrderID: order.ID, Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: "电商出图未成功页面退回"}
+		entry = model.CreditLedgerEntry{ID: newRepositoryID(), UserID: run.UserID, Type: model.CreditLedgerRefund, AmountMicrocredits: refund, AvailableDeltaMicrocredits: settlement.Refund.General.total(), AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits, BillingOrderID: order.ID, Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: "电商出图未成功页面退回"}
 		if err := tx.Create(&entry).Error; err != nil {
 			return err
 		}

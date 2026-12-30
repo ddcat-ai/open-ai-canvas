@@ -14,6 +14,15 @@ func fixture() Snapshot {
 	return Snapshot{Projects: []Document{{"id": "canvas", "nodes": []any{Document{"id": "node", "type": "image", "metadata": Document{"assetId": "asset", "storageKey": "resource:media", "content": "/api/resources/media/file", "apiKey": "must-remove", "taskId": "old-task"}}}, "connections": []any{}}}, Assets: []Asset{{ID: "asset", Payload: Document{"id": "asset", "kind": "image", "title": "人物", "coverUrl": "/api/resources/media/file", "tags": []any{}, "data": Document{"storageKey": "resource:media", "dataUrl": "/api/resources/media/file", "width": 100, "height": 100, "bytes": 3, "mimeType": "image/png"}}}}, Files: []File{{ID: "media", Path: "files/media", Kind: "image", MimeType: "image/png", Bytes: 3}}}
 }
 
+func TestTransferRejectsManagedVoice(t *testing.T) {
+	snapshot := fixture()
+	metadata := snapshot.Projects[0]["nodes"].([]any)[0].(Document)["metadata"].(Document)
+	metadata["audioVoice"] = "profile:mine"
+	if err := ValidateSnapshot(snapshot); err == nil || !strings.Contains(err.Error(), "个人音色") {
+		t.Fatal("managed voice reference must be removed before transfer", err)
+	}
+}
+
 func TestRewritePreservesPlainTextResourceLiterals(t *testing.T) {
 	for _, discriminator := range []string{"type", "kind"} {
 		for _, content := range []string{"resource:media", "/api/resources/media/file"} {

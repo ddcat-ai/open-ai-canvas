@@ -284,6 +284,207 @@ func verifyTeamSessionRoutes(t *testing.T, db *gorm.DB, dir string) {
 		t.Fatalf("accept/revoke outcomes = %d,%d", a, b)
 	}
 	verifyCompanyCreditScopes(t, call, owner, other, member)
+	verifyTeamLifecycleManagement(t, db, call, owner, member, other)
+}
+
+func verifyTeamLifecycleManagement(t *testing.T, db *gorm.DB, call func(string, string, string, any, int, any), owner, member, outsider string) {
+	t.Helper()
+	repo := repository.New(db)
+	// Ensure owner has enough credits for lifecycle transfer and disband refund assertions.
+	if _, err := repo.AdjustCredits(owner, owner, 5_000_000, "生命周期测试充值"); err != nil {
+		t.Fatal(err)
+	}
+	create := func(path, name string) repository.TeamSummary {
+		t.Helper()
+		var space repository.TeamSummary
+		call(owner, "POST", path, gin.H{"name": name}, 200, &space)
+		return space
+	}
+	company := create("/teams", "星河公司")
+	base := "/teams/" + company.ID
+	postGroup := create(base+"/groups", "后期组")
+	artGroup := create(base+"/groups", "美术组")
+	postBase := "/teams/" + postGroup.ID
+	artBase := "/teams/" + artGroup.ID
+
+	join := func(spaceID, user string) repository.TeamSummary {
+		t.Helper()
+		var inv repository.TeamInvitationView
+		call(owner, "POST", "/teams/"+spaceID+"/invitations", gin.H{"inviteeUserId": user}, 200, &inv)
+		call(user, "POST", "/team-invitations/"+inv.ID+"/accept", nil, 200, nil)
+		var joined repository.TeamSummary
+		call(user, "GET", "/teams/"+spaceID, nil, 200, &joined)
+		return joined
+	}
+	memberInCompany := join(company.ID, member)
+	memberInPost := join(postGroup.ID, member)
+	outsiderInCompany := join(company.ID, outsider)
+	outsiderInArt := join(artGroup.ID, outsider)
+
+	// Pending invitation for the future owner in a group they have not joined yet.
+	var pendingArtInvite repository.TeamInvitationView
+	call(owner, "POST", artBase+"/invitations", gin.H{"inviteeUserId": member}, 200, &pendingArtInvite)
+
+	move := func(actor, path, key string, amount int64, status int) {
+		t.Helper()
+		call(actor, "POST", path, gin.H{"idempotencyKey": key, "amountMicrocredits": amount}, status, nil)
+	}
+	move(owner, base+"/wallet/fund", "lc-company-fund", 5_000_000, 200)
+	move(owner, base+"/members/"+memberInCompany.MembershipID+"/allocate", "lc-company-member", 1_000_000, 200)
+	move(owner, postBase+"/wallet/fund", "lc-post-fund", 2_000_000, 200)
+	move(owner, postBase+"/members/"+memberInPost.MembershipID+"/allocate", "lc-post-member", 500_000, 200)
+
+	// Authorization and guard checks.
+	call(member, "DELETE", base, nil, 403, nil)
+	call(member, "DELETE", postBase, nil, 403, nil)
+	call(member, "POST", base+"/transfer-ownership", gin.H{"membershipId": memberInCompany.MembershipID}, 403, nil)
+	call(owner, "POST", postBase+"/transfer-ownership", gin.H{"membershipId": memberInPost.MembershipID}, 409, nil)
+	call(owner, "POST", base+"/transfer-ownership", gin.H{"membershipId": company.MembershipID}, 409, nil)
+	call(owner, "POST", base+"/transfer-ownership", gin.H{"membershipId": "missing-membership"}, 409, nil)
+	call(owner, "POST", base+"/leave", nil, 409, nil)
+
+	// Transfer company ownership from owner -> member; cascades to both child groups.
+	var transferred repository.TeamSummary
+	call(owner, "POST", base+"/transfer-ownership", gin.H{"membershipId": memberInCompany.MembershipID}, 200, &transferred)
+	if transferred.Role != model.TeamMember || transferred.OwnerUserID != member {
+		t.Fatalf("unexpected transfer result: %+v", transferred)
+	}
+	var memberInArt repository.TeamSummary
+	call(member, "GET", artBase, nil, 200, &memberInArt)
+	if memberInArt.Role != model.TeamOwner {
+		t.Fatalf("new company owner should own child group: %+v", memberInArt)
+	}
+	var invAfterTransfer model.TeamInvitation
+	if err := db.Take(&invAfterTransfer, "id = ?", pendingArtInvite.ID).Error; err != nil || invAfterTransfer.Status != model.InvitationRevoked {
+		t.Fatalf("pending invite for new owner was not revoked: %+v, %v", invAfterTransfer, err)
+	}
+	call(owner, "POST", artBase+"/wallet/fund", gin.H{"idempotencyKey": "old-owner-denied", "amountMicrocredits": 100}, 403, nil)
+	move(member, artBase+"/wallet/fund", "new-owner-art-fund", 1_000_000, 200)
+	move(member, artBase+"/members/"+outsiderInArt.MembershipID+"/allocate", "new-owner-art-alloc", 300_000, 200)
+	move(member, base+"/members/"+outsiderInCompany.MembershipID+"/allocate", "new-owner-comp-alloc", 400_000, 200)
+
+	// Former owner is now an ordinary member and can leave the company cleanly.
+	call(owner, "POST", base+"/leave", nil, 200, nil)
+	call(owner, "GET", base, nil, 404, nil)
+	call(owner, "GET", postBase, nil, 404, nil)
+	call(owner, "GET", base+"/members", nil, 403, nil)
+
+	// Blocking checks before disbanding postGroup.
+	activeTask := model.Task{ID: "lc-post-task", UserID: model.TeamContentKey(postGroup.ID), Status: model.TaskStatusQueued, Type: "canvas_text", Operation: "text"}
+	if err := db.Create(&activeTask).Error; err != nil {
+		t.Fatal(err)
+	}
+	call(member, "DELETE", postBase, nil, 409, nil)
+	if err := db.Model(&model.Task{}).Where("id = ?", activeTask.ID).Update("status", model.TaskStatusSucceeded).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	pendingOrder := model.BillingOrder{ID: "lc-post-order", UserID: outsider, TeamID: postGroup.ID, MembershipID: memberInPost.MembershipID, BillingAccountID: model.TeamMemberCreditAccountID(memberInPost.MembershipID), IdempotencyKey: "lc-post-order", Status: model.BillingStatusReserved}
+	if err := db.Create(&pendingOrder).Error; err != nil {
+		t.Fatal(err)
+	}
+	call(member, "DELETE", postBase, nil, 409, nil)
+	if err := db.Model(&model.BillingOrder{}).Where("id = ?", pendingOrder.ID).Update("status", model.BillingStatusSettled).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	postMemberAccountID := model.TeamMemberCreditAccountID(memberInPost.MembershipID)
+	if err := db.Model(&model.CreditAccount{}).Where("id = ?", postMemberAccountID).Update("reserved_microcredits", 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	call(member, "DELETE", postBase, nil, 409, nil)
+	if err := db.Model(&model.CreditAccount{}).Where("id = ?", postMemberAccountID).Update("reserved_microcredits", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed a pending publication referencing a personal resource to confirm disband releases its FK.
+	pubRes := model.Resource{ID: "lc-pub-res", UserID: member, Kind: "image", MimeType: "image/png", Size: 10, Status: model.ResourceStatusReady, ObjectKey: "lc-pub-res.png"}
+	if err := db.Create(&pubRes).Error; err != nil {
+		t.Fatal(err)
+	}
+	pubResID := pubRes.ID
+	pendingPub := model.TeamAssetPublication{ID: "lc-post-pub", TeamID: postGroup.ID, PublishedBy: member, BatchKey: "lc-batch", IdempotencyKey: "lc-idem", RequestHash: "hash", SourceAssetID: "src", SourceResourceID: &pubResID, Status: model.TeamAssetPending, ExpiresAt: time.Now().Add(time.Hour)}
+	if err := db.Omit("SourceResource").Create(&pendingPub).Error; err != nil {
+		t.Fatal(err)
+	}
+	var postInv repository.TeamInvitationView
+	call(member, "POST", postBase+"/invitations", gin.H{"inviteeUserId": outsider}, 200, &postInv)
+
+	// Disband postGroup; all 2,000,000 microcredits return to company pool.
+	var postDisband service.DisbandTeamResult
+	call(member, "DELETE", postBase, nil, 200, &postDisband)
+	if !postDisband.Deleted || postDisband.RefundedMicrocredits != 2_000_000 || len(postDisband.DisbandedTeamIDs) != 1 || postDisband.DisbandedTeamIDs[0] != postGroup.ID {
+		t.Fatalf("unexpected group disband result: %+v", postDisband)
+	}
+	call(member, "GET", postBase, nil, 404, nil)
+	call(member, "GET", postBase+"/members", nil, 403, nil)
+	var updatedPub model.TeamAssetPublication
+	if err := db.Take(&updatedPub, "id = ?", pendingPub.ID).Error; err != nil || updatedPub.Status != model.TeamAssetFailed || updatedPub.SourceResourceID != nil {
+		t.Fatalf("pending publication was not released on disband: %+v, %v", updatedPub, err)
+	}
+	var postInvRow model.TeamInvitation
+	if err := db.Take(&postInvRow, "id = ?", postInv.ID).Error; err != nil || postInvRow.Status != model.InvitationRevoked {
+		t.Fatalf("group pending invite was not revoked: %+v, %v", postInvRow, err)
+	}
+
+	// Child group active task must block disbanding the parent company.
+	artTask := model.Task{ID: "lc-art-task", UserID: model.TeamContentKey(artGroup.ID), Status: model.TaskStatusRunning, Type: "canvas_text", Operation: "text"}
+	if err := db.Create(&artTask).Error; err != nil {
+		t.Fatal(err)
+	}
+	call(member, "DELETE", base, nil, 409, nil)
+	if err := db.Model(&model.Task{}).Where("id = ?", artTask.ID).Update("status", model.TaskStatusSucceeded).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var beforeOverview repository.SpaceCreditOverview
+	call(member, "GET", "/teams/credit-overview", nil, 200, &beforeOverview)
+
+	// Disband company; cascades artGroup and refunds all 5,000,000 microcredits to member's personal wallet.
+	var companyDisband service.DisbandTeamResult
+	call(member, "DELETE", base, nil, 200, &companyDisband)
+	if !companyDisband.Deleted || companyDisband.RefundedMicrocredits != 5_000_000 || len(companyDisband.DisbandedTeamIDs) != 2 {
+		t.Fatalf("unexpected company disband result: %+v", companyDisband)
+	}
+	var afterOverview repository.SpaceCreditOverview
+	call(member, "GET", "/teams/credit-overview", nil, 200, &afterOverview)
+	if afterOverview.Personal.AvailableMicrocredits != beforeOverview.Personal.AvailableMicrocredits+5_000_000 {
+		t.Fatalf("company disband refund mismatch: before=%+v after=%+v", beforeOverview.Personal, afterOverview.Personal)
+	}
+	for _, id := range []string{company.ID, postGroup.ID, artGroup.ID} {
+		var row model.Team
+		if err := db.Take(&row, "id = ?", id).Error; err != nil || row.Status != model.TeamDeleted {
+			t.Fatalf("team %s not marked deleted: %+v, %v", id, row, err)
+		}
+	}
+	call(member, "GET", base, nil, 404, nil)
+	call(member, "GET", artBase, nil, 404, nil)
+	call(outsider, "GET", base, nil, 404, nil)
+	call(outsider, "GET", artBase, nil, 404, nil)
+	call(member, "GET", base+"/members", nil, 403, nil)
+	call(outsider, "GET", artBase+"/members", nil, 403, nil)
+
+	// Ledger entries across both disbands must stay balanced (sum == 0).
+	var disbandDelta int64
+	if err := db.Model(&model.CreditLedgerEntry{}).
+		Select("COALESCE(SUM(available_delta_microcredits), 0)").
+		Where("note IN ?", []string{"team_disband_reclaim", "group_disband_withdraw", "team_disband_withdraw"}).
+		Scan(&disbandDelta).Error; err != nil || disbandDelta != 0 {
+		t.Fatalf("disband ledger imbalanced: delta=%d err=%v", disbandDelta, err)
+	}
+	// Historical company ledger remains auditable in DB after soft disband.
+	var ledgerCount int64
+	if err := db.Model(&model.CreditLedgerEntry{}).Where("team_id = ?", company.ID).Count(&ledgerCount).Error; err != nil || ledgerCount == 0 {
+		t.Fatalf("expected retained company ledger entries: count=%d err=%v", ledgerCount, err)
+	}
+	// Standalone zero-balance team created by outsider (no personal wallet row) can be disbanded cleanly.
+	var solo repository.TeamSummary
+	call(outsider, "POST", "/teams", gin.H{"name": "零余额团队"}, 200, &solo)
+	var soloDisband service.DisbandTeamResult
+	call(outsider, "DELETE", "/teams/"+solo.ID, nil, 200, &soloDisband)
+	if !soloDisband.Deleted || soloDisband.RefundedMicrocredits != 0 {
+		t.Fatalf("unexpected solo disband result: %+v", soloDisband)
+	}
 }
 
 func verifyWorkspaceAssetLifecycle(t *testing.T, db *gorm.DB, call func(string, string, string, any, int, any), teamID, owner, member, personalID string) {

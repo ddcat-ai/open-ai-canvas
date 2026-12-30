@@ -46,13 +46,11 @@ func lockRegistrationEmail(tx *gorm.DB, email string) error {
 }
 
 func (r *Repository) CreateRegisteredUser(user *model.User) error {
+	return r.CreateRegisteredUserWithRole(user, false)
+}
+
+func (r *Repository) CreateRegisteredUserWithRole(user *model.User, allowInitialAdmin bool) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockRegistrationEmail(tx, user.Email); err != nil {
-			return err
-		}
-		if err := New(tx).CheckEmailAvailable(user.Email, ""); err != nil {
-			return err
-		}
-		return tx.Create(user).Error
+		return createRegisteredUserTx(tx, user, allowInitialAdmin, nil)
 	})
 }

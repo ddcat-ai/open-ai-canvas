@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -152,42 +153,49 @@ func LoadOfficialFallbackRegistry() *protocol.Registry {
 	if officialFallbackRegistryLoaded {
 		return officialFallbackRegistry
 	}
-	load := func() {
-		directory, err := OfficialPluginPackageDir()
-		if err != nil {
-			return
-		}
-		entries, err := os.ReadDir(directory)
-		if err != nil {
-			return
-		}
-		adapters := make([]protocol.Adapter, 0, len(entries))
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".yingce-plugin") {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(directory, entry.Name()))
-			if err != nil {
-				return
-			}
-			pkg, err := protocol.ParsePluginPackage(data)
-			if err != nil {
-				return
-			}
-			providers, err := protocol.LoadInstalledProviders(pkg.ManifestRaw, nil)
-			if err != nil {
-				return
-			}
-			adapters = append(adapters, providers...)
-		}
-		registry, err := protocol.NewRegistry(adapters...)
-		if err == nil {
-			officialFallbackRegistry = registry
-			officialFallbackRegistryLoaded = true
-		}
+	officialFallbackRegistryLoaded = true
+	directory, err := OfficialPluginPackageDir()
+	if err != nil {
+		slog.Warn("official plugin directory unavailable", "error", err)
+		return officialFallbackRegistry
 	}
-	load()
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		slog.Warn("official plugin directory read failed", "directory", directory, "error", err)
+		return officialFallbackRegistry
+	}
+	adapters := make([]protocol.Adapter, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".yingce-plugin") {
+			continue
+		}
+		providers, loadErr := loadOfficialPluginProviders(filepath.Join(directory, entry.Name()))
+		if loadErr != nil {
+			// 单个损坏的官方包不能拖垮其余插件；记录后继续加载。
+			slog.Warn("official plugin skipped", "file", entry.Name(), "error", loadErr)
+			continue
+		}
+		adapters = append(adapters, providers...)
+	}
+	registry, err := protocol.NewRegistry(adapters...)
+	if err != nil {
+		slog.Warn("official plugin registry invalid", "error", err)
+		return officialFallbackRegistry
+	}
+	officialFallbackRegistry = registry
 	return officialFallbackRegistry
+}
+
+func loadOfficialPluginProviders(path string) ([]protocol.Adapter, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	pkg, err := protocol.ParsePluginPackage(data)
+	if err != nil {
+		return nil, err
+	}
+	return protocol.LoadInstalledProviders(pkg.ManifestRaw, nil)
 }
 
 func OfficialPluginPackageDir() (string, error) {
@@ -220,34 +228,6 @@ func OfficialPluginPackageDir() (string, error) {
 	return "", fmt.Errorf("未找到官方插件目录 plugin-packages")
 }
 
-// 兼容包内未导出旧名（service 薄包装与未改调用点）。
-func withProtocolRegistry(ctx context.Context, registry *protocol.Registry) context.Context {
-	return WithProtocolRegistry(ctx, registry)
-}
-func protocolRegistryFromContext(ctx context.Context) (*protocol.Registry, bool) {
-	return ProtocolRegistryFromContext(ctx)
-}
-func protocolAdapterForContext(ctx context.Context, id string) (protocol.Adapter, bool) {
-	return ProtocolAdapterForContext(ctx, id)
-}
-func ensureOfficialProtocolAdapter(ctx context.Context, interfaceType string) context.Context {
-	return EnsureOfficialProtocolAdapter(ctx, interfaceType)
-}
-func officialDeclarativeVideoInterface(interfaceType string) (string, bool) {
-	return OfficialDeclarativeVideoInterface(interfaceType)
-}
-func officialDeclarativeImageInterface(interfaceType string) (string, bool) {
-	return OfficialDeclarativeImageInterface(interfaceType)
-}
-func officialDeclarativeAudioInterface(interfaceType string) (string, bool) {
-	return OfficialDeclarativeAudioInterface(interfaceType)
-}
-func declarativeProtocolAdapterForContext(ctx context.Context, id string) (protocol.Adapter, bool) {
-	return DeclarativeProtocolAdapterForContext(ctx, id)
-}
-func agentProtocolAdapterForContext(ctx context.Context, id string) (protocol.AgentAdapter, bool) {
-	return AgentProtocolAdapterForContext(ctx, id)
-}
 func loadOfficialFallbackRegistry() *protocol.Registry {
 	return LoadOfficialFallbackRegistry()
 }

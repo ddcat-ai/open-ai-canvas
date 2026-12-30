@@ -131,19 +131,32 @@ func (s *Service) runRunningHubWorkflow(ctx context.Context, input canvasGenerat
 		return nil, err
 	}
 	files := map[string]string{}
-	for _, media := range append(append(append([]providerMedia{}, input.ReferenceImages...), input.ReferenceVideos...), input.ReferenceAudios...) {
-		name, err := s.uploadRunningHubMedia(ctx, root, input.Config, media)
-		if err != nil {
-			return nil, err
+	uploadGroup := func(kind string, group []providerMedia) error {
+		for index, media := range group {
+			name, err := s.uploadRunningHubMedia(ctx, root, input.Config, media)
+			if err != nil {
+				return err
+			}
+			// 客户端 media.ID 可能为空或重复，用来源位置作为键才能把字段映射到正确文件。
+			files[workflowMediaFileKey(kind, index)] = name
 		}
-		files[media.ID] = name
+		return nil
+	}
+	if err := uploadGroup("image", input.ReferenceImages); err != nil {
+		return nil, err
+	}
+	if err := uploadGroup("video", input.ReferenceVideos); err != nil {
+		return nil, err
+	}
+	if err := uploadGroup("audio", input.ReferenceAudios); err != nil {
+		return nil, err
 	}
 	if input.Mask != nil {
 		name, err := s.uploadRunningHubMedia(ctx, root, input.Config, *input.Mask)
 		if err != nil {
 			return nil, err
 		}
-		files[input.Mask.ID] = name
+		files[workflowMediaFileKey("mask", 0)] = name
 	}
 	nodeInfo, err := runningHubNodeInfoWithWorkflow(workflowFields, files, input, mappingWorkflow)
 	if err != nil {

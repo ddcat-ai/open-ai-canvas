@@ -1,7 +1,8 @@
 Open AI Canvas
 Copyright (C) 2026 ddcat and contributors
 
-This project is licensed under the MIT License.
+This project is licensed under the MIT + No Capture License (MITNC-1.1).
+SPDX-License-Identifier: LicenseRef-MITNC-1.1
 The complete license text is provided in LICENSE.
 
 The 3D World Engine component, also referred to in this repository as the world engine or 3D previs stage, is copyrighted by 上海造梦星辰数字科技有限公司 and licensed under the MIT License.

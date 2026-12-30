@@ -1,0 +1,321 @@
+.canvas-workspace-lists {
+    --list-ink: var(--dock-command-active-text, var(--foreground));
+    --list-muted: color-mix(in srgb, var(--list-ink) 65%, transparent);
+    --list-hover: var(--dock-command-hover, var(--surface-hover));
+    --list-well: color-mix(in srgb, var(--list-ink) 8%, transparent);
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    color: var(--list-ink);
+    font-size: var(--fs-ui);
+    line-height: 20px;
+    container-type: inline-size;
+}
+.canvas-workspace-lists :where(button, label.canvas-list-icon) {
+    cursor: pointer;
+    transition:
+        color 150ms ease-out,
+        background-color 150ms ease-out;
+}
+.canvas-workspace-lists button:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+.canvas-workspace-lists :is(button, select):focus-visible,
+.canvas-list-icon:has(select:focus-visible),
+.canvas-list-search:focus-within {
+    outline: var(--focus-ring-width, 2px) solid var(--ring);
+    outline-offset: -2px;
+}
+.canvas-list-header,
+.canvas-gallery-sources {
+    display: flex;
+    flex: 0 0 56px;
+    align-items: center;
+    min-width: 0;
+    padding: 0 var(--space-4);
+}
+.canvas-list-header {
+    padding-right: 36px;
+    gap: 2px;
+}
+.canvas-list-header h2 {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-body);
+    font-weight: 600;
+}
+.canvas-list-icon {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r-md);
+    color: var(--list-muted);
+}
+.canvas-list-icon svg,
+.canvas-node-index-thumb svg,
+.canvas-gallery-expand svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 1.65;
+}
+.canvas-list-icon select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+    opacity: 0;
+}
+.canvas-list-icon:is(:hover, [aria-expanded="true"], [data-active="true"]),
+.canvas-list-more:hover,
+.canvas-gallery-expand:hover,
+.canvas-gallery-links button:hover,
+.canvas-node-index-row:hover {
+    background: var(--list-hover);
+    color: var(--list-ink);
+}
+.canvas-list-search,
+.canvas-gallery-links {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 var(--space-3) var(--space-2);
+}
+.canvas-list-search {
+    flex: 0 0 36px;
+    min-height: 36px;
+    padding: 0 var(--space-1) 0 var(--space-2);
+    border-radius: var(--r-md);
+    background: var(--list-hover);
+    color: var(--list-muted);
+}
+.canvas-list-search input {
+    min-width: 0;
+    flex: 1;
+    outline: none;
+    background: transparent;
+    color: var(--list-ink);
+}
+.canvas-list-summary {
+    padding: 0 var(--space-4) var(--space-2);
+    font-size: var(--fs-caption);
+    color: var(--list-muted);
+}
+.canvas-list-scroll {
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0 var(--space-3) var(--space-4);
+}
+.canvas-node-index {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.canvas-node-index li {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 46px;
+}
+.canvas-node-index-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    height: 46px;
+    padding: 0 18px;
+    border-radius: var(--r-md);
+    font-size: var(--fs-body);
+    text-align: left;
+}
+.canvas-node-index-row[aria-pressed="true"] {
+    background: var(--dock-command-active, var(--surface-active));
+}
+.canvas-node-index-thumb {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    overflow: hidden;
+    border-radius: var(--r-md);
+    background: var(--list-well);
+}
+.canvas-list-more {
+    width: 100%;
+    min-height: 36px;
+    border-radius: var(--r-md);
+    margin-top: var(--space-2);
+}
+.canvas-gallery-categories {
+    display: flex;
+    gap: var(--space-2);
+    justify-content: safe space-between;
+    flex: 0 0 36px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding: 0 var(--space-3);
+    box-shadow: inset 0 -1px var(--list-well);
+}
+.canvas-gallery-categories button {
+    flex: none;
+    min-width: 36px;
+    padding: 0 var(--space-1) var(--space-2);
+    color: var(--list-muted);
+}
+.canvas-gallery-categories button[aria-pressed="true"] {
+    box-shadow: inset 0 -1px currentColor;
+}
+.canvas-gallery-categories button:is([aria-pressed="true"], :hover),
+.canvas-gallery-source:is([aria-pressed="true"], :hover) {
+    color: var(--list-ink);
+}
+.canvas-gallery-sources {
+    gap: var(--space-4);
+}
+.canvas-gallery-source {
+    color: var(--list-muted);
+    font-weight: 500;
+    height: 32px;
+    white-space: nowrap;
+}
+.canvas-gallery-sources .canvas-list-icon {
+    margin-left: auto;
+}
+.canvas-gallery-expand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 32px;
+    padding: 0 var(--space-1);
+    margin-left: calc(-1 * var(--space-2));
+    color: var(--list-muted);
+    border-radius: var(--r-md);
+}
+.canvas-gallery-links {
+    flex-wrap: wrap;
+    gap: var(--space-1);
+}
+.canvas-list-scroll :is(.canvas-gallery-links, .canvas-list-search) {
+    margin-inline: 0;
+}
+.canvas-gallery-links :is(button, select) {
+    padding: 0 var(--space-2);
+    min-height: 32px;
+    border-radius: var(--r-md);
+    font-size: var(--fs-caption);
+}
+.canvas-gallery-links select {
+    background: var(--list-hover);
+}
+.canvas-gallery-links option,
+.canvas-list-icon option {
+    color: var(--list-ink);
+    background: var(--canvas-workspace-base, var(--background));
+}
+.canvas-gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4) var(--space-3);
+}
+.canvas-gallery-tile {
+    position: relative;
+    min-width: 0;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 218px;
+}
+.canvas-gallery-preview {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border-radius: var(--r-2xl);
+}
+.canvas-gallery-cover {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    place-items: center;
+    overflow: hidden;
+    width: 100%;
+    aspect-ratio: 3/4;
+    border-radius: var(--r-2xl);
+    background: var(--list-well);
+    transition: background-color 150ms ease-out;
+}
+.canvas-gallery-preview:hover .canvas-gallery-cover {
+    background: color-mix(in srgb, var(--list-ink) 12%, transparent);
+}
+.canvas-gallery-create {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    background: var(--list-well);
+    border-radius: var(--r-md);
+}
+.canvas-gallery-caption {
+    display: block;
+    padding: var(--space-2) var(--space-1) 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.canvas-gallery-insert {
+    position: absolute;
+    right: var(--space-2);
+    top: var(--space-2);
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    background: var(--canvas-workspace-base, var(--background));
+    border-radius: var(--r-md);
+}
+.canvas-gallery-insert:enabled:hover {
+    background: var(--list-ink);
+    color: var(--canvas-workspace-base, var(--background));
+}
+@container (max-width: 276px) {
+    .canvas-gallery-sources {
+        gap: var(--space-2);
+        padding-inline: var(--space-3);
+    }
+    .canvas-gallery-expand span {
+        display: none;
+    }
+    .canvas-node-index-row {
+        padding-inline: var(--space-2);
+    }
+}
+@container (max-width: 222px) {
+    .canvas-gallery-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+@media (pointer: coarse) {
+    .canvas-list-icon {
+        width: 32px;
+        height: 32px;
+    }
+    .canvas-list-header {
+        padding-right: 44px;
+    }
+    .canvas-gallery-insert {
+        width: 36px;
+        height: 36px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .canvas-workspace-lists :is(button, label.canvas-list-icon, .canvas-gallery-cover) {
+        transition: none;
+    }
+}

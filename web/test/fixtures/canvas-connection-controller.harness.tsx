@@ -68,6 +68,7 @@ async function mount() {
             defaultDrawingEngine: "excalidraw",
             nodesRef,
             connectionsRef,
+            containerRef,
             viewportRef,
             scriptScrollTopById: {},
             screenToCanvas: (x, y) => ({ x, y }),
@@ -80,7 +81,7 @@ async function mount() {
             setDrawingNodeId: noop,
         });
         return (
-            <div ref={containerRef}>
+            <div ref={containerRef} data-connection-container data-canvas-viewport>
                 <button onPointerDown={(event) => controller.handleConnectStart(event, "source", "source")}>start</button>
                 <button onPointerDown={(event) => controller.startBatchConnection(event, ["source"])}>batch</button>
                 {items.map((node) => (
@@ -108,7 +109,8 @@ async function mount() {
             </App>,
         ),
     );
-    const event = (type: string, x: number, y: number) => new dom.PointerEvent(type, { bubbles: true, pointerId: 1, clientX: x, clientY: y, button: 0 });
+    const event = (type: string, x: number, y: number, extra: Record<string, unknown> = {}) =>
+        new dom.PointerEvent(type, { bubbles: true, pointerId: 1, clientX: x, clientY: y, button: 0, buttons: type === "pointerdown" || type === "pointermove" ? 1 : 0, ...extra });
     return {
         host,
         controller: () => controller,
@@ -116,14 +118,27 @@ async function mount() {
         hit: (id: string | null) => {
             hit = id ? host.querySelector(`[data-node-id="${id}"] span`) : null;
         },
+        hitBackground: () => {
+            hit = host.querySelector("[data-canvas-viewport]");
+        },
+        hitPopup: () => {
+            hit = host.querySelector('[data-node-id="front"] span');
+            hit!.setAttribute("role", "menu");
+        },
         start: async (batch = false) => {
             await act(async () => host.querySelectorAll("button")[batch ? 1 : 0].dispatchEvent(event("pointerdown", 100, 50)));
         },
-        pointer: async (type: string, x = 400, y = 100) => {
+        pointer: async (type: string, x = 400, y = 100, extra: Record<string, unknown> = {}) => {
             await act(async () => {
-                window.dispatchEvent(event(type, x, y));
+                window.dispatchEvent(event(type, x, y, extra));
                 if (type === "pointermove") await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
             });
+        },
+        pinch: async () => {
+            await act(async () => host.querySelector("[data-connection-container]")!.dispatchEvent(new dom.CustomEvent("canvas:pinch-start")));
+        },
+        lostCapture: async (x: number, y: number) => {
+            await act(async () => host.querySelector("[data-connection-container]")!.dispatchEvent(event("lostpointercapture", x, y, { buttons: 0 })));
         },
         dispose: async () => {
             await act(async () => root.unmount());
@@ -134,6 +149,22 @@ async function mount() {
 }
 
 for (const batch of [false, true]) {
+    test(`${batch ? "批量" : "普通"}拖线松在节点内的菜单上不穿透，也不打开新增菜单`, async () => {
+        const h = await mount();
+        try {
+            await h.start(batch);
+            h.hitPopup();
+            await h.pointer("pointermove", 305, 100);
+            expect(h.controller().connectionTargetNodeId).toBeNull();
+            await h.pointer("pointerup", 305, 100);
+            expect(h.edges()).toHaveLength(0);
+            expect(h.controller().pendingConnectionCreate).toBeNull();
+            expect(h.host.querySelector("[data-canvas-connection-drafts]")).toBeNull();
+        } finally {
+            await h.dispose();
+        }
+    });
+
     test(`${batch ? "批量" : "普通"}连接只在释放时提交到可见前景节点`, async () => {
         const h = await mount();
         try {
@@ -189,6 +220,117 @@ test("取消不提交连线，空白处释放仍可新增", async () => {
         await h.pointer("pointerup", 900, 900);
         expect(h.edges()).toHaveLength(0);
         expect(h.controller().pendingConnectionCreate).not.toBeNull();
+    } finally {
+        await h.dispose();
+    }
+});
+
+test("G06 连线独立阈值为严格大于 1：恰好 1px 不更新候选，越界才更新", async () => {
+    const h = await mount();
+    try {
+        await h.start();
+        h.hit("front");
+        await h.pointer("pointermove", 101, 50);
+        expect(h.controller().connectionTargetNodeId).toBeNull();
+        await h.pointer("pointermove", 101.01, 50);
+        expect(h.controller().connectionTargetNodeId).toBe("front");
+        await h.pointer("pointerup", 101.01, 50);
+        expect(h.edges()).toHaveLength(1);
+    } finally {
+        await h.dispose();
+    }
+});
+
+test("G11 普通拖线在背景上吸附 80 世界单位内的端口，浮层不穿透", async () => {
+    const h = await mount();
+    try {
+        await h.start();
+        h.hit(null);
+        await h.pointer("pointermove", 221, 100);
+        expect(h.controller().connectionTargetNodeId).toBeNull();
+        h.hitBackground();
+        await h.pointer("pointermove", 219.99, 100);
+        expect(h.controller().connectionTargetNodeId).toBeNull();
+        await h.pointer("pointermove", 220, 100);
+        expect(h.controller().connectionTargetNodeId).toBe("back");
+        expect(h.controller().mouseWorld).toEqual({ x: 300, y: 100 });
+        expect(h.edges()).toHaveLength(0);
+        await h.pointer("pointerup", 220, 100);
+        expect(h.edges().map((edge) => edge.toNodeId)).toEqual(["back"]);
+    } finally {
+        await h.dispose();
+    }
+});
+
+test("G12 端口已吸附但抬起瞬间超过半径，不沿用预览", async () => {
+    const h = await mount();
+    try {
+        await h.start();
+        h.hitBackground();
+        await h.pointer("pointermove", 250, 100);
+        expect(h.controller().connectionTargetNodeId).toBe("back");
+        await h.pointer("pointerup", 219, 100);
+        expect(h.edges()).toHaveLength(0);
+        expect(h.controller().pendingConnectionCreate?.position).toEqual({ x: 219, y: 100 });
+    } finally {
+        await h.dispose();
+    }
+});
+
+test("G12 释放时按最终位置重新判定：移过有效端口再移走不提交", async () => {
+    const h = await mount();
+    try {
+        await h.start();
+        h.hit("front");
+        await h.pointer("pointermove");
+        expect(h.controller().connectionTargetNodeId).toBe("front");
+        h.hit("source");
+        await h.pointer("pointermove");
+        expect(h.controller().connectionTargetNodeId).toBeNull();
+        await h.pointer("pointerup");
+        expect(h.edges()).toHaveLength(0);
+        expect(h.controller().connectingParams).toBeNull();
+        expect(h.host.querySelector("[data-canvas-connection-drafts]")).toBeNull();
+    } finally {
+        await h.dispose();
+    }
+});
+
+test("G14 取消事件清理草稿与悬停；blur 不提交", async () => {
+    for (const cancellation of ["pinch", "blur", "cancel"] as const) {
+        const h = await mount();
+        try {
+            await h.start();
+            h.hit("front");
+            await h.pointer("pointermove");
+            expect(h.controller().connectionTargetNodeId).toBe("front");
+            expect(h.host.querySelector("[data-canvas-connection-drafts]")).not.toBeNull();
+            if (cancellation === "pinch") await h.pinch();
+            else if (cancellation === "blur") await act(async () => window.dispatchEvent(new dom.Event("blur")));
+            else await h.pointer("pointercancel");
+            expect(h.controller().connectingParams).toBeNull();
+            expect(h.controller().connectionTargetNodeId).toBeNull();
+            expect(h.host.querySelector("[data-canvas-connection-drafts]")).toBeNull();
+            await h.pointer("pointerup");
+            expect(h.edges()).toHaveLength(0);
+        } finally {
+            await h.dispose();
+        }
+    }
+});
+
+test("G14 根元素丢捕获且 buttons=0 时按最后一次有效位置提交一次", async () => {
+    const h = await mount();
+    try {
+        await h.start();
+        h.hit("front");
+        await h.pointer("pointermove");
+        await h.lostCapture(900, 900);
+        expect(h.edges()).toHaveLength(1);
+        expect(h.edges()[0].toNodeId).toBe("front");
+        expect(h.controller().connectingParams).toBeNull();
+        await h.pointer("pointerup", 900, 900);
+        expect(h.edges()).toHaveLength(1);
     } finally {
         await h.dispose();
     }

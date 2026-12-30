@@ -290,11 +290,8 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 		if updated.RowsAffected != 1 {
 			return ErrTaskStateConflict
 		}
-		if err := New(tx).resyncTaskResourceReferences(taskID); err != nil {
-			return err
-		}
 		if billingOrderID == "" {
-			return nil
+			return New(tx).resyncTaskResourceReferences(taskID)
 		}
 		var order model.BillingOrder
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, "id = ? AND task_id = ? AND status IN ?", billingOrderID, taskID, []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning}).Error; err != nil {
@@ -344,13 +341,16 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 				if err := tx.Create(&model.CreditLedgerEntry{
 					ID: newRepositoryID(), UserID: order.UserID, Type: entryType,
 					AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
-					AvailableDeltaMicrocredits: -resDelta.General, ReservedDeltaMicrocredits: resDelta.General,
+					AvailableDeltaMicrocredits: -resDelta.General.total(), ReservedDeltaMicrocredits: resDelta.General.total(),
 					AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits,
 					BillingOrderID: order.ID, Model: order.Model, ChannelID: channelID, Scene: order.Scene,
 					Note: "备用供应线路价格调整",
 				}).Error; err != nil {
 					return err
 				}
+				updates["gift_reserved_microcredits"] = newRes.General.Gift
+				updates["topup_reserved_microcredits"] = newRes.General.Topup
+				updates["legacy_reserved_microcredits"] = newRes.General.Legacy
 				updates["image_reserved_microcredits"] = newRes.Image
 				updates["video_reserved_microcredits"] = newRes.Video
 			}
@@ -391,7 +391,8 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 		if billingUpdated.RowsAffected != 1 {
 			return ErrBillingStateConflict
 		}
-		return nil
+		// 与新建、重试一致，先锁预扣账户再锁引用资源，避免共用素材时相互等待。
+		return New(tx).resyncTaskResourceReferences(taskID)
 	})
 }
 
@@ -530,8 +531,4 @@ func (r *Repository) requireActiveLogicalModelForTask(tx *gorm.DB, task *model.T
 		return err
 	}
 	return nil
-}
-
-func (r *Repository) DeleteLogicalModelRoute(id string) error {
-	return r.db.Model(&model.LogicalModelRoute{}).Where("id = ?", id).Updates(map[string]any{"enabled": false, "weight": 0, "updated_at": time.Now()}).Error
 }

@@ -157,9 +157,9 @@ func validateJiMengResponse(payload jiMengResponse) error {
 	if payload.Code == 10000 {
 		return nil
 	}
-	message := strings.TrimSpace(payload.Message)
+	message := providerErrorDetail(payload.Message)
 	if message == "" {
-		message = "未知错误"
+		message = "即梦接口返回未知错误"
 	}
 	if payload.RequestID != "" {
 		return fmt.Errorf("即梦接口返回错误 %d：%s（request_id: %s）", payload.Code, message, payload.RequestID)

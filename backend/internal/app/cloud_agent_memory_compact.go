@@ -209,18 +209,47 @@ func (s *Service) startUserAgentMemoryCompact(setting *model.AgentMemorySetting,
 	return s.repo.LinkAgentMemoryCompactTask(setting.UserID, proposal.ID, task.ID)
 }
 
+type agentMemoryCompactPromptItem struct {
+	ID        string                  `json:"id"`
+	Topic     string                  `json:"topic"`
+	Category  string                  `json:"category"`
+	Situation string                  `json:"situation"`
+	Lesson    string                  `json:"lesson,omitempty"`
+	Steps     []model.AgentLessonStep `json:"steps,omitempty"`
+	Source    string                  `json:"source,omitempty"`
+}
+
+func newAgentMemoryCompactPromptItem(lesson model.AgentLesson) agentMemoryCompactPromptItem {
+	view := agentLessonViewOf(lesson)
+	return agentMemoryCompactPromptItem{
+		ID: view.ID, Topic: view.Topic, Category: view.Category, Situation: view.Situation,
+		Lesson: view.Lesson, Steps: view.Steps, Source: view.Source,
+	}
+}
+
 func boundedAgentMemoryCompactBatch(candidates []model.AgentLesson) ([]model.AgentLesson, string) {
 	selected := make([]model.AgentLesson, 0, len(candidates))
-	prompt := ""
+	// 前缀 "请压缩并优化下面这些已批准记忆：\n" 的 UTF-8 字节数 + 外层 [] 的 2 字节。
+	totalBytes := len("请压缩并优化下面这些已批准记忆：\n") + 2
 	for _, candidate := range candidates {
-		next := append(selected, candidate)
-		bounded := buildAgentMemoryCompactUserPrompt(next)
-		if len(bounded) > cloudAgentMemoryCompactInputBytes {
+		rawItem, err := json.Marshal(newAgentMemoryCompactPromptItem(candidate))
+		if err != nil {
 			break
 		}
-		selected, prompt = next, bounded
+		itemBytes := len(rawItem)
+		if len(selected) > 0 {
+			itemBytes++ // 逗号分隔符
+		}
+		if totalBytes+itemBytes > cloudAgentMemoryCompactInputBytes {
+			break
+		}
+		totalBytes += itemBytes
+		selected = append(selected, candidate)
 	}
-	return selected, prompt
+	if len(selected) == 0 {
+		return selected, ""
+	}
+	return selected, buildAgentMemoryCompactUserPrompt(selected)
 }
 
 func (s *Service) startAgentMemoryCompactScheduler() {
@@ -442,22 +471,9 @@ func agentMemoryCompactSystemPrompt() string {
 }
 
 func buildAgentMemoryCompactUserPrompt(lessons []model.AgentLesson) string {
-	type item struct {
-		ID        string                  `json:"id"`
-		Topic     string                  `json:"topic"`
-		Category  string                  `json:"category"`
-		Situation string                  `json:"situation"`
-		Lesson    string                  `json:"lesson,omitempty"`
-		Steps     []model.AgentLessonStep `json:"steps,omitempty"`
-		Source    string                  `json:"source,omitempty"`
-	}
-	items := make([]item, 0, len(lessons))
+	items := make([]agentMemoryCompactPromptItem, 0, len(lessons))
 	for _, lesson := range lessons {
-		view := agentLessonViewOf(lesson)
-		items = append(items, item{
-			ID: view.ID, Topic: view.Topic, Category: view.Category, Situation: view.Situation,
-			Lesson: view.Lesson, Steps: view.Steps, Source: view.Source,
-		})
+		items = append(items, newAgentMemoryCompactPromptItem(lesson))
 	}
 	raw, err := json.Marshal(items)
 	if err != nil {

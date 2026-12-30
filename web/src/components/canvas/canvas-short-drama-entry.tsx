@@ -1,13 +1,14 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { Popover } from "antd";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router";
-import { AlignLeft, ArrowUp, Check, ChevronUp, Clapperboard, FolderKanban, Images, LayoutGrid, Palette, Pencil, Plus, Type, Upload, Workflow, X } from "lucide-react";
+import { useReducedMotion } from "motion/react";
+import { AlignLeft, ArrowUp, AudioLines, Check, ChevronUp, Clapperboard, FolderKanban, Image as ImageIcon, Images, LayoutGrid, Palette, Pencil, Plus, Type, Upload, UserRound, Video, Workflow, X, type LucideIcon } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { CanvasCreateMenu, type CanvasCreateCommand } from "@/components/canvas/canvas-create-menu";
+import { CanvasFloatingLayer, useCanvasMenuEscape } from "@/components/canvas/canvas-command-menu";
 import type { CanvasShortDramaProgress, CanvasShortDramaStepId } from "@/lib/canvas/canvas-short-drama";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
-import type { CanvasNodeData } from "@/types/canvas";
+import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
 import "./canvas-short-drama-entry.css";
 
@@ -101,9 +102,60 @@ export function CanvasDramaEmptyState({ dramaName, studioPath, episodeLabel, onP
     );
 }
 
-const ENTRY_SUGGESTIONS = ["一个外卖员意外捡到会说话的猫", "都市甜宠：总裁和实习生的契约婚姻", "古风悬疑：雨夜古宅里的第三声钟响"];
+type CanvasEntranceProps = {
+    allowEntrance?: boolean;
+    onEntranceConsumed?: () => void;
+    config?: unknown;
+};
 
 export function CanvasShortDramaEmptyState({
+    commands,
+    allowEntrance = true,
+    onEntranceConsumed,
+    config,
+    onCreatePipeline,
+    onSubmitPrompt,
+    onStartFreeform,
+    onUpload,
+    onAddText,
+    onAddScript,
+}: CanvasEntranceProps & {
+    commands?: CanvasCreateCommand[];
+    onCreatePipeline?: () => void;
+    /** 空字符串表示只打开 Agent，不自动提交。 */
+    onSubmitPrompt?: (prompt: string) => void;
+    onStartFreeform?: () => void;
+    onUpload?: () => void;
+    onAddText?: () => void;
+    onAddScript?: () => void;
+}) {
+    const [createOpen, setCreateOpen] = useState(false);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    return (
+        <CanvasFreeformBoard
+            commands={commands ?? []}
+            config={config}
+            allowEntrance={allowEntrance}
+            onEntranceConsumed={onEntranceConsumed}
+            createOpen={createOpen}
+            onOpenChange={setCreateOpen}
+            triggerRef={triggerRef}
+            onAddFirst={() => setCreateOpen(true)}
+            onContextMenu={(event) => {
+                event.preventDefault();
+                setCreateOpen(false);
+                openCanvasContextFromEntry(triggerRef.current, event);
+            }}
+            extra={
+                onCreatePipeline || onStartFreeform || onAddText || onAddScript || onUpload || onSubmitPrompt ? (
+                    <CanvasGuidedCapabilities onCreatePipeline={onCreatePipeline} onSubmitPrompt={onSubmitPrompt} onStartFreeform={onStartFreeform} onUpload={onUpload} onAddText={onAddText} onAddScript={onAddScript} />
+                ) : undefined
+            }
+        />
+    );
+}
+
+function CanvasGuidedCapabilities({
     onCreatePipeline,
     onSubmitPrompt,
     onStartFreeform,
@@ -111,55 +163,41 @@ export function CanvasShortDramaEmptyState({
     onAddText,
     onAddScript,
 }: {
-    onCreatePipeline: () => void;
-    /** 空字符串表示只打开 Agent，不自动提交。 */
-    onSubmitPrompt: (prompt: string) => void;
-    onStartFreeform: () => void;
-    onUpload: () => void;
-    onAddText: () => void;
-    onAddScript: () => void;
+    onCreatePipeline?: () => void;
+    onSubmitPrompt?: (prompt: string) => void;
+    onStartFreeform?: () => void;
+    onUpload?: () => void;
+    onAddText?: () => void;
+    onAddScript?: () => void;
 }) {
-    const theme = canvasThemes[useActiveTheme()];
     const [prompt, setPrompt] = useState("");
-    const stageRef = useRef<HTMLDivElement>(null);
-    const entryStyle = {
-        "--canvas-entry-text": theme.node.text,
-        "--canvas-entry-muted": theme.node.muted,
-        "--canvas-entry-accent": theme.accent.primary,
-        "--canvas-entry-on-accent": theme.accent.onPrimary,
-        "--canvas-entry-surface": theme.spatial.elevated,
-        "--canvas-entry-border": theme.toolbar.border,
-    } as CSSProperties;
+    const quick = [
+        onCreatePipeline ? { key: "pipeline", label: "自己创作", icon: <Workflow />, onClick: onCreatePipeline } : null,
+        onStartFreeform ? { key: "freeform", label: "空白画布", icon: <LayoutGrid />, onClick: onStartFreeform } : null,
+        onAddScript ? { key: "script", label: "空白分镜", icon: <Clapperboard />, onClick: onAddScript } : null,
+        onAddText ? { key: "text", label: "新建文本", icon: <Type />, onClick: onAddText } : null,
+        onUpload ? { key: "upload", label: "导入素材", icon: <Upload />, onClick: onUpload } : null,
+    ].filter((item): item is NonNullable<typeof item> => item !== null);
     const submit = () => {
         const value = prompt.trim();
-        if (!value) return;
+        if (!value || !onSubmitPrompt) return;
         onSubmitPrompt(value);
         setPrompt("");
     };
-    useCanvasEntryClickRipple(stageRef);
     return (
-        <div ref={stageRef} className="canvas-entry-stage" style={entryStyle}>
-            <CanvasEntryAmbientRipple />
-            <div className="canvas-entry-shell" data-canvas-no-zoom data-canvas-wheel-scroll>
-                <span className="canvas-entry-eyebrow">
-                    <Clapperboard aria-hidden="true" />
-                    AI 短剧工作台
-                </span>
-                <h2 className="canvas-entry-title">
-                    让灵感，<strong>开始成片。</strong>
-                </h2>
-                <p className="canvas-entry-subtitle">写下一句故事，Agent 帮你拆剧本、定角色、出分镜和视频。</p>
+        <>
+            {onSubmitPrompt ? (
                 <form
-                    className="canvas-entry-composer"
+                    className="canvas-entry-guided__composer"
                     onSubmit={(event) => {
                         event.preventDefault();
                         submit();
                     }}
                 >
                     <textarea
+                        rows={1}
                         value={prompt}
-                        rows={2}
-                        placeholder="描述你想拍的故事…"
+                        placeholder="描述你想拍的故事，交给 Agent"
                         aria-label="描述你想拍的故事"
                         onChange={(event) => setPrompt(event.target.value)}
                         onKeyDown={(event) => {
@@ -169,143 +207,561 @@ export function CanvasShortDramaEmptyState({
                             }
                         }}
                     />
-                    <div className="canvas-entry-composer-bar">
-                        <button type="button" className="canvas-entry-ghost" onClick={onUpload}>
-                            <Upload aria-hidden="true" />
-                            导入素材
-                        </button>
-                        <span className="canvas-entry-hint">Enter 发送 · Shift+Enter 换行</span>
-                        <button type="submit" className="canvas-entry-send" disabled={!prompt.trim()} aria-label="交给 Agent">
-                            <ArrowUp aria-hidden="true" />
-                        </button>
-                    </div>
+                    <button type="submit" disabled={!prompt.trim()} aria-label="交给 Agent">
+                        <ArrowUp aria-hidden="true" />
+                    </button>
                 </form>
-                <div className="canvas-entry-suggestions" role="list" aria-label="灵感示例">
-                    {ENTRY_SUGGESTIONS.map((item) => (
-                        <button key={item} type="button" role="listitem" onClick={() => setPrompt(item)}>
-                            {item}
+            ) : null}
+            {quick.length ? (
+                <div className="canvas-entry-guided__quick" role="group" aria-label="更多创作起点">
+                    {quick.map((item) => (
+                        <button key={item.key} type="button" onClick={item.onClick}>
+                            {item.icon}
+                            <span>{item.label}</span>
                         </button>
                     ))}
                 </div>
-                <div className="canvas-entry-paths">
-                    <button type="button" onClick={onCreatePipeline}>
-                        <Workflow aria-hidden="true" />
-                        <span>
-                            <strong>自己创作</strong>
-                            <small>按短剧流程搭好节点</small>
-                        </span>
-                    </button>
-                    <button type="button" onClick={onAddScript}>
-                        <Clapperboard aria-hidden="true" />
-                        <span>
-                            <strong>空白分镜</strong>
-                            <small>直接写分镜表</small>
-                        </span>
-                    </button>
-                    <button type="button" onClick={onAddText}>
-                        <Type aria-hidden="true" />
-                        <span>
-                            <strong>新建文本</strong>
-                            <small>先记下想法</small>
-                        </span>
-                    </button>
-                    <button type="button" onClick={onStartFreeform}>
-                        <LayoutGrid aria-hidden="true" />
-                        <span>
-                            <strong>空白画布</strong>
-                            <small>不预设流程</small>
-                        </span>
-                    </button>
-                </div>
-            </div>
-        </div>
+            ) : null}
+        </>
     );
 }
 
-/** 背景常驻涟漪：只动 transform/opacity，走合成层，不触发布局。 */
-function CanvasEntryAmbientRipple() {
+/** 空态层是视口的兄弟；通过父容器找到它，事件才进入真实画布。 */
+function entryViewport(stage: HTMLElement | null): HTMLElement | null {
+    if (!stage) return null;
+    return stage.closest<HTMLElement>("[data-canvas-viewport]") ?? stage.parentElement?.querySelector<HTMLElement>("[data-canvas-viewport]") ?? null;
+}
+
+function openCanvasContextFromEntry(trigger: HTMLElement | null, event: MouseEvent<HTMLDivElement>) {
+    const pane = entryViewport(trigger);
+    pane?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: event.clientX, clientY: event.clientY }));
+}
+
+type CanvasEntryKind = "script" | "character" | "image" | "video" | "audio" | "text";
+type CanvasEntryCard = { id: string; label: string; icon: LucideIcon; disabled?: boolean; command?: string; action?: CanvasEntryKind };
+
+const ENTRY_CARD_ICONS = { script: Clapperboard, character: UserRound, image: ImageIcon, video: Video, audio: AudioLines } as const;
+const ENTRY_ACTION_FOR_ID: Record<string, CanvasEntryKind> = { [CanvasNodeType.Text.toLowerCase()]: "text", image: "image", video: "video", audio: "audio", script: "script", "project-character": "character" };
+export const CANVAS_ENTRY_LIMIT = 4;
+export const CANVAS_ENTRY_STAGGER_MS = 80;
+export const CANVAS_ENTRY_CARD_DURATION_MS = 580;
+export const CANVAS_ENTRY_RIPPLE_DURATION_MS = 980;
+export const CANVAS_ENTRY_REFLECTION_TAU = { position: 120, enter: 50, leave: 147 } as const;
+
+/** Only four configured cards enter. A malformed configuration is rejected as a whole. */
+export function resolveCanvasEntryCards(config: unknown, capabilities: Partial<Record<CanvasEntryKind, boolean>> = {}): CanvasEntryCard[] {
+    if (!config || typeof config !== "object" || Array.isArray(config)) return [];
+    const { version, enabled, items } = config as { version?: unknown; enabled?: unknown; items?: unknown };
+    if (version !== 1 || enabled !== true || !Array.isArray(items) || items.length > CANVAS_ENTRY_LIMIT) return [];
+    const ids = new Set<string>();
+    const cards: CanvasEntryCard[] = [];
+    for (const item of items) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+        const { id, title, icon, action, disabled, command } = item as Record<string, unknown>;
+        const cardId = command === undefined ? id : command;
+        if (typeof cardId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(cardId) || ids.has(cardId)) return [];
+        if (typeof title !== "string" || !title.trim() || title.length > 28) return [];
+        if (typeof icon !== "string" || !Object.hasOwn(ENTRY_CARD_ICONS, icon)) return [];
+        if (disabled !== undefined && typeof disabled !== "boolean") return [];
+        if (action !== undefined && (typeof action !== "string" || !Object.hasOwn(ENTRY_ACTION_FOR_ID, action))) return [];
+        const kind = typeof action === "string" ? ENTRY_ACTION_FOR_ID[action] : undefined;
+        if (kind && capabilities[kind] === false) return [];
+        ids.add(cardId);
+        cards.push({ id: cardId, label: title.trim(), icon: ENTRY_CARD_ICONS[icon as keyof typeof ENTRY_CARD_ICONS], disabled: disabled === true });
+    }
+    return cards;
+}
+
+export function CanvasFreeformEmptyState({ commands, allowEntrance, onEntranceConsumed, config }: { commands: CanvasCreateCommand[] } & CanvasEntranceProps) {
+    const [createOpen, setCreateOpen] = useState(false);
+    const triggerRef = useRef<HTMLButtonElement>(null);
     return (
-        <div className="canvas-entry-ripple" aria-hidden="true">
-            <span className="canvas-entry-ripple-ring" />
-            <span className="canvas-entry-ripple-ring" />
-            <span className="canvas-entry-ripple-ring" />
-            <span className="canvas-entry-ripple-ring" />
-        </div>
+        <CanvasFreeformBoard commands={commands} config={config} allowEntrance={allowEntrance} onEntranceConsumed={onEntranceConsumed} createOpen={createOpen} onOpenChange={setCreateOpen} triggerRef={triggerRef} onAddFirst={() => setCreateOpen(true)} />
     );
 }
 
-/** 点击画布空白处时从点击位置扩散一圈涟漪；入口卡片内部的点击不触发。 */
-function useCanvasEntryClickRipple(stageRef: RefObject<HTMLDivElement | null>) {
+function PointerDoubleClickIcon() {
+    return (
+        <svg className="canvas-entry-board__pointer" viewBox="0 0 18 24" width="18" height="24" aria-hidden="true">
+            <path d="M6.5 1.5a2.1 2.1 0 0 1 4.2 0v8l4.9 1.2a2.3 2.3 0 0 1 1.7 2.5l-.7 5.4a3.3 3.3 0 0 1-3.3 2.9h-5a3.5 3.5 0 0 1-2.5-1.1L1.1 15a1.8 1.8 0 0 1 2.5-2.6l2.9 2.6z" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinejoin="round" />
+            <path d="M6.5 1.5a2.1 2.1 0 0 1 4.2 0v9.2" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" />
+        </svg>
+    );
+}
+
+/** Shared coordinates move between cards without per-card event listeners. */
+function CanvasEntryReflection({ stageRef, contentRef }: { stageRef: RefObject<HTMLDivElement | null>; contentRef: RefObject<HTMLDivElement | null> }) {
     useEffect(() => {
         const stage = stageRef.current;
-        const viewport = stage?.closest<HTMLElement>("[data-canvas-viewport]") ?? stage?.parentElement;
-        if (!stage || !viewport) return;
-        if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-        const handle = (event: PointerEvent) => {
-            const target = event.target instanceof Element ? event.target : null;
-            if (target?.closest(".canvas-entry-shell,[data-canvas-no-zoom]") || event.button !== 0) return;
-            const rect = stage.getBoundingClientRect();
-            const x = event.clientX - rect.left;
-            const y = event.clientY - rect.top;
-            if (x < 0 || y < 0 || x > rect.width || y > rect.height) return;
-            const wave = document.createElement("span");
-            wave.className = "canvas-entry-click-ripple";
-            wave.style.left = `${x}px`;
-            wave.style.top = `${y}px`;
-            stage.appendChild(wave);
-            wave.addEventListener("animationend", () => wave.remove(), { once: true });
+        const content = contentRef.current;
+        const viewport = entryViewport(stage);
+        if (!stage || !content || !viewport) return;
+        const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+        let frame = 0;
+        let last = 0;
+        let cards: { element: HTMLElement; offsetX: number; offsetY: number }[] = [];
+        let originX = 0;
+        let originY = 0;
+        let targetX = 0;
+        let targetY = 0;
+        let intensity = 0;
+        let targetIntensity = 0;
+        let initialized = false;
+        let disposed = false;
+        const tick = (now: number) => {
+            frame = 0;
+            if (disposed) return;
+            if (cards.length === 0 || cards.some((card) => !card.element.isConnected)) return;
+            const dt = last === 0 ? 1 / 60 : Math.min(0.05, Math.max(0, (now - last) / 1000));
+            last = now;
+            const rate = (tau: number) => (reducedMotion?.matches ? 1 : 1 - Math.exp(-dt / tau));
+            const positionRate = rate(CANVAS_ENTRY_REFLECTION_TAU.position / 1000);
+            originX += (targetX - originX) * positionRate;
+            originY += (targetY - originY) * positionRate;
+            intensity += (targetIntensity - intensity) * rate((targetIntensity > intensity ? CANVAS_ENTRY_REFLECTION_TAU.enter : CANVAS_ENTRY_REFLECTION_TAU.leave) / 1000);
+            const x = Math.round(originX * 100) / 100;
+            const y = Math.round(originY * 100) / 100;
+            const energy = Math.round(intensity * 10000) / 10000;
+            content!.style.setProperty("--entry-reflection-strength", `${energy}`);
+            for (const card of cards) {
+                card.element.style.setProperty("--entry-light-x", `${x - card.offsetX}px`);
+                card.element.style.setProperty("--entry-light-y", `${y - card.offsetY}px`);
+            }
+            if (Math.abs(targetX - originX) < 0.1 && Math.abs(targetY - originY) < 0.1 && Math.abs(targetIntensity - intensity) < 0.002) {
+                originX = targetX;
+                originY = targetY;
+                intensity = targetIntensity;
+                for (const card of cards) {
+                    card.element.style.setProperty("--entry-light-x", `${Math.round(targetX * 100) / 100 - card.offsetX}px`);
+                    card.element.style.setProperty("--entry-light-y", `${Math.round(targetY * 100) / 100 - card.offsetY}px`);
+                }
+                content!.style.setProperty("--entry-reflection-strength", `${Math.round(targetIntensity * 10000) / 10000}`);
+                return;
+            }
+            frame = requestAnimationFrame(tick);
         };
-        viewport.addEventListener("pointerdown", handle);
-        return () => viewport.removeEventListener("pointerdown", handle);
-    }, [stageRef]);
+        const enter = (event: PointerEvent) => {
+            if (event.pointerType === "touch") return;
+            if (reducedMotion?.matches && frame) {
+                cancelAnimationFrame(frame);
+                frame = 0;
+            }
+            const bounds = content.getBoundingClientRect();
+            cards = Array.from(content.querySelectorAll<HTMLElement>(".canvas-entry-board__card")).map((element) => {
+                const rect = element.getBoundingClientRect();
+                return { element, offsetX: rect.left - bounds.left, offsetY: rect.top - bounds.top };
+            });
+            targetX = event.clientX - bounds.left;
+            targetY = event.clientY - bounds.top;
+            targetIntensity = 1;
+            if (!initialized || intensity < 0.02) {
+                originX = targetX;
+                originY = targetY;
+                intensity = 1;
+                initialized = true;
+            }
+            if (!frame) frame = requestAnimationFrame(tick);
+        };
+        const leave = () => {
+            targetIntensity = 0;
+            if (!frame) frame = requestAnimationFrame(tick);
+        };
+        const resize = () => {
+            if (frame) cancelAnimationFrame(frame);
+            frame = 0;
+            last = 0;
+            targetIntensity = 0;
+            originX = targetX;
+            originY = targetY;
+            intensity = 0;
+            initialized = false;
+            cards = [];
+            content.style.setProperty("--entry-reflection-strength", "0");
+        };
+        stage.addEventListener("pointermove", enter);
+        stage.addEventListener("pointerdown", enter);
+        stage.addEventListener("pointerleave", leave);
+        stage.addEventListener("pointercancel", leave);
+        const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize);
+        observer?.observe(content);
+        const onMediaChange = () => {
+            if (frame) cancelAnimationFrame(frame);
+            frame = 0;
+            last = 0;
+            if (cards.length) frame = requestAnimationFrame(tick);
+        };
+        reducedMotion?.addEventListener?.("change", onMediaChange);
+        return () => {
+            disposed = true;
+            if (frame) cancelAnimationFrame(frame);
+            stage.removeEventListener("pointermove", enter);
+            stage.removeEventListener("pointerdown", enter);
+            stage.removeEventListener("pointerleave", leave);
+            stage.removeEventListener("pointercancel", leave);
+            observer?.disconnect();
+            reducedMotion?.removeEventListener?.("change", onMediaChange);
+            for (const card of cards) {
+                card.element.style.removeProperty("--entry-light-x");
+                card.element.style.removeProperty("--entry-light-y");
+            }
+        };
+    }, [contentRef, stageRef]);
+    return null;
 }
 
-export function CanvasFreeformEmptyState({ commands }: { commands: CanvasCreateCommand[] }) {
-    const theme = canvasThemes[useActiveTheme()];
-    const [createOpen, setCreateOpen] = useState(false);
-    const createCommands = commands.map((command) => ({
-        ...command,
-        onClick: () => {
-            setCreateOpen(false);
-            command.onClick();
-        },
-    }));
+/** One entrance burst in the viewport's coordinates, independent of zoom and pan. */
+function CanvasEntryRipple({ stageRef, active }: { stageRef: RefObject<HTMLDivElement | null>; active: boolean }) {
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const reducedMotion = useReducedMotion();
+    useLayoutEffect(() => {
+        if (!active || reducedMotion) return;
+        const canvas = canvasRef.current;
+        const stage = stageRef.current;
+        const viewport = entryViewport(stage);
+        const context = canvas?.getContext("2d");
+        if (!canvas || !stage || !viewport || !context) return;
+        let width = 0;
+        let height = 0;
+        let dpr = 1;
+        let layer: HTMLCanvasElement | null = null;
+        let frame = 0;
+        let start = 0;
+        let disposed = false;
+        let visible = true;
+        const color = getComputedStyle(stage).color;
+        const drawGrid = () => {
+            const rect = viewport.getBoundingClientRect();
+            width = Math.max(0, Math.round(rect.width));
+            height = Math.max(0, Math.round(rect.height));
+            if (width <= 0 || height <= 0) return;
+            dpr = Math.min(2, Math.max(1, viewport.ownerDocument.defaultView?.devicePixelRatio ?? 1));
+            canvas.width = Math.round(width * dpr);
+            canvas.height = Math.round(height * dpr);
+            layer = document.createElement("canvas");
+            layer.width = canvas.width;
+            layer.height = canvas.height;
+            const gridContext = layer.getContext("2d");
+            if (!gridContext) return;
+            gridContext.setTransform(dpr, 0, 0, dpr, 0, 0);
+            gridContext.fillStyle = color;
+            for (let y = (((height / 2) % 24) + 24) % 24; y < height; y += 24) {
+                for (let x = (((width / 2) % 24) + 24) % 24; x < width; x += 24) {
+                    gridContext.beginPath();
+                    gridContext.arc(x, y, 0.9, 0, Math.PI * 2);
+                    gridContext.fill();
+                }
+            }
+        };
+        const paint = (now: number) => {
+            if (disposed) return;
+            if (!visible) {
+                frame = requestAnimationFrame(paint);
+                return;
+            }
+            if (start === 0) start = now;
+            const elapsed = Math.max(0, now - start);
+            context.setTransform(1, 0, 0, 1, 0, 0);
+            context.clearRect(0, 0, canvas.width, canvas.height);
+            if (elapsed >= CANVAS_ENTRY_RIPPLE_DURATION_MS) return;
+            if (layer) {
+                const u = Math.min(1, elapsed / CANVAS_ENTRY_RIPPLE_DURATION_MS);
+                const radius = 10 + 0.92 * Math.hypot(width, height) * u;
+                const inner = Math.max(0, radius - 96 - 48 * u);
+                const g = Math.pow(1 - u, 1.35);
+                context.setTransform(dpr, 0, 0, dpr, 0, 0);
+                const drawRing = (low: number, high: number, alpha: number) => {
+                    context.globalAlpha = alpha;
+                    context.globalCompositeOperation = "source-over";
+                    context.save();
+                    context.beginPath();
+                    context.rect(0, 0, width, height);
+                    context.arc(width / 2, height / 2, high, 0, Math.PI * 2);
+                    context.clip("evenodd");
+                    context.beginPath();
+                    context.arc(width / 2, height / 2, low, 0, Math.PI * 2);
+                    context.clip("evenodd");
+                    context.drawImage(layer!, 0, 0, width, height);
+                    context.restore();
+                };
+                drawRing(Math.max(0, inner - 36), radius + 36, 0.27 * g);
+                drawRing(inner, radius, 0.72 * g);
+                context.globalAlpha = 1;
+            }
+            frame = requestAnimationFrame(paint);
+        };
+        const restart = () => {
+            if (frame) cancelAnimationFrame(frame);
+            context.setTransform(1, 0, 0, 1, 0, 0);
+            context.clearRect(0, 0, canvas.width, canvas.height);
+            start = 0;
+            drawGrid();
+            if (width > 0 && height > 0) frame = requestAnimationFrame(paint);
+        };
+        const onVisibility = () => {
+            visible = document.visibilityState !== "hidden";
+            if (visible && frame) {
+                cancelAnimationFrame(frame);
+                frame = requestAnimationFrame(paint);
+            }
+        };
+        const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(restart);
+        observer?.observe(viewport);
+        document.addEventListener("visibilitychange", onVisibility);
+        restart();
+        return () => {
+            disposed = true;
+            if (frame) cancelAnimationFrame(frame);
+            observer?.disconnect();
+            document.removeEventListener("visibilitychange", onVisibility);
+            context.setTransform(1, 0, 0, 1, 0, 0);
+            context.clearRect(0, 0, canvas.width, canvas.height);
+        };
+    }, [active, reducedMotion, stageRef]);
+    return active && !reducedMotion ? <canvas ref={canvasRef} aria-hidden="true" className="canvas-entry-board__ripple" /> : null;
+}
+
+/** Shared view for the new-project and freeform surfaces, including the non-button double-click route. */
+function CanvasFreeformBoard({
+    commands,
+    config,
+    allowEntrance = true,
+    onEntranceConsumed,
+    createOpen,
+    onOpenChange,
+    triggerRef,
+    onAddFirst,
+    onContextMenu,
+    extra,
+}: {
+    commands: CanvasCreateCommand[];
+    config?: unknown;
+    allowEntrance?: boolean;
+    onEntranceConsumed?: () => void;
+    createOpen: boolean;
+    onOpenChange: (open: boolean) => void;
+    triggerRef: RefObject<HTMLButtonElement | null>;
+    onAddFirst: () => void;
+    onContextMenu?: (event: MouseEvent<HTMLDivElement>) => void;
+    extra?: ReactNode;
+}) {
+    const stageRef = useRef<HTMLDivElement>(null);
+    const contentRef = useRef<HTMLDivElement>(null);
+    const fallbackCards = useMemo<CanvasEntryCard[]>(() => {
+        const pick = (id: string, label: string, icon: LucideIcon): CanvasEntryCard => ({ id, label, icon, command: id, action: ENTRY_ACTION_FOR_ID[id] });
+        const cards = [pick("script", "分镜脚本", Clapperboard), pick("project-character", "角色卡", UserRound), pick("image", "图片", ImageIcon), pick("video", "视频", Video)];
+        return cards.map((card) => ({ ...card, disabled: !commands.some((command) => command.id === card.command) }));
+    }, [commands]);
+    const cards = useMemo(() => {
+        if (config === undefined) return fallbackCards;
+        const capabilities = Object.fromEntries((["script", "character", "image", "video", "audio", "text"] as const).map((kind) => [kind, commands.some((command) => ENTRY_ACTION_FOR_ID[command.id] === kind)]));
+        return resolveCanvasEntryCards(config, capabilities);
+    }, [commands, config, fallbackCards]);
+    const createCommands = useMemo(
+        () =>
+            commands.map((command) => ({
+                ...command,
+                onClick: () => {
+                    onOpenChange(false);
+                    command.onClick();
+                },
+            })),
+        [commands, onOpenChange],
+    );
+    const [entranceDemo, setEntranceDemo] = useState(false);
+    const [cardEntrance, setCardEntrance] = useState(false);
+    const [rippleActive, setRippleActive] = useState(false);
+    // 父级在卡片 820ms 落位时标记消费，同一次挂载的波纹和演示仍需完成。
+    const [playEntrance] = useState(allowEntrance);
+    const consumedRef = useRef(false);
+    const consumeRef = useRef(onEntranceConsumed);
+    consumeRef.current = onEntranceConsumed;
+    const consumeEntrance = useCallback(() => {
+        if (consumedRef.current) return;
+        consumedRef.current = true;
+        consumeRef.current?.();
+    }, []);
+    const enabledCards = cards.filter((card) => !card.disabled).length;
+    useCanvasMenuEscape(createOpen, () => onOpenChange(false), stageRef);
+    useEffect(() => {
+        const reset = () => {
+            setCardEntrance(false);
+            setRippleActive(false);
+            setEntranceDemo(false);
+        };
+        if (consumedRef.current || !enabledCards) {
+            reset();
+            return;
+        }
+        if (!playEntrance || cards.length === 0 || createOpen) {
+            reset();
+            consumeEntrance();
+            return;
+        }
+        const stage = stageRef.current;
+        const viewport = entryViewport(stage);
+        if (!stage || !viewport) return;
+        const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+        let timers: Array<ReturnType<typeof setTimeout>> = [];
+        let observer: ResizeObserver | null = null;
+        let stopped = false;
+        let started = false;
+        const visible = () => {
+            const bounds = viewport.getBoundingClientRect();
+            return bounds.width > 0 && bounds.height > 0 && document.visibilityState !== "hidden" && viewport.getClientRects().length > 0;
+        };
+        const stopObserving = () => {
+            observer?.disconnect();
+            observer = null;
+            window.removeEventListener("resize", onVisibility);
+            document.removeEventListener("visibilitychange", onVisibility);
+            reducedMotion?.removeEventListener?.("change", onMotionChange);
+        };
+        const finishNow = () => {
+            if (stopped) return;
+            stopped = true;
+            for (const timer of timers) clearTimeout(timer);
+            timers = [];
+            stopObserving();
+            reset();
+            consumeEntrance();
+        };
+        const onMotionChange = () => {
+            if (reducedMotion?.matches) finishNow();
+        };
+        const onVisibility = () => {
+            if (!started) start();
+        };
+        const start = () => {
+            if (stopped || started || consumedRef.current) return;
+            if (!visible()) return;
+            started = true;
+            stopObserving();
+            reducedMotion?.addEventListener?.("change", onMotionChange);
+            if (reducedMotion?.matches) {
+                finishNow();
+                return;
+            }
+            setCardEntrance(true);
+            setRippleActive(true);
+            setEntranceDemo(true);
+            const count = Math.max(1, cards.length);
+            timers.push(
+                setTimeout(
+                    () => {
+                        setCardEntrance(false);
+                        consumeEntrance();
+                    },
+                    (count - 1) * CANVAS_ENTRY_STAGGER_MS + CANVAS_ENTRY_CARD_DURATION_MS,
+                ),
+            );
+            timers.push(setTimeout(() => setRippleActive(false), CANVAS_ENTRY_RIPPLE_DURATION_MS));
+            timers.push(
+                setTimeout(() => {
+                    setEntranceDemo(false);
+                    stopObserving();
+                }, 2000),
+            );
+        };
+        if (reducedMotion?.matches) {
+            finishNow();
+            return;
+        }
+        if (visible()) {
+            start();
+            return () => {
+                stopped = true;
+                for (const timer of timers) clearTimeout(timer);
+                timers = [];
+                stopObserving();
+            };
+        }
+        observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onVisibility);
+        observer?.observe(viewport);
+        window.addEventListener("resize", onVisibility);
+        document.addEventListener("visibilitychange", onVisibility);
+        reducedMotion?.addEventListener?.("change", onMotionChange);
+        return () => {
+            stopped = true;
+            for (const timer of timers) clearTimeout(timer);
+            timers = [];
+            stopObserving();
+        };
+    }, [playEntrance, cards.length, consumeEntrance, createOpen, enabledCards]);
+
+    const runCard = (card: CanvasEntryCard & { command?: string; action?: CanvasEntryKind }) => {
+        if (card.disabled) return;
+        const command = commands.find((item) => item.id === (card.command ?? card.id)) ?? (card.action ? commands.find((item) => ENTRY_ACTION_FOR_ID[item.id] === card.action) : undefined);
+        command?.onClick();
+    };
     return (
-        <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center px-4 pb-20 pt-24">
-            <div
-                className="pointer-events-auto flex min-h-[260px] w-full max-w-[520px] flex-col items-center justify-center rounded-2xl border border-dashed px-8 py-10 text-center backdrop-blur"
-                data-canvas-no-zoom
-                style={{ background: theme.node.fill, borderColor: theme.node.edge, boxShadow: theme.node.shadow, color: theme.node.text }}
-            >
-                <h2 className="text-base font-semibold">自由空白画布</h2>
-                <p className="mt-1 text-xs" style={{ color: theme.node.muted }}>
-                    不预设流程，从任意一种素材开始创作。
+        <div
+            ref={stageRef}
+            className="canvas-entry-board"
+            data-canvas-entry
+            data-entrance={entranceDemo ? "pending" : "ready"}
+            data-cards-entrance={cardEntrance ? "pending" : "ready"}
+            onContextMenu={onContextMenu}
+            onDoubleClick={(event: MouseEvent<HTMLDivElement>) => {
+                if ((event.target as Element).closest("button,a,dialog,[role='dialog'],[role='menu'],input,textarea,select,[contenteditable='true'],[data-canvas-no-zoom]")) return;
+                const stage = stageRef.current;
+                const pane = entryViewport(stage);
+                (pane?.querySelector<HTMLElement>(".react-flow__pane,[data-canvas-pane]") ?? pane)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY }));
+            }}
+        >
+            <div className="canvas-entry-board__column" ref={contentRef} data-canvas-wheel-scroll>
+                <p className="canvas-entry-board__hint">
+                    <span>双击画布</span>
+                    <PointerDoubleClickIcon />
+                    <span>创建节点</span>
                 </p>
-                <Popover
-                    arrow={false}
-                    open={createOpen}
-                    onOpenChange={setCreateOpen}
-                    placement="bottom"
-                    trigger="click"
-                    content={
-                        <div className="w-[420px] max-w-[calc(100vw-48px)] p-1" onWheel={(event) => event.stopPropagation()}>
-                            <CanvasCreateMenu commands={createCommands} />
-                        </div>
-                    }
-                >
-                    <button
-                        type="button"
-                        aria-label="添加第一项"
-                        className="mt-7 grid size-14 place-items-center rounded-full border outline-none transition-opacity duration-150 hover:opacity-85 focus-visible:ring-2 motion-reduce:transition-none"
-                        style={{ background: theme.toolbar.panel, borderColor: theme.node.edge, color: theme.node.text, boxShadow: theme.node.shadow, "--tw-ring-color": theme.accent.primary } as CSSProperties}
-                    >
-                        <Plus className="size-6" />
+                <div className="canvas-entry-board__cards" role="group" aria-label="选择创作起点" aria-busy={cardEntrance || undefined}>
+                    {cards.map((card, index) => {
+                        const Icon = card.icon;
+                        return (
+                            <button
+                                key={card.id}
+                                type="button"
+                                className="canvas-entry-board__card"
+                                style={{ "--entry-index": index } as CSSProperties}
+                                disabled={card.disabled}
+                                title={card.disabled ? `${card.label}当前不可用` : undefined}
+                                onPointerDown={(event) => event.stopPropagation()}
+                                onDoubleClick={(event) => event.stopPropagation()}
+                                onClick={() => runCard(card)}
+                            >
+                                <Icon aria-hidden="true" />
+                                <span>{card.label}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+                {cards.length === 0 ? (
+                    <button type="button" className="canvas-entry-board__empty" ref={triggerRef} onClick={onAddFirst}>
+                        <Plus aria-hidden="true" />
+                        添加第一项
                     </button>
-                </Popover>
-                <p className="mt-4 text-[var(--fs-label)]" style={{ color: theme.node.muted }}>
-                    点击 + 添加文本、图片、视频、音频或导入素材
-                </p>
+                ) : null}
+                {extra ? <div className="canvas-entry-guided">{extra}</div> : null}
             </div>
+            <CanvasEntryReflection stageRef={stageRef} contentRef={contentRef} />
+            <CanvasEntryRipple stageRef={stageRef} active={rippleActive} />
+            {createOpen ? (
+                <CanvasFloatingLayer
+                    kind="create"
+                    label="添加节点"
+                    placement="below"
+                    width={360}
+                    autoFocus
+                    getPoint={() => {
+                        const bounds = stageRef.current?.getBoundingClientRect();
+                        const anchor = (triggerRef.current ?? contentRef.current)?.getBoundingClientRect();
+                        return { x: bounds && anchor ? anchor.left + anchor.width / 2 : (bounds?.left ?? 0) + (bounds?.width ?? 0) / 2, y: anchor?.bottom ?? (bounds?.top ?? 0) + (bounds?.height ?? 0) / 2 };
+                    }}
+                    onDismiss={() => onOpenChange(false)}
+                >
+                    <CanvasCreateMenu commands={createCommands} returnFocusTo={triggerRef.current} onDismiss={() => onOpenChange(false)} />
+                </CanvasFloatingLayer>
+            ) : null}
         </div>
     );
 }

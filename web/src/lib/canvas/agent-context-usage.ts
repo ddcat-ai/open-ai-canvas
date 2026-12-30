@@ -14,7 +14,7 @@ export type AgentContextUsageEvent = {
     runId: string;
     seq?: number;
     type: string;
-    payload?: Record<string, unknown>;
+    payload?: unknown;
 };
 
 /** What the ring is telling the user. Compaction, not the raw window, is the decision. */
@@ -54,6 +54,10 @@ export function emptyAgentContextUsage(runId: string): AgentContextUsage {
     return { runId, reading: null, readingSeq: 0, readingStale: false, compactionPending: null, compactionSeq: 0, compactionId: null, lastCompaction: null, compactionError: null };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function eventSequence(event: AgentContextUsageEvent): number | undefined {
     return typeof event.seq === "number" && Number.isFinite(event.seq) && event.seq > 0 ? event.seq : undefined;
 }
@@ -66,7 +70,7 @@ function payloadString(payload: Record<string, unknown>, key: string): string | 
 /** Reduces durable Agent events without mixing readings from different runs. */
 export function reduceAgentContextUsage(current: AgentContextUsage, event: AgentContextUsageEvent): AgentContextUsage {
     const scoped = current.runId === event.runId ? current : emptyAgentContextUsage(event.runId);
-    const payload = event.payload && typeof event.payload === "object" ? event.payload : {};
+    const payload = isRecord(event.payload) ? event.payload : {};
     if (event.type === "context_pressure") {
         // Pi SDK is the only supported context-usage source. Ignore legacy Go/provider
         // readings instead of letting them overwrite a valid Pi session reading.

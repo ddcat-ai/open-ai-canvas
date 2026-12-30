@@ -73,6 +73,9 @@ describe("素材库分页多选", () => {
 
     test("普通模式点击封面和文字仍打开预览", () => {
         const entry = card(false, false);
+        expect(entry.cover.props["aria-label"]).toBe("查看素材：第二页素材");
+        expect(entry.cover.props["aria-pressed"]).toBeUndefined();
+        expect(entry.body.props["aria-pressed"]).toBeUndefined();
         entry.cover.props.onClick(click());
         entry.body.props.onClick(click());
         expect(entry.onOpen).toHaveBeenCalledTimes(2);
@@ -81,6 +84,9 @@ describe("素材库分页多选", () => {
 
     test.each([false, true])("多选模式封面和文字直接切换选择（原选中：%s）", (selected) => {
         const entry = card(selected, true);
+        expect(entry.cover.props["aria-label"]).toBe("选择素材：第二页素材");
+        expect(entry.cover.props["aria-pressed"]).toBe(selected);
+        expect(entry.body.props["aria-pressed"]).toBe(selected);
         entry.cover.props.onClick(click());
         entry.body.props.onClick(click());
         expect(entry.onSelect.mock.calls).toEqual([

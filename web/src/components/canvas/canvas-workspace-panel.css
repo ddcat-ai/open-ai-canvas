@@ -75,54 +75,37 @@
 .canvas-main-with-workspace .canvas-editor-shell {
     z-index: 0;
 }
-.canvas-main-with-workspace .canvas-editor-shell[data-previs-open] {
-    z-index: var(--z-toast);
-}
 .canvas-main-with-workspace .canvas-asset-view-layer {
     left: var(--canvas-workspace-inset);
 }
 .canvas-workspace-corner {
     --canvas-workspace-material: var(--canvas-workspace-base);
-    position: absolute;
+    position: relative;
     z-index: 2;
-    inset: max(var(--canvas-workspace-edge), env(safe-area-inset-top)) max(var(--canvas-workspace-edge), env(safe-area-inset-right)) max(var(--canvas-workspace-edge), env(safe-area-inset-bottom)) var(--canvas-workspace-left);
+    inset: auto;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+    align-self: stretch;
+    min-width: 0;
+    min-height: 0;
     pointer-events: none;
-    container-type: inline-size;
 }
-.canvas-workspace-corner:not(.is-expanded) {
-    row-gap: var(--space-2);
-}
-.canvas-workspace-corner > .canvas-topbar-project-cluster,
 .canvas-workspace-shell {
     pointer-events: auto;
     background: var(--canvas-workspace-material);
     border: var(--stroke-1) solid var(--canvas-workspace-outline);
     border-radius: var(--r-2xl);
 }
-.canvas-workspace-corner:not(.is-expanded) > :is(.canvas-topbar-project-cluster, .canvas-workspace-shell) {
-    box-shadow: var(--shadow-sm);
-}
-.canvas-workspace-corner > .canvas-topbar-project-cluster {
-    position: relative;
-    flex: none;
-    max-width: min(360px, calc(50% - var(--space-2)));
-    padding-inline-start: calc((var(--canvas-workspace-rail-width) - 2.25rem) / 2 - var(--stroke-1));
-}
 .canvas-workspace-shell {
     display: flex;
-    width: var(--canvas-workspace-rail-width);
+    width: 56px;
+    max-height: 100%;
     min-height: 0;
     overflow: hidden;
     contain: layout paint;
-}
-.canvas-workspace-corner.is-expanded > .canvas-topbar-project-cluster {
-    width: var(--canvas-workspace-open-width);
-    max-width: calc(50% - var(--space-2));
-    border-bottom: 0;
-    border-radius: var(--r-2xl) var(--r-2xl) 0 0;
 }
 .canvas-workspace-corner.is-expanded > .canvas-workspace-shell {
     flex: 1;
@@ -130,30 +113,47 @@
     border-top: 0;
     border-radius: 0 0 var(--r-2xl) var(--r-2xl);
 }
-@media (min-width: 768px) {
-    .canvas-workspace-corner:not(.is-expanded) > .canvas-workspace-shell {
-        position: absolute;
-        inset-block: 0;
-        left: 0;
-        height: fit-content;
-        max-height: 100%;
-        margin-block: auto;
-    }
+.canvas-workspace-resize {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 31;
+    width: 12px;
+    transform: translateX(-6px);
+    border: 0;
+    background: transparent;
+    color: var(--canvas-workspace-outline);
+    cursor: col-resize;
+    touch-action: none;
+    pointer-events: auto;
+    outline: none;
 }
-@container (max-width: 48rem) {
-    .canvas-workspace-corner.is-expanded > .canvas-workspace-shell {
-        border-top-right-radius: var(--r-2xl);
-        margin-bottom: var(--canvas-topbar-offset);
-    }
-    .canvas-workspace-corner.is-expanded > .canvas-workspace-shell::before {
-        content: "";
-        position: absolute;
-        inset: 0 calc(-1 * var(--stroke-1)) auto calc(50cqi - var(--space-2) - var(--stroke-1));
-        height: var(--r-2xl);
-        border-top: var(--stroke-1) solid var(--canvas-workspace-outline);
-        border-top-right-radius: inherit;
-        pointer-events: none;
-    }
+.canvas-workspace-resize::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 5.5px;
+    width: 1px;
+    background: transparent;
+    transition: background-color var(--motion-dur-fast, 150ms) var(--motion-ease-out, ease-out);
+}
+.canvas-workspace-resize:is(:hover, [data-dragging="true"])::before {
+    background: color-mix(in srgb, currentColor 65%, transparent);
+}
+.canvas-workspace-resize:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+    border-radius: var(--r-xs);
+}
+.canvas-workspace-resize:focus-visible::before {
+    left: 5px;
+    width: 2px;
+    background: var(--ring);
+}
+.canvas-workspace-corner[data-resizing="true"] {
+    cursor: col-resize;
+    user-select: none;
 }
 .canvas-workspace-panel > :is(header, .border-b) {
     border-bottom: 0 !important;
@@ -184,60 +184,62 @@
     outline-offset: 2px;
 }
 .canvas-workspace-rail {
+    position: relative;
+    z-index: 31;
     display: flex;
+    flex: 0 0 56px;
     flex-direction: column;
-    flex-shrink: 0;
-    width: calc(var(--canvas-workspace-rail-width) - 2 * var(--stroke-1));
+    width: 56px;
+    height: 100%;
     min-height: 0;
-    padding: var(--space-2) var(--space-2);
-    gap: var(--space-1);
+    padding: 0 8px 12px;
+    gap: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     border: 0;
-    background: transparent;
+    background: var(--canvas-workspace-material);
     scrollbar-width: none;
 }
 .canvas-workspace-rail::-webkit-scrollbar {
     display: none;
 }
-.canvas-workspace-rail-items {
+.canvas-workspace-rail > .canvas-workspace-rail-items {
     display: flex;
+    flex: 0 0 auto;
     flex-direction: column;
-    gap: var(--space-1);
-    flex-shrink: 0;
+    align-items: center;
+    gap: 12px;
+    min-height: 0;
 }
 .canvas-workspace-rail .canvas-workspace-rail-button {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 40px;
+    min-width: 40px;
+    height: 57px;
+    min-height: 57px;
     padding: 0;
-    position: relative;
-    display: grid;
-    grid-template-rows: var(--space-5) auto;
-    place-items: center;
-    justify-items: center;
-    align-content: center;
-    gap: var(--space-1);
-    min-height: var(--space-12);
-    width: 100%;
-    flex-shrink: 0;
-    border-radius: var(--r-lg);
-    /* 7px 标签在常规缩放下难以辨认，提升到 10px，56px 栏宽仍能容纳两字标签。 */
-    font-size: var(--fs-tiny);
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    font-size: 14px;
     line-height: 1;
-    font-weight: 500;
+    font-weight: 400;
     text-align: center;
-    color: color-mix(in srgb, currentColor 86%, transparent);
+    color: var(--dock-command-active-text);
     transition:
-        background-color var(--motion-instant) ease-out,
-        color var(--motion-instant) ease-out;
+        background-color 180ms ease-out,
+        color 180ms ease-out;
 }
-.canvas-workspace-rail-divider {
-    display: block;
-    flex-shrink: 0;
-    width: var(--space-6);
-    height: var(--stroke-1);
-    margin: var(--space-1) auto;
-    background: color-mix(in srgb, currentColor 12%, transparent);
-}
-.canvas-workspace-corner.is-expanded .canvas-workspace-rail-divider {
+.canvas-workspace-rail > .canvas-workspace-rail-toggle {
     margin-top: auto;
+}
+.canvas-workspace-corner.is-expanded .canvas-workspace-rail .canvas-workspace-rail-toggle {
+    display: none;
 }
 .canvas-workspace-rail .canvas-workspace-rail-button > span {
     display: block;
@@ -246,10 +248,13 @@
 }
 .canvas-workspace-rail svg {
     display: block;
-    width: 18px;
-    height: 18px;
+    width: 24px;
+    height: 24px;
     margin-inline: auto;
     stroke-width: 1.75;
+    transform: scale(0.909091);
+    transform-origin: 50%;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .canvas-workspace-rail .canvas-workspace-rail-button:hover {
     background: var(--dock-command-hover);
@@ -273,19 +278,15 @@
     }
 }
 @media (max-width: 767px) {
+    .canvas-workspace-resize {
+        display: none;
+    }
     .canvas-main-with-workspace {
         --canvas-workspace-inset: 0px;
     }
     .canvas-workspace-corner,
     .canvas-workspace-corner.is-expanded {
         row-gap: var(--space-2);
-    }
-    .canvas-workspace-corner > .canvas-topbar-project-cluster,
-    .canvas-workspace-corner.is-expanded > .canvas-topbar-project-cluster {
-        max-width: calc(100% - 120px);
-        width: auto;
-        border: var(--stroke-1) solid var(--canvas-workspace-outline);
-        border-radius: var(--r-2xl);
     }
     .canvas-workspace-corner > .canvas-workspace-shell {
         flex-direction: column;
@@ -307,7 +308,7 @@
         padding: var(--space-1);
         overflow: visible;
     }
-    .canvas-workspace-rail-items {
+    .canvas-workspace-rail > .canvas-workspace-rail-items {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
     }
@@ -324,7 +325,6 @@
         width: auto;
         white-space: nowrap;
     }
-    .canvas-workspace-rail-divider,
     .canvas-workspace-rail .canvas-workspace-rail-toggle {
         display: none;
     }

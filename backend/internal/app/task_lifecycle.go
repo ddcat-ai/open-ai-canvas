@@ -39,6 +39,9 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 	if err != nil {
 		return nil, err
 	}
+	if task.Type == voiceTaskType {
+		return nil, BadAuthRequest("音色创建不可直接重试，请先在音色库核对结果")
+	}
 	if task.MediaRecoveryJSON != "" {
 		return nil, BadAuthRequest("作品已生成，请使用重试保存，不要重复生成")
 	}
@@ -77,6 +80,9 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 	if err := s.prepareLogicalTaskRetry(task, billingInput); err != nil {
 		return nil, err
 	}
+	if err := s.validateVoiceSelection(userID, billingInput); err != nil {
+		return nil, err
+	}
 	if err := s.requireCustomChannelsForTaskInput(billingInput); err != nil {
 		return nil, err
 	}
@@ -89,6 +95,11 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 		return nil, err
 	}
 	if err := s.ensureTaskProjectActive(userID, task.ProjectID); err != nil {
+		return nil, err
+	}
+	// 创建任务时的容量检查不产生预留；排队期间上传可能占满账号容量。
+	// 重试预扣前必须按当前已用和预留容量重新校验，避免扣费后才在产物回存失败。
+	if err := s.requireStoredFileCapacityForTask(userID, task.Type, policy); err != nil {
 		return nil, err
 	}
 	task, err = s.repo.RetryTaskWithBilling(userID, task, billingOrder, policy.Task.ActiveTaskLimit, authorizeRetryBillingRelease)
@@ -161,6 +172,9 @@ func (w *taskLifecycleCoordinator) cancelTaskWithCommit(userID, id string, inten
 	task, err := s.repo.TaskForUser(userID, id)
 	if err != nil {
 		return nil, err
+	}
+	if task.Type == voiceTaskType && task.Status == model.TaskStatusRunning {
+		return nil, BadAuthRequest("音色创建已开始，无法撤销供应商请求")
 	}
 	if onQueuedCancel != nil && task.Status != model.TaskStatusQueued {
 		return nil, repository.ErrTaskStateConflict

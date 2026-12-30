@@ -432,7 +432,7 @@
 }
 
 /* =========================================================================
-   登录：独立登录页（.auth-scene）与登录弹窗（.auth-dialog）共用一张「云笺」。
+   登录：独立登录页（.auth-scene）与登录弹窗（.yingce-auth-modal）共用一张「云笺」。
    ========================================================================= */
 :root[data-skin="yunhe-xianguan"] {
     --yx-auth-field: color-mix(in srgb, var(--yx-cloud) 72%, var(--yx-sheet));
@@ -440,7 +440,7 @@
 
 /* 云笺：月白纸面、四角鎏金窗棂角花、淡天青细边 */
 :root[data-skin="yunhe-xianguan"] .auth-panel.is-page,
-:root[data-skin="yunhe-xianguan"] .auth-dialog .auth-dialog-form {
+:root[data-skin="yunhe-xianguan"] .yingce-auth-modal .auth-dialog-form {
     background-color: var(--yx-sheet);
     background-image:
         linear-gradient(var(--yx-gilt), var(--yx-gilt)), linear-gradient(var(--yx-gilt), var(--yx-gilt)), linear-gradient(var(--yx-gilt), var(--yx-gilt)), linear-gradient(var(--yx-gilt), var(--yx-gilt)), linear-gradient(var(--yx-gilt), var(--yx-gilt)),
@@ -495,7 +495,7 @@
 }
 
 /* 标题：霞鹜文楷 + 右侧一枚圆形「鹤」印 */
-:root[data-skin="yunhe-xianguan"] :is(.auth-scene, .auth-dialog) :is(h1, h2, .auth-dialog-stage-title) {
+:root[data-skin="yunhe-xianguan"] :is(.auth-scene, .yingce-auth-modal) :is(h1, h2, .auth-dialog-stage-title) {
     font-family: var(--yx-display-font);
     font-weight: 400;
 }
@@ -723,11 +723,11 @@
 }
 
 /* =========================== 登录弹窗 =========================== */
-:root[data-skin="yunhe-xianguan"] .auth-dialog {
+:root[data-skin="yunhe-xianguan"] .yingce-auth-modal {
     --auth-dialog-glow: transparent;
     --auth-dialog-orb: transparent;
 }
-:root[data-skin="yunhe-xianguan"] .auth-dialog :is(.ant-modal-content, .ant-modal-container) {
+:root[data-skin="yunhe-xianguan"] .yingce-auth-modal :is(.ant-modal-content, .ant-modal-container) {
     border: 1px solid var(--yx-line);
     background: var(--yx-sheet);
 }

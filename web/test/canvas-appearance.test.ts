@@ -51,7 +51,10 @@ describe("canvas appearance persistence and presets", () => {
         saved.preset!.values.backgroundColor = "#F0F0F0";
         const reopened = normalizeCanvasAppearance(JSON.parse(JSON.stringify(saved)), "light");
         expect(resolveCanvasAppearance(reopened, "light").background).toBe("#F0F0F0");
-        expect(resolveCanvasAppearance({ mode: "dark" }, "light").background).toBe("#000000");
+        expect(resolveCanvasAppearance({ mode: "dark" }, "light").background).toBe("#1A1A1A");
+        const savedDark = canvasAppearanceForPreset("dark");
+        savedDark.preset!.values.backgroundColor = "#000000";
+        expect(resolveCanvasAppearance(normalizeCanvasAppearance(savedDark, "dark"), "dark").background).toBe("#000000");
     });
 
     test("retains every custom value across both fixed themes and a JSON save/reopen", () => {
@@ -136,7 +139,7 @@ describe("canvas appearance persistence and presets", () => {
 
     test("changing tone switches background, grid and interface together and preserves the other tone", () => {
         const switched = updateCustomCanvasAppearance(custom, { baseTheme: "dark" }, "light");
-        expect(switched.custom).toEqual({ baseTheme: "dark", backgroundColor: "#000000", backgroundBrightness: 0, gridColor: "#FFFFFF", gridOpacity: 32 });
+        expect(switched.custom).toEqual({ baseTheme: "dark", backgroundColor: "#1A1A1A", backgroundBrightness: 0, gridColor: "#FFFFFF", gridOpacity: 32 });
         expect(switchCanvasAppearanceTheme(switched, "light").custom).toEqual(custom.custom);
     });
 

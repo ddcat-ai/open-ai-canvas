@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 
@@ -7,6 +7,7 @@ import { ModelSetupGuide } from "@/components/layout/model-setup-guide";
 import { WorkspaceSidebarNav } from "@/components/layout/workspace-sidebar-nav";
 import { readWorkspaceSidebarCollapsed, writeWorkspaceSidebarCollapsed } from "@/components/layout/workspace-sidebar-state";
 import { WorkspaceTopBar } from "@/components/layout/workspace-top-bar";
+import { WorkspaceBackground } from "@/components/layout/workspace-background";
 import { WorkspaceTopBarExtensionProvider } from "@/components/layout/workspace-top-bar-extension";
 import { WorkspaceStorageLimitNotice } from "@/components/layout/workspace-storage-limit-notice";
 import { WorkspaceWalletHost } from "@/components/layout/workspace-wallet-modal";
@@ -23,6 +24,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     const { pathname, search } = useLocation();
     const navigate = useNavigate();
     const [mobileSidebarExpanded, setMobileSidebarExpanded] = useState(false);
+    const sidebarRef = useRef<HTMLElement>(null);
     const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(readWorkspaceSidebarCollapsed);
     const [paletteOpen, setPaletteOpen] = useState(false);
     const mobileViewport = useMediaQuery("(max-width: 1023px)");
@@ -39,21 +41,27 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     const studioAurora = !hideChrome && !spatialWorkbench && !creationWorkspace && !pathname.startsWith("/login") && !pathname.startsWith("/register");
     const teamWorkspace = pathname.startsWith("/teams/");
     const effectiveSidebarCollapsed = !mobileViewport && desktopSidebarCollapsed;
+    const mobileDrawerOpen = mobileViewport && mobileSidebarExpanded && !hideChrome;
 
     useEffect(() => {
         setMobileSidebarExpanded(false);
     }, [pathname, search, mobileViewport]);
 
     useEffect(() => {
-        if (!mobileViewport || !mobileSidebarExpanded) return;
+        if (!mobileDrawerOpen) return;
+        const trigger = document.querySelector<HTMLButtonElement>(".app-workspace-mobile-menu");
+        const sidebar = sidebarRef.current;
+        sidebar?.querySelector<HTMLElement>(".app-workspace-brand-toggle, button, a[href]")?.focus({ preventScroll: true });
         const closeOnEscape = (event: KeyboardEvent) => {
             if (event.key !== "Escape" || event.defaultPrevented) return;
             setMobileSidebarExpanded(false);
-            document.querySelector<HTMLButtonElement>(".app-workspace-mobile-menu")?.focus();
         };
         window.addEventListener("keydown", closeOnEscape);
-        return () => window.removeEventListener("keydown", closeOnEscape);
-    }, [mobileViewport, mobileSidebarExpanded]);
+        return () => {
+            window.removeEventListener("keydown", closeOnEscape);
+            if (sidebar?.contains(document.activeElement) || document.activeElement === document.body) trigger?.focus({ preventScroll: true });
+        };
+    }, [mobileDrawerOpen]);
 
     const toggleSidebar = () => {
         if (mobileViewport) {
@@ -111,15 +119,25 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
 
     return (
         <>
-            <WorkspaceTopBarExtensionProvider>
+            <WorkspaceTopBarExtensionProvider onOpenPalette={() => setPaletteOpen(true)}>
                 <div className={cn("app-workspace-shell flex h-dvh min-h-0 w-full flex-col overflow-hidden", spatialWorkbench && "is-spatial", creationWorkspace && "is-creation-workspace", studioAurora && "is-studio-aurora")}>
-                    {!hideChrome && mobileSidebarExpanded ? <button type="button" className="app-workspace-sidebar-scrim lg:hidden" aria-label={t("shell.collapseSidebar")} onClick={() => setMobileSidebarExpanded(false)} /> : null}
+                    {mobileDrawerOpen ? <button type="button" tabIndex={-1} className="app-workspace-sidebar-scrim lg:hidden" aria-label={t("shell.collapseSidebar")} onClick={() => setMobileSidebarExpanded(false)} /> : null}
 
                     {showGlobalTopBar ? <BannerAnnouncementsSlider /> : null}
 
-                    <div className="app-workspace-main-row flex min-h-0 min-w-0 flex-1 overflow-hidden">
+                    <div className="app-workspace-main-row relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+                        {creationWorkspace || studioAurora ? (
+                            <div className={cn("creation-aurora-backdrop", studioAurora && "is-studio")} aria-hidden="true">
+                                <span className="creation-aurora-orb is-1" />
+                                <span className="creation-aurora-orb is-2" />
+                                <span className="creation-aurora-orb is-3" />
+                                <span className="creation-aurora-orb is-4" />
+                                <span className="creation-aurora-frost" />
+                            </div>
+                        ) : null}
+                        <WorkspaceBackground visible={showGlobalTopBar} />
                         {!hideChrome ? (
-                            <aside className={cn("app-workspace-sidebar flex h-full shrink-0 flex-col overflow-hidden", mobileSidebarExpanded && "is-mobile-expanded", effectiveSidebarCollapsed && "is-collapsed")}>
+                            <aside ref={sidebarRef} className={cn("app-workspace-sidebar flex h-full shrink-0 flex-col overflow-hidden", mobileDrawerOpen && "is-mobile-expanded", effectiveSidebarCollapsed && "is-collapsed")}>
                                 <WorkspaceSidebarNav
                                     collapsed={effectiveSidebarCollapsed}
                                     onNavigate={handleNavClick}
@@ -133,17 +151,9 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
                             </aside>
                         ) : null}
 
-                        <div className="app-workspace-stage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                            {creationWorkspace || studioAurora ? (
-                                <div className={cn("creation-aurora-backdrop", studioAurora && "is-studio")} aria-hidden="true">
-                                    <span className="creation-aurora-orb is-1" />
-                                    <span className="creation-aurora-orb is-2" />
-                                    <span className="creation-aurora-orb is-3" />
-                                    <span className="creation-aurora-orb is-4" />
-                                    <span className="creation-aurora-frost" />
-                                </div>
-                            ) : null}
+                        <div inert={mobileDrawerOpen} className="app-workspace-stage relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                             {showGlobalTopBar ? <WorkspaceTopBar sidebarOpen={mobileViewport ? mobileSidebarExpanded : !effectiveSidebarCollapsed} onToggleSidebar={toggleSidebar} /> : null}
+                            <ModelSetupGuide compact={showGlobalTopBar && (mobileViewport || !creationWorkspace)} hidden={episodeCut || pathname === "/login" || pathname === "/register" || pathname.startsWith("/admin") || pathname.startsWith("/teams")} />
                             <div className={cn("relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden", showGlobalTopBar && "workspace-route-content")}>{children}</div>
                         </div>
                     </div>
@@ -158,7 +168,6 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
             <WorkspaceWalletHost />
             <WorkspaceStorageLimitNotice />
             <GenerationSuccessNotifier />
-            <ModelSetupGuide hidden={episodeCut || pathname === "/login" || pathname === "/register" || pathname.startsWith("/admin") || pathname.startsWith("/teams")} />
         </>
     );
 }

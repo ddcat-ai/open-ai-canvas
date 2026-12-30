@@ -80,7 +80,7 @@ func TestCloudAgentCreatesCharacterCardFromCanvasMedia(t *testing.T) {
 	if position := card["position"].(map[string]any); position["x"].(float64) < 300 {
 		t.Fatalf("card overlaps the portrait: %#v", position)
 	}
-	if _, err := cloudAgentResolveCharacter(s.repo, "user", "", card); err != nil {
+	if _, err := cloudAgentResolveCharacter(s.repo, "user", card); err != nil {
 		t.Fatalf("placed card cannot be resolved for generation: %v", err)
 	}
 

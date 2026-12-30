@@ -177,7 +177,9 @@ func (r *Repository) ResolveResourceObject(resource *model.Resource) error {
 }
 
 func applyResourceObject(resource *model.Resource, object *model.ResourceObject) error {
-	if object.Status != "ready" {
+	// migrated 仅用于读取旧绑定：切换事务提交后，先读到旧 object_id 的请求仍应看到一致的旧位置，
+	// 而新领取、写入与删除仍只接受 ready。
+	if object.Status != "ready" && object.Status != "migrated" {
 		return ErrResourceObjectUnavailable
 	}
 	id, owner, created, updated, uploadKey := resource.ID, resource.UserID, resource.CreatedAt, resource.UpdatedAt, resource.UploadKey

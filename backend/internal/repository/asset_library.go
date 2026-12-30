@@ -2,7 +2,6 @@ package repository
 
 import (
 	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 
@@ -206,8 +205,4 @@ func assetPayloadWithFolder(payloadJSON string, folderID string, updatedAt time.
 	payload["updatedAt"] = updatedAt.Format(time.RFC3339Nano)
 	encoded, err := json.Marshal(payload)
 	return string(encoded), err
-}
-
-func IsAssetFolderNotFound(err error) bool {
-	return errors.Is(err, gorm.ErrRecordNotFound)
 }

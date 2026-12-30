@@ -332,6 +332,7 @@ func TestLateAssetHintsSkipExtractAndKeepExisting(t *testing.T) {
 }
 
 func TestDramaReferencesInProgressSkipsEmptyBrief(t *testing.T) {
+	p := &model.DramaProduction{Status: model.DramaStatusRunning}
 	cast := model.DramaCast{ID: "new-1", Name: "张维民", Kind: "character"}
 	shots := []model.DramaShot{{SegmentIndex: 0, CastIDsJSON: `["new-1"]`}}
 	lookup := func(id string) (model.DramaCast, bool) {
@@ -340,16 +341,16 @@ func TestDramaReferencesInProgressSkipsEmptyBrief(t *testing.T) {
 		}
 		return model.DramaCast{}, false
 	}
-	if names := dramaReferencesInProgress(0, shots, lookup, true); len(names) != 0 {
+	if names := dramaReferencesInProgress(0, shots, lookup, DramaSettings{MediaMode: DramaMediaAuto}, p); len(names) != 0 {
 		t.Fatalf("empty appearance must not block video: %v", names)
 	}
 	cast.ImageStatus = model.DramaMediaQueued
-	if names := dramaReferencesInProgress(0, shots, lookup, true); len(names) != 0 {
+	if names := dramaReferencesInProgress(0, shots, lookup, DramaSettings{MediaMode: DramaMediaAuto}, p); len(names) != 0 {
 		t.Fatalf("queued empty appearance must not block video: %v", names)
 	}
 	cast.ImageStatus = ""
 	cast.Appearance = "身材魁梧，穿藏青色中山装"
-	if names := dramaReferencesInProgress(0, shots, lookup, true); len(names) != 1 || names[0] != "张维民" {
+	if names := dramaReferencesInProgress(0, shots, lookup, DramaSettings{MediaMode: DramaMediaAuto}, p); len(names) != 1 || names[0] != "张维民" {
 		t.Fatalf("described asset should wait for its reference image: %v", names)
 	}
 }

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Button, Checkbox } from "antd";
-import { ArrowDownToLine, Clapperboard, Image as ImageIcon, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowDownToLine, Clapperboard, RotateCcw, Trash2 } from "lucide-react";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
 import type { GenerationTask } from "@/services/api/task-center";
 import type { EcommerceDraft, EcommercePlan, EcommercePlanImage } from "@/services/api/ecommerce";
@@ -169,11 +169,13 @@ export function EcommerceOutputGallery({
                 {!images.length ? (
                     stageActive ? null : (
                         <div className="commerce-output-empty" role="status">
-                            <span className="commerce-output-empty-mark" aria-hidden="true">
-                                <ImageIcon size={22} strokeWidth={1.6} />
-                            </span>
+                            <div className="commerce-output-samples" aria-hidden="true">
+                                <span />
+                                <span />
+                                <span />
+                            </div>
                             <strong>这一轮的方案和作品会出现在这里</strong>
-                            <span>{nextStep || "在右侧选好场景、添加商品图，再描述想要的画面。"}</span>
+                            <span>{nextStep || "选好场景、添加商品图，再描述想要的画面。"}</span>
                         </div>
                     )
                 ) : (

@@ -23,6 +23,48 @@ GET  /api/v1/generations/:id
 
 平台会复用现有任务准入、逻辑模型路由、Provider 轮询、资源落盘、积分预留/结算和调用日志。相同 Key、端点和幂等键重复提交相同请求返回原任务；请求内容不同返回 `409`。
 
+## 用户外观
+
+`GET /api/user-data/appearance` 返回当前登录账号的日夜背景和助手选择。`PATCH` 同路径接受部分更新并返回完整设置，支持 `X-Canvas-Expected-User`。日间使用 `backgroundResourceId`、`backgroundColor` 或 `backgroundPresetId`，夜间对应 `darkBackgroundResourceId`、`darkBackgroundColor` 或 `darkBackgroundPresetId`。同一时段每次只传一个字段，空字符串恢复站点默认；纯色为 `#RRGGBB`，预设为字符串 `1` 到 `7`。`nightBackgroundDimmed` 单独控制夜间压暗。响应中的两个媒体类型字段由服务端从资源记录确定。
+
+背景复用个人资源上传接口及其限流和配额，允许已就绪的 PNG、JPEG、WebP、GIF 和 MP4，最大 100 MiB。助手选择 `assistantAvatar.choice` 支持 site、classic、orb、内置 preset 和 custom。自定义资源传 `customAvatar`（type、resourceId 及 Live2D 的 entry 或动画包的 clipStates）。助手图片最大 10 MiB，Live2D 和动画包沿用各自的上传验证。仅允许引用当前账号资源，设置接口不接收外部 URL，也不触发生成或计费。
+
+## 个人音色库
+
+使用登录态访问下列接口。模型选择 `selection` 传 `logicalModelId`，或同时传系统渠道的 `channelId` 和 `model`。写入和上游核对需带上列表返回的 `targetId`。目标渠道模型发生变化时重新打开音色库。
+
+| 路径 | 合同 |
+| --- | --- |
+| `GET /api/voice-profiles/library` | 将模型选择字段作为查询参数。返回系统音色、本人档案、试听资源 ID、激活期限和创建限制。缺少 `targetId` 表示当前协议未提供该能力。 |
+| `POST /api/voice-profiles/sync` | 传 `selection` 与 `targetId`。按协议分页查询并核对本人尚未激活的绑定，不导入同一渠道其他用户的音色。 |
+| `PUT /api/voice-profiles/rates` | 管理员传 `selection`、`targetId` 与 `rates`。每种支持的操作须明确设置非负微积分价格，0 表示免费。 |
+| `POST /api/voice-profiles/operations` | 传 `selection`、`targetId`、`submissionId`、`maxChargeMicrocredits`、`action`、`name` 和 `previewText`。设计用 `design` 和 `description`，克隆用 `clone`、本人音频 `resourceId` 和 `consent=true`。返回 `taskId`。 |
+
+重复提交同一标识与相同内容返回原任务。任务类型为 `voice_profile`，成功结果包含 `voiceProfileId`。若仅保存试听失败，结果另含 `previewError`，音色创建仍结算。供应商明确拒绝时退款，无法确认创建结果时保留待核对订单。创建任务不能通过通用重试接口重新提交。
+
+正式朗读使用 `canvas_audio` 任务。在 `input.config` 传 `voiceProfileId` 或声明允许的系统 `audioVoice`。使用本人档案时，报价和执行受原渠道约束，不允许换渠道重试。自定义渠道继续使用自己的音色参数。
+
+## 素材解析
+
+![工作台工具中的素材解析服务地址、积分价格和使用限制](/images/workbench-media-parse-admin.png)
+
+在「工作台工具 → 素材解析」中配置兼容的外部解析服务。功能默认关闭，无需改动部署编排。填写服务根地址或完整的 `/api/v1/parse` 地址。服务需要认证时填写 API Key，后端以 Bearer 方式发送。内网服务沿用 `CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS` 精确放行规则。测试连接仅请求 `GET /api/health`，预期返回 `{"status":"ok"}`。开启后用作品链接验证密钥与平台可用性。
+
+| 接口（省略 `/api` 前缀） | 用途 |
+| --- | --- |
+| `GET /public/media-parse` | 开关、首页入口、实际单价和可见平台。维护平台仅展示，停用平台隐藏。 |
+| `POST /workbench/media-parse` | 个人空间登录用户提交 `text`、`submission`、`priceMicrocredits`。 |
+| `GET /admin/workbench/media-parse` | 管理员查看配置、平台目录、积分开关和密钥设置状态。 |
+| `PUT /admin/workbench/media-parse` | 保存 `settings`、`apiKey` 和 `clearKey`。更换地址时需重新填写或清除原密钥。 |
+| `POST /admin/workbench/media-parse/test` | 检查 `endpoint`，不发起解析。 |
+| `GET /admin/workbench/media-parse/logs` | 今日全站统计和分页记录，支持 `page`、`user`、`platform`、`status`。 |
+
+分享文案最多 2048 个字符，限一条匹配目录的链接。后端将 `{"url":"作品链接"}` 发送到管理员配置的解析服务，禁止跟随重定向。响应上限 4 MiB，默认超时 30 秒，每人每分钟 10 次、每日 100 次、并发 1 次，全站每秒 10 次。每日按服务器日期统计受理次数，含失败请求。
+
+默认每次解析成功收取 0.1 通用积分。每次主动解析使用新标识，重试同一请求沿用原标识。价格变化时返回 409，核对价格后再提交。失败或仅返回试听音频时退回预留积分。关闭全局积分、关闭按次计费或设为零价时免费。
+
+用户在 `/toolbox/media-parse` 预览和保存来源媒体，浏览器直接访问来源地址，不写入资产库。返回有效媒体直链后结算，下载状态不参与计费。直链可能过期或受来源限制。图集打包要求允许跨域读取，原图合计上限 64 MiB，无法打包时可逐项保存。
+
 ## 画布双模式迁移
 
 个人接口位于 `/api/canvas-transfers`，团队接口位于 `/api/teams/:teamId/workspace/canvas-transfers`。均要求登录；团队仅拥有者可操作，普通成员、非成员及离队用户不可操作，平台管理员身份不替代团队权限。业务响应沿用统一信封，下载接口直接返回 ZIP。
@@ -99,14 +141,15 @@ GET  /api/v1/generations/:id
 | 进入团队 | `GET/POST /teams` 列出已加入的空间或创建根空间。公司所有者以 `POST /teams/:teamId/groups` 提交 `name` 创建直属小组。`GET /teams/:teamId` 返回本人 `role`、`membershipId`，小组另有 `parentId`、`parentName`。 |
 | 空间积分总览 | `GET /teams/credit-overview` 在一次读取中返回 `personal`（个人可用与冻结）和 `spaces` 数组。每行包含 `teamId`、名称、所属公司、本人角色、`availableMicrocredits`、`reservedMicrocredits` 和公共池的 `poolAvailableMicrocredits`。无团队时数组为空。汇总只加本人的可用额度，成员无法读取他人账户。 |
 | 邀请、接受和拒绝 | 所有者用 `GET /teams/:teamId/invite-candidates?q=...` 按完整账号或显示名片段搜索，`POST /teams/:teamId/invitations` 传 `inviteeUserId`。本人用 `GET /team-invitations`、`POST /team-invitations/:id/accept` 或 `reject`；所有者可 `POST /teams/:teamId/invitations/:id/revoke`。有效期 7 天。重复同一决定不新增成员；相反决定、撤回后接受或过期返回 409。 |
-| 成员 | `GET /teams/:teamId/members`。所有者可 `DELETE /teams/:teamId/members/:membershipId`，普通成员可 `POST /teams/:teamId/leave`。离队释放编辑权并回收可用余额，不删除已共享素材。 |
+| 成员 | `GET /teams/:teamId/members`。所有者可 `DELETE /teams/:teamId/members/:membershipId`，普通成员可 `POST /teams/:teamId/leave`（所有者直接调用返回 409 `team_owner_cannot_leave`）。离队释放编辑权并回收可用余额，不删除已共享素材。 |
+| 转让所有权与解散空间 | 根空间所有者可 `POST /teams/:teamId/transfer-ownership` 传 `membershipId` 将所有权转让给其他活跃普通成员（同步转移全部活跃下属小组所有权，若新所有者不在某小组内则自动加入为所有者并开账，原所有者降为普通成员并可再退出）。公司或小组所有者可 `DELETE /teams/:teamId` 软解散空间：撤回待处理邀请、结束成员关系、标记 `status=deleted` 并保留画布/素材/流水供审计，同时将可用积分逐级退回公司公共池或所有者个人钱包；存在进行中任务、未结清/待核对订单或冻结积分时返回 409。 |
 | 额度 | 在 `/teams/:teamId` 下，`GET /wallet`、`GET /wallet/ledger` 查询本人团队账；所有者另见资金池和成员账。`POST /wallet/fund`、`/wallet/withdraw`、`/members/:membershipId/allocate`、`/members/:membershipId/reclaim` 均为所有者操作，传正整数 `amountMicrocredits` 和 `idempotencyKey`。相同请求可安全重放；相同键改变参数或余额不足返回 409，冻结额度不能转出。 |
 | 跨空间发布 | `POST /teams/:teamId/asset-publications` 接受 `assetIds`（每批最多 20 项）和 `idempotencyKey`。逐项读取 `data.results`，整批 HTTP 200 不代表全部发布成功。 |
 | 素材和媒体 | 在 `/teams/:teamId/workspace` 下使用现有 `/assets`、`/asset-folders`、`/resources` 和分片上传接口。`GET/HEAD /resources/:id/file` 逐请求鉴权，支持 `Range`。贡献者和所有者可归档；只有所有者能清理已归档且未被使用的素材。 |
 | 自由画布 | 在同一前缀下使用 `/canvas-projects`、`/:id/operations`、`/:id/sync-status`、`/:id/edit-lease` 和 `/:id/realtime`。创建和更新均使用自由画布的 operations 合同，不另设整张画布锁。 |
 | 创作和任务 | 在同一前缀下使用 `/creation-conversations`、`/tasks` 和 `GET /tasks/:id/text-events`。先 `POST /tasks/quote` 计算 `maxChargeMicrocredits`，再 `POST /tasks` 提交原参数、确认上限和 `idempotencyKey`。仅接受系统文本模型；超过确认上限返回 409，不创建订单。产物属于当前团队，订单支付方是发起成员的团队额度。 |
 
-权限、资金及引用冲突应读信封 `reason`，例如 `team_owner_required`、`team_invitation_expired`、`team_credits_insufficient` 和 `team_asset_referenced`。请求规范见 `GET /api/openapi.yaml`。
+权限、资金及引用冲突应读信封 `reason`，例如 `team_owner_required`、`team_invitation_expired`、`team_credits_insufficient`、`team_asset_referenced`、`team_owner_cannot_leave`、`team_transfer_group_not_supported`、`team_transfer_target_invalid`、`team_delete_has_active_tasks`、`team_delete_has_pending_billing` 和 `team_delete_has_reserved_credits`。请求规范见 `GET /api/openapi.yaml`。
 
 小组的邀请候选限所属公司成员，小组邀请另带 `parentName`。离开公司会撤销其直属小组未处理的邀请并退出已加入的小组，各空间分别回收可用额度。所有成员可以查看当前公共池余额，只有所有者可见完整池账户和全员额度。根空间的 `fund` 和 `withdraw` 在所有者个人钱包与公司池之间划转，小组的同名操作只在公司池与本组池之间划转。公司与小组分别记录自己的划转流水，所有者个人账只记真实进出其个人钱包的部分。
 
@@ -141,8 +184,8 @@ GET  /api/v1/generations/:id
 ## 微信登录
 
 - `GET/PATCH /admin/settings/wechat`：仅管理员；读取 `data.setting`，保存 `{enabled, appId, appSecret, redirectUrl}`。读取仅返回 `hasAppSecret`；密钥留空保留。回调须为 HTTPS 且路径固定为 `/api/auth/wechat/callback`。
-- `GET /auth/wechat/start?next=...&acceptedTerms=true`：写入一次性浏览器状态 Cookie 并跳转微信官方授权页。
-- `GET /auth/wechat/callback?state=...&code=...`：校验浏览器 Cookie 与一次性 state；已有绑定签发本站会话，新身份写入注册补全 Cookie 并跳转 `/login?wechat_register=1`。敏感凭证不进入重定向 URL。
+- `GET /auth/wechat/start?next=...&acceptedTerms=true`：写入一次性浏览器状态 Cookie 并跳转微信官方授权页。主动登录要求 `acceptedTerms=true`，新账号和已绑定账号一致；标志保存在服务端 state，回调不从 query 读取。
+- `GET /auth/wechat/callback?state=...&code=...`：校验浏览器 Cookie 与一次性 state；已有绑定签发本站会话，新身份写入注册补全 Cookie 并跳转 `/login?wechat_register=1`。已有绑定登录与注册补全都要求发起授权时的 state 已记录同意；绑定和重新核验不要求该字段。敏感凭证不进入重定向 URL。
 - `GET /auth/wechat/registration`：根据 HttpOnly Cookie 返回 `{displayName, next, acceptedTerms}`，不返回身份标识或票据。`POST` 接收与普通注册相同的邮箱／短信验证码、验证 ticket、服务协议和可选推广码，创建并登录后返回 `{user, next}`；无需密码或客户端指定用户名。`DELETE` 清除浏览器中的待注册票据。
 - `GET /auth/profile/wechat/bind`：已登录用户发起绑定；原账号、原会话及身份唯一性在回调中再次校验。
 - `GET /auth/profile/wechat/start`：已登录且已绑定的用户发起五分钟身份核验；只更新原会话，不创建账号或新登录会话。
@@ -314,6 +357,20 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 ## 用户积分历史
 
 `GET /api/wallet` 使用登录 Cookie，仅返回当前用户的账户、积分策略与历史，响应为 `data={account,entries,total,page,pageSize,policy}`。`page` 从 1 开始，`pageSize` 默认 30、最大 100。
+
+`account` 的通用余额按来源拆分为赠送、实付充值和来源未明的历史余额（legacy），并分别提供可用与预扣细分：
+
+| 字段 | 含义 |
+| --- | --- |
+| `giftAvailableMicrocredits` / `giftReservedMicrocredits` | 可确认的赠送来源：会员赠送、注册/签到奖励、邀请返佣等 |
+| `topupAvailableMicrocredits` / `topupReservedMicrocredits` | 实付充值来源（非会员商品的支付充值） |
+| `legacyAvailableMicrocredits` / `legacyReservedMicrocredits` | 来源未明的历史余额、兑换码通用部分、管理员调账和团队账户通用余额 |
+| `imageAvailableMicrocredits` / `imageReservedMicrocredits` | 图片专享池可用与预扣（独立于通用池） |
+| `videoAvailableMicrocredits` / `videoReservedMicrocredits` | 视频专享池可用与预扣（独立于通用池） |
+
+来源字段是对通用 `availableMicrocredits` / `reservedMicrocredits` 的拆分，不是额外余额：`gift + topup + legacy = availableMicrocredits`，`giftReserved + topupReserved + legacyReserved = reservedMicrocredits`。计算总可用或总预扣时继续使用 `availableMicrocredits + imageAvailableMicrocredits + videoAvailableMicrocredits`（以及对应的 `reserved` 求和），不要重复累加来源字段。
+
+通用余额扣减顺序为赠送 → 充值 → legacy；订单预留记录来源拆分，结算、补扣、取消和退款都把未消费部分退回原来源。`POST /api/wallet/redeem`、`POST /api/wallet/checkin` 返回的 `account` 使用相同字段合同。管理员调账、团队划转和兑换码通用部分计入 legacy，不会冒充充值或赠送。
 
 消费历史按计费订单合并，服务端在分页前将每个 `billing_orders` 订单投影为一条 `type="billing"` 记录；该订单对应的冻结、实收和释放流水不再单独占行。充值、兑换、赠送、推广返佣及其他没有关联计费订单的积分变动仍独立展示。`total` 为合并后的记录数，按订单创建时间或独立流水创建时间倒序排列，同一时间按 ID 倒序稳定分页。
 
@@ -493,7 +550,9 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 `POST /resources/uploads` 在接收分片前预留整个文件的日额度和账号容量。文件大小必须严格小于 `resourceUploadMB`；同一账号最多 32 个未到期会话，跨后端实例共同计数。未满足配额的请求不会创建分片目录。分片和完成请求按会话串行执行；会话过期或已完成返回 404，重新创建会话后可整传重试。
 
-完成上传时以数据库事务提交容量并消费预留，使用既有资源幂等标识。失败释放预留；跨 UTC 日期完成需要通过当天日额度检查。请求与响应字段不变。
+普通上传、URL 导入和分片上传共享账号唯一的跨线资格：未超额时，当前一个逻辑文件可以完成一次越过容量线的上传；该预留提交后账号进入超额，后续新增上传在预留阶段直接拒绝，直到清理或扩容回落。恰好填满容量不算越线。普通上传、分片和并发请求在数据库账号锁内原子决定谁取得资格；重试或续传同一幂等文件使用同一逻辑资源，不重复消耗资格。生成的输出文件不属于用户主动上传，始终按严格容量规则拒绝。
+
+完成上传时以数据库事务提交容量并消费预留，使用既有资源幂等标识。失败、取消或过期释放预留并删除数据库行；跨 UTC 日期完成需要通过当天日额度检查。请求与响应字段不变。
 
 ## 存储容量与只读
 
@@ -514,7 +573,9 @@ handle 放错端点、格式错误或行 ID 不存在时，工具错误回执提
 
 超额后的行为：
 
-- 宽限期内：上传、分片上传、生成资源落库和媒体生成任务准入返回 `storage_capacity_exceeded`，其它写入照常。
+- 未超额时，当前一个主动上传（普通上传、URL 导入或分片）可以完成一次越线；恰好填满不算越线。该次提交完成后账号进入超额，后续新增上传在预留阶段返回 `storage_capacity_exceeded`，重试/续传同一幂等文件直接重放已有资源、不重新占用资格。
+- 生成输出文件不属于主动上传：媒体生成任务在计费、入队和上游调用前按严格容量拒绝；生成结果落库时再次按严格容量检查。文本等不产出文件的任务不受文件容量影响。
+- 宽限期内：新的上传、生成资源落库和媒体生成任务准入返回 `storage_capacity_exceeded`，其它写入照常。
 - 宽限期结束：`/api` 下的非 GET 请求先经过只读守卫，返回 HTTP 403、`code=40302`、`reason=storage_read_only`。放行的请求：所有 `GET`/`HEAD`/`OPTIONS`/`DELETE`；路径前缀 `/auth/`、`/payments/`、`/wallet/`、`/admin/`、`/settings/`、`/diagnostics/`、`/model-catalog/`；以及 `POST /assets/batch-delete`、`/assets/batch`、`/resources/access`、`/announcements/read`、`/models/available`、`/models/:id/quote`、`/ai/models`、`/runninghub/*-info`、`/canvas-projects/:id/edit-lease`、`/feedbacks`、`/feedbacks/attachments`、`/tasks/:id/{cancel,query-provider,recover-media,text-deltas,text-replay-complete}`、`/agent/runs/:id/cancel`、`/dramas/:id/pause`、`/creation-runs/:id/{release,heartbeat}`。新增的写接口默认受只读约束，确需放行时在 `backend/internal/handler/storage_guard.go` 登记。
 
 扩容相关接口：
@@ -564,6 +625,7 @@ Agent 流式工具调用失败时，任务的 `diagnostic.agentToolStream` 可�
 
 - `POST /api/resources/access` 要求登录，请求体为 1–100 项 `{ resourceId, purpose?, variant? }`。浏览器用途包括 `display`、`copy`、`download`、`browser-process`、`ecommerce-export`，`provider-input` 由服务端使用。`variant` 支持 `original`、`playback`、`thumbnail`。每项独立返回 `access` 或结构化 `error`。
 - `display` 请求 `thumbnail` 时，就绪的派生图返回 `actualVariant=thumbnail`。JPEG、PNG 和 WebP 在首次访问时按需生成最长边 512 像素的 JPEG，每个后端实例最多同时处理两张。生成期间响应提供原图地址、`fallbackReason=thumbnail_processing` 和建议的 `refreshAt`。队列满时返回 `thumbnail_queue_full`。分镜卡片在可见时按建议时间有限次复查，再使用可用地址。尺寸和体积已足够小、超出解码限制或生成失败时使用原图。下载和模型输入使用原件。
+- 图片资源的访问描述带 `originalWidth` / `originalHeight`，来源是 `resources.width/height`（解析 `object_id` 后由 `resource_objects.width/height` 覆盖）的原图持久化尺寸，与请求的是 `original` 还是 `thumbnail` 无关。两者都已知时才返回；任一未知或资源不是图片时省略，绝不使用缩略图尺寸、默认值或 1×1 占位补齐。客户端加载缩略图时不得把 `naturalWidth/naturalHeight` 写回原图尺寸，应优先使用该字段。
 - `access.delivery` 为 `cdn`、`origin`、`platform-local` 或 `platform-proxy`。媒体配置了可用 CDN 时返回 CDN 地址；OSS 源站签名是源站直连，不等于 CDN。媒体的 `requireCDN` 开启且 CDN 鉴权不完整时失败，不静默回源。浏览器媒体的展示、复制、下载和本地处理不使用 `platform-proxy`，正文由 OSS/CDN 直接发送；`allowPrivateProxy` 允许服务端在 `provider-input` 场景读取私有媒体源站。非媒体附件始终通过平台控制响应头，不受上述媒体直连规则影响。
 - 绑定历史存储位置的资源仍使用原位置和凭据；provider、Endpoint、Bucket 与当前配置一致时，平台资源沿用管理员当前的 CDN 域名、鉴权和回退策略，个人资源沿用个人当前策略。此规则同时适用于展示、复制、下载、本地处理与模型输入，个人配置不会覆盖平台资源的 CDN 出口。
 - `expiresAt` / `refreshAt` 只描述当前授权有效期。有效期来自后台「资源与请求策略」（`provider-input` 与其余签名访问分别配置，默认均为 4 小时）；公开 CDN 可没有 `expiresAt`。签名地址不写入画布或服务端持久化内容。
@@ -572,6 +634,32 @@ Agent 流式工具调用失败时，任务的 `diagnostic.agentToolStream` 可�
 - 公共资源、画布分享、外观、公告、管理员资源和日志媒体复用同一个 HTTP 执行器。公共签名链接受自身到期时间和变体绑定限制，但已签发的外部 URL 不承诺立即撤销。
 
 当前自动签名能力：公开 CDN、七牛私有下载签名和对象存储源站签名。阿里云/腾讯云/火山引擎私有 CDN 签名尚未自动支持，不能仅填写 CDN 域名就宣称已命中 CDN。真实 CORS、Range、CDN 命中率及账单收益必须在实际云环境通过浏览器网络记录和服务端流量观测验收。
+
+## 历史 S3 资源绑定迁移
+
+平台切换 S3 存储后，历史资源仍绑定旧 Endpoint/Bucket。阶段一只处理“对象已由管理员自行复制到当前平台 S3”的绑定切换：**不复制、不覆盖目标对象、不删除旧对象**，也不自动修改 CDN 签名、业务 JSON、画布引用或资源 ID。对象复制、旧对象回收和派生文件迁移属于后续阶段，当前接口不承诺支持。
+
+三个接口都要求管理员会话，由后端校验管理员身份，不依赖前端隐藏入口。目标位置始终解析为当前启用且已通过连接测试的平台 S3 配置；请求不接受 Endpoint、Bucket、AccessKey、SecretKey 或 ObjectKey，不能指定任意目标，也不能用请求参数切换迁移目标。目标桶只按完整对象键精确 `GET`，不列举桶。
+
+响应只返回 `target` 的 `storageLocationId`、`provider`、`region`（及可选 `testedAt`），以及对象 ID、存储设置 ID、大小、资源数、验证或跳过状态、原因、消息、目标对象 ID 和资源 ID 等前端所需字段；不会向浏览器返回 Endpoint、Bucket、ObjectKey、完整对象键或任何访问凭据。服务端内部仍使用当前平台 S3 的 Endpoint/Bucket 与对象键完成探测和切换，这些字段不进入响应 JSON。
+
+| 接口 | 作用 |
+| --- | --- |
+| `GET /api/admin/storage/s3-migration/candidates?cursor=&limit=` | 只读扫描可迁移的物理对象，返回 `target`、`items`、`nextCursor`、`hasMore` 和全量 `totals`；`limit` 默认 20、最大 50 |
+| `POST /api/admin/storage/s3-migration/verify` | 只读验证当前页目标桶中的对象，请求 `{ cursor?, limit?, targetStorageLocationId? }`；不写数据库 |
+| `POST /api/admin/storage/s3-migration/switch` | 切换已验证对象的绑定，请求 `{ targetStorageLocationId, objectIds, confirmSizeOnly? }`；`objectIds` 1–50 个 |
+
+游标是物理对象 ID（`sha256(provider + endpoint + bucket + objectKey)`），按 ID 升序稳定分页；`nextCursor` 需原样回传，重复扫描和重复提交是幂等的。共享同一物理对象的多个资源作为一个整体处理，切换后保留资源 ID、归属用户、完整对象键、画布引用和业务 JSON，只更新物理对象绑定及资源行上的 provider/Endpoint/Bucket/存储设置。
+
+`items[].eligible=false` 时带稳定 `reason`，常见值包括 `source_personal_storage`（个人存储不能由平台迁移）、`source_ownership_unknown`、`export_pinned`（仍被导出包保留）、`deletion_pending`、`resource_not_ready`、`thumbnail_busy` / `playback_busy`（阶段一不迁移派生文件）、`already_target`。验证结果 `verification` 为：
+
+- `sha256_match`：来源有受信任的 SHA-256，目标返回 `x-amz-checksum-sha256` 且严格一致，`contentVerified=true`。
+- `size_only`：没有可信摘要，只能证明目标对象可读且大小一致。此时 `contentVerified=false`、`requiresConfirmation=true`，**不能表述为内容校验通过**；这些对象必须显式传 `confirmSizeOnly=true` 才能切换，审计记为 `size_only_confirmed`。
+- `size_mismatch`、`hash_mismatch`、`not_found`、`forbidden`、`timeout`、`unavailable`：分别表示大小不符、摘要不符、目标键不存在、无读取权限、超时或目标暂不可用；`forbidden` 不是“对象缺失”，也不会触发复制或回源。
+
+每个对象在事务外完成网络验证，再用独立短事务切换：事务内重新校验来源对象快照、当前平台目标位置和测试摘要，并拒绝仍被保留、删除、上传、缩略图或播放副本占用的对象。并发修改来源或目标时返回 `source_changed`、`source_busy`、`target_object_conflict` 或 `target_changed`，不写入半绑定状态。`targetChanged=true` 表示探测期间平台 S3 目标发生变化，已切换项保留，其余标记 `target_changed`，需要重新扫描。
+
+切换审计事件为 `storage.s3_migration.switch`，只记录目标/来源存储位置 ID、对象键、大小、验证结论和目标物理对象 ID，不记录密钥、签名 URL 或敏感请求头。失败对象逐项返回原因并继续处理其余对象，不因单个对象失败中断整页。
 
 ## 即梦画布导入
 
@@ -631,7 +719,9 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 
 ## 素材彻底删除
 
-`DELETE /assets/:id` 表示用户确认后的彻底删除，不依赖服务端当前记录是否已经同步为 `archived`。接口仍校验登录用户和素材归属，但不会因画布、任务、项目或历史快照仍有引用而拒绝；事务会删除素材及对应历史资源索引，并通过删除 Outbox 清理未被其他素材复用的物理对象。其他素材共享的同一物理对象继续保留。移入回收站仍通过素材写入接口把状态更新为 `archived`，不能用 DELETE 代替可恢复归档。
+`DELETE /assets/:id` 表示用户确认后的彻底删除。个人空间无需等待素材状态同步为 `archived`。团队空间仅所有者可清理已归档素材。移入回收站仍通过素材写入接口把状态更新为 `archived`。
+
+单条和批量删除都校验素材归属及使用情况。当前画布、项目、排队中或运行中的任务等仍在使用素材时，接口会拒绝删除并提示引用来源。未知任务状态也会阻止删除。已成功、失败或取消的任务仅保留历史记录，其输入、输出和日志不会阻止删除。该规则也适用于旧任务，无需重新保存或迁移数据。
 
 素材页及素材选择器的批量彻底删除、清空回收站统一调用 `POST /assets/batch-delete`，请求体直接为 JSON 数组（不是 `{ ids: [...] }`）：
 
@@ -643,31 +733,33 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 - 成功信封 `data.ids` 为请求传入的数组。前端等待服务端成功后一次更新本地集合并冲刷持久化；失败不回退为逐条 DELETE，不先移除本地记录。
 - 整批素材、版本、表现、业务关联、待删资源及对应历史资源索引，与物理删除 Outbox 在同一数据库事务中提交，数据库失败整批回滚。共享检查排除整批被删素材，避免两条互相共享的选中素材残留文件。
 - 物理空间由后台删除队列异步释放，失败保留任务重试；接口成功不代表对象存储已经清理完成。未选中素材使用的资源，以及其他 Resource 行（包括其他用户）复用的物理对象继续保留。
-- 旧画布 / 任务 / 历史快照记录本身保留，但被删媒体链接将失效。此操作不可恢复；没有数据库结构迁移。
+- 个人空间彻底删除时会清理被删资源的画布历史索引。历史快照正文、任务和计费记录保留，已删除的媒体链接将失效。
 
 ## 密码登录限流
 
 `POST /auth/login` 保留 IP 总请求限制与十分钟账号请求限制。同一 IP 下，用户名和邮箱解析为同一用户时共享账号计数；不存在的账号仍按去除首尾空白、转小写后的输入计次。错误密码与不存在的账号使用相同的 401 响应，达到限额后均返回 429，不返回限流键或用户身份。计数仍涵盖所有登录请求，成功不清零。
 
-## 注册服务协议
+## 登录与注册服务协议
 
-`POST /auth/register` 的 JSON 请求必须携带布尔值 `acceptedTerms: true`，首次创建管理员也适用。缺省、`false` 或 `null` 均按未同意处理，在创建用户、消费验证码和创建会话前返回 HTTP 400，提示 `请先同意<协议名称>`。原有注册开放、邮箱白名单、验证码与限流校验继续生效。
+`POST /auth/login`、`POST /auth/verification/login` 和 `POST /auth/register` 的 JSON 请求必须携带布尔值 `acceptedTerms: true`，首次创建管理员也适用。缺省、`false`、`null` 或非布尔类型均按未同意处理，在创建或更新会话、更新登录时间、创建用户和消费验证码之前返回 HTTP 400，提示 `请先同意<协议名称>`。服务端在受信任入口只解析一次 JSON，并在写路径再次强校验，不能仅依赖前端掩码。复用验证码结构的找回密码与账号绑定不属于主动登录，不要求该字段。
 
-`GET /auth/linuxdo/start` 可携带 `acceptedTerms=true`，只有该精确值表示同意。服务端将标志写入一次性的 OAuth state；回调仅在新建 Linux.do 用户时要求该 state 已同意，不从回调参数重新取值。已有 Linux.do 用户可从登录页继续登录，无需传此参数；同意协议不绕过注册关闭策略。
+`GET /auth/linuxdo/start`、`GET /auth/oidc/start`、`GET /auth/wechat/start` 可携带 `acceptedTerms=true`，只有该精确值表示同意。服务端将标志写入一次性的 OAuth state；回调对新建账号和已绑定账号的主动登录都要求该 state 已同意，不从回调 query 重新取值。已登录用户绑定第三方账号和已有会话重新核验不是主动登录，仍按原语义工作，不要求协议字段。同意协议不绕过注册关闭策略。
+
+三种 OAuth 的 state 仍按原实现一次性消费并校验有效期，OIDC 与微信还绑定发起浏览器的状态 Cookie，OIDC 继续使用 PKCE 和 nonce；新增协议校验不降低此前约定的 CSRF 与重放保护。
 
 协议名称与正文由管理员在 `PATCH /admin/settings/registration` 配置，公开读取面是 `GET /auth/settings` 的 `agreementTitle`、`agreementContent`。`agreementTitle` 未配置时按当前外观品牌名生成 `<品牌名>服务协议`，因此外观改名后注册页文案同步；接口返回的标题不含书名号，由注册页补《》。`agreementContent` 支持多段文本，按空行分段渲染，留空时注册页提示“服务协议内容待补充”。
 
 读取注册配置失败（如 JSON 损坏）时，`RegistrationAgreement` 返回空标题而不是品牌名兜底标题，注册页据此隐藏协议入口并提示可重新读取，避免展示后台并不存在的协议名称；此时错误提示统一回落为“请先同意服务协议”。
 
-`PATCH /admin/settings/registration` 的两个协议字段为可选指针语义：不提交表示保留已保存内容，提交空串表示明确清空。注册开关与协议正文可以分开保存，单独切换 `enabled` 不会覆盖协议。当前只校验本次注册的同意标志，不保存长期协议版本或签署凭证。前后端需一起更新，旧客户端缺少同意标志时无法注册。
+`PATCH /admin/settings/registration` 的两个协议字段为可选指针语义：不提交表示保留已保存内容，提交空串表示明确清空。注册开关与协议正文可以分开保存，单独切换 `enabled` 不会覆盖协议。当前只校验本次登录或注册的同意标志，不保存长期协议版本或签署凭证。前后端需一起更新，旧客户端缺少同意标志时无法登录或注册。
 
 ## OIDC 登录
 
 在身份提供方创建机密客户端，开启授权码流程和 PKCE S256，在提供方登记 `https://<影策域名>/api/auth/oidc/callback`。将签发方、客户端 ID、客户端密钥和完整回调分别设为后端环境变量 `CANVAS_OIDC_ISSUER`、`CANVAS_OIDC_CLIENT_ID`、`CANVAS_OIDC_CLIENT_SECRET`、`CANVAS_OIDC_REDIRECT_URL`。官方生产 Compose 从部署环境传入这些变量。回调和登录入口使用同一 HTTPS 域名。配置生效后，`GET /auth/settings` 的 `oidcEnabled` 为 true，登录表单显示 OIDC 入口。
 
-默认按公开注册开关决定是否允许首次开户。仅员工可访问时，关闭公开注册，再将 `CANVAS_OIDC_ALLOWED_GROUP` 设为专用组的完整名称或 ID，并让提供方在签名 ID Token 的 `groups` 数组中返回该值。每次 OIDC 登录都校验组成员身份，缺少匹配组时拒绝登录。首次开户要求同意协议，创建普通用户。启用了短信和邮箱双重注册验证时，仍拒绝 OAuth 首次开户。账号按签发方和 `sub` 识别，不按邮箱合并。撤销组权限会拒绝后续 OIDC 登录。需要终止已有会话时，请同时停用影策账号。
+默认按公开注册开关决定是否允许首次开户。仅员工可访问时，关闭公开注册，再将 `CANVAS_OIDC_ALLOWED_GROUP` 设为专用组的完整名称或 ID，并让提供方在签名 ID Token 的 `groups` 数组中返回该值。每次 OIDC 登录都校验组成员身份，缺少匹配组时拒绝登录。主动登录（包括首次开户与已绑定账号）要求发起授权时的 state 已记录同意，首次开户创建普通用户。启用了短信和邮箱双重注册验证时，仍拒绝 OAuth 首次开户。账号按签发方和 `sub` 识别，不按邮箱合并。撤销组权限会拒绝后续 OIDC 登录。需要终止已有会话时，请同时停用影策账号。
 
-`GET /auth/oidc/start` 接收站内 `next` 和 `acceptedTerms=true`，将协议状态保存在一次性 OAuth state。回调匹配发起浏览器的安全 Cookie，并校验签名、签发方、受众、有效期和 nonce。发现、令牌、公钥请求沿用后端出站地址限制，要求 HTTPS，不跟随重定向，单次响应上限 1 MiB。发起和回调按 IP 限流，不把令牌写入会话 Cookie 或登录日志。
+`GET /auth/oidc/start` 接收站内 `next` 和 `acceptedTerms=true`，将协议状态保存在一次性 OAuth state；回调对新账号和已绑定账号都要求该状态为 true，不从回调 query 读取。回调匹配发起浏览器的安全 Cookie，并校验签名、签发方、受众、有效期和 nonce。发现、令牌、公钥请求沿用后端出站地址限制，要求 HTTPS，不跟随重定向，单次响应上限 1 MiB。发起和回调按 IP 限流，不把令牌写入会话 Cookie 或登录日志。
 
 ## 登录注册一体与邮箱要求
 
@@ -741,6 +833,8 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 ### 用户模型目录
 
 `GET /model-catalog` 固定返回 `source=system`，查询当前分组允许的启用系统渠道下的渠道模型，目录数据在 `channels[].models[]`，`models` 固定为空数组。不受逻辑模型开关影响，不反查逻辑模型或供应线路。每项的 `modelKey` 是调用标识，`displayName` 是一级分组展示名（未设置时归入 `未分类`），`icon` 是模型图标键，`channelLabel` 是二级渠道展示名。后台渠道模型创建与更新请求使用相同的 `channelLabel` 字段；服务端去除首尾空白后限制为 80 字，空值或与上游模型 ID 相同的值表示不固化该名称，读取时回退到上游模型 ID（默认与上游 ID 保持一致，上游改名时自动跟随）。
+
+`channels[].models[].availability` 是当前渠道模型最近 10 次已记录的 `request_kind=create` 调用读模型，时间窗沿用 7 个 UTC 自然日；它只描述历史调用，不代表最终生成任务成功率，也不改变 `available` 的当前路由结论。`recentResults` 是兼容的布尔数组（左旧右新）；`recentRuns: [{ success, seq }]` 顺序相同。`seq` 是同一响应快照内跨渠道模型单调递增的序号：服务端按调用时间排序，同一时间戳用内部日志 ID 确定性打破平局，但不返回日志 ID、用户、请求内容或密钥。前端应将当前分组真实成员去重后合并各成员的 `recentRuns`，按 `seq` 取全组最新 10 条；单个模型仍保留自身最近 10 条语义，不能按成员顺序拼接或用成功率平均值代替。结果按渠道/模型集合与 UTC 时间窗缓存 30 秒。
 
 游客无会话 Cookie 时，`X-Canvas-Expected-User` 为空或为 `guest` 均可浏览默认用户分组的目录及参考价格；登录后按真实账号分组刷新。不公开上游地址、API Key、内部渠道名称和成本配置；默认分组未开放的渠道不会出现在游客目录中。携带无效会话或非 `guest` 的预期用户头时仍校验身份，不降级为游客。`POST /model-catalog/available`、报价与任务创建继续要求登录，目录可见不代表游客可以调用模型。
 
@@ -844,7 +938,7 @@ Token 报价的 `estimated` 为 `true`，`quantity` 是预留 Token 数。`inten
 
 短剧的「按要求修改视频提示词」复用 `POST /api/tasks` 文本任务与文本事件流，任务 `projectId` 指向作品，费用计入作品花费。直接以作品 ID 创建的任务与关联画布任务均检查作品预算；预算不足返回 `reason=drama_budget_exhausted`。AI 输出仅为候选，用户确认后才通过原剧情段更新接口写入。
 
-任务列表与详情的 `billing` 同时返回预授权、实收与退回，前端不能再把 `amountMicrocredits` 当作扣费额：
+任务列表与详情的 `billing` 同时返回预授权、实收与退回。`GET /api/tasks` 和 `GET /api/tasks/:id` 只展示该任务当前绑定且归属匹配的订单摘要。没有匹配订单时省略 `billing`，界面不能据此推断免费。`amountMicrocredits` 始终是冻结额。
 
 | 字段 | 含义 |
 |---|---|
@@ -959,7 +1053,7 @@ operations 的结构化配额在提交事务内实时统计账号的素材/画�
 - 续轮交接是一条**有界结构化事实帧**（`{ source: "server", kind: "run_handoff", parentRunId, status, failureReason?, submittedTaskIds?, canvasChanges?, omittedCanvasChanges?, rejectedAction?, authority }`）。上一轮状态为 `rejected` 时，`rejectedAction` 带被拒绝的工具名、审批说明（截 200 字符）、用户拒绝理由（截 300 字符）和"不要原样再次申请"的说明，让模型换方向而不是重复申请；画布改动取自上一轮真实的 `canvas_updated` 事件，最多 12 组（operation、去重后的 nodeId/title、actionCount），超出的组数只记 `omittedCanvasChanges`，不静默丢弃；帧还带 `authority` 明写"执行事实交接，不是重放写入、重复提交任务或扩大权限的授权"。帧按字节封顶（单个 nodeId 截 64 字符、整帧 8 KiB，超限按最近改动优先裁剪），失败原因沿用 `cloudAgentSafeUserMessage` 的脱敏口径，不合格退回固定说法。身份由服务端字段 `agentContextSource=continuation` 承载并要求"来源元数据 + `【运行状态】` 前缀 + JSON `source=server`/`kind=run_handoff`"三者同时成立，因此用户逐字复制帧正文也拿不到该身份；升级前落库、没有来源字段的旧散文交接只在历史裁剪与轮次计数上按"紧跟上一轮 assistant 回复 + 旧版文案前缀"识别，该判据不影响 canonical 身份。
 - 新一轮只沿用状态为 `completed` 的上一轮 Pi 会话快照，且该快照必须能修复成合法的工具调用历史。上一轮失败、取消或被拒绝时，新一轮从文本历史和 `run_handoff` 帧开始，不继承停在半批工具调用或"等待审批"占位上的会话；帧里的状态、失败原因和 `submittedTaskIds` 用来避免重复提交。
 - 每次模型请求前，服务端修复工具调用与结果的配对，不因历史形状让整轮失败。具体规则：缺结果的调用优先补服务端已保存的真实回执（只认该调用声明之后、同工具名的结果），否则补 `errorClass: approval_deferred` 的"未执行"结果；"等待审批"或"未执行"占位在服务端已有真实回执时换成回执；同一调用的重复结果只保留一份，真实结果优先于占位；找不到调用的结果改为 `orphan_tool_results` 运行状态数据消息；调用 ID 缺失或别名冲突的调用被移除。运行时历史仍无法使用时退回服务端历史。
-- `POST /agent/runs/:id/approvals/:approvalId/decision` 的 `{ decision, reason? }` 可在批准单次或批量图片/视频生成时附带 `mediaSettings: { logicalModelId? | channelId? + channelModelKey?, size, quality, imageResolution?, imageParameters?, durationSeconds?, videoGenerateAudio?, videoWatermark?, videoArkPrivateAssetUpload? }`。仅替换本次模型选择及模式对应的规格，不允许修改目标、提示词、引用、模式或快照。服务端先无收费预检，失败保留待审批状态；成功原子更新审批调用、哈希及预览，提交任务时再次校验内容、资源归属、模型能力、价格与累计预算。相同参数重复批准幂等，不同参数复用已决定审批返回 409。
+- `POST /agent/runs/:id/approvals/:approvalId/decision` 的 `{ decision, reason? }` 可在批准单次或批量图片/视频生成时附带 `mediaSettings: { logicalModelId? | channelId? + channelModelKey?, size, quality, imageResolution?, imageParameters?, durationSeconds?, videoGenerateAudio?, videoWatermark?, videoArkPrivateAssetUpload? }`。仅替换本次模型选择及模式对应的规格，不允许修改目标、提示词、引用、模式或快照。服务端在审批写事务前做无扣费试算，写入时复核审批版本和资源归属。单次生成在试算期间发生画布依赖变更会返回 409，保留待审批状态，不创建任务或订单。审批成功时原子更新调用、哈希及预览。提交任务时再次校验内容、资源归属、模型能力、价格与累计预算。相同参数重复批准幂等，不同参数复用已决定审批返回 409。
 - 审批拒绝是独立终态 `rejected`，表示本次操作未执行；不会生成 `tool_failed`、继续调用模型、写入画布、提交生成任务或扣费。拒绝后的草稿按既有草稿策略保留，用户可在下一轮说明修改方向。
 - 创建和追加消息可选择 `reasoningMode`，默认 `off`；`auto`/`deep` 为服务端行为策略与模型推理配置的选择，不等于允许暴露内部思维链。供应商能力由后端校验；声明式 Agent 渠道不支持时明确报错。推理可能增加耗时和费用。
 - Cloud Agent 与首页创造的规划请求使用自动工具选择。OpenAI Chat Completion 兼容协议会把显式 `auto` 归一化为省略 `tool_choice`，沿用协议默认的自动选择语义；显式开启思考模式时还会在首个上游请求前移除 `required` 或指定函数对象。非思考模式仍保留艺术点评、提示词优化等结构化任务的强制函数选择。若上游隐式开启思考而本地未声明，仍按 `required` → `auto` → 省略字段做兼容重试。
@@ -985,7 +1079,7 @@ operations 的结构化配额在提交事务内实时统计账号的素材/画�
 - `canvas_preflight` 是只读体检，参数与 `generate_media_batch` 相同：逐条检查节点能否提交、提示词、参考就绪与 `@图片N` 等标签是否有对应参考；带模型选择时再做无扣费准入，核对能力、报价与本轮剩余预算，返回失败/警告数与逐条问题。体检不创建任务、不预留积分。
 - `canvas_build_board`（写工具，需 `snapshotHash`）按分镜脚本一次搭制作看板：总控 Markdown、按类别分三列的资产占位图（`metadata.assetCategory`，放在资产背板内）、每个镜头行的关键帧与视频占位（提示词取 `imageGenerationPrompt` / `videoMotionPrompt`，缺省拼 `plotDescription` 等字段）、按幕分组的背板（`metadata.frame.color` 为语义色名），以及资产→关键帧、镜头行→关键帧/视频（写入行的 `imageNodeId` / `videoNodeId`）、关键帧→视频的连线，视频占位的首帧指向关键帧。布局由服务端确定性计算并放在现有内容右侧；节点 ID 由画布、分镜与行派生，重复调用只补缺失内容。整次搭建是一条可撤销的画布改动。
 - `ask_user` 给出一个问题与 2–6 个候选项（候选项可带 `recommended: true`，服务端只在为真时下发；或最多 16 个表单字段，字段可带 `section` 分组）后结束本轮；`recordDecision=true` 时用户提交问卷后，前端在画布上新建「决策确认单」Markdown 节点，并在答案里带上 `decisionNodeId`。界面在输入框上方显示提问卡片：单选预选第一个标了 `recommended` 的候选项（都没标时预选第一项），点「继续」才把选中的那一项作为新一轮发送；也可以在「其它」一栏直接输入答案（`allowFreeform=false` 时不显示该栏）；「忽略」只在本机把提问收起成一条系统记录，不发送任何内容。问卷（`fields`）显示为表单。运行中也可以用插话直接回答。Agent 普通回复末尾的编号选项（问句或“你可以：”之后列出 2–6 条短句）在本轮停下后也显示为卡片，点击即把该条作为用户回复发送；这是前端展示规则，不改变事件或运行合同，识别不出时保持原文。
-- 长期记忆：每个用户一份记忆文件，分「关于用户」和「工作笔记」。每轮开始时冻结快照，以 `agentContextSource: "agent_memory_doc"` 的 user 数据消息插在最后一条真实用户消息前，不进 system；用户这条消息含“记住、以后、下次、叫我”等说法时，快照末尾附一句提示。`memory_update` 一次最多 10 项 `add` / `replace` / `remove`，单条最多 400 字，全文默认 5000 字，每轮最多调用 8 次；同一调用 ID 重放不重复写。`auto` 模式立即生效并发出 `memory_updated` 事件（聊天里可撤销），`review` 模式写成待确认修订，`off` 不注入也不开放工具，`read_only` 运行不能写。旧的 `remember_lesson` / `recall_lessons` 已从工具表移除。
+- 长期记忆：每个用户一份记忆文件，分「关于用户」和「工作笔记」。每轮开始时冻结快照，以 `agentContextSource: "agent_memory_doc"` 的 user 数据消息插在最后一条真实用户消息前，不进 system；用户这条消息含“记住、以后、下次、叫我”等说法时，快照末尾附一句提示。`memory_update` 一次最多 10 项 `add` / `replace` / `remove`，单条最多 400 字，全文默认 5000 字，每轮最多调用 8 次；同一调用 ID 重放不重复写。`auto` 模式下只含 `add` 的修改立即生效并发出 `memory_updated` 事件（聊天里可撤销），含 `replace` 或 `remove` 的修改整批写成待确认修订（事件 `status` 为 `pending_review`）；`review` 模式的所有修改都写成待确认修订，`off` 不注入也不开放工具，`read_only` 运行不能写。旧的 `remember_lesson` / `recall_lessons` 已从工具表移除。
 - 技能市场：已安装技能都不适用时，`skill_market_search` 在用户未安装的公开技能里按关键词找最多 5 个候选（只返回名称、简介和分类，不能读正文）；`skill_recommend` 只能推荐本轮检索返回过、且用户尚未安装的技能（最多 3 个，每轮一次），发出 `skill_install_suggested` 事件由界面显示安装卡片。Agent 不能自行安装。
 - `canvas_list_node_types` 从服务端节点能力 registry 返回当前可用类型；可更新节点的 `updateFields` 同时包含字段类型、最大字符数和字段语义。模型不能从前端渲染器、技能或偏好文档推断额外能力。
 - `canvas_apply_ops` 必须带 `snapshotHash`，每批最多 20 项；`add_node` 可省略坐标：服务端按画布内容落位（优先贴合本批连线的对端，否则追加到同泳道之后并避让已有节点），不再落到原点重叠；`update_node` 的 patch 额外支持 `x`/`y`（坐标绝对值上限 1e6）用于微调单个节点。支持新增文本、Markdown、图片、视频、音频、分组与分镜表节点，以及 `connect_nodes` 引用连线。媒体占位节点的 `content` 是提示词，不是媒体 URL；只建节点不提交收费生成。`update_node` 的字段映射完全由能力 registry 决定：文本 / Markdown 可改标题和正文，图片 / 视频 / 音频可改标题和下一次生成使用的提示词草稿；媒体更新参数中的 `content` 写入 `metadata.composerContent`，不会覆盖媒体结果 `metadata.content`、已提交提示词 `metadata.prompt`、任务状态或引用状态。锁定节点、删除、任意元数据写入、自连接、重复边与不存在的端点仍被服务端拒绝。
@@ -1402,7 +1496,9 @@ JSON 文件由制作设置页读写。导入后生成属于接收方的新 ID �
 
 失败重试会优先核对原任务、剧集版本、原文章节和任务元数据。已结算且仍绑定当前集的分镜结果可以直接恢复应用，不会因为重复点击再次创建文本任务或重复扣费。原文或资源归属已变化时保留失败状态并要求重新改编。收件箱中的错误、提示、审阅和进行中状态分别统计，`success_with_warning` 只表示全部成片已完成且仍有非阻断提示。
 
-暂停作品时，`segments/prompts` 和 `segments/generate` 只派发 `segments` 中选定剧情段的提示词或视频作业。作品保持暂停，各集保留原有的媒体放行状态。尾帧续接模式下，如果上一段的尾帧尚未就绪，所选段等待该尾帧。用户可另行选择上一段生成。
+暂停作品时，`segments/prompts` 和 `segments/generate` 只请求所选段，作品保持暂停，各集保留原有的媒体放行状态。作业的 `runWhilePaused=true` 表示暂停期间可派发，仍须满足预算及依赖条件。该操作不会额外启动排队中的参考图。逐段尾帧续接需要上一段的正片尾帧，同场续接遇换场可独立生成。用户可单独请求前一段。
+
+选段失败重试使用 `onlySelected=true` 和 `retryFailed=true`，不传 `videoModel`。服务端先核对最新作业、原任务归属与版本，优先重放已有结果或恢复原单保存。重放期间质检失败不会触发新生成。没有可恢复结果的段才重新校验提示词与模型并排队，可能产生新费用。请求中有非失败段、版本冲突，或重做前段会使同批恢复的后段过期时返回 409，整批回滚。已选新模型时应使用普通生成请求。
 
 `retry-failed` 及分类重试、`media/release`、`approve`、`rescript`、`cast/:castId/regenerate` 在作品暂停或已完成时按 `start` 的同一套校验（模型可用、预算未超）恢复制作。校验不通过返回 400，已写入的请求保留，处理后点继续即可。只改内容的操作（改镜头脚本、改设定文字）保留暂停状态。
 
@@ -1420,7 +1516,7 @@ JSON 文件由制作设置页读写。导入后生成属于接收方的新 ID �
 | `PUT /dramas/:id/episodes/:episodeId/final` | 浏览器本机导出后，用户可选择上传，再以 `{ resourceId, revision }` 登记本人的 MP4。`render` 表示待本机合成，作品可返回 `edit_final` 与目标集。`render` 或 `done` 的集可保存成片。保存原子追加历史版本、更新成片引用和资源时长、递增版本，返回更新后的集。版本冲突返回 409。已有 `composeJob` 供查看历史记录。 |
 | `POST /dramas/:id/episodes/:episodeId/segments/prompts` | `{ segments: number[] }` 让文本模型（重新）撰写这些剧情段的完整视频提示词，正在撰写的段跳过；返回 `{ queued }` |
 | `PATCH /dramas/:id/episodes/:episodeId/segments/:index` | 保存剧情段视频提示词改写 `{ videoPromptOverride }`，最多 12000 字，空串恢复为模型撰写的版本；正文里的参考图引用统一写作“参考图N”（“@参考图N”“参考图 N”保存时归一，模型撰写的提示词同样归一）。段视图 `request.unknownReferences` 列出正文里编号超出本段参考图数量的引用，此时 `request.warning` 说明原因，生成本段视频被拒绝；本段与后续已生成的段视频标记过期。也可以 `{ referenceCastIds: string[] }` 手动指定本段参考图（本作品的设定 ID，最多 20 个，顺序即“参考图N”编号，空数组表示不发参考图），或 `{ autoReferences: true }` 恢复按镜头自动取；参考图变化时模型撰写的提示词标记过期、视频过期。段视图的 `referenceMode` 为 auto/custom，`request` 附 `referenceCapacity`（本段最多发送张数，已扣除首帧并受每段上限约束）、`modelMaxImages` 与 `referenceLimited` |
-| `POST /dramas/:id/episodes/:episodeId/segments/generate` | `{ segments, videoModel?, onlySelected? }` 按剧情段生成视频，可同时换视频模型（只接受目录中的模型）。`onlySelected=true` 仅放行指定段及所需参考图。请求段缺少可用提示词或视频正在排队或生成时返回 400。样片模式下第 1 集样片确认前，其他集返回 400。尾帧续接模式从第 2 段起等待上一段最后一帧。返回 `{ queued }` |
+| `POST /dramas/:id/episodes/:episodeId/segments/generate` | `{ segments, videoModel?, onlySelected?, retryFailed? }` 按段请求视频。`onlySelected=true` 限定所选段，制作中可同时排队所需参考图。`retryFailed=true` 仅处理失败段。样片未确认时其他集返回 400，重写后须先确认本集提示词。新生成还须有可用提示词和模型，且视频未在排队或生成。返回 `{ queued }`，合计本次恢复与新入队的段数 |
 | `POST /dramas/:id/episodes/:episodeId/segments/:index/reprocess` | 段视频已生成、结果回写（如抽尾帧）失败时，只重放该段最近一次已成功的生成结果，沿用原订单。作品暂停时也可重处理该段。返回 `{ reprocessing: true }`。段视频不是 failed、没有已入库视频或最近一次作业不可重放时返回 400。段视图的 `videoReprocessable` 为 true 时可调用 |
 | `POST /dramas/:id/shots/:shotId/insert` · `DELETE /dramas/:id/shots/:shotId` | `{ position: "before" \| "after" }` 在镜头前后插入空镜头（沿用场景与出场角色、归入同一剧情段，本段合计不能超过视频模型单次上限）/ 删除镜头（剧情段唯一的镜头不能删）；本段提示词与视频标记过期 |
 | `PATCH /dramas/:id/shots/:shotId` | 修改镜头脚本：说话人、台词（≤ 500 字）、动作、景别、运镜、起幅画面、运动描述、转场、时长（1–60 秒，且本段合计不超过视频模型单次上限）；所在段的提示词改写被清空、视频标记过期；已写好的提示词标记过期，尚未写完的退回待撰写并自动按新镜头重写 |

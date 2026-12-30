@@ -2,8 +2,7 @@ import { expect, test } from "bun:test";
 
 import { rebaseCanvasProjects, parseCanvasStorageDocument } from "@/lib/canvas/canvas-storage-revision";
 import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-result";
-import { buildCanvasOperations, mergeRemoteAssetsWithLocalPending, remoteUserDataRetryDelay } from "@/services/user-data-sync";
-import type { Asset } from "@/stores/use-asset-store";
+import { buildCanvasOperations, remoteUserDataRetryDelay } from "@/services/user-data-sync";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
@@ -83,17 +82,6 @@ test("generation result refreshes an existing additional node without losing its
 
     expect(committed).toHaveLength(2);
     expect(committed[1]).toMatchObject({ id: "child", title: "Renamed", position: { x: 900, y: 700 }, metadata: { content: "new" } });
-});
-
-test("login keeps local asset edits and new assets while retaining remote assets", () => {
-    const remoteAsset = { id: "shared", kind: "text", title: "remote", coverUrl: "", tags: [], createdAt: "2026-01-01", updatedAt: "2026-01-02", data: { content: "remote" } } as Asset;
-    const localEdit = { ...remoteAsset, title: "local edit", updatedAt: "2026-01-03" };
-    const localNew = { ...remoteAsset, id: "local-only", title: "local only" };
-    const merged = mergeRemoteAssetsWithLocalPending([remoteAsset], [localEdit, localNew]);
-
-    expect(merged).toHaveLength(2);
-    expect(merged.find((asset) => asset.id === "shared")?.title).toBe("local edit");
-    expect(merged.find((asset) => asset.id === "local-only")?.title).toBe("local only");
 });
 
 test("remote sync retry keeps polling at the capped backoff instead of stopping", () => {

@@ -106,9 +106,7 @@ func finishProtocolResult(ctx context.Context, config providerConfig, mode strin
 			return nil, err
 		}
 		item := map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}
-		if len(reference.Metadata) > 0 {
-			item["metadata"] = reference.Metadata
-		}
+		appendImageGridResultMetadata(item, mediaCheckpointItem{Reference: checkpointMediaReference(reference)}, &mediaCheckpoint{})
 		if reference.Name != "" {
 			item["name"] = reference.Name
 		}

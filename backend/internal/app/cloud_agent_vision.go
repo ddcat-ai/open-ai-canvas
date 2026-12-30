@@ -81,14 +81,6 @@ func cloudAgentImageMessageNodeIDs(message map[string]any) []string {
 	return nodes
 }
 
-// cloudAgentImageMessageNodeID 单图消息的节点 ID（多图消息请用 cloudAgentImageMessageNodeIDs）。
-func cloudAgentImageMessageNodeID(message map[string]any) string {
-	if nodes := cloudAgentImageMessageNodeIDs(message); len(nodes) > 0 {
-		return nodes[0]
-	}
-	return ""
-}
-
 // cloudAgentVisionEnabled 判断本轮渠道模型是否声明了图片输入能力。
 // 只有声明了 text.references.maxImages > 0 的文本模型才暴露看图工具，避免模型
 // 对着不支持图片的模型反复调用。
@@ -183,7 +175,7 @@ func (s *Service) prepareCloudAgentImageInspection(userID, canvasID string, stat
 			return nil, BadAuthRequest("指定节点不在当前画布")
 		}
 		// 角色卡查看的是其绑定的三视图/形象图；普通节点查看自身图片资源。
-		reference, _, err := cloudAgentMediaReference(s.repo, userID, canvas.ProjectID, node)
+		reference, _, err := cloudAgentMediaReference(s.repo, userID, node)
 		if err != nil {
 			return nil, err
 		}

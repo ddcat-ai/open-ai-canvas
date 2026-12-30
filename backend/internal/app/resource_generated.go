@@ -89,22 +89,22 @@ func (s *Service) persistGeneratedMediaValueMode(userID string, value interface{
 						item["durationMs"] = duration
 					}
 				}
-				quotaDay := ""
+				reservationID := ""
 				if enforceQuota {
-					quotaDay, err = s.reserveGeneratedResourceQuota(userID, int64(len(data)))
+					reservationID, err = s.reserveGeneratedResourceQuota(userID, int64(len(data)))
 					if err != nil {
 						return nil, err
 					}
 				}
-				resource, _, err := s.storeResource(userID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, int64(len(data)), width, height, duration, bytes.NewReader(data), nil, false)
+				resource, _, err := s.storeResource(userID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, int64(len(data)), width, height, duration, bytes.NewReader(data), nil, false, reservationID)
 				if err != nil {
 					if enforceQuota {
-						s.releaseUserUploadQuota(userID, quotaDay, int64(len(data)))
+						s.releaseUserUploadQuota(userID, reservationID, int64(len(data)))
 					}
 					return nil, fmt.Errorf("生成内容写入资源存储失败：%w", err)
 				}
 				if enforceQuota {
-					s.commitUserUploadQuota(userID, int64(len(data)))
+					s.commitUserUploadQuota(userID, int64(len(data)), reservationID)
 				}
 				resourceURL := resourceFileURL(resource.ID)
 				for _, key := range []string{"dataUrl", "content", "url", "coverUrl"} {
@@ -147,11 +147,10 @@ func inlineMediaValue(item map[string]interface{}) string {
 }
 
 func (s *Service) decodeDataURL(value string) (string, []byte, error) {
-	header, encoded, ok := strings.Cut(value, ",")
-	if !ok || !strings.HasPrefix(header, "data:") || !strings.HasSuffix(strings.ToLower(header), ";base64") {
+	mimeType, encoded, ok := parseBase64DataURL(value)
+	if !ok {
 		return "", nil, fmt.Errorf("%w：格式无效", errInvalidGeneratedDataURL)
 	}
-	mimeType := strings.TrimSuffix(strings.TrimPrefix(header, "data:"), ";base64")
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		return "", nil, fmt.Errorf("%w：base64 解码失败：%v", errInvalidGeneratedDataURL, err)
@@ -232,23 +231,6 @@ func downloadRemoteResource(rawURL string, maxBytes int64) (remoteResourcePayloa
 		fileName = "resource." + extensionFromMimeType(mimeType)
 	}
 	return remoteResourcePayload{url: parsed.String(), endpoint: parsed.Host, fileName: fileName, mimeType: mimeType, data: data}, nil
-}
-
-func openRemoteResource(rawURL string) (io.ReadCloser, error) {
-	parsed, err := validateRemoteResourceURL(rawURL)
-	if err != nil {
-		return nil, err
-	}
-	client := OutboundHTTPClient(90 * time.Second)
-	resp, err := client.Get(parsed.String())
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		defer resp.Body.Close()
-		return nil, fmt.Errorf("远程资源读取失败：%s", resp.Status)
-	}
-	return resp.Body, nil
 }
 
 func validateRemoteResourceURL(rawURL string) (*url.URL, error) {

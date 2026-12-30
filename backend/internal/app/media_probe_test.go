@@ -195,6 +195,32 @@ func TestBackfillVideoResourceDimensionsRepairsResourceAndAssets(t *testing.T) {
 	}
 }
 
+func TestBackfillVideoResourceDimensionsRepairsObjectBoundResource(t *testing.T) {
+	requireFFmpegTools(t)
+	s, _ := newMediaRecoveryTestService(t)
+	resource := seedLocalVideoResource(t, s, "media-user", 768, 1344, nil)
+	if _, err := s.repo.EnsureResourceObject(resource); err != nil {
+		t.Fatal(err)
+	}
+	if resource.ObjectID == "" {
+		t.Fatal("fixture did not bind resource object")
+	}
+	if repaired := s.BackfillVideoResourceDimensions(context.Background()); repaired != 1 {
+		t.Fatalf("repaired = %d, want 1", repaired)
+	}
+	stored, err := s.repo.ResourceForUser("media-user", resource.ID)
+	if err != nil || stored.Width != 768 || stored.Height != 1344 {
+		t.Fatalf("resolved resource = %dx%d err=%v", stored.Width, stored.Height, err)
+	}
+	object, err := s.repo.ResourceObject(resource.ObjectID)
+	if err != nil || object.Width != 768 || object.Height != 1344 {
+		t.Fatalf("canonical object = %dx%d err=%v", object.Width, object.Height, err)
+	}
+	if repaired := s.BackfillVideoResourceDimensions(context.Background()); repaired != 0 {
+		t.Fatalf("second run repaired = %d, want 0", repaired)
+	}
+}
+
 func TestDramaCanvasAssetsLinksProjectAndRepairsLegacyAssets(t *testing.T) {
 	svc, fake := newDramaTestService(t)
 	svc.dataDir = t.TempDir()

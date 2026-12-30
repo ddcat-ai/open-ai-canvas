@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"yingce/backend/internal/model"
+
+	"gorm.io/gorm"
 )
 
 func validateTextCapabilityConfig(value *TextCapabilityConfig) error {
@@ -71,6 +73,13 @@ func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
 	}
 	if value.References.MaxImages < 0 || value.References.MaxImages > 100 || value.References.MaxImageBytes < 0 {
 		return BadAuthRequest("图片引用限制无效")
+	}
+	if err := validateReferenceImageBoundsConfig(
+		value.References.MinImageWidth, value.References.MinImageHeight,
+		value.References.MaxImageWidth, value.References.MaxImageHeight,
+		value.References.MinImageAspectRatio, value.References.MaxImageAspectRatio,
+	); err != nil {
+		return err
 	}
 	if value.MaxOutputs < 1 || value.MaxOutputs > 100 {
 		return BadAuthRequest("单次图片数量必须在 1-100 之间")
@@ -175,6 +184,9 @@ func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
 }
 
 func validateVideoCapabilityConfig(value *VideoCapabilityConfig) error {
+	if err := validateVideoCombinations(value.Combinations); err != nil {
+		return err
+	}
 	if value.References.PromptMaxChars < 1 || value.References.PromptMaxChars > 1000000 {
 		return BadAuthRequest("提示词最大字符数必须在 1-1000000 之间")
 	}
@@ -188,6 +200,13 @@ func validateVideoCapabilityConfig(value *VideoCapabilityConfig) error {
 	}
 	if value.References.MaxImageBytes < 0 || value.References.MaxVideoBytes < 0 || value.References.MaxAudioBytes < 0 {
 		return BadAuthRequest("引用素材限制不能小于 0")
+	}
+	if err := validateReferenceImageBoundsConfig(
+		value.References.MinImageWidth, value.References.MinImageHeight,
+		value.References.MaxImageWidth, value.References.MaxImageHeight,
+		value.References.MinImageAspectRatio, value.References.MaxImageAspectRatio,
+	); err != nil {
+		return err
 	}
 	if limit := value.References.MaxTotalVideoDuration; limit != nil && (*limit < 0 || int64(*limit) > math.MaxInt64/1000) {
 		return BadAuthRequest("参考视频总时长上限无效")
@@ -333,9 +352,9 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 		}
 		return validateWorkflowProviderConfig(taskInput.Mode, taskInput.Config)
 	}
-	// 普通音频模型沿用主线的能力校验路径；当前专用能力表只覆盖图片和视频。
+	// 音频模型未配置专用能力 JSON 时沿用主线默认行为；配置了 Audio 能力时按配置校验音色/语速/指令/歌词。
 	if taskInput.Mode == "audio" {
-		return nil
+		return s.validateAudioTask(taskInput)
 	}
 	channelID := strings.TrimSpace(taskInput.Config.ChannelID)
 	if channelID == "" {
@@ -350,7 +369,10 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 	} else {
 		item, err := s.repo.ChannelModelByKey(channelID, providerChannelModelKey(taskInput.Config))
 		if err != nil {
-			return BadAuthRequest("当前系统渠道模型未配置或已停用")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return BadAuthRequest("当前系统渠道模型未配置或已停用")
+			}
+			return err
 		}
 		if item.Capability != taskInput.Mode {
 			return BadAuthRequest("系统渠道模型能力与任务类型不符")
@@ -400,17 +422,52 @@ func (s *Service) validateTextTaskReferences(input canvasGenerationInput) error 
 		return BadAuthRequest("当前系统渠道模型未配置或已停用")
 	}
 	item, err := s.repo.ChannelModelByKey(channelID, providerChannelModelKey(input.Config))
-	if err != nil || item == nil {
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return BadAuthRequest("当前系统渠道模型未配置或已停用")
+		}
+		return err
+	}
+	if item == nil {
 		return BadAuthRequest("当前系统渠道模型未配置或已停用")
 	}
 	profile, err := DecodeModelCapabilityConfig(item.CapabilityConfigJSON)
 	if err != nil {
-		return BadAuthRequest("当前文字模型能力参数无效")
+		// 存储的能力配置解析失败是服务端数据问题，不能报成用户可修正的 400。
+		return fmt.Errorf("当前文字模型能力配置无效：%w", err)
 	}
 	if profile == nil || profile.Text == nil {
 		return validateTextReferenceLimits(TextReferenceConfig{}, input)
 	}
 	return validateTextReferenceLimits(profile.Text.References, input)
+}
+
+func (s *Service) validateAudioTask(input canvasGenerationInput) error {
+	channelID := strings.TrimSpace(input.Config.ChannelID)
+	if channelID == "" {
+		channelID = systemChannelIDFromBaseURL(input.Config.BaseURL)
+	}
+	if channelID == "" {
+		if profile := input.Config.CapabilityConfig; profile != nil && profile.Audio != nil {
+			return validateAudioTaskCapability(profile.Audio, input)
+		}
+		return nil
+	}
+	if s == nil || s.repo == nil {
+		return nil
+	}
+	item, err := s.repo.ChannelModelByKey(channelID, providerChannelModelKey(input.Config))
+	if err != nil || item == nil {
+		return nil
+	}
+	profile, err := DecodeModelCapabilityConfig(item.CapabilityConfigJSON)
+	if err != nil {
+		return fmt.Errorf("当前音频模型能力配置无效：%w", err)
+	}
+	if profile == nil || profile.Audio == nil {
+		return nil
+	}
+	return validateAudioTaskCapability(profile.Audio, input)
 }
 
 func validateTextReferenceLimits(references TextReferenceConfig, input canvasGenerationInput) error {
@@ -481,9 +538,17 @@ func validateRegularVideoTask(profile *VideoCapabilityConfig, input canvasGenera
 	if len(input.ReferenceImages) < profile.References.MinImages {
 		return newModelCapabilityArgumentError("referenceNodeIds", "item_count", BadAuthRequest(fmt.Sprintf("当前视频模型至少需要 %d 张参考图", profile.References.MinImages)))
 	}
-	for _, media := range input.ReferenceImages {
+	for idx, media := range input.ReferenceImages {
 		if profile.References.MaxImageBytes > 0 && media.Bytes > profile.References.MaxImageBytes && !videoReferenceImageCompressibleAtAdmission(media) {
 			return newModelCapabilityArgumentError("referenceNodeIds", "unsupported_value", BadAuthRequest("参考图片文件超过当前模型大小限制"))
+		}
+		if err := validateReferenceImageBounds(
+			idx, media,
+			profile.References.MinImageWidth, profile.References.MinImageHeight,
+			profile.References.MaxImageWidth, profile.References.MaxImageHeight,
+			profile.References.MinImageAspectRatio, profile.References.MaxImageAspectRatio,
+		); err != nil {
+			return err
 		}
 	}
 	var totalVideoMs int64
@@ -524,6 +589,25 @@ func validateRegularVideoTask(profile *VideoCapabilityConfig, input canvasGenera
 	if len(profile.Resolutions) > 0 && !isAutomaticVideoResolution(input.Config.VQuality) && videoResolutionNameRequest(profile, input.Config.VQuality) == "" {
 		return newModelCapabilityArgumentError("quality", "unsupported_value", BadAuthRequest("输出分辨率不在当前模型支持范围内")).withAllowed(profile.Resolutions)
 	}
+	if len(profile.Combinations) > 0 {
+		resolution := input.Config.VQuality
+		if isAutomaticVideoResolution(resolution) {
+			resolution = profile.DefaultResolution
+		}
+		seconds := 0
+		if parsed, err := strconv.Atoi(strings.TrimSpace(input.Config.VideoSeconds)); err == nil {
+			seconds = parsed
+		}
+		mute := profile.GenerateAudio.Supported && firstNonEmpty(input.Config.VideoGenerateAudio, strconv.FormatBool(profile.GenerateAudio.Default)) == "false"
+		inputCounts := map[string]int{
+			"image": len(input.ReferenceImages),
+			"video": len(input.ReferenceVideos),
+			"audio": len(input.ReferenceAudios),
+		}
+		if !matchesVideoCombination(profile.Combinations, inputCounts, resolution, firstNonEmpty(input.Config.Size, profile.DefaultRatio), seconds, mute) {
+			return newModelCapabilityArgumentError("durationSeconds", "invalid_combination", BadAuthRequest(unavailableVideoCombination))
+		}
+	}
 	if !containsCapabilityString(profile.Operations, operation) {
 		return newModelCapabilityArgumentError("logicalModelId", "unsupported_value", BadAuthRequest("当前视频模型不支持该生成模式"))
 	}
@@ -563,6 +647,72 @@ func imageReferenceCompressibleAtAdmission(input canvasGenerationInput, media pr
 	return strings.HasPrefix(storageKey, "resource:") || strings.HasPrefix(dataValue, "data:")
 }
 
+func validateReferenceImageBoundsConfig(minW, minH, maxW, maxH int, minAspectRatio, maxAspectRatio float64) error {
+	if minW < 0 || minH < 0 || maxW < 0 || maxH < 0 {
+		return BadAuthRequest("参考图像素尺寸限制不能小于 0")
+	}
+	if math.IsNaN(minAspectRatio) || math.IsInf(minAspectRatio, 0) || minAspectRatio < 0 ||
+		math.IsNaN(maxAspectRatio) || math.IsInf(maxAspectRatio, 0) || maxAspectRatio < 0 {
+		return BadAuthRequest("参考图宽高比限制无效")
+	}
+	if (minW > 0 && maxW > 0 && minW > maxW) || (minH > 0 && maxH > 0 && minH > maxH) {
+		return BadAuthRequest("参考图最大像素尺寸不能小于最小像素尺寸")
+	}
+	if minAspectRatio > 0 && maxAspectRatio > 0 && minAspectRatio > maxAspectRatio {
+		return BadAuthRequest("参考图最大宽高比不能小于最小宽高比")
+	}
+	return nil
+}
+
+func validateReferenceImageBounds(idx int, media providerMedia, minW, minH, maxW, maxH int, minAspectRatio, maxAspectRatio float64) error {
+	hasDim := minW > 0 || minH > 0 || maxW > 0 || maxH > 0
+	hasRatio := minAspectRatio > 0 || maxAspectRatio > 0
+	if media.Width <= 0 || media.Height <= 0 || (!hasDim && !hasRatio) {
+		return nil
+	}
+	if hasDim && ((minW > 0 && media.Width < minW) || (minH > 0 && media.Height < minH) ||
+		(maxW > 0 && media.Width > maxW) || (maxH > 0 && media.Height > maxH)) {
+		return newModelCapabilityArgumentError("referenceNodeIds", "unsupported_value", BadAuthRequest(fmt.Sprintf(
+			"第 %d 张参考图尺寸 %d×%d，不符合当前模型要求（%s），请调整图片尺寸后再试",
+			idx+1, media.Width, media.Height, formatImageDimensionRequirement(minW, minH, maxW, maxH),
+		)))
+	}
+	if hasRatio {
+		const ratioTolerance = 1e-6
+		ratio := float64(media.Width) / float64(media.Height)
+		if (minAspectRatio > 0 && ratio+ratioTolerance < minAspectRatio) ||
+			(maxAspectRatio > 0 && ratio-ratioTolerance > maxAspectRatio) {
+			return newModelCapabilityArgumentError("referenceNodeIds", "unsupported_value", BadAuthRequest(fmt.Sprintf(
+				"第 %d 张参考图宽高比约 %.2f（%d×%d），不符合当前模型要求（%s），请裁剪或更换参考图后再试",
+				idx+1, ratio, media.Width, media.Height, formatImageAspectRatioRequirement(minAspectRatio, maxAspectRatio),
+			)))
+		}
+	}
+	return nil
+}
+
+func formatImageDimensionRequirement(minW, minH, maxW, maxH int) string {
+	parts := make([]string, 0, 2)
+	if minW > 0 || minH > 0 {
+		parts = append(parts, fmt.Sprintf("最小 %d×%d", minW, minH))
+	}
+	if maxW > 0 || maxH > 0 {
+		parts = append(parts, fmt.Sprintf("最大 %d×%d", maxW, maxH))
+	}
+	return strings.Join(parts, "，")
+}
+
+func formatImageAspectRatioRequirement(minRatio, maxRatio float64) string {
+	switch {
+	case minRatio > 0 && maxRatio > 0:
+		return fmt.Sprintf("宽高比需在 %.2f–%.2f 之间", minRatio, maxRatio)
+	case minRatio > 0:
+		return fmt.Sprintf("宽高比需不小于 %.2f", minRatio)
+	default:
+		return fmt.Sprintf("宽高比需不大于 %.2f", maxRatio)
+	}
+}
+
 func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInput) error {
 	if profile == nil {
 		return nil
@@ -583,9 +733,17 @@ func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInp
 	if len(input.ReferenceImages) > profile.References.MaxImages {
 		return newModelCapabilityArgumentError("referenceNodeIds", "item_count", BadAuthRequest(fmt.Sprintf("当前图片模型最多支持 %d 张参考图", profile.References.MaxImages)))
 	}
-	for _, media := range input.ReferenceImages {
+	for idx, media := range input.ReferenceImages {
 		if profile.References.MaxImageBytes > 0 && media.Bytes > profile.References.MaxImageBytes && !imageReferenceCompressibleAtAdmission(input, media) {
 			return newModelCapabilityArgumentError("referenceNodeIds", "unsupported_value", BadAuthRequest("参考图片文件超过当前模型大小限制"))
+		}
+		if err := validateReferenceImageBounds(
+			idx, media,
+			profile.References.MinImageWidth, profile.References.MinImageHeight,
+			profile.References.MaxImageWidth, profile.References.MaxImageHeight,
+			profile.References.MinImageAspectRatio, profile.References.MaxImageAspectRatio,
+		); err != nil {
+			return err
 		}
 	}
 	if input.Mask != nil && !profile.References.MaskSupported {
@@ -618,9 +776,22 @@ func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInp
 	if err := validateImagePresetSelection(profile, qualityForImageValidation(selectionTier, firstNonEmpty(profile.Resolution.Default, profile.Quality.Default)), firstNonEmpty(resolvedRatio, input.Config.Size, profile.Size.Default)); err != nil {
 		return err
 	}
-	count, err := strconv.Atoi(strings.TrimSpace(input.Config.Count))
-	if err == nil && count > profile.MaxOutputs {
-		return newModelCapabilityArgumentError("count", "unsupported_value", BadAuthRequest(fmt.Sprintf("当前图片模型单次最多生成 %d 张", profile.MaxOutputs)))
+	if countText := strings.TrimSpace(input.Config.Count); countText != "" {
+		count, err := strconv.Atoi(countText)
+		if err != nil || count < 1 {
+			return newModelCapabilityArgumentError("count", "unsupported_value", BadAuthRequest("图片生成数量必须为正整数"))
+		}
+		if count > profile.MaxOutputs {
+			return newModelCapabilityArgumentError("count", "unsupported_value", BadAuthRequest(fmt.Sprintf("当前图片模型单次最多生成 %d 张", profile.MaxOutputs)))
+		}
+	}
+	// 分层规格在任务创建时按模型能力校验，不能等到 worker 执行阶段才失败。
+	if hasLayeredGenerationInput(input) {
+		probe := input
+		probe.ImageCapability = profile
+		if _, _, err := layeredGenerationRequest(probe); err != nil {
+			return newModelCapabilityArgumentError("layerCount", "unsupported_value", BadAuthRequest(err.Error()))
+		}
 	}
 	return nil
 }
@@ -1226,18 +1397,6 @@ func ratioValue(value string) float64 {
 		return 0
 	}
 	return width / height
-}
-
-func normalizeResolution(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	value = strings.TrimSuffix(value, "p")
-	if value == "2k" {
-		return "1440p"
-	}
-	if value == "4k" {
-		return "2160p"
-	}
-	return value + "p"
 }
 
 func containsCapabilityString(values []string, target string) bool {

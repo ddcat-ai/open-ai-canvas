@@ -450,7 +450,7 @@ export function WorkbenchGallery({
                     <div className="wb-empty">
                         <WorkspaceState
                             compact
-                            icon="assets"
+                            icon={kind === "video" ? "film" : "assets"}
                             title={kind === "image" ? "上传商品图，一次生成整套商品图" : "用一张商品图，批量生成商品视频"}
                             description={kind === "image" ? "选好出品场景，上传商品原图，设置数量后生成。主图、场景图、模特图按批次保存在这里。" : "选好镜头场景，上传商品首帧，一次可并行生成多条。生成的视频按批次保存在这里。"}
                             action={
@@ -462,8 +462,8 @@ export function WorkbenchGallery({
                         {quickTools.length ? (
                             <div className="wb-empty-scenes" role="group" aria-label="常用场景">
                                 {quickTools.slice(0, 3).map((tool) => (
-                                    <button key={tool.id} type="button" className="wb-empty-scene" onClick={() => onChooseTool(tool)}>
-                                        <SceneGlyph tool={tool} kind={kind} />
+                                    <button key={tool.id} type="button" className="wb-empty-scene" title={workbenchToolSubtitle(tool) || tool.name} onClick={() => onChooseTool(tool)}>
+                                        <SceneGlyph tool={tool} kind={kind} size="lg" />
                                         <span className="wb-empty-scene-copy">
                                             <strong>{tool.name}</strong>
                                             <small>{workbenchToolSubtitle(tool)}</small>

@@ -19,7 +19,8 @@ const cancellablePreSubmissionStages = new Set(["queued", "等待队列调度", 
  * 任务可能已经产生上游费用；所有画布入口必须共用这条规则，避免
  * 活动面板、详情弹窗和任务列表出现不一致。
  */
-export function canCancelGenerationTask(task: GenerationTaskDisplayTarget) {
+export function canCancelGenerationTask(task: GenerationTaskDisplayTarget & { type?: string }) {
+    if (task.type === "voice_profile") return task.status === "queued";
     if (task.status !== "queued" && task.status !== "running") return false;
     if (task.providerRequestId || task.providerCancelStatus || task.mediaStage) return false;
     const stage = (task.stage || "").trim().toLowerCase();
@@ -260,6 +261,7 @@ export const taskTypeLabel: Record<string, string> = {
 };
 
 export function formatTaskKind(task: GenerationTask) {
+    if (task.type === "voice_profile") return task.operation === "voice_clone" ? "声音克隆" : "音色设计";
     const typeLabel = taskTypeLabel[task.type];
     const operationLabel = task.operation ? operationLabelByValue.get(task.operation) : "";
 

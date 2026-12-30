@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -45,26 +46,16 @@ func RegisterFeatureAvailabilityRoutes(r *gin.RouterGroup, svc *service.Service)
 		ok(c, gin.H{"features": setting})
 	})
 
-	r.GET("/admin/settings/features", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/settings/features", withUser(svc, func(c *gin.Context, user *model.User) {
 		setting, err := svc.AdminFeatureAvailability(user)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"features": setting})
-	})
+	}))
 
-	r.PATCH("/admin/settings/features", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.PATCH("/admin/settings/features", withUser(svc, func(c *gin.Context, user *model.User) {
 		current, err := svc.AdminFeatureAvailability(user)
 		if err != nil {
 			failService(c, err)
@@ -73,7 +64,7 @@ func RegisterFeatureAvailabilityRoutes(r *gin.RouterGroup, svc *service.Service)
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 		req := current.FeatureAvailability
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		setting, err := svc.UpdateFeatureAvailability(user, req)
@@ -82,7 +73,7 @@ func RegisterFeatureAvailabilityRoutes(r *gin.RouterGroup, svc *service.Service)
 			return
 		}
 		ok(c, gin.H{"features": setting})
-	})
+	}))
 }
 
 // 功能守卫先校验登录态再判断开放状态，避免关闭功能时改变未登录请求的认证语义。

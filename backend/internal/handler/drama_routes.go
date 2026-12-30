@@ -1,10 +1,14 @@
 package handler
 
 import (
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
+	"os"
 	"strconv"
+	"strings"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -50,6 +54,14 @@ func bindDramaJSON(c *gin.Context, target any) error {
 		return service.BadAuthRequest("请求格式错误")
 	}
 	return nil
+}
+
+func dramaSegmentIndex(c *gin.Context) (int, error) {
+	index, err := strconv.Atoi(c.Param("index"))
+	if err != nil || index < 0 {
+		return 0, service.BadAuthRequest("剧情段序号无效")
+	}
+	return index, nil
 }
 
 func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
@@ -242,16 +254,16 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 		return svc.RequestDramaSegmentPrompts(userID, c.Param("id"), c.Param("episodeId"), req)
 	}))
 	r.POST("/dramas/:id/episodes/:episodeId/segments/:index/reprocess", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
-		index, err := strconv.Atoi(c.Param("index"))
-		if err != nil || index < 0 {
-			return nil, service.BadAuthRequest("剧情段序号无效")
+		index, err := dramaSegmentIndex(c)
+		if err != nil {
+			return nil, err
 		}
 		return svc.ReprocessDramaSegmentVideo(userID, c.Param("id"), c.Param("episodeId"), index)
 	}))
 	r.PATCH("/dramas/:id/episodes/:episodeId/segments/:index", dramaRoute(svc, 64<<10, func(c *gin.Context, userID string) (any, error) {
-		index, err := strconv.Atoi(c.Param("index"))
-		if err != nil || index < 0 {
-			return nil, service.BadAuthRequest("剧情段序号无效")
+		index, err := dramaSegmentIndex(c)
+		if err != nil {
+			return nil, err
 		}
 		var req service.UpdateDramaSegmentRequest
 		if err := bindDramaJSON(c, &req); err != nil {
@@ -261,9 +273,9 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 	}))
 	// 把精修画布上的视频采用为本段当前视频：默认只换本段，cascade 时后续已生成的段重新排队。
 	r.PUT("/dramas/:id/episodes/:episodeId/segments/:index/video", dramaRoute(svc, 4<<10, func(c *gin.Context, userID string) (any, error) {
-		index, err := strconv.Atoi(c.Param("index"))
-		if err != nil || index < 0 {
-			return nil, service.BadAuthRequest("剧情段序号无效")
+		index, err := dramaSegmentIndex(c)
+		if err != nil {
+			return nil, err
 		}
 		var req service.AdoptDramaSegmentVideoRequest
 		if err := bindDramaJSON(c, &req); err != nil {
@@ -273,9 +285,9 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 	}))
 	// 把本段历史视频版本设为当前：只换本段当前视频，不新建版本、不级联后续段。
 	r.PUT("/dramas/:id/episodes/:episodeId/segments/:index/current-take", dramaRoute(svc, 4<<10, func(c *gin.Context, userID string) (any, error) {
-		index, err := strconv.Atoi(c.Param("index"))
-		if err != nil || index < 0 {
-			return nil, service.BadAuthRequest("剧情段序号无效")
+		index, err := dramaSegmentIndex(c)
+		if err != nil {
+			return nil, err
 		}
 		var req service.RestoreDramaSegmentTakeRequest
 		if err := bindDramaJSON(c, &req); err != nil {
@@ -325,12 +337,7 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 	}))
 	// 导出剪映草稿：表单字段 draftRoot 是用户本机的剪映草稿目录，captions=1 时附带台词字幕轨。
 	// 用表单 POST 而不是 GET，避免本机路径进入访问日志与浏览器历史。
-	r.POST("/dramas/:id/episodes/:episodeId/jianying-draft", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/dramas/:id/episodes/:episodeId/jianying-draft", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 		archive, err := svc.PrepareDramaJianyingDraft(user.ID, c.Param("id"), c.Param("episodeId"), service.DramaJianyingDraftRequest{DraftRoot: c.PostForm("draftRoot"), Captions: c.PostForm("captions") == "1", Revision: c.PostForm("revision"), AllowIncomplete: c.PostForm("allowIncomplete") == "1", AllowStale: c.PostForm("allowStale") == "1"})
 		if err != nil {
@@ -338,14 +345,9 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		streamDramaArchive(c, svc, user.ID, archive)
-	})
+	}))
 	// 打包资产：表单字段 episodeId 可重复，media=1 打包媒体文件，prompts=1 打包提示词。
-	r.POST("/dramas/:id/asset-package", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/dramas/:id/asset-package", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		archive, err := svc.PrepareDramaAssetPackage(user.ID, c.Param("id"), service.DramaAssetPackageRequest{EpisodeIDs: c.PostFormArray("episodeId"), Media: c.PostForm("media") == "1", Prompts: c.PostForm("prompts") == "1"})
 		if err != nil {
@@ -353,7 +355,7 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		streamDramaArchive(c, svc, user.ID, archive)
-	})
+	}))
 	r.DELETE("/dramas/:id/shots/:shotId", dramaRoute(svc, 0, func(c *gin.Context, userID string) (any, error) {
 		if c.Query("undo") == "1" {
 			deadline, err := svc.ScheduleDramaShotDeletion(userID, c.Param("id"), c.Param("shotId"))
@@ -386,6 +388,38 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return nil, err
 		}
 		return svc.ImportDramaCast(userID, c.Param("id"), req)
+	}))
+	r.POST("/dramas/:id/cast/spreadsheet-import", dramaRoute(svc, 52<<20, func(c *gin.Context, userID string) (any, error) {
+		header, err := c.FormFile("file")
+		if err != nil {
+			return nil, service.BadAuthRequest("请上传 .xlsx 资产表格文件")
+		}
+		if !strings.HasSuffix(strings.ToLower(strings.TrimSpace(header.Filename)), ".xlsx") {
+			return nil, service.BadAuthRequest("仅支持 .xlsx 格式的资产表格")
+		}
+		src, err := header.Open()
+		if err != nil {
+			return nil, service.BadAuthRequest("无法读取上传文件")
+		}
+		defer src.Close()
+		tmp, err := os.CreateTemp("", "drama-asset-sheet-*.xlsx")
+		if err != nil {
+			return nil, err
+		}
+		defer os.Remove(tmp.Name())
+		defer tmp.Close()
+		written, err := io.Copy(tmp, io.LimitReader(src, (50<<20)+1))
+		if err != nil {
+			return nil, err
+		}
+		if written == 0 || written > 50<<20 {
+			return nil, service.BadAuthRequest("资产表格大小须在 1 字节至 50 MB 之间")
+		}
+		opts := service.DramaSpreadsheetImportOptions{
+			DryRun:          c.PostForm("dryRun") == "true" || c.Query("dryRun") == "true",
+			ReplaceExisting: c.PostForm("replaceExisting") == "true" || c.Query("replaceExisting") == "true",
+		}
+		return svc.ImportDramaCastSpreadsheet(userID, c.Param("id"), tmp, written, opts)
 	}))
 	r.POST("/dramas/:id/cast/:castId/image-prompt", dramaRoute(svc, 64<<10, func(c *gin.Context, userID string) (any, error) {
 		var req service.DramaCastImagePromptRequest

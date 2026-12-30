@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +27,10 @@ const (
 	arkPrivateAssetStatusLive = "active"
 	arkPrivateAssetStatusFail = "failed"
 	arkPrivateAssetPollLimit  = 3 * time.Minute
+
+	arkAssetResourceKeyPrefix = "resource:"
+	arkCertifiedAssetIDPrefix = "asset-"
+	arkAssetURLPrefix         = "asset://"
 )
 
 // 测试可以注入本地控制面服务；生产环境必须根据管理员显式配置的 Region 推导方舟控制面地址，
@@ -138,38 +144,41 @@ func (s *Service) prepareArkPrivateAssetReferences(ctx context.Context, userID s
 // resolveCertifiedArkAssetID 优先复用当前用户已认证通过或获平台授权的方舟素材 ID，
 // 让快速创作、短剧工作台与 Agent 在仅携带 resource:<id> 时也能直传 asset://，避免已认证真人图回退走 AIGC 组被拒审。
 func (s *Service) resolveCertifiedArkAssetID(userID, resourceID string, setting arkPrivateAssetSettingValue, now time.Time) (string, error) {
-	if s == nil || s.repo == nil || userID == "" || resourceID == "" {
+	if !s.canResolveCertifiedArkAsset(userID, resourceID) {
 		return "", nil
 	}
-	if setting.credentialsReady() {
-		arkAssetID, err := s.repo.ActiveArkPortraitAssetIDForResource(userID, resourceID, setting.Site, setting.Region, setting.ProjectName, now)
-		if err != nil {
-			return "", err
-		}
-		if arkAssetID != "" {
-			return arkAssetID, nil
-		}
+	arkAssetID, err := s.activeCertifiedArkAssetID(userID, resourceID, setting, now)
+	if err != nil || arkAssetID != "" {
+		return arkAssetID, err
 	}
+	return s.certifiedArkAssetFromUserPayloads(userID, resourceID)
+}
+
+func (s *Service) canResolveCertifiedArkAsset(userID, resourceID string) bool {
+	return s != nil && s.repo != nil && userID != "" && resourceID != ""
+}
+
+func (s *Service) activeCertifiedArkAssetID(userID, resourceID string, setting arkPrivateAssetSettingValue, now time.Time) (string, error) {
+	if !setting.credentialsReady() {
+		return "", nil
+	}
+	return s.repo.ActiveArkPortraitAssetIDForResource(userID, resourceID, setting.Site, setting.Region, setting.ProjectName, now)
+}
+
+func (s *Service) certifiedArkAssetFromUserPayloads(userID, resourceID string) (string, error) {
 	payloads, err := s.repo.UserImageAssetPayloadsForResource(userID, resourceID)
 	if err != nil || len(payloads) == 0 {
 		return "", err
 	}
-	expectedKey := "resource:" + resourceID
+	expectedKey := arkAssetResourceKeyPrefix + resourceID
 	var firstErr error
 	for _, raw := range payloads {
-		var payload map[string]any
-		if json.Unmarshal([]byte(raw), &payload) != nil || payload == nil {
+		arkAssetID := certifiedArkAssetIDFromPayload(raw, expectedKey)
+		if arkAssetID == "" {
 			continue
 		}
-		data, _ := payload["data"].(map[string]any)
-		storageKey, _ := data["storageKey"].(string)
-		arkAssetID, _ := payload["arkAssetId"].(string)
-		arkAssetID = strings.TrimSpace(arkAssetID)
-		if strings.TrimSpace(storageKey) != expectedKey || !strings.HasPrefix(arkAssetID, "asset-") {
-			continue
-		}
-		check := canvasGenerationInput{Mode: "video", ReferenceImages: []providerMedia{{URL: "asset://" + arkAssetID}}}
-		if err := s.validateArkPortraitReferences(userID, &check); err != nil {
+		err := s.validateCertifiedArkAssetID(userID, arkAssetID)
+		if err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -178,6 +187,26 @@ func (s *Service) resolveCertifiedArkAssetID(userID, resourceID string, setting 
 		return arkAssetID, nil
 	}
 	return "", firstErr
+}
+
+func (s *Service) validateCertifiedArkAssetID(userID, arkAssetID string) error {
+	check := canvasGenerationInput{Mode: "video", ReferenceImages: []providerMedia{{URL: arkAssetURLPrefix + arkAssetID}}}
+	return s.validateArkPortraitReferences(userID, &check)
+}
+
+func certifiedArkAssetIDFromPayload(raw, expectedStorageKey string) string {
+	var payload map[string]any
+	if json.Unmarshal([]byte(raw), &payload) != nil || payload == nil {
+		return ""
+	}
+	data, _ := payload["data"].(map[string]any)
+	storageKey, _ := data["storageKey"].(string)
+	arkAssetID, _ := payload["arkAssetId"].(string)
+	arkAssetID = strings.TrimSpace(arkAssetID)
+	if strings.TrimSpace(storageKey) != expectedStorageKey || !strings.HasPrefix(arkAssetID, arkCertifiedAssetIDPrefix) {
+		return ""
+	}
+	return arkAssetID
 }
 
 func isArkPrivateAssetVideoConfig(config providerConfig) bool {
@@ -544,12 +573,34 @@ func arkPrivateAssetControlPlaneURL(site, region string) (string, error) {
 func arkPrivateAssetResponseField(response map[string]interface{}, keys ...string) string {
 	for _, source := range arkPrivateAssetResponseMaps(response) {
 		for _, key := range keys {
-			if value := strings.TrimSpace(fmt.Sprint(source[key])); value != "" && value != "<nil>" {
+			if value := arkPrivateAssetResponseText(source[key]); value != "" {
 				return value
 			}
 		}
 	}
 	return ""
+}
+
+// arkPrivateAssetResponseText 只接受字符串与安全整数；对象/布尔不能经 fmt.Sprint
+// 变成 "map[...]"/"true" 后被当作 AssetId 或 GroupId 写回后续请求。
+func arkPrivateAssetResponseText(value interface{}) string {
+	switch item := value.(type) {
+	case string:
+		return strings.TrimSpace(item)
+	case json.Number:
+		return strings.TrimSpace(string(item))
+	case float64:
+		if math.IsNaN(item) || math.IsInf(item, 0) || item != math.Trunc(item) || math.Abs(item) > 1<<53 {
+			return ""
+		}
+		return strconv.FormatInt(int64(item), 10)
+	case int:
+		return strconv.Itoa(item)
+	case int64:
+		return strconv.FormatInt(item, 10)
+	default:
+		return ""
+	}
 }
 
 func arkPrivateAssetResponseMaps(response map[string]interface{}) []map[string]interface{} {

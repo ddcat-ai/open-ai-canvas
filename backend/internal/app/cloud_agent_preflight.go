@@ -81,7 +81,7 @@ func cloudAgentHandleCanvasPreflight(repo *repository.Repository, userID string,
 			for _, refID := range a.ReferenceNodeIDs {
 				ref := nodes[refID]
 				label := truncateRunes(stringValue(ref["title"]), 30)
-				if _, field, refErr := cloudAgentMediaReference(repo, userID, canvas.ProjectID, ref); refErr != nil {
+				if _, field, refErr := cloudAgentMediaReference(repo, userID, ref); refErr != nil {
 					fail(fmt.Sprintf("参考《%s》还不能用：%s", label, cloudAgentSafeToolError(refErr)))
 				} else {
 					counts[field]++

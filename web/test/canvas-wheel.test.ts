@@ -1,12 +1,24 @@
 import { expect, test } from "bun:test";
-import { isDiscreteCanvasWheel } from "@/lib/canvas/canvas-wheel";
+import { canvasWheelZoomFactor } from "@/lib/canvas/canvas-wheel";
 import { CANVAS_WHEEL_GESTURE_IDLE_MS, CANVAS_WHEEL_HOVER_MS, createCanvasWheelIntent } from "@/lib/canvas/canvas-wheel-intent";
-test("recognizes ordinary wheel events under native Windows scaling and line mode", () => {
-    for (const delta of [100, -100, 120, -120, 124.999998, 125, 250, -250, 300]) expect(isDiscreteCanvasWheel(delta, 0)).toBe(true);
-    expect(isDiscreteCanvasWheel(3, 1)).toBe(true);
+test("缩放倍率在常见滚轮步长和系统缩放比例下与拆包方式无关", () => {
+    for (const profile of ["auto", "standard", "sensitive"] as const) {
+        for (const delta of [0.5, 4, 12, 37, 67, 83, 98, 99, 100, 101, -100, 120, -120, 124.999998, 125, 131, 250, -250, 300]) {
+            const full = canvasWheelZoomFactor(delta, 0, profile, false);
+            expect(full).toBeCloseTo(canvasWheelZoomFactor(delta / 2, 0, profile, false) ** 2, 12);
+            expect(full * canvasWheelZoomFactor(-delta, 0, profile, false)).toBeCloseTo(1, 12);
+        }
+        for (const delta of [NaN, Infinity, 0]) expect(canvasWheelZoomFactor(delta, 0, profile, false)).toBe(1);
+    }
 });
-test("preserves fine touchpad movement and ignores invalid deltas", () => {
-    for (const delta of [0, 0.5, 4, 12, 37, 67, 83, 98, 131, NaN, Infinity]) expect(isDiscreteCanvasWheel(delta, 0)).toBe(false);
+test("自动档按像素、行和页处理，固定档保留可预测的捏合速度", () => {
+    expect(canvasWheelZoomFactor(-1, 2, "auto", false)).toBe(2);
+    expect(canvasWheelZoomFactor(-20, 1, "auto", false)).toBe(2);
+    expect(canvasWheelZoomFactor(-50, 0, "auto", true)).toBe(2);
+    expect(canvasWheelZoomFactor(-500, 0, "auto", false)).toBe(2);
+    expect(canvasWheelZoomFactor(-1.5, 1, "sensitive", false)).toBeCloseTo(1.1, 12);
+    expect(canvasWheelZoomFactor(-0.1, 2, "standard", false)).toBeCloseTo(1.1, 12);
+    expect(30 * canvasWheelZoomFactor(-10, 0, "sensitive", true)).toBeCloseTo(31.21535, 5);
 });
 test("requires a settled hover and an idle boundary before handing a new wheel gesture to text", () => {
     const target = {};

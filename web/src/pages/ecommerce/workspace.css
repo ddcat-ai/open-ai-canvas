@@ -6,7 +6,6 @@
     min-height: 0;
     overflow: hidden;
     color: var(--user-ink);
-    padding: 12px clamp(16px, 3vw, 36px) 24px;
     background: var(--user-page-bg, var(--background));
 }
 .ecommerce-toolbar {
@@ -1974,9 +1973,6 @@
     }
 }
 @media (max-width: 1200px) {
-    .ecommerce-page {
-        overflow-y: auto;
-    }
     .ecommerce-grid {
         flex: none;
         grid-template-columns: minmax(265px, 315px) minmax(0, 1fr);
@@ -2007,9 +2003,6 @@
     }
 }
 @media (max-width: 720px) {
-    .ecommerce-page {
-        padding: 12px 12px 32px;
-    }
     .ecommerce-toolbar {
         align-items: flex-start;
         flex-direction: column;
@@ -2897,35 +2890,6 @@
     grid-template-columns: 1fr;
     gap: 10px;
 }
-.flylep-direction-card {
-    position: relative;
-    display: grid;
-    gap: 7px;
-    min-height: 82px;
-    padding: 14px 15px;
-    border: 1px solid var(--user-border);
-    border-radius: 12px;
-    background: var(--user-surface);
-    color: var(--user-ink);
-    cursor: pointer;
-    text-align: left;
-    transition:
-        border-color 0.18s ease,
-        background 0.18s ease,
-        transform 0.18s ease,
-        box-shadow 0.18s ease;
-}
-.flylep-direction-card:hover {
-    border-color: var(--user-accent);
-    background: var(--user-surface-muted);
-    box-shadow: 0 10px 28px rgb(0 0 0 / 18%);
-    transform: translateY(-2px);
-}
-.flylep-direction-card:disabled {
-    cursor: wait;
-    opacity: 0.55;
-    transform: none;
-}
 .ecommerce-quality-warning {
     position: absolute;
     right: 8px;
@@ -3237,11 +3201,6 @@
     }
     .commerce-settings-modal .ecommerce-panel {
         flex: none;
-    }
-}
-@media (prefers-reduced-motion: reduce) {
-    .flylep-direction-card {
-        transition: none;
     }
 }
 .ecommerce-mobile-switch {

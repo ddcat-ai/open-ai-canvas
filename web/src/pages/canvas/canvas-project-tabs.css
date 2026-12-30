@@ -1,0 +1,356 @@
+.canvas-topbar > .canvas-project-title-slot {
+    grid-area: 1 / 1;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    container: canvas-heading / inline-size;
+    font-size: var(--fs-ui);
+    line-height: 20px;
+}
+
+.canvas-project-title-slot > .canvas-topbar-project-name {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 28px;
+    max-width: min(168px, 26%);
+    color: var(--canvas-project-muted);
+    font-weight: 500;
+    gap: var(--space-1);
+    padding-inline: var(--space-1);
+    border-radius: var(--r-md);
+    transition: background-color var(--motion-instant) ease-out;
+}
+.canvas-topbar-project-name > svg {
+    flex: none;
+}
+.canvas-project-title-slot > .canvas-topbar-project-divider {
+    flex: 0 0 1px;
+    height: 12px;
+    margin-inline: 14px 6px;
+    background: var(--canvas-project-divider);
+}
+.canvas-project-title-slot > .canvas-topbar-sync {
+    display: flex;
+    flex: none;
+}
+.canvas-project-title-slot > .canvas-topbar-project-context {
+    flex: 0 0 120px;
+    margin-inline: var(--space-2);
+    color: var(--canvas-project-muted);
+    font-size: var(--fs-caption);
+    text-align: left;
+}
+.canvas-project-title-slot > :is(.canvas-topbar-project-name, .canvas-topbar-project-context):hover:not(:disabled) {
+    color: inherit;
+    background: var(--dock-command-hover);
+}
+.canvas-topbar-project-name > span,
+.canvas-topbar-project-context,
+.canvas-project-tab span,
+.canvas-project-list-row span {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.canvas-project-title-slot :is(a, button, input):focus-visible,
+.canvas-project-list-popover button:focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: -2px;
+}
+.canvas-project-title-slot button:disabled,
+.canvas-project-list-popover button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.canvas-project-title-slot > .canvas-project-tabs {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+    gap: var(--space-1);
+    container: canvas-tabs / inline-size;
+}
+.canvas-project-tabs button {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    color: inherit;
+    border-radius: var(--r-md);
+    transition:
+        background-color var(--motion-instant) ease-out,
+        color var(--motion-instant) ease-out;
+}
+.canvas-project-tabs > button {
+    color: var(--canvas-project-muted);
+}
+.canvas-project-tabs button:not([role="tab"]):is(:hover:not(:disabled), [aria-expanded="true"]) {
+    background: var(--dock-command-hover);
+    color: inherit;
+}
+.canvas-project-tabs .canvas-project-strip {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+.canvas-project-strip :is(.canvas-tabs-prev, .canvas-tabs-next) {
+    width: 24px;
+}
+.canvas-project-strip > .canvas-project-tab-list {
+    display: flex;
+    gap: var(--space-1);
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+}
+.canvas-project-tab-list > .canvas-project-tab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 0 140px;
+    width: 140px;
+    min-width: min(88px, 100%);
+    max-width: min(140px, 100%);
+    height: 28px;
+    padding-inline: 2px;
+    overflow: hidden;
+    border-radius: var(--r-md);
+    container: canvas-tab / inline-size;
+    color: var(--canvas-project-muted);
+}
+.canvas-project-tab-list > .canvas-project-tab[data-active="true"] {
+    flex-shrink: 0;
+    background: var(--canvas-frame-selected, var(--dock-command-hover));
+    font-weight: 500;
+    color: inherit;
+}
+@container canvas-tabs (min-width: 340px) {
+    .canvas-project-tab-list > .canvas-project-tab[data-active="true"] {
+        flex-basis: clamp(168px, 52cqi, 222px);
+        max-width: 100%;
+    }
+}
+.canvas-project-tab-list > .canvas-project-tab[data-active="false"]:is(:hover, :focus-within) {
+    background: var(--dock-command-hover);
+    color: inherit;
+}
+.canvas-project-tab > button {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r-sm);
+}
+.canvas-project-tab > [role="tab"],
+.canvas-project-tab > input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    justify-content: flex-start;
+    gap: 6px;
+    padding-inline: var(--space-1) 0;
+    text-align: left;
+    background: transparent;
+    font: inherit;
+}
+.canvas-project-tab > input {
+    padding-inline: var(--space-2);
+    border-radius: var(--r-md);
+}
+.canvas-project-tab svg,
+.canvas-project-list-popover svg {
+    flex-shrink: 0;
+}
+.canvas-project-tab > .canvas-tab-close {
+    color: color-mix(in srgb, currentColor 46%, transparent);
+}
+
+/* 编辑入口和页签图标共用一个位置，键盘或指针进入时不挤动标题。 */
+.canvas-project-tab > .canvas-tab-pencil {
+    position: absolute;
+    inset-inline-start: 2px;
+    opacity: 0;
+    pointer-events: none;
+}
+.canvas-project-tab[data-active="true"]:is(:hover, :focus-within) > [role="tab"] svg {
+    opacity: 0;
+}
+.canvas-project-tab:is(:hover, :focus-within) > .canvas-tab-pencil {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.canvas-project-list-popover {
+    position: fixed;
+    z-index: var(--z-dropdown);
+    display: flex;
+    flex-direction: column;
+    width: 220px;
+    max-width: calc(100vw - 16px);
+    padding: var(--space-1);
+    gap: 2px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border-radius: var(--r-lg);
+    background: var(--canvas-composer-surface);
+    color: var(--cn-text);
+    box-shadow:
+        inset 0 0 0 1px var(--cn-stroke),
+        var(--elevation-overlay);
+    font-size: var(--fs-ui);
+    line-height: 20px;
+}
+.canvas-project-list-popover > header,
+.canvas-project-list-popover [role="status"] {
+    padding: var(--space-1) var(--space-2);
+    color: var(--cn-muted);
+    font-size: var(--fs-caption);
+}
+.canvas-project-list-scroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    max-height: 362px;
+    min-height: 32px;
+    scrollbar-width: thin;
+}
+.canvas-project-list-row {
+    display: flex;
+    align-items: center;
+    border-radius: var(--r-md);
+}
+.canvas-project-list-popover button {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    min-height: 32px;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--r-md);
+    color: inherit;
+    text-align: left;
+}
+.canvas-project-list-popover button svg {
+    width: 16px;
+    height: 16px;
+}
+.canvas-project-list-row > button:first-child {
+    flex: 1;
+}
+.canvas-project-list-row[data-active="true"],
+.canvas-project-list-popover button:hover:not(:disabled) {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.canvas-project-list-popover button.is-danger {
+    color: var(--status-error);
+}
+
+@container canvas-heading (width < 560px) {
+    .canvas-project-title-slot > .canvas-topbar-project-context {
+        display: none;
+    }
+}
+@container canvas-heading (width < 350px) {
+    .canvas-project-title-slot > .canvas-topbar-sync {
+        display: none;
+    }
+}
+@container canvas-heading (width < 290px) {
+    .canvas-project-title-slot > .canvas-topbar-project-name {
+        width: 28px;
+        flex: none;
+    }
+    .canvas-topbar-project-name > svg {
+        display: block;
+    }
+    .canvas-topbar-project-name > span {
+        display: none;
+    }
+    .canvas-project-title-slot > .canvas-topbar-project-divider {
+        margin-inline: var(--space-1);
+    }
+}
+@container canvas-heading (width < 192px) {
+    .canvas-project-title-slot > :is(.canvas-topbar-project-name, .canvas-topbar-project-divider) {
+        display: none;
+    }
+}
+@container canvas-tabs (width < 176px) {
+    .canvas-project-tabs > .canvas-project-tab-new {
+        display: none;
+    }
+}
+@container canvas-tab (width < 120px) {
+    .canvas-project-tab[data-active="false"] [role="tab"] svg {
+        display: none;
+    }
+    .canvas-project-tab > :is(.canvas-tab-close, .canvas-tab-actions) {
+        width: 20px;
+    }
+}
+@container canvas-tab (width < 96px) {
+    .canvas-project-tab[data-active="true"] > .canvas-tab-close {
+        display: none;
+    }
+}
+@media (max-width: 640px) {
+    .canvas-topbar .canvas-topbar-view-switch {
+        display: none;
+    }
+}
+@media (hover: none) {
+    .canvas-project-tab[data-active="true"] > [role="tab"] svg {
+        opacity: 0;
+    }
+    .canvas-project-tab > .canvas-tab-pencil {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+@media (pointer: coarse) {
+    .canvas-project-tabs button,
+    .canvas-project-tab-list > .canvas-project-tab,
+    .canvas-project-list-popover button,
+    .canvas-project-title-slot > .canvas-topbar-project-name {
+        min-height: 44px;
+    }
+    .canvas-project-tabs > button,
+    .canvas-project-tab button:not([role="tab"]),
+    .canvas-project-title-slot > .canvas-topbar-project-name {
+        min-width: 44px;
+    }
+    .canvas-project-tab-list > .canvas-project-tab {
+        flex-basis: 224px;
+        width: 224px;
+        max-width: min(224px, 100%);
+    }
+    .canvas-project-tab[data-active="true"] > [role="tab"] {
+        padding-inline-start: 14px;
+        gap: var(--space-4);
+    }
+    .canvas-project-strip :is(.canvas-tabs-prev, .canvas-tabs-next) {
+        display: none;
+    }
+    @container canvas-tabs (width < 286px) {
+        .canvas-project-tabs > .canvas-project-tab-new {
+            display: none;
+        }
+    }
+    @container canvas-tab (width < 188px) {
+        .canvas-project-tab[data-active="true"] > .canvas-tab-close {
+            display: none;
+        }
+    }
+    @container canvas-tab (width < 136px) {
+        .canvas-project-tab[data-active="true"] > [role="tab"] {
+            padding-inline-start: var(--space-1);
+            gap: var(--space-1);
+        }
+        .canvas-project-tab > .canvas-tab-pencil {
+            min-width: 24px;
+        }
+    }
+}

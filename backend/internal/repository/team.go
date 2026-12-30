@@ -89,6 +89,99 @@ func (r *Repository) TeamForUser(teamID, userID string) (*TeamSummary, error) {
 	return &summary, err
 }
 
+func (r *Repository) LockChildTeams(parentID string) ([]model.Team, error) {
+	rows := []model.Team{}
+	err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("parent_id = ? AND status = ?", parentID, model.TeamActive).Order("id").Find(&rows).Error
+	return rows, err
+}
+
+func (r *Repository) UpdateTeamStatus(teamID, status string, now time.Time) error {
+	updated := r.db.Model(&model.Team{}).Where("id = ? AND status = ?", teamID, model.TeamActive).Updates(map[string]any{"status": status, "updated_at": now})
+	if updated.Error != nil {
+		return updated.Error
+	}
+	if updated.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+func (r *Repository) UpdateTeamOwner(teamID, ownerUserID string, now time.Time) error {
+	updated := r.db.Model(&model.Team{}).Where("id = ? AND status = ?", teamID, model.TeamActive).Updates(map[string]any{"owner_user_id": ownerUserID, "updated_at": now})
+	if updated.Error != nil {
+		return updated.Error
+	}
+	if updated.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+func (r *Repository) ActiveTeamMemberByUser(teamID, userID string) (*model.TeamMembership, error) {
+	var member model.TeamMembership
+	err := r.db.Where("team_id = ? AND user_id = ? AND status = ?", teamID, userID, model.TeamActive).Take(&member).Error
+	return &member, err
+}
+
+func (r *Repository) SetTeamMembershipRole(teamID, id, expectedRole, nextRole string) error {
+	updated := r.db.Model(&model.TeamMembership{}).Where("id = ? AND team_id = ? AND role = ? AND status = ?", id, teamID, expectedRole, model.TeamActive).Update("role", nextRole)
+	if updated.Error != nil {
+		return updated.Error
+	}
+	if updated.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+func (r *Repository) DisbandTeamMemberships(teamID string, now time.Time) error {
+	return r.db.Model(&model.TeamMembership{}).Where("team_id = ? AND status = ?", teamID, model.TeamActive).Updates(map[string]any{"status": model.TeamLeft, "ended_at": now}).Error
+}
+
+func (r *Repository) RevokeTeamPendingInvitations(teamID string, now time.Time) error {
+	return r.db.Model(&model.TeamInvitation{}).Where("team_id = ? AND status = ?", teamID, model.InvitationPending).Updates(map[string]any{"status": model.InvitationRevoked, "responded_at": now}).Error
+}
+
+func (r *Repository) RevokeUserTeamPendingInvitations(teamID, userID string, now time.Time) error {
+	return r.db.Model(&model.TeamInvitation{}).Where("team_id = ? AND invitee_user_id = ? AND status = ?", teamID, userID, model.InvitationPending).Updates(map[string]any{"status": model.InvitationRevoked, "responded_at": now}).Error
+}
+
+func (r *Repository) TeamActiveTaskCount(teamIDs []string) (int64, error) {
+	if len(teamIDs) == 0 {
+		return 0, nil
+	}
+	keys := make([]string, len(teamIDs))
+	for i, id := range teamIDs {
+		keys[i] = model.TeamContentKey(id)
+	}
+	var count int64
+	err := r.db.Model(&model.Task{}).Where("user_id IN ? AND status IN ?", keys, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning}).Count(&count).Error
+	return count, err
+}
+
+func (r *Repository) TeamPendingBillingOrderCount(teamIDs []string) (int64, error) {
+	if len(teamIDs) == 0 {
+		return 0, nil
+	}
+	var count int64
+	err := r.db.Model(&model.BillingOrder{}).Where("team_id IN ? AND status IN ?", teamIDs, []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning, model.BillingStatusUncertain}).Count(&count).Error
+	return count, err
+}
+
+func (r *Repository) TeamReservedCreditsCount(teamIDs []string) (int64, error) {
+	if len(teamIDs) == 0 {
+		return 0, nil
+	}
+	var count int64
+	err := r.db.Model(&model.CreditAccount{}).Where("team_id IN ? AND reserved_microcredits > 0", teamIDs).Count(&count).Error
+	return count, err
+}
+
+func (r *Repository) FailPendingTeamAssetPublications(teamID, message string, now time.Time) error {
+	return r.db.Model(&model.TeamAssetPublication{}).Where("team_id = ? AND status = ?", teamID, model.TeamAssetPending).
+		Updates(map[string]any{"status": model.TeamAssetFailed, "error": message, "source_resource_id": nil, "reserved_bytes": 0, "updated_at": now}).Error
+}
+
 func (r *Repository) AddTeam(team *model.Team) error { return r.db.Create(team).Error }
 
 func (r *Repository) GroupsForDepartingMember(parentID, userID string) ([]model.TeamMembership, error) {

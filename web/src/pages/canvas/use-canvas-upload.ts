@@ -6,6 +6,7 @@ import { App } from "antd";
 import { CANVAS_IMAGE_ASSET_DND_TYPE } from "@/components/canvas/canvas-asset-tray";
 import type { InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { CANVAS_PROJECT_CHAPTER_DND_TYPE, type CanvasProjectChapterPayload } from "@/lib/canvas/canvas-project-chapter-dnd";
+import { isCanvasNodesClipboardPlainText } from "@/lib/canvas/canvas-node-clipboard";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { audioUploadTitleFromFileName } from "@/lib/audio-upload-title";
@@ -525,10 +526,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
 
     const pasteSystemClipboard = useCallback(
         async (position?: Position, clipboardEvent?: ClipboardEvent | null) => {
-            const isNodeMarker = (value: string) => {
-                const trimmed = value.trim();
-                return trimmed.startsWith("open-ai-canvas-nodes:") || trimmed.startsWith("open-ai-canvas-nodes-json:");
-            };
+            const isNodeMarker = (value: string) => isCanvasNodesClipboardPlainText(value);
             const pasteImageFile = async (file: File) => {
                 const selected = nodesRef.current.filter((node) => selectedNodeIdsRef.current.has(node.id));
                 if (selected.length === 1 && selected[0].type === CanvasNodeType.Image) {

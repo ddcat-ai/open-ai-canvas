@@ -25,7 +25,11 @@ type styleExecutionPlanDocument struct {
 }
 
 func (s *Service) applyGenerationStyleProfile(userID string, taskProjectID string, input *canvasGenerationInput) error {
-	styleProfileJSON := metadataString(input.Metadata, "styleProfileJson")
+	settings, err := input.parsedSettings()
+	if err != nil {
+		return fmt.Errorf("读取图片风格配置失败：%w", err)
+	}
+	styleProfileJSON := settings.Style.ProfileJSON
 	if strings.TrimSpace(styleProfileJSON) == "" {
 		return nil
 	}
@@ -62,7 +66,7 @@ func (s *Service) applyGenerationStyleProfile(userID string, taskProjectID strin
 	}
 	// 执行计划是前端为即时预览生成的派生数据。平台模型入队后可能改选真实供应线路，
 	// 因此后端必须以最终模型重新编译，不能要求用户手动“刷新配置”来同步内部路由。
-	plan, _ := decodeStyleExecutionPlan(input.Metadata["styleExecutionPlan"])
+	plan := settings.Style.ExecutionPlan
 	stylePrompt, expectedStatus, warnings := resolveGenerationStyleExecution(profile, input.Config.Model, firstNonEmpty(input.Config.InterfaceType, input.Config.APIFormat))
 	input.Prompt = reconcileGenerationStylePrompt(input.Prompt, plan.Prompt, stylePrompt)
 	if expectedStatus == "blocked" {
@@ -214,16 +218,4 @@ func validateResolvedImageCapability(input *canvasGenerationInput) error {
 		return err
 	}
 	return validateImageTask(input.ImageCapability, *input)
-}
-
-func metadataStringValues(value any) map[string]string {
-	values := map[string]string{}
-	raw, ok := value.(map[string]interface{})
-	if !ok {
-		return values
-	}
-	for key, item := range raw {
-		values[key] = strings.TrimSpace(fmt.Sprint(item))
-	}
-	return values
 }

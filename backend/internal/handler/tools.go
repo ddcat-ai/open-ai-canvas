@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"strconv"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -11,12 +12,7 @@ import (
 
 // RegisterToolRoutes 注册画布工具 API：查询、收藏、新增、删除。
 func RegisterToolRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.GET("/tools", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/tools", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, pageSize, err := parsePaginationQuery(c, 20)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -35,14 +31,9 @@ func RegisterToolRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
+	}))
 
-	r.GET("/tools/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/tools/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		toolID, err := parseToolID(c)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -54,14 +45,9 @@ func RegisterToolRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, item)
-	})
+	}))
 
-	r.POST("/tools", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/tools", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req service.ToolMutationRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -74,7 +60,7 @@ func RegisterToolRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, item)
-	})
+	}))
 
 	r.POST("/tools/:id/favorite", func(c *gin.Context) {
 		setToolFavorite(c, svc, true)
@@ -84,12 +70,7 @@ func RegisterToolRoutes(r *gin.RouterGroup, svc *service.Service) {
 		setToolFavorite(c, svc, false)
 	})
 
-	r.DELETE("/tools/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.DELETE("/tools/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		toolID, err := parseToolID(c)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -100,7 +81,7 @@ func RegisterToolRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"deleted": true})
-	})
+	}))
 }
 
 func setToolFavorite(c *gin.Context, svc *service.Service, favorite bool) {

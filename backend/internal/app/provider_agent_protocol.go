@@ -519,7 +519,7 @@ func canonicalAgentContent(content interface{}, format string) interface{} {
 		if kind == "image_url" {
 			mimeType = "image/png"
 		}
-		inlineMIME, inlineData, inline := canonicalAgentDataURL(url)
+		inlineMIME, inlineData, inline := parseBase64DataURL(url)
 		var part map[string]interface{}
 		switch format {
 		case "responses":
@@ -565,14 +565,6 @@ func canonicalAgentContent(content interface{}, format string) interface{} {
 		result = append(result, part)
 	}
 	return result
-}
-
-func canonicalAgentDataURL(value string) (string, string, bool) {
-	if !strings.HasPrefix(value, "data:") {
-		return "", "", false
-	}
-	mimeType, data, ok := strings.Cut(strings.TrimPrefix(value, "data:"), ";base64,")
-	return mimeType, data, ok && mimeType != "" && data != ""
 }
 
 func validateCanonicalAgentContent(content interface{}) error {

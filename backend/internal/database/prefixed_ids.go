@@ -73,10 +73,12 @@ func reconcilePrefixedIDSequences(tx *gorm.DB) error {
 	return nil
 }
 
-// AllocatePrefixedID allocates the next readable ID. For known prefixes it
-// first reconciles the sequence with the business table and checks the
-// candidate against that table, so stale sequences and soft-deleted rows
-// cannot produce duplicate primary keys.
+// AllocatePrefixedID allocates the next readable ID from id_sequences. For
+// known prefixes it checks each candidate against the business table
+// (including soft-deleted rows), so stale sequences cannot produce duplicate
+// primary keys. ReconcilePrefixedIDSequences calibrates sequences after
+// imports; allocation only reads the business table when the sequence is
+// clearly stale instead of scanning it on every call.
 func AllocatePrefixedID(db *gorm.DB, prefix string) (string, error) {
 	if db == nil {
 		return "", errors.New("database handle is nil")
@@ -107,16 +109,31 @@ func allocatePrefixedID(tx *gorm.DB, rawPrefix string) (string, error) {
 
 	definition, known := prefixedIDDefinitionFor(prefix)
 	candidateValue := item.Value
+	maximumLoaded := false
+	loadMaximum := func() error {
+		if maximumLoaded {
+			return nil
+		}
+		maximumLoaded = true
+		maximum, err := maxPrefixedBusinessID(tx, definition)
+		if err != nil {
+			return fmt.Errorf("读取 %s 业务 ID：%w", prefix, err)
+		}
+		if maximum > candidateValue {
+			candidateValue = maximum
+		}
+		return nil
+	}
 	if known {
 		if !tx.Migrator().HasTable(definition.model) {
 			return "", fmt.Errorf("ID 前缀 %s 对应的业务表不存在", prefix)
 		}
-		maximum, err := maxPrefixedBusinessID(tx, definition)
-		if err != nil {
-			return "", fmt.Errorf("读取 %s 业务 ID：%w", prefix, err)
-		}
-		if candidateValue < maximum {
-			candidateValue = maximum
+		// 序列为 0 通常来自重建的 id_sequences：一次性追到业务表最大 ID，避免从 1
+		// 开始逐个候选 COUNT 扫描整张表。正常分配不再全表扫描。
+		if candidateValue == 0 {
+			if err := loadMaximum(); err != nil {
+				return "", err
+			}
 		}
 	}
 	if candidateValue == math.MaxInt64 {
@@ -137,6 +154,11 @@ func allocatePrefixedID(tx *gorm.DB, rawPrefix string) (string, error) {
 			return "", fmt.Errorf("检查 %s 候选 ID：%w", prefix, err)
 		}
 		if count != 0 {
+			// 序列落后于业务表（例如恢复旧库）时才补一次 MAX 查询，然后从最大 ID
+			// 之后继续找空位，而不是每个候选都扫一遍全表。
+			if err := loadMaximum(); err != nil {
+				return "", err
+			}
 			if candidateValue == math.MaxInt64 {
 				return "", fmt.Errorf("ID 前缀 %s 序列已达到上限", prefix)
 			}

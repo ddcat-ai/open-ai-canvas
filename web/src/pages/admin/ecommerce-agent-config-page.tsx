@@ -2,7 +2,7 @@ import { Button } from "antd";
 import { ArrowUpRight, Clapperboard, Image as ImageIcon, Layers3, ListChecks, RefreshCw, ShoppingBag } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
-import { getAdminFeatureAvailability } from "@/services/api/auth";
+import { getAdminFeatureAvailability } from "@/services/api/admin-settings";
 import { getCommerceAgentSetting, type CommerceAgentSetting } from "@/services/api/ecommerce-knowledge";
 import type { FeatureAvailability } from "@/stores/use-user-store";
 import { AdminPageFrame } from "./components/admin-shell";

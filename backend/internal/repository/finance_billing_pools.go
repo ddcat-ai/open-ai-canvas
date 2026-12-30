@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 	"time"
 
@@ -21,51 +20,104 @@ const (
 	poolVideo
 )
 
+// creditSource 是个人通用余额的来源分桶。团队账户的通用余额始终记入 legacy。
+type creditSource uint8
+
+const (
+	sourceGift creditSource = iota + 1
+	sourceTopup
+	sourceLegacy
+)
+
+// generalSourceOrder 定义通用余额的扣减顺序：先赠后充，最后才是来源未明的历史余额。
+// 退款和释放按相反顺序归还，保证未消费部分回到预留时的来源。
+var generalSourceOrder = []creditSource{sourceGift, sourceTopup, sourceLegacy}
+
 var (
 	errPoolSupplementInsufficient = errors.New("insufficient pool supplement")
 	errPoolReservedInconsistent   = errors.New("reserved credit balance is inconsistent")
 )
 
+// generalSplit 保存通用池在三个来源上的金额分布。
+type generalSplit struct {
+	Gift   int64
+	Topup  int64
+	Legacy int64
+}
+
+func (g generalSplit) total() int64 { return g.Gift + g.Topup + g.Legacy }
+
+func (g generalSplit) get(source creditSource) int64 {
+	switch source {
+	case sourceGift:
+		return g.Gift
+	case sourceTopup:
+		return g.Topup
+	default:
+		return g.Legacy
+	}
+}
+
+func (g *generalSplit) add(source creditSource, delta int64) {
+	switch source {
+	case sourceGift:
+		g.Gift += delta
+	case sourceTopup:
+		g.Topup += delta
+	default:
+		g.Legacy += delta
+	}
+}
+
+func (g *generalSplit) addSplit(other generalSplit) {
+	g.Gift += other.Gift
+	g.Topup += other.Topup
+	g.Legacy += other.Legacy
+}
+
+func (g generalSplit) negate() generalSplit {
+	return generalSplit{Gift: -g.Gift, Topup: -g.Topup, Legacy: -g.Legacy}
+}
+
+func (g generalSplit) minus(other generalSplit) generalSplit {
+	return generalSplit{Gift: g.Gift - other.Gift, Topup: g.Topup - other.Topup, Legacy: g.Legacy - other.Legacy}
+}
+
 type poolAllocation struct {
-	General int64
+	General generalSplit
 	Image   int64
 	Video   int64
 }
 
 func (a poolAllocation) total() int64 {
-	return a.General + a.Image + a.Video
+	return a.General.total() + a.Image + a.Video
 }
 
-func (a poolAllocation) get(p creditPool) int64 {
-	switch p {
-	case poolImage:
-		return a.Image
-	case poolVideo:
-		return a.Video
-	default:
-		return a.General
+func negateAllocation(a poolAllocation) poolAllocation {
+	return poolAllocation{General: a.General.negate(), Image: -a.Image, Video: -a.Video}
+}
+
+func (a poolAllocation) plus(other poolAllocation) poolAllocation {
+	return poolAllocation{
+		General: generalSplit{
+			Gift:   a.General.Gift + other.General.Gift,
+			Topup:  a.General.Topup + other.General.Topup,
+			Legacy: a.General.Legacy + other.General.Legacy,
+		},
+		Image: a.Image + other.Image,
+		Video: a.Video + other.Video,
 	}
 }
 
-func (a *poolAllocation) add(p creditPool, delta int64) {
-	switch p {
-	case poolImage:
-		a.Image += delta
-	case poolVideo:
-		a.Video += delta
-	default:
-		a.General += delta
-	}
-}
-
-func (a *poolAllocation) set(p creditPool, val int64) {
-	switch p {
-	case poolImage:
-		a.Image = val
-	case poolVideo:
-		a.Video = val
-	default:
-		a.General = val
+func (a poolAllocation) minus(other poolAllocation) poolAllocation {
+	return poolAllocation{
+		General: generalSplit{
+			Gift:   a.General.Gift - other.General.Gift,
+			Topup:  a.General.Topup - other.General.Topup,
+			Legacy: a.General.Legacy - other.General.Legacy,
+		},
+		Image: a.Image - other.Image,
+		Video: a.Video - other.Video,
 	}
 }
 
@@ -123,26 +175,115 @@ func billingPoolOrder(order model.BillingOrder) []creditPool {
 	}
 }
 
-func accountAvailableByPool(account model.CreditAccount, p creditPool) int64 {
-	switch p {
-	case poolImage:
-		return account.ImageAvailableMicrocredits
-	case poolVideo:
-		return account.VideoAvailableMicrocredits
-	default:
-		return account.AvailableMicrocredits
+// generalAvailableSplit 读取通用可用余额的来源分布。legacy 作为残差，使分桶之和始终等于通用总额，
+// 从而兼容尚未写入分桶的旧数据。
+func generalAvailableSplit(account model.CreditAccount) generalSplit {
+	return generalSplit{
+		Gift:   account.GiftAvailableMicrocredits,
+		Topup:  account.TopupAvailableMicrocredits,
+		Legacy: account.AvailableMicrocredits - account.GiftAvailableMicrocredits - account.TopupAvailableMicrocredits,
 	}
 }
 
-func accountReservedByPool(account model.CreditAccount, p creditPool) int64 {
-	switch p {
-	case poolImage:
-		return account.ImageReservedMicrocredits
-	case poolVideo:
-		return account.VideoReservedMicrocredits
-	default:
-		return account.ReservedMicrocredits
+func generalReservedSplit(account model.CreditAccount) generalSplit {
+	return generalSplit{
+		Gift:   account.GiftReservedMicrocredits,
+		Topup:  account.TopupReservedMicrocredits,
+		Legacy: account.ReservedMicrocredits - account.GiftReservedMicrocredits - account.TopupReservedMicrocredits,
 	}
+}
+
+func generalAvailableColumn(source creditSource) string {
+	switch source {
+	case sourceGift:
+		return "gift_available_microcredits"
+	case sourceTopup:
+		return "topup_available_microcredits"
+	default:
+		return "legacy_available_microcredits"
+	}
+}
+
+// creditSourceForLedgerType 把入账类型映射到来源：实付充值为充值，可确认的会员赠送、
+// 注册/签到奖励和邀请返佣为赠送；兑换码、管理员调整和团队划转无法证明来源，记入 legacy。
+func creditSourceForLedgerType(entryType model.CreditLedgerType) creditSource {
+	switch entryType {
+	case model.CreditLedgerPaymentTopup:
+		return sourceTopup
+	case model.CreditLedgerMembershipBonus, model.CreditLedgerSignupBonus, model.CreditLedgerCheckinBonus, model.CreditLedgerReferral:
+		return sourceGift
+	default:
+		return sourceLegacy
+	}
+}
+
+func allocateGeneral(available, reserved generalSplit, amount int64) (generalSplit, int64) {
+	var taken generalSplit
+	rem := amount
+	// legacy 允许为负（Token 透支记在其上），单个来源的正余额不能抵消这笔透支。
+	// 只能按通用净额分配，否则会取走超出净额的 topup/gift，使总额变负而整体被拒。
+	netAvailable := available.total()
+	for _, source := range generalSourceOrder {
+		if rem <= 0 || netAvailable <= 0 {
+			break
+		}
+		avail := available.get(source)
+		res := reserved.get(source)
+		if avail <= 0 || res < 0 || res == math.MaxInt64 {
+			continue
+		}
+		maxRoom := int64(math.MaxInt64) - res
+		take := min(rem, min(avail, maxRoom))
+		if take > netAvailable {
+			take = netAvailable
+		}
+		if take <= 0 {
+			continue
+		}
+		taken.add(source, take)
+		rem -= take
+		netAvailable -= take
+	}
+	return taken, rem
+}
+
+// consumeGeneralSplit 按扣减顺序从已持有的通用预留中消耗。
+func consumeGeneralSplit(held generalSplit, amount int64) (generalSplit, int64) {
+	var taken generalSplit
+	rem := amount
+	for _, source := range generalSourceOrder {
+		if rem <= 0 {
+			break
+		}
+		available := held.get(source)
+		if available <= 0 {
+			continue
+		}
+		take := min(rem, available)
+		taken.add(source, take)
+		rem -= take
+	}
+	return taken, rem
+}
+
+// releaseGeneralSplit 按扣减的相反顺序释放预留，保留“先赠后充”的剩余分布。
+func releaseGeneralSplit(held generalSplit, amount int64) (generalSplit, int64) {
+	var released generalSplit
+	rem := amount
+	for index := len(generalSourceOrder) - 1; index >= 0; index-- {
+		if rem <= 0 {
+			break
+		}
+		source := generalSourceOrder[index]
+		available := held.get(source)
+		if available <= 0 {
+			continue
+		}
+		take := min(rem, available)
+		released.add(source, take)
+		rem -= take
+	}
+	return released, rem
 }
 
 func orderReservedAllocation(order model.BillingOrder, reservedTotal int64) poolAllocation {
@@ -155,7 +296,24 @@ func orderReservedAllocation(order model.BillingOrder, reservedTotal int64) pool
 	imageRes := max(order.ImageReservedMicrocredits, int64(0))
 	videoRes := max(order.VideoReservedMicrocredits, int64(0))
 	generalRes := max(reservedTotal-imageRes-videoRes, int64(0))
-	return poolAllocation{General: generalRes, Image: imageRes, Video: videoRes}
+	split := reconcileGeneralSplit(generalSplit{
+		Gift:   order.GiftReservedMicrocredits,
+		Topup:  order.TopupReservedMicrocredits,
+		Legacy: order.LegacyReservedMicrocredits,
+	}, generalRes)
+	return poolAllocation{General: split, Image: imageRes, Video: videoRes}
+}
+
+// reconcileGeneralSplit 让分桶之和等于给定的通用总额；余量并入 legacy，兼容没有分桶的旧订单。
+func reconcileGeneralSplit(split generalSplit, total int64) generalSplit {
+	if split.Gift < 0 {
+		split.Gift = 0
+	}
+	if split.Topup < 0 {
+		split.Topup = 0
+	}
+	split.Legacy = total - split.Gift - split.Topup
+	return split
 }
 
 func applyAccountPoolDeltas(tx *gorm.DB, order model.BillingOrder, availDelta poolAllocation, resDelta poolAllocation, requireAvailNonNegative bool, requireResNonNegative bool) (model.CreditAccount, error) {
@@ -164,30 +322,31 @@ func applyAccountPoolDeltas(tx *gorm.DB, order model.BillingOrder, availDelta po
 		"version":    gorm.Expr("version + 1"),
 		"updated_at": time.Now(),
 	}
-	applyCol := func(availCol, resCol string, dAvail, dRes int64) error {
-		if dAvail != 0 {
-			if requireAvailNonNegative && dAvail < 0 {
-				query = query.Where(availCol+" >= ?", -dAvail)
-			}
-			if dAvail > 0 {
-				query = query.Where(availCol+" <= ?", int64(math.MaxInt64)-dAvail)
-			}
-			updates[availCol] = gorm.Expr(availCol+" + ?", dAvail)
+	addColumn := func(column string, delta int64, requireNonNegative bool) {
+		if delta == 0 {
+			return
 		}
-		if dRes != 0 {
-			if requireResNonNegative && dRes < 0 {
-				query = query.Where(resCol+" >= ?", -dRes)
-			}
-			if dRes > 0 {
-				query = query.Where(resCol+" <= ?", int64(math.MaxInt64)-dRes)
-			}
-			updates[resCol] = gorm.Expr(resCol+" + ?", dRes)
+		if requireNonNegative && delta < 0 {
+			query = query.Where(column+" >= ?", -delta)
 		}
-		return nil
+		if delta > 0 {
+			query = query.Where(column+" <= ?", int64(math.MaxInt64)-delta)
+		}
+		updates[column] = gorm.Expr(column+" + ?", delta)
 	}
-	_ = applyCol("available_microcredits", "reserved_microcredits", availDelta.General, resDelta.General)
-	_ = applyCol("image_available_microcredits", "image_reserved_microcredits", availDelta.Image, resDelta.Image)
-	_ = applyCol("video_available_microcredits", "video_reserved_microcredits", availDelta.Video, resDelta.Video)
+	addColumn("available_microcredits", availDelta.General.total(), requireAvailNonNegative)
+	addColumn("reserved_microcredits", resDelta.General.total(), requireResNonNegative)
+	addColumn("gift_available_microcredits", availDelta.General.Gift, requireAvailNonNegative)
+	addColumn("topup_available_microcredits", availDelta.General.Topup, requireAvailNonNegative)
+	addColumn("gift_reserved_microcredits", resDelta.General.Gift, requireResNonNegative)
+	addColumn("topup_reserved_microcredits", resDelta.General.Topup, requireResNonNegative)
+	// legacy 承接透支，不受非负约束。
+	addColumn("legacy_available_microcredits", availDelta.General.Legacy, false)
+	addColumn("legacy_reserved_microcredits", resDelta.General.Legacy, false)
+	addColumn("image_available_microcredits", availDelta.Image, requireAvailNonNegative)
+	addColumn("image_reserved_microcredits", resDelta.Image, requireResNonNegative)
+	addColumn("video_available_microcredits", availDelta.Video, requireAvailNonNegative)
+	addColumn("video_reserved_microcredits", resDelta.Video, requireResNonNegative)
 
 	updated := query.Updates(updates)
 	if updated.Error != nil {
@@ -206,22 +365,44 @@ func applyAccountPoolDeltas(tx *gorm.DB, order model.BillingOrder, availDelta po
 func allocateFromPools(account model.CreditAccount, pools []creditPool, amount int64) (poolAllocation, int64) {
 	var alloc poolAllocation
 	rem := amount
+	generalAvailable := generalAvailableSplit(account)
+	generalReserved := generalReservedSplit(account)
 	for _, p := range pools {
 		if rem <= 0 {
 			break
 		}
-		avail := accountAvailableByPool(account, p)
-		res := accountReservedByPool(account, p)
-		if avail <= 0 || res < 0 || res == math.MaxInt64 {
-			continue
+		switch p {
+		case poolGeneral:
+			taken, leftover := allocateGeneral(generalAvailable, generalReserved, rem)
+			alloc.General.addSplit(taken)
+			rem = leftover
+		case poolImage:
+			avail := account.ImageAvailableMicrocredits
+			res := account.ImageReservedMicrocredits
+			if avail <= 0 || res < 0 || res == math.MaxInt64 {
+				continue
+			}
+			maxRoom := int64(math.MaxInt64) - res
+			take := min(rem, min(avail, maxRoom))
+			if take <= 0 {
+				continue
+			}
+			alloc.Image += take
+			rem -= take
+		case poolVideo:
+			avail := account.VideoAvailableMicrocredits
+			res := account.VideoReservedMicrocredits
+			if avail <= 0 || res < 0 || res == math.MaxInt64 {
+				continue
+			}
+			maxRoom := int64(math.MaxInt64) - res
+			take := min(rem, min(avail, maxRoom))
+			if take <= 0 {
+				continue
+			}
+			alloc.Video += take
+			rem -= take
 		}
-		maxRoom := int64(math.MaxInt64) - res
-		take := min(rem, min(avail, maxRoom))
-		if take <= 0 {
-			continue
-		}
-		alloc.add(p, take)
-		rem -= take
 	}
 	return alloc, rem
 }
@@ -244,14 +425,16 @@ func reserveAccountForOrder(tx *gorm.DB, order *model.BillingOrder) (model.Credi
 		}
 		return account, poolAllocation{}, ErrInsufficientCredits
 	}
-	availDelta := poolAllocation{General: -alloc.General, Image: -alloc.Image, Video: -alloc.Video}
-	updatedAccount, err := applyAccountPoolDeltas(tx, *order, availDelta, alloc, true, false)
+	updatedAccount, err := applyAccountPoolDeltas(tx, *order, negateAllocation(alloc), alloc, true, false)
 	if errors.Is(err, ErrBillingStateConflict) {
 		return updatedAccount, poolAllocation{}, ErrInsufficientCredits
 	}
 	if err != nil {
 		return updatedAccount, poolAllocation{}, err
 	}
+	order.GiftReservedMicrocredits = alloc.General.Gift
+	order.TopupReservedMicrocredits = alloc.General.Topup
+	order.LegacyReservedMicrocredits = alloc.General.Legacy
 	order.ImageReservedMicrocredits = alloc.Image
 	order.VideoReservedMicrocredits = alloc.Video
 	return updatedAccount, alloc, nil
@@ -273,56 +456,54 @@ func adjustOrderReservation(tx *gorm.DB, order model.BillingOrder, oldReserved, 
 		if rem > 0 {
 			return account, poolAllocation{}, currentRes, ErrInsufficientCredits
 		}
-		availDelta := poolAllocation{General: -taken.General, Image: -taken.Image, Video: -taken.Video}
-		updatedAccount, err := applyAccountPoolDeltas(tx, order, availDelta, taken, true, false)
+		updatedAccount, err := applyAccountPoolDeltas(tx, order, negateAllocation(taken), taken, true, false)
 		if errors.Is(err, ErrBillingStateConflict) {
 			return updatedAccount, poolAllocation{}, currentRes, ErrInsufficientCredits
 		}
 		if err != nil {
 			return updatedAccount, poolAllocation{}, currentRes, err
 		}
-		newRes := poolAllocation{
-			General: currentRes.General + taken.General,
-			Image:   currentRes.Image + taken.Image,
-			Video:   currentRes.Video + taken.Video,
-		}
-		return updatedAccount, taken, newRes, nil
+		return updatedAccount, taken, currentRes.plus(taken), nil
 	}
 	release := -delta
 	var relAlloc poolAllocation
-	revPools := slices.Clone(pools)
-	slices.Reverse(revPools)
 	rem := release
-	for _, p := range revPools {
+	for index := len(pools) - 1; index >= 0; index-- {
 		if rem <= 0 {
 			break
 		}
-		held := currentRes.get(p)
-		giveBack := min(rem, held)
-		if giveBack <= 0 {
-			continue
+		switch pools[index] {
+		case poolGeneral:
+			released, leftover := releaseGeneralSplit(currentRes.General, rem)
+			relAlloc.General.addSplit(released)
+			rem = leftover
+		case poolImage:
+			giveBack := min(rem, currentRes.Image)
+			if giveBack <= 0 {
+				continue
+			}
+			relAlloc.Image += giveBack
+			rem -= giveBack
+		case poolVideo:
+			giveBack := min(rem, currentRes.Video)
+			if giveBack <= 0 {
+				continue
+			}
+			relAlloc.Video += giveBack
+			rem -= giveBack
 		}
-		relAlloc.add(p, giveBack)
-		rem -= giveBack
 	}
 	if rem > 0 {
 		return account, poolAllocation{}, currentRes, errors.New("reserved credit balance is inconsistent")
 	}
-	resDelta := poolAllocation{General: -relAlloc.General, Image: -relAlloc.Image, Video: -relAlloc.Video}
-	updatedAccount, err := applyAccountPoolDeltas(tx, order, relAlloc, resDelta, false, true)
+	updatedAccount, err := applyAccountPoolDeltas(tx, order, relAlloc, negateAllocation(relAlloc), false, true)
 	if errors.Is(err, ErrBillingStateConflict) {
 		return updatedAccount, poolAllocation{}, currentRes, errors.New("reserved credit balance is inconsistent")
 	}
 	if err != nil {
 		return updatedAccount, poolAllocation{}, currentRes, err
 	}
-	newRes := poolAllocation{
-		General: currentRes.General - relAlloc.General,
-		Image:   currentRes.Image - relAlloc.Image,
-		Video:   currentRes.Video - relAlloc.Video,
-	}
-	deltaNeg := poolAllocation{General: -relAlloc.General, Image: -relAlloc.Image, Video: -relAlloc.Video}
-	return updatedAccount, deltaNeg, newRes, nil
+	return updatedAccount, negateAllocation(relAlloc), currentRes.minus(relAlloc), nil
 }
 
 type poolSettlementResult struct {
@@ -347,16 +528,32 @@ func settleOrderPools(tx *gorm.DB, order model.BillingOrder, reservedTotal int64
 	remActual := actualTotal
 	var actualAlloc poolAllocation
 	for _, p := range pools {
-		held := orderRes.get(p)
-		if held <= 0 || remActual <= 0 {
-			continue
+		if remActual <= 0 {
+			break
 		}
-		used := min(remActual, held)
-		actualAlloc.add(p, used)
-		remActual -= used
+		switch p {
+		case poolGeneral:
+			taken, leftover := consumeGeneralSplit(orderRes.General, remActual)
+			actualAlloc.General.addSplit(taken)
+			remActual = leftover
+		case poolImage:
+			if orderRes.Image <= 0 {
+				continue
+			}
+			used := min(remActual, orderRes.Image)
+			actualAlloc.Image += used
+			remActual -= used
+		case poolVideo:
+			if orderRes.Video <= 0 {
+				continue
+			}
+			used := min(remActual, orderRes.Video)
+			actualAlloc.Video += used
+			remActual -= used
+		}
 	}
 	refundAlloc := poolAllocation{
-		General: orderRes.General - actualAlloc.General,
+		General: orderRes.General.minus(actualAlloc.General),
 		Image:   orderRes.Image - actualAlloc.Image,
 		Video:   orderRes.Video - actualAlloc.Video,
 	}
@@ -364,28 +561,24 @@ func settleOrderPools(tx *gorm.DB, order model.BillingOrder, reservedTotal int64
 	if remActual > 0 {
 		takenExtra, leftover := allocateFromPools(account, pools, remActual)
 		supplementAlloc = takenExtra
-		actualAlloc.General += takenExtra.General
+		actualAlloc.General.addSplit(takenExtra.General)
 		actualAlloc.Image += takenExtra.Image
 		actualAlloc.Video += takenExtra.Video
 		if leftover > 0 {
 			if !allowOverdraft {
 				return result, fmt.Errorf("%w: %s", errPoolSupplementInsufficient, insufficientSupplementMsg)
 			}
-			// Token 后置补差允许通用余额记账透支，但绝不透支专用券池。
-			supplementAlloc.General += leftover
-			actualAlloc.General += leftover
+			// Token 后置补差允许通用余额记账透支，但绝不透支专用券池；透支记入 legacy 残差。
+			supplementAlloc.General.Legacy += leftover
+			actualAlloc.General.Legacy += leftover
 		}
 	}
 	availDelta := poolAllocation{
-		General: refundAlloc.General - supplementAlloc.General,
+		General: refundAlloc.General.minus(supplementAlloc.General),
 		Image:   refundAlloc.Image - supplementAlloc.Image,
 		Video:   refundAlloc.Video - supplementAlloc.Video,
 	}
-	resDelta := poolAllocation{
-		General: -orderRes.General,
-		Image:   -orderRes.Image,
-		Video:   -orderRes.Video,
-	}
+	resDelta := negateAllocation(orderRes)
 	updatedAccount, err := applyAccountPoolDeltas(tx, order, availDelta, resDelta, false, true)
 	if errors.Is(err, ErrBillingStateConflict) {
 		return result, fmt.Errorf("%w: %s", errPoolReservedInconsistent, inconsistentErrMsg)
@@ -408,8 +601,7 @@ func refundReservedOrderPools(tx *gorm.DB, order model.BillingOrder) (model.Cred
 		return account, poolAllocation{}, err
 	}
 	orderRes := orderReservedAllocation(order, 0)
-	resDelta := poolAllocation{General: -orderRes.General, Image: -orderRes.Image, Video: -orderRes.Video}
-	updatedAccount, err := applyAccountPoolDeltas(tx, order, orderRes, resDelta, false, true)
+	updatedAccount, err := applyAccountPoolDeltas(tx, order, orderRes, negateAllocation(orderRes), false, true)
 	if errors.Is(err, ErrBillingStateConflict) {
 		return updatedAccount, poolAllocation{}, errors.New("reserved credit balance is inconsistent")
 	}
@@ -426,11 +618,10 @@ func chargeRestoredOrderPools(tx *gorm.DB, order model.BillingOrder, actualTotal
 	}
 	taken, rem := allocateFromPools(account, billingPoolOrder(order), actualTotal)
 	if rem > 0 {
-		// 恢复扣款时若可用不足，剩余额从通用余额记账扣减，绝不让专享池变负。
-		taken.General += rem
+		// 恢复扣款时若可用不足，剩余额从通用余额记账扣减，绝不让专享池变负；透支记入 legacy 残差。
+		taken.General.Legacy += rem
 	}
-	availDelta := poolAllocation{General: -taken.General, Image: -taken.Image, Video: -taken.Video}
-	updatedAccount, err := applyAccountPoolDeltas(tx, order, availDelta, poolAllocation{}, false, false)
+	updatedAccount, err := applyAccountPoolDeltas(tx, order, negateAllocation(taken), poolAllocation{}, false, false)
 	if errors.Is(err, ErrBillingStateConflict) {
 		return updatedAccount, poolAllocation{}, errors.New("credit account does not exist")
 	}

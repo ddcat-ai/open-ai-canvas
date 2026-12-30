@@ -31,6 +31,45 @@ func TextWireForPath(path string) string {
 	}
 }
 
+// ResponsesOutputText 从原始 Responses 输出中拼接消息正文，保留片段之间的空白。
+// 推理摘要和工具调用也是 output 项，不能混进正文。
+func ResponsesOutputText(payload map[string]any) string {
+	var text strings.Builder
+	for _, item := range arrayValue(payload["output"]) {
+		message, _ := item.(map[string]any)
+		if message["type"] != "message" {
+			continue
+		}
+		for _, part := range arrayValue(message["content"]) {
+			content, _ := part.(map[string]any)
+			if value, ok := content["text"].(string); ok {
+				text.WriteString(value)
+			}
+		}
+	}
+	return text.String()
+}
+
+// ResponsesOutputReasoning 按输出顺序收集推理项，供流式终帧与普通 JSON 共用。
+func ResponsesOutputReasoning(payload map[string]any) string {
+	var chunks []string
+	for _, value := range arrayValue(payload["output"]) {
+		item, _ := value.(map[string]any)
+		if item["type"] != "reasoning" {
+			continue
+		}
+		for _, key := range []string{"summary", "content"} {
+			for _, part := range arrayValue(item[key]) {
+				record, _ := part.(map[string]any)
+				if text := firstPathValue(record, "text"); text != "" {
+					chunks = append(chunks, text)
+				}
+			}
+		}
+	}
+	return strings.Join(chunks, "\n")
+}
+
 // TextWireForOperation 解析 "METHOD /path" 形式的操作摘要；文本请求只认 POST。
 func TextWireForOperation(summary string) string {
 	method, path, ok := strings.Cut(strings.TrimSpace(summary), " ")

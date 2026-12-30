@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,24 +108,39 @@ func TestAssetBatchDeleteHTTP(t *testing.T) {
 	}
 	assertAssets(1)
 
-	// DELETE /assets/:id 与批量删除是同一个「彻底删除」契约：引用不拦截，任务记录保留。
+	// 未回填索引的历史任务按当前状态判定，无需改写原始输入。
 	resource := model.Resource{ID: "single-resource", UserID: "batch-user", Provider: "unsupported-test-provider", ObjectKey: "single.png"}
 	payload := `{"url":"/api/resources/single-resource/file"}`
 	for _, record := range []any{
 		&resource,
 		&model.Asset{ID: "single", UserID: "batch-user", Status: model.AssetVersionStatusConfirmed, PayloadJSON: payload},
-		&model.Task{ID: "running-task", UserID: "batch-user", Status: model.TaskStatusRunning, InputJSON: payload},
+		&model.Task{ID: "running-task", UserID: "batch-user", Status: model.TaskStatusRunning, InputJSON: payload, BillingOrderID: "order-1"},
 	} {
 		if err := db.Create(record).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	if w := call(http.MethodDelete, "/api/assets/single", "", true); w.Code != http.StatusOK {
+	if w := call(http.MethodDelete, "/api/assets/single", "", true); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "running-task") {
 		t.Fatalf("single referenced delete: %d %s", w.Code, w.Body.String())
+	}
+	assertAssets(2)
+	if err := db.Model(&model.Task{}).Where("id = ?", "running-task").Update("status", model.TaskStatusSucceeded).Error; err != nil {
+		t.Fatal(err)
+	}
+	order := model.BillingOrder{ID: "order-1", UserID: "batch-user", TaskID: "running-task", Status: model.BillingStatusSettled, AmountMicrocredits: 100}
+	if err := db.Create(&order).Error; err != nil {
+		t.Fatal(err)
+	}
+	if w := call(http.MethodDelete, "/api/assets/single", "", true); w.Code != http.StatusOK {
+		t.Fatalf("delete after task completion: %d %s", w.Code, w.Body.String())
 	}
 	assertAssets(1)
 	var tasks int64
-	if err := db.Model(&model.Task{}).Where("id = ?", "running-task").Count(&tasks).Error; err != nil || tasks != 1 {
+	if err := db.Model(&model.Task{}).Where("id = ? AND input_json = ?", "running-task", payload).Count(&tasks).Error; err != nil || tasks != 1 {
 		t.Fatalf("task history must be kept: count=%d err=%v", tasks, err)
+	}
+	var stored model.BillingOrder
+	if err := db.First(&stored, "id = ?", order.ID).Error; err != nil || stored.TaskID != order.TaskID || stored.Status != order.Status || stored.AmountMicrocredits != order.AmountMicrocredits {
+		t.Fatalf("billing order changed after asset deletion: %v", err)
 	}
 }

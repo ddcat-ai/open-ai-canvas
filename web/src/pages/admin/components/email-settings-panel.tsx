@@ -7,7 +7,7 @@ import { Link, useBlocker } from "react-router";
 
 import { cn } from "@/lib/utils";
 import { sendAdminTestEmail } from "@/services/api/email";
-import { getAdminEmailSetting, updateAdminEmailSetting, type EmailSetting } from "@/services/api/wallet";
+import { getAdminEmailSetting, updateAdminEmailSetting, type EmailSetting } from "@/services/api/admin-settings";
 import { useUserStore } from "@/stores/use-user-store";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { AdminStatusBadge, configuredSecretText, SettingsSectionCard } from "./admin-ui";

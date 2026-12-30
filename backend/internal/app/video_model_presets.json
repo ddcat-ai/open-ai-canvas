@@ -121,6 +121,17 @@
     }
   },
   {
+    "provider": "haryai-wan", "models": ["", "wan3.0-video"],
+    "video": {
+      "references":{"minImages":0,"maxImages":10,"maxImageBytes":0,"maxVideos":5,"maxVideoBytes":0,"maxTotalVideoDurationSeconds":15,"maxAudios":5,"maxAudioBytes":0,"maxTotalAudioDurationSeconds":15},
+      "duration":{"selection":"range","min":2,"max":30,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"adaptive",
+      "resolutions":["480p","720p","1080p"],"defaultResolution":"1080p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":true,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video","extend","inpaint"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
     "provider": "haryai-kling-preview", "models": ["kling-4.5-preview-cn", "kling-4.5-preview"],
     "video": {
       "references":{"minImages":0,"maxImages":2,"maxVideos":0,"maxAudios":0},
@@ -204,6 +215,258 @@
       "watermark":{"supported":true,"default":false},
       "operations":["text_to_video","image_to_video","reference_to_video"],
       "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "modelhub-video", "models": ["", "seedance-2.6"],
+    "video": {
+      "references":{"promptMaxChars":8000,"minImages":0,"maxImages":30,"maxImageBytes":31457280,"maxVideos":10,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":10,"maxAudioBytes":15728640,"maxTotalAudioDurationSeconds":30},
+      "duration":{"selection":"range","min":4,"max":30,"step":1,"default":5},
+      "ratios":["21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"16:9",
+      "resolutions":["720p","1080p","4k"],
+      "defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],
+      "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "modelhub-video", "models": ["seedance-2.6-flash"],
+    "video": {
+      "references":{"promptMaxChars":8000,"minImages":0,"maxImages":10,"maxImageBytes":31457280,"maxVideos":5,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":5,"maxAudioBytes":15728640,"maxTotalAudioDurationSeconds":30},
+      "duration":{"selection":"range","min":4,"max":30,"step":1,"default":5},
+      "ratios":["21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"16:9",
+      "resolutions":["480p","720p","1080p"],
+      "defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],
+      "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "modelhub-video", "models": ["seedance-2.5"],
+    "video": {
+      "references":{"promptMaxChars":8000,"minImages":0,"maxImages":30,"maxImageBytes":31457280,"maxVideos":10,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":10,"maxAudioBytes":15728640,"maxTotalAudioDurationSeconds":30},
+      "duration":{"selection":"range","min":4,"max":30,"step":1,"default":5},
+      "ratios":["21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"16:9",
+      "resolutions":["480p","720p","1080p","4k"],
+      "defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],
+      "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "modelhub-video", "models": ["seedance-2.5-flash"],
+    "video": {
+      "references":{"promptMaxChars":8000,"minImages":0,"maxImages":10,"maxImageBytes":31457280,"maxVideos":5,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":5,"maxAudioBytes":15728640,"maxTotalAudioDurationSeconds":30},
+      "duration":{"selection":"range","min":4,"max":30,"step":1,"default":5},
+      "ratios":["21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"16:9",
+      "resolutions":["480p","720p"],
+      "defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],
+      "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "modelhub-video", "models": ["seedance-2.0"],
+    "video": {
+      "references":{"promptMaxChars":8000,"minImages":0,"maxImages":9,"maxImageBytes":31457280,"maxVideos":3,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":15,"maxAudios":3,"maxAudioBytes":15728640,"maxTotalAudioDurationSeconds":15},
+      "duration":{"selection":"range","min":4,"max":15,"step":1,"default":5},
+      "ratios":["21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"16:9",
+      "resolutions":["480p","720p","1080p","4k"],
+      "defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],
+      "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "modelhub-video", "models": ["seedance-2.0-fast", "seedance-2.0-mini"],
+    "video": {
+      "references":{"promptMaxChars":8000,"minImages":0,"maxImages":9,"maxImageBytes":31457280,"maxVideos":3,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":15,"maxAudios":3,"maxAudioBytes":15728640,"maxTotalAudioDurationSeconds":15},
+      "duration":{"selection":"range","min":4,"max":15,"step":1,"default":5},
+      "ratios":["21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"16:9",
+      "resolutions":["480p","720p","1080p","2k","4k"],
+      "defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],
+      "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "modelhub-video", "models": ["happywan", "happywan-prime"],
+    "video": {
+      "references":{"promptMaxChars":25000,"minImages":0,"maxImages":30,"maxImageBytes":0,"maxVideos":10,"maxVideoBytes":0,"maxTotalVideoDurationSeconds":45,"maxAudios":10,"maxAudioBytes":0,"maxTotalAudioDurationSeconds":45},
+      "duration":{"selection":"range","min":4,"max":45,"step":1,"default":5},
+      "ratios":["21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"16:9",
+      "resolutions":["480p","720p","1080p"],
+      "defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],
+      "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "modelhub-video", "models": ["kling-4.5-preview"],
+    "video": {
+      "references":{"promptMaxChars":8000,"minImages":0,"maxImages":2,"maxVideos":0,"maxAudios":0},
+      "duration":{"selection":"range","min":4,"max":45,"step":1,"default":5},
+      "ratios":["21:9","16:9","4:3","1:1","3:4","9:16"],
+      "defaultRatio":"16:9",
+      "resolutions":["480p","1080p"],
+      "defaultResolution":"1080p",
+      "generateAudio":{"supported":true,"default":true},
+      "watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video"],
+      "defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "loopling-video", "models": ["pixverse-v7"],
+    "video": {
+      "references":{"promptMaxChars":20000,"minImages":0,"maxImages":30,"maxImageBytes":20971520,"maxVideos":5,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":5,"maxAudioBytes":104857600,"maxTotalAudioDurationSeconds":30},
+      "duration":{"selection":"range","min":4,"max":60,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","3:2","4:3","1:1","3:4","2:3","9:16"],"defaultRatio":"adaptive",
+      "resolutions":["480p","720p","1080p","2k"],"defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "loopling-video", "models": ["omni-1.2-flash"],
+    "video": {
+      "references":{"promptMaxChars":15000,"minImages":0,"maxImages":6,"maxImageBytes":20971520,"maxVideos":0,"maxAudios":0},
+      "duration":{"selection":"range","min":3,"max":15,"step":1,"default":5},
+      "ratios":["16:9","9:16"],"defaultRatio":"16:9",
+      "resolutions":["720p","1080p","4k"],"defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "loopling-video", "models": ["seedance-2.6"],
+    "video": {
+      "references":{"promptMaxChars":15000,"minImages":0,"maxImages":30,"maxImageBytes":20971520,"maxVideos":10,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":10,"maxAudioBytes":104857600,"maxTotalAudioDurationSeconds":30},
+      "duration":{"selection":"range","min":4,"max":30,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"adaptive",
+      "resolutions":["720p","1080p","4k"],"defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video","audio_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "loopling-video", "models": ["seedance-2.6-flash"],
+    "video": {
+      "references":{"promptMaxChars":15000,"minImages":0,"maxImages":10,"maxImageBytes":20971520,"maxVideos":5,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":5,"maxAudioBytes":104857600,"maxTotalAudioDurationSeconds":30},
+      "duration":{"selection":"range","min":4,"max":30,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"adaptive",
+      "resolutions":["480p","720p","1080p"],"defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video","audio_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "loopling-video", "models": ["kling-4.5"],
+    "video": {
+      "references":{"promptMaxChars":22000,"minImages":0,"maxImages":2,"maxImageBytes":20971520,"maxVideos":0,"maxAudios":0},
+      "duration":{"selection":"range","min":3,"max":45,"step":1,"default":5},
+      "ratios":["21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"16:9",
+      "resolutions":["480p","1080p"],"defaultResolution":"1080p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "loopling-video", "models": ["kling-4.0"],
+    "video": {
+      "references":{"promptMaxChars":11000,"minImages":0,"maxImages":10,"maxImageBytes":20971520,"maxVideos":5,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":0},
+      "duration":{"selection":"range","min":4,"max":30,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","1:1","9:16"],"defaultRatio":"adaptive",
+      "resolutions":["720p","1080p"],"defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "loopling-video", "models": ["seedance-2.0-mini", "seedance-2.0-fast"],
+    "video": {
+      "references":{"promptMaxChars":15000,"minImages":0,"maxImages":9,"maxImageBytes":20971520,"maxVideos":3,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":15,"maxAudios":3,"maxAudioBytes":104857600},
+      "duration":{"selection":"range","min":4,"max":15,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"adaptive",
+      "resolutions":["480p","720p"],"defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "loopling-video", "models": ["happywan"],
+    "video": {
+      "references":{"promptMaxChars":25000,"minImages":0,"maxImages":50,"maxImageBytes":20971520,"maxVideos":10,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":45,"maxAudios":10,"maxAudioBytes":104857600,"maxTotalAudioDurationSeconds":45},
+      "duration":{"selection":"range","min":2,"max":45,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"adaptive",
+      "resolutions":["480p","720p","1080p"],"defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "loopling-video", "models": ["magi-2"],
+    "video": {
+      "references":{"promptMaxChars":15000,"minImages":0,"maxImages":10,"maxImageBytes":20971520,"maxVideos":5,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":5,"maxAudioBytes":104857600,"maxTotalAudioDurationSeconds":30},
+      "duration":{"selection":"range","min":4,"max":30,"step":1,"default":5},
+      "ratios":["21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"16:9",
+      "resolutions":["1080p"],"defaultResolution":"1080p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","reference_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "loopling-video", "models": ["seedance-2.5-flash"],
+    "video": {
+      "references":{"promptMaxChars":15000,"minImages":0,"maxImages":10,"maxImageBytes":20971520,"maxVideos":5,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":5,"maxAudioBytes":104857600},
+      "duration":{"selection":"range","min":4,"max":30,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"adaptive",
+      "resolutions":["480p","720p"],"defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video","audio_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "loopling-video", "models": ["seedance-2.5"],
+    "video": {
+      "references":{"promptMaxChars":15000,"minImages":0,"maxImages":30,"maxImageBytes":20971520,"maxVideos":10,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":30,"maxAudios":10,"maxAudioBytes":104857600},
+      "duration":{"selection":"range","min":4,"max":30,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"adaptive",
+      "resolutions":["480p","720p","1080p","4k"],"defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video","audio_to_video"],"defaultOperation":"text_to_video"
+    }
+  },
+  {
+    "provider": "loopling-video", "models": ["seedance-2.0"],
+    "video": {
+      "references":{"promptMaxChars":15000,"minImages":0,"maxImages":9,"maxImageBytes":20971520,"maxVideos":3,"maxVideoBytes":209715200,"maxTotalVideoDurationSeconds":15,"maxAudios":3,"maxAudioBytes":104857600},
+      "duration":{"selection":"range","min":4,"max":15,"step":1,"default":5},
+      "ratios":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"],"defaultRatio":"adaptive",
+      "resolutions":["480p","720p","1080p","4k"],"defaultResolution":"720p",
+      "generateAudio":{"supported":true,"default":true},"watermark":{"supported":false,"default":false},
+      "operations":["text_to_video","image_to_video","reference_to_video"],"defaultOperation":"text_to_video"
     }
   }
 ]

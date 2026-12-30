@@ -2,6 +2,7 @@ import type { DeepStringRecord } from "../../zh-CN";
 import type { zhCN } from "./zh-CN";
 
 export const jaJP: DeepStringRecord<typeof zhCN> = {
+    studio: { generate: "生成", tools: "おすすめツール", video: "動画を作る" },
     historySync: {
         manage: "履歴のコピーを確認（{{count}}）",
         backupsTitle: "履歴の競合コピー",
@@ -104,6 +105,27 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         image: "画像",
         video: "動画",
     },
+    landing: {
+        tools: "制作ツール",
+        allTools: "全ツール",
+        searchTools: "ツール、プロンプト、ページを検索…",
+        usePrompt: "「{{title}}」の{{mode}}プロンプトを使う",
+        switchMode: "{{mode}}モードに切り替える",
+        replace: "置き換える",
+        append: "末尾に追加",
+        referenceWarning: "{{mode}}モードに切り替えると、モデルが対応していない参考素材は入力欄から外れます。",
+        waitForComposer: "現在の操作が終わってから切り替えてください。",
+        reference: "参考素材",
+        placeholder: {
+            text: "商品や想定するお客様について入力してください。例として、防水リュックのショート動画の台本を3本作成。",
+            image: "欲しい画像を説明してください。例として、水色のアクリル板の上の白いイヤホンに横から柔らかな光が当たる。",
+            video: "被写体とカメラの動きを入力してください。例として、腕時計の金属の輝きを捉えながら文字盤にゆっくり寄る。",
+        },
+        submit: { text: "送信", image: "画像を生成", video: "動画を生成" },
+        searchFilters: "検索と絞り込み",
+        hideFilters: "閉じる",
+        filtered: "絞り込み中",
+    },
     shotScript: {
         text: "制作メモ",
         image: "画面指示",
@@ -177,6 +199,8 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         videoGeneration: "動画生成",
     },
     page: {
+        commerceHeading: "{{brand}}、あなたのEC向けAIアシスタント",
+        commerceSubheading: "商品画像、SKU別の画像、商品詳細ページ、販促動画をまとめて制作。",
         taskSyncFailed: "タスクの状態を同期できません。しばらくしてから更新してください",
         taskStillRunning: "生成中です。完了すると自動的に表示されます",
         resultNotLoaded: "作品は生成されましたが、読み込めません。しばらくしてから再試行してください",

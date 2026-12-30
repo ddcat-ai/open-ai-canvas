@@ -31,7 +31,7 @@ var dramaPresetRequestSchema = sync.OnceValues(func() (*jsonschema.Resolved, err
 func decodeDramaSettingsPreset(c *gin.Context) (service.CreateDramaSettingsPresetRequest, error) {
 	var req service.CreateDramaSettingsPresetRequest
 	var raw json.RawMessage
-	if err := decodeAgentJSON(c, &raw, 256<<10); err != nil {
+	if err := decodeStrictJSON(c, &raw, 256<<10); err != nil {
 		return req, service.BadAuthRequest("设置方案请求须为一个有效 JSON 对象，最大 256 KiB")
 	}
 	schema, err := dramaPresetRequestSchema()
@@ -68,7 +68,7 @@ func registerDramaSettingsPresetRoutes(r *gin.RouterGroup, svc *service.Service)
 		var req struct {
 			Name string `json:"name"`
 		}
-		if err := decodeAgentJSON(c, &req, 4<<10); err != nil {
+		if err := decodeStrictJSON(c, &req, 4<<10); err != nil {
 			return nil, service.BadAuthRequest("设置方案重命名请求格式错误")
 		}
 		return svc.RenameDramaSettingsPreset(userID, c.Param("presetId"), req.Name)

@@ -33,6 +33,18 @@ func (r *Repository) AppendAdminAudit(event *model.AdminAuditEvent) error {
 func (r *Repository) BulkDisableUsers(actorID string, userIDs []string, events []model.AdminAuditEvent, now time.Time) ([]model.User, error) {
 	var users []model.User
 	err := r.db.Transaction(func(tx *gorm.DB) error {
+		switch tx.Dialector.Name() {
+		case "postgres":
+			// Serialize admin-set checks across instances before counting remaining admins.
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?)::bigint)", "bulk-disable-users:last-active-admin").Error; err != nil {
+				return err
+			}
+		case "sqlite":
+			// Acquire the writer lock before any read to avoid read-to-write upgrade contention.
+			if err := tx.Exec("UPDATE users SET updated_at = updated_at WHERE 1 = 0").Error; err != nil {
+				return err
+			}
+		}
 		query := tx.Where("id IN ?", userIDs)
 		if r.Dialect() == "postgres" {
 			query = query.Clauses(clause.Locking{Strength: "UPDATE"})

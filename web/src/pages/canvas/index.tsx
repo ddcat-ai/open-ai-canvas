@@ -112,9 +112,10 @@ export default function CanvasPage() {
             openingProjectIdRef.current = id;
             setOpeningProjectId(id);
             preloadProject();
-            window.requestAnimationFrame(() => navigate(workspacePath(`/canvas/${id}${forwardedQuery}`), { state: canvasDraftNavigationState(id) }));
+            // 素材转入是一次性中转，返回创作页时不能再从同一链接创建画布。
+            window.requestAnimationFrame(() => navigate(workspacePath(`/canvas/${id}${forwardedQuery}`), { replace: handoffMode, state: canvasDraftNavigationState(id) }));
         },
-        [forwardedQuery, navigate, preloadProject],
+        [forwardedQuery, handoffMode, navigate, preloadProject],
     );
     const createAndEnter = () => {
         trackSiteTrafficAction("new_canvas");
@@ -136,7 +137,21 @@ export default function CanvasPage() {
     const selectedProjects = projects.filter((project) => selectedIds.includes(project.id));
     const projectFilterLabel = projectFilter === "all" ? "全部画布" : projectFilter === "independent" ? "自由画布" : projectNames.get(projectFilter) || "项目画布";
     const sortLabel = sort === "name" ? "按名称" : sort === "nodes" ? "按节点" : "最近更新";
-    const projectFilterItems = useMemo(() => [{ key: "all", label: "全部画布" }, { key: "independent", label: "自由画布" }, ...(projectQuery.data?.projects || []).map(({ project }) => ({ key: project.id, label: project.name }))], [projectQuery.data]);
+    const projectFilterItems = useMemo(
+        () => [
+            { key: "all", label: "全部画布" },
+            { key: "independent", label: "自由画布" },
+            ...(projectQuery.data?.projects || []).map(({ project }) => ({
+                key: project.id,
+                label: (
+                    <span className="block max-w-56 truncate" title={project.name}>
+                        {project.name}
+                    </span>
+                ),
+            })),
+        ],
+        [projectQuery.data],
+    );
     const sortItems = [
         { key: "updated", label: "最近更新", icon: <Clock3 className="size-3.5" /> },
         { key: "name", label: "按名称", icon: <ArrowDownAZ className="size-3.5" /> },
@@ -237,8 +252,8 @@ export default function CanvasPage() {
                     <ListSearchInput value={keyword} placeholder="搜索画布" aria-label="搜索画布" onValueChange={setKeyword} />
                     {!workspaceTeamId && (
                         <Dropdown trigger={["click"]} placement="bottomLeft" menu={{ items: projectFilterItems, selectedKeys: [projectFilter], onClick: ({ key }) => setProjectFilter(String(key)) }}>
-                            <Button icon={<SlidersHorizontal />} aria-label="按所属项目筛选">
-                                {projectFilterLabel}
+                            <Button icon={<SlidersHorizontal />} aria-label="按所属项目筛选" className="min-w-0 max-w-full" title={projectFilterLabel}>
+                                <span className="max-w-48 truncate">{projectFilterLabel}</span>
                             </Button>
                         </Dropdown>
                     )}
@@ -252,8 +267,10 @@ export default function CanvasPage() {
 
             <div className="collection-content">
                 {selectedIds.length ? (
-                    <div className="collection-selection-bar">
-                        <strong className="mr-auto font-medium">已选 {selectedIds.length} 个画布</strong>
+                    <div className="collection-selection-bar" role="group" aria-label="批量操作">
+                        <strong className="mr-auto font-medium tabular-nums" aria-live="polite">
+                            已选 {selectedIds.length} 个画布
+                        </strong>
                         {!workspaceTeamId && (
                             <Button
                                 size="small"
@@ -321,16 +338,22 @@ export default function CanvasPage() {
                         }}
                     />
                 ) : (
-                    <WorkspaceState
-                        icon="canvas"
-                        title="让第一个想法落在画布上"
-                        description="图片、分镜和灵感，都可以在这里自由组织。"
-                        action={
-                            <Button type="primary" icon={<Plus />} disabled={!hydrated} title={hydrated ? undefined : "正在恢复本地画布，完成后可新建"} onClick={createAndEnter}>
-                                新建画布
-                            </Button>
-                        }
-                    />
+                    <div className="collection-first-use">
+                        <WorkspaceState
+                            compact
+                            icon="canvas"
+                            title="让第一个想法落在画布上"
+                            description="放入角色设定和镜头参考，连接节点，整理成一组分镜。"
+                            action={
+                                <Button type="primary" icon={<Plus />} disabled={!hydrated} title={hydrated ? undefined : "正在恢复本地画布，完成后可新建"} onClick={createAndEnter}>
+                                    新建画布
+                                </Button>
+                            }
+                        />
+                        <div className="collection-first-use-media">
+                            <img src="/skill-covers/workbench-flow.webp" alt="画布编排示例，角色三视图与镜头参考通过节点连线组合" width="640" height="360" decoding="async" />
+                        </div>
+                    </div>
                 )}
                 {/* 无限滚动哨兵：只在加载中显示安静的 spinner、失败时给重试；全部加载后不再输出总数文案。 */}
                 {hydrated && visibleProjects.length && (hasMore || libraryQuery.isFetchNextPageError) ? (

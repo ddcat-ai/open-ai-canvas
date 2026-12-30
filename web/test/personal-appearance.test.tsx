@@ -6,6 +6,6 @@ test("ordinary users select themes and private avatars with isolated account pre
     const result = Bun.spawnSync([process.execPath, "test", "./test/fixtures/personal-appearance.harness.tsx"], { cwd: resolve(import.meta.dir, ".."), timeout: 30000 });
     const output = new TextDecoder().decode(result.stdout) + new TextDecoder().decode(result.stderr);
     expect(result.exitCode, output).toBe(0);
-    expect(output).toContain("5 pass");
+    expect(output).toContain("6 pass");
     expect(output).toContain("0 fail");
 }, 30000);

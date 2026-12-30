@@ -22,6 +22,7 @@ func newResourceFallbackTestService(t *testing.T) (*Service, *gorm.DB) {
 	if err := db.AutoMigrate(
 		&model.Resource{},
 		&model.UploadReservation{},
+		&model.UploadStorageLock{},
 		&model.UserStorageGrant{},
 		&model.UserStorageState{},
 		&model.UserOSSSetting{},

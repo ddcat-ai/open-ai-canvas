@@ -1,0 +1,18 @@
+html[data-skin="clear-studio"] {
+    --studio-page: #f1f2f3;
+    --studio-side: #fff;
+    --studio-ink: #19191c;
+    --studio-muted: #595960;
+    --studio-accent: #007fc4;
+    --studio-surface: rgb(255 255 255 / 82%);
+    --studio-line: rgb(16 17 22 / 10%);
+}
+html.dark[data-skin="clear-studio"] {
+    --studio-page: #111;
+    --studio-side: #161616;
+    --studio-ink: #f5f5f7;
+    --studio-muted: #b5b5bd;
+    --studio-accent: #39b6ff;
+    --studio-surface: rgb(32 32 34 / 82%);
+    --studio-line: rgb(255 255 255 / 12%);
+}

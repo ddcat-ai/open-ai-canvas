@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -151,7 +152,18 @@ func (s *Service) downloadWorkflowVideoOutputs(ctx context.Context, urls []strin
 
 func (s *Service) downloadWorkflowOutputsWithPolicy(ctx context.Context, urls []string, taskID string, policy *videoPollPolicy) (map[string]interface{}, error) {
 	images := make([]map[string]interface{}, 0)
-	var video, audio map[string]interface{}
+	videos := make([]map[string]interface{}, 0)
+	audios := make([]map[string]interface{}, 0)
+	appendOutput := func(mimeType string, value map[string]interface{}) {
+		switch {
+		case strings.HasPrefix(mimeType, "image/"):
+			images = append(images, value)
+		case strings.HasPrefix(mimeType, "video/"):
+			videos = append(videos, value)
+		case strings.HasPrefix(mimeType, "audio/"):
+			audios = append(audios, value)
+		}
+	}
 	for _, rawURL := range urls {
 		if strings.HasPrefix(rawURL, "data:") {
 			mimeType, data, err := decodeProviderDataURL(rawURL)
@@ -159,20 +171,19 @@ func (s *Service) downloadWorkflowOutputsWithPolicy(ctx context.Context, urls []
 				return nil, err
 			}
 			if item := workflowOutputValue(mimeType, data); item != nil {
-				switch value := item.(type) {
-				case map[string]interface{}:
-					if strings.HasPrefix(mimeType, "image/") {
-						images = append(images, value)
-					} else if strings.HasPrefix(mimeType, "video/") {
-						video = value
-					} else if strings.HasPrefix(mimeType, "audio/") {
-						audio = value
-					}
+				if value, ok := item.(map[string]interface{}); ok {
+					appendOutput(mimeType, value)
 				}
 			}
 			continue
 		}
 		if !isPublicMediaURL(rawURL) {
+			// 非公网地址不会下载，但必须留下可排查的线索而不是静默丢弃。
+			host := ""
+			if parsed, err := url.Parse(rawURL); err == nil {
+				host = parsed.Host
+			}
+			slog.Warn("RunningHub 产物地址不是公网 URL，已跳过", "taskId", taskID, "host", host)
 			continue
 		}
 		var data []byte
@@ -193,29 +204,28 @@ func (s *Service) downloadWorkflowOutputsWithPolicy(ctx context.Context, urls []
 		if item == nil {
 			continue
 		}
-		value := item.(map[string]interface{})
-		switch {
-		case strings.HasPrefix(mimeType, "image/"):
-			images = append(images, value)
-		case strings.HasPrefix(mimeType, "video/"):
-			video = value
-		case strings.HasPrefix(mimeType, "audio/"):
-			audio = value
-		}
+		appendOutput(mimeType, item.(map[string]interface{}))
 	}
 	result := map[string]interface{}{"mode": "image"}
 	if len(images) > 0 {
 		result["images"] = images
 	}
-	if video != nil {
+	if len(videos) > 0 {
 		result["mode"] = "video"
-		result["video"] = video
+		result["video"] = videos[0]
+		if len(videos) > 1 {
+			// 任务结果仍以首个视频作为主产物；完整列表保留给多产物调用方。
+			result["videos"] = videos
+		}
 	}
-	if audio != nil {
+	if len(audios) > 0 {
 		result["mode"] = "audio"
-		result["audio"] = audio
+		result["audio"] = audios[0]
+		if len(audios) > 1 {
+			result["audios"] = audios
+		}
 	}
-	if len(images) == 0 && video == nil && audio == nil {
+	if len(images) == 0 && len(videos) == 0 && len(audios) == 0 {
 		return nil, errors.New("RunningHub 返回的产物类型不受支持")
 	}
 	return result, nil
@@ -525,29 +535,19 @@ func runningHubCode(value interface{}) (int, bool) {
 			return 0, false
 		}
 		return code, true
-	case json.Number, string:
-		code := mapNumber(item)
-		return code, code >= 0
+	case json.Number:
+		parsed, err := strconv.Atoi(strings.TrimSpace(string(item)))
+		if err != nil || parsed < 0 {
+			return 0, false
+		}
+		return parsed, true
+	case string:
+		parsed, err := strconv.Atoi(strings.TrimSpace(item))
+		if err != nil || parsed < 0 {
+			return 0, false
+		}
+		return parsed, true
 	default:
 		return 0, false
-	}
-}
-
-func mapNumber(value interface{}) int {
-	switch item := value.(type) {
-	case int:
-		return item
-	case int64:
-		return int(item)
-	case float64:
-		return int(item)
-	case json.Number:
-		parsed, _ := strconv.Atoi(string(item))
-		return parsed
-	case string:
-		parsed, _ := strconv.Atoi(strings.TrimSpace(item))
-		return parsed
-	default:
-		return -1
 	}
 }

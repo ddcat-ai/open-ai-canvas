@@ -2,6 +2,7 @@ import type { DeepStringRecord } from "../../zh-CN";
 import type { zhCN } from "./zh-CN";
 
 export const frFR: DeepStringRecord<typeof zhCN> = {
+    studio: { generate: "Générer", tools: "Outils suggérés", video: "Créer une vidéo" },
     historySync: {
         manage: "Voir les copies de l’historique ({{count}})",
         backupsTitle: "Copies des conflits de l’historique",
@@ -105,6 +106,27 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         image: "Image",
         video: "Vidéo",
     },
+    landing: {
+        tools: "Outils de création",
+        allTools: "Tous les outils",
+        searchTools: "Rechercher un outil, un prompt ou une page…",
+        usePrompt: "Utiliser le prompt « {{title}} » ({{mode}})",
+        switchMode: "Passer en mode {{mode}}",
+        replace: "Remplacer",
+        append: "Ajouter à la fin",
+        referenceWarning: "En mode {{mode}}, les références incompatibles avec le modèle seront retirées de l’éditeur.",
+        waitForComposer: "Attendez la fin de l’action en cours avant de changer de mode.",
+        reference: "Référence",
+        placeholder: {
+            text: "Décrivez le produit et sa cible. Essayez trois scripts vidéo pour un sac à dos étanche.",
+            image: "Décrivez la scène. Par exemple, des écouteurs blancs sur de l’acrylique bleu clair sous une lumière latérale douce.",
+            video: "Décrivez le sujet et le mouvement. Par exemple, un travelling avant sur un cadran de montre aux reflets métalliques.",
+        },
+        submit: { text: "Envoyer", image: "Créer l’image", video: "Créer la vidéo" },
+        searchFilters: "Recherche et filtres",
+        hideFilters: "Masquer les filtres",
+        filtered: "Filtré",
+    },
     shotScript: {
         text: "Notes créatives",
         image: "Consignes d'image",
@@ -178,6 +200,8 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         videoGeneration: "Génération de vidéo",
     },
     page: {
+        commerceHeading: "{{brand}}, votre assistant IA e-commerce",
+        commerceSubheading: "Créez photos de produits, visuels de variantes, fiches et vidéos de vente.",
         taskSyncFailed: "Impossible de synchroniser l'état de la tâche pour le moment. Actualisez plus tard.",
         taskStillRunning: "Génération en cours. Le résultat s'affichera une fois terminé.",
         resultNotLoaded: "Le résultat a été généré mais ne peut pas être chargé pour le moment. Réessayez plus tard.",

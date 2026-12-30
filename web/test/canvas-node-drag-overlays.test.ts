@@ -21,11 +21,14 @@ describe("canvas node drag overlays", () => {
         expect(overlayCondition).toContain("!isCanvasNodeMoving");
         expect(projectSource).not.toContain("angleNode?.metadata?.content && !isCanvasNodeMoving");
         expect(projectSource).toContain("emotionNode?.metadata?.content && !isCanvasNodeMoving");
-        expect(projectSource).toContain("selectedNodeBounds && !selectionBox && !isCanvasNodeMoving");
+        expect(projectSource).toContain("selectedNodeBounds && !selectionBox && !connectingParams && !batchConnectionPreview && !isCanvasNodeMoving");
         expect(overlayCondition).toContain("!deferDragOverlays");
-        expect(projectSource).toContain("node={isCanvasNodeMoving || deferDragOverlays || nodeImageSettingsOpen || emotionNodeId || angleNodeId ? null : toolbarNode}");
+        expect(projectSource).toContain("node={isCanvasNodeMoving || deferDragOverlays || nodeImageSettingsOpen || emotionNodeId || angleNodeId || connectingParams || batchConnectionPreview ? null : toolbarNode}");
         expect(projectSource).toContain("onNodeDragEnd: handleNodeDragEnd");
         expect(projectSource).toContain("setDialogNodeId(node.id);");
-        expect(selectionControllerSource).toContain("if (clickedNodeId) onNodeDragEnd?.(clickedNodeId);");
+        const finish = selectionControllerSource.slice(selectionControllerSource.indexOf("const finishSelection"));
+        expect(finish).toContain("current.onNodeDragEnd?.(sourceNodeId)");
+        expect(finish.indexOf("release(session)")).toBeLessThan(finish.indexOf("current.onNodeDragEnd?.(sourceNodeId)"));
+        expect(finish).toContain("session.openPanelOnClick && session.selected.size === 1");
     });
 });

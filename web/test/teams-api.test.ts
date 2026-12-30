@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { QueryClient } from "@tanstack/react-query";
 import { apiClient, ApiError } from "../src/services/api/request";
 import { createPersonalAssetPublication } from "../src/services/team-asset-publication";
-import { transferTeamCredits } from "../src/services/api/teams";
+import { disbandTeam, transferTeamCredits, transferTeamOwnership } from "../src/services/api/teams";
 import { workspacePath, workspaceApiPath } from "../src/lib/workspace-routes";
 import { parseTeamCreditAmount, teamKeys } from "../src/lib/team-query-keys";
 import { setActiveUserScope } from "../src/lib/user-scope";
@@ -112,5 +112,21 @@ describe("team publication and identity boundaries", () => {
         expect(parseTeamCreditAmount("12.345678")).toBe(12345678);
         expect(parseTeamCreditAmount("9007199254.740991")).toBe(Number.MAX_SAFE_INTEGER);
         for (const invalid of ["0", "-1", "1e6", "NaN", "0.0000001", "9007199254.740992", "1.2.3"]) expect(parseTeamCreditAmount(invalid)).toBeUndefined();
+    });
+
+    test("disband and ownership transfer requests encode identifiers and payloads", async () => {
+        setActiveUserScope("owner");
+        const calls: { method?: string; url?: string; data?: string }[] = [];
+        apiClient.defaults.adapter = async (config) => {
+            calls.push({ method: config.method, url: config.url, data: config.data ? String(config.data) : undefined });
+            if (config.method === "delete") return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, data: { deleted: true, disbandedTeamIds: ["team/a"], refundedMicrocredits: 0 } } };
+            return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, data: { id: "team/a", name: "空间", ownerUserId: "bob", role: "member", membershipId: "m-owner" } } };
+        };
+        await transferTeamOwnership("team/a", "m-bob");
+        await disbandTeam("team/a");
+        expect(calls).toEqual([
+            { method: "post", url: "/teams/team%2Fa/transfer-ownership", data: JSON.stringify({ membershipId: "m-bob" }) },
+            { method: "delete", url: "/teams/team%2Fa", data: undefined },
+        ]);
     });
 });

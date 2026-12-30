@@ -198,3 +198,17 @@ test("首次读取推荐失败可以重试，空白入口也显示推荐名称",
     expect(host.textContent).toContain(`平台推荐 · ${recommended.name}`);
     expect(fetched.filter((path) => path === recommendedPath)).toHaveLength(2);
 });
+
+test("导入页可用键盘切换素材类型，焦点与分镜导入选项同步且不提交", async () => {
+    await openPage(false, false);
+    const formats = dom.document.querySelector('[role="radiogroup"][aria-label="素材类型"]');
+    const selected = () => formats?.querySelector('[role="radio"][aria-checked="true"]');
+    expect(selected()?.textContent).toBe("小说原文");
+    await act(async () => {
+        selected()!.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+    });
+    expect(selected()?.textContent).toBe("分镜");
+    expect(dom.document.activeElement).toBe(selected());
+    expect(host.textContent).toContain("直通保真导入");
+    expect(submitted).toHaveLength(0);
+});

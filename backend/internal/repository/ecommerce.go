@@ -109,7 +109,7 @@ func (r *Repository) SaveEcommerceProject(project *model.EcommerceProject, expec
 			return err
 		}
 		if stored.Revision != expectedRevision {
-			return gorm.ErrRecordNotFound
+			return ErrEcommerceRoundConflict
 		}
 		if stored.ActiveRoundID != "" {
 			// An older client can still send inline history. Split it into round
@@ -131,7 +131,7 @@ func (r *Repository) SaveEcommerceProject(project *model.EcommerceProject, expec
 			return result.Error
 		}
 		if result.RowsAffected != 1 {
-			return gorm.ErrRecordNotFound
+			return ErrEcommerceRoundConflict
 		}
 		return nil
 	})

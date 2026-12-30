@@ -125,20 +125,6 @@
     font-size: 12px;
     line-height: 1.75;
 }
-.commerce-direction-message .flylep-direction-card {
-    display: flex;
-    align-items: stretch;
-    gap: 12px;
-    min-height: 0;
-    padding: 10px;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--user-surface) 78%, transparent);
-    border-color: var(--user-border);
-    transition:
-        background 0.18s ease,
-        border-color 0.18s ease,
-        box-shadow 0.18s ease;
-}
 .commerce-direction-palette {
     display: flex;
     flex: 0 0 44px;
@@ -474,12 +460,6 @@ html:not(.dark) .commerce-platform-logo[data-monochrome="true"] {
     }
     .commerce-market-grid > button span {
         font-size: 11px;
-    }
-}
-@media (prefers-reduced-motion: reduce) {
-    .flylep-direction-card {
-        transition: none;
-        transform: none;
     }
 }
 
@@ -1236,11 +1216,6 @@ html:not(.dark) .commerce-platform-logo[data-monochrome="true"] {
     border-radius: 18px;
     box-shadow: inset 0 1px rgb(255 255 255 / 4%);
 }
-.commerce-direction-message .flylep-direction-card.is-chosen {
-    border-color: var(--user-accent);
-    background: color-mix(in srgb, var(--user-accent) 8%, var(--user-surface));
-    box-shadow: 0 0 0 1px var(--user-accent);
-}
 .commerce-direction-message .flylep-direction-card .commerce-direction-number {
     flex: none;
     color: var(--user-ink-muted);
@@ -1259,9 +1234,6 @@ html:not(.dark) .commerce-platform-logo[data-monochrome="true"] {
     flex-shrink: 0;
     margin-top: 3px;
     color: var(--user-accent);
-}
-.commerce-direction-message .flylep-direction-card:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--user-accent) 60%, var(--user-border));
 }
 .commerce-direction-message .flylep-direction-card.is-editing {
     display: block;
@@ -1468,9 +1440,6 @@ html:not(.dark) .commerce-platform-logo[data-monochrome="true"] {
     .commerce-thinking-orbit::before,
     .commerce-reference-pending-pulse {
         animation: none;
-    }
-    .commerce-direction-message .flylep-direction-card {
-        transition: none;
     }
 }
 
@@ -3398,14 +3367,4 @@ html:not(.dark) .commerce-platform-logo[data-monochrome="true"] {
     font-size: 12px;
     line-height: 1.6;
     overflow-wrap: anywhere;
-}
-
-:root:not([data-skin="longying-ink"]) .commerce-direction-message .flylep-direction-card {
-    border-color: color-mix(in srgb, var(--user-border) 72%, transparent);
-    box-shadow: none;
-}
-:root:not([data-skin="longying-ink"]) .commerce-direction-message .flylep-direction-card:hover,
-:root:not([data-skin="longying-ink"]) .commerce-direction-message .flylep-direction-card.is-chosen {
-    background: color-mix(in srgb, var(--user-surface-muted) 78%, transparent);
-    border-color: color-mix(in srgb, #6366f1 34%, var(--user-border));
 }

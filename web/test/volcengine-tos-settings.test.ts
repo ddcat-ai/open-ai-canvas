@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { normalizeVolcengineTOSLocation } from "../src/lib/oss-settings";
 import { formValues, isAdminOSSSetting, normalizeStoragePayload, storageResponseMatches, validateStorageDraft } from "../src/pages/admin/settings/storage-settings-model";
-import type { AdminOSSSetting } from "../src/services/api/auth";
+import { AdminOSSSetting } from "../src/services/api/admin-settings";
 
 describe("Volcengine TOS storage settings", () => {
     test("matches the backend endpoint normalization", () => {

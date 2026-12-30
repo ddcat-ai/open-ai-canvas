@@ -14,7 +14,7 @@ func protocolUpstreamKind(pluginID, source string) string {
 			"deepseek-chat", "doubao-streaming-tts", "google-gemini-generate-content", "google-gemini-image", "google-gemini-veo",
 			"ideogram-image", "kimi-chat", "kling-image", "kling-v4-official", "kling-video", "luma-dream-machine",
 			"minimax-h3-image", "minimax-hailuo-video-v2", "minimax-image", "minimax-speech", "minimax-text-native", "mistral-chat",
-			"openai-audio", "openai-chat-completions", "openai-images", "openai-responses", "openai-videos", "pixverse-video",
+			"openai-audio", "openai-audio-transcriptions", "openai-chat-completions", "openai-images", "openai-responses", "openai-videos", "pixverse-video",
 			"qianwenai-maas-image", "recraft-image", "runway-image", "runway-video", "stability-image",
 			"tencent-hunyuan-image", "tencent-hunyuan-video", "vertex-gemini", "vertex-imagen", "vertex-veo", "vidu-video",
 			"volcengine-ark-agent-plan-seedance", "volcengine-ark-agent-plan-seedream", "volcengine-ark-seedance", "volcengine-ark-seedance-25", "volcengine-ark-seedream",

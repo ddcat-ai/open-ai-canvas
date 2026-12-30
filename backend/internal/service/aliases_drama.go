@@ -15,6 +15,9 @@ type (
 	CreateDramaCastRequest           = app.CreateDramaCastRequest
 	DramaCastImagePromptRequest      = app.DramaCastImagePromptRequest
 	ImportDramaCastRequest           = app.ImportDramaCastRequest
+	DramaSpreadsheetImportOptions    = app.DramaSpreadsheetImportOptions
+	DramaSpreadsheetImportRow        = app.DramaSpreadsheetImportRow
+	DramaSpreadsheetImportResult     = app.DramaSpreadsheetImportResult
 	ImportDramaCastResult            = app.ImportDramaCastResult
 	SetDramaCastVoiceRequest         = app.SetDramaCastVoiceRequest
 	DramaCastLookRequest             = app.DramaCastLookRequest

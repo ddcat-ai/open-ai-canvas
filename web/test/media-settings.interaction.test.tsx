@@ -45,6 +45,77 @@ afterAll(() => {
     for (const [key, value] of originals) value ? Object.defineProperty(globalThis, key, value) : Reflect.deleteProperty(globalThis, key);
 });
 
+test("系统音频节点从真实音色库抽屉选用本地档案，任务请求只携带档案 ID", async () => {
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const { App } = await import("antd");
+    const { CanvasAudioSettingsPopover } = await import("../src/components/canvas/canvas-audio-settings-popover");
+    const { getActiveUserScope } = await import("../src/lib/user-scope");
+    const model = "speech-2.8-hd";
+    const channel = createModelChannel({ id: "minimax", scope: "system", interfaceType: "minimax-speech", models: [model] });
+    const config = { ...defaultConfig, channels: [channel], model: encodeChannelModel(channel.id, model), audioMode: "tts" as const, audioVoice: "male-qn-qingse" };
+    const client = new QueryClient();
+    client.setQueryData(["voice-profiles", getActiveUserScope(), { channelId: channel.id, model }], {
+        targetId: "speech",
+        label: "演示渠道",
+        system: { "male-qn-qingse": "青涩青年" },
+        previewLimits: { design: 500, clone: 1000 },
+        clone: { formats: ["mp3", "wav", "m4a"], minSeconds: 10, maxSeconds: 300, maxBytes: 20971520 },
+        billing: true,
+        rates: { clone: 500000, design: null },
+        profiles: [{ id: "my-id", name: "纪录片旁白", source: "design", expired: false }],
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    let selected = "";
+    const button = (text: string) => Array.from(document.querySelectorAll("button")).find((node) => node.textContent?.includes(text))!;
+    try {
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={client}>
+                    <App>
+                        <CanvasAudioSettingsPopover
+                            config={config}
+                            onConfigChange={(key, value) => {
+                                if (key === "audioVoice") selected = value;
+                            }}
+                        />
+                    </App>
+                </QueryClientProvider>,
+            ),
+        );
+        await act(async () => host.querySelector("button")!.click());
+        expect(document.body.textContent).toContain("演示渠道");
+        expect(document.querySelector('[aria-label="渠道音色 ID"]')).toBeNull();
+        await act(async () => button("管理音色").click());
+        expect(document.body.textContent).toContain("纪录片旁白");
+        expect(document.body.textContent).toContain("上传克隆");
+        const tab = (label: string) =>
+            Array.from(document.querySelectorAll("label"))
+                .find((node) => node.textContent === label)!
+                .querySelector("input")!;
+        await act(async () => tab("上传克隆").click());
+        expect(document.querySelector<HTMLInputElement>('input[type="file"]')?.accept).toBe(".mp3,.wav,.m4a");
+        expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
+        expect(button("创建并保存").textContent).toContain("0.5 积分");
+        expect(button("创建并保存").disabled).toBe(true);
+        await act(async () => tab("文字设计").click());
+        expect(document.body.textContent).toContain("管理员尚未设置");
+        expect(document.querySelector('input[type="file"]')).toBeNull();
+        expect(button("创建并保存").disabled).toBe(true);
+        await act(async () => tab("我的音色").click());
+        await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="选用音色 纪录片旁白"]')!.click());
+        expect(selected).toBe("profile:my-id");
+        const request = backendProviderConfig({ ...config, audioVoice: selected }, "audio");
+        expect(request).toMatchObject({ channelId: channel.id, voiceProfileId: "my-id" });
+        expect(request).not.toHaveProperty("audioVoice");
+    } finally {
+        await act(async () => root.unmount());
+        client.clear();
+        host.remove();
+    }
+});
+
 test("视频能力草稿的星标、移除和添加同步到画布预览", async () => {
     let profile = defaultModelCapabilityConfig("dashscope-wan3-video", "wan3.0-video").video!;
     profile.duration = { selection: "enum", values: [5, 10, 15], default: 10 };

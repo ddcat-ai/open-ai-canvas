@@ -141,6 +141,15 @@ export type DramaSettings = {
     chaptersPerEpisode?: number;
     /** 剧情段视频衔接方式；缺省按尾帧续接。 */
     videoContinuity?: DramaVideoContinuity;
+    /** P1 稳定性与容灾：主模型抽风/限流时自动切换健康备用模型。 */
+    autoFallbackModel?: boolean;
+    /** P1 稳定性与容灾：画面/视频触发内容安全审核时自动合规润色重试。 */
+    autoSafeRewrite?: boolean;
+    /** P2 视觉一致性：主角参考图失败时不静默降级为纯文字生视频。 */
+    strictCastReferences?: boolean;
+    /** P2 成片质感：新场景开场段优先生成高清起幅关键帧，再交图生视频驱动动作。 */
+    keyframeFirst?: boolean;
+    fallbackModels?: Partial<Record<DramaCapability, DramaModelChoice>>;
 };
 
 /**
@@ -833,6 +842,40 @@ export function createDramaCast(projectId: string, input: CreateDramaCastInput) 
 
 export function importDramaCast(projectId: string, input: { sourceProjectId: string; castIds: string[]; matchByName: boolean; replaceExisting: boolean }) {
     return http.post<{ imported: number; skipped: number; cast: DramaCast[] }>(`${base(projectId)}/cast/import`, input);
+}
+
+export type DramaSpreadsheetImportRow = {
+    key: string;
+    sheet: string;
+    row: number;
+    name: string;
+    kind: string;
+    state: string;
+    aliases?: string[];
+    imageName?: string;
+    action: "create" | "update" | "skip" | "error";
+    castId?: string;
+    errors?: string[];
+};
+
+export type DramaSpreadsheetImportResult = {
+    dryRun: boolean;
+    totalRows: number;
+    validRows: number;
+    errorRows: number;
+    imported: number;
+    updated: number;
+    skipped: number;
+    warnings?: string[];
+    rows: DramaSpreadsheetImportRow[];
+};
+
+export function importDramaCastSpreadsheet(projectId: string, file: File, options: { dryRun?: boolean; replaceExisting?: boolean } = {}) {
+    const form = new FormData();
+    form.append("file", file);
+    if (options.dryRun) form.append("dryRun", "true");
+    if (options.replaceExisting) form.append("replaceExisting", "true");
+    return http.post<DramaSpreadsheetImportResult>(`${base(projectId)}/cast/spreadsheet-import`, form);
 }
 
 /** 按外观、独立风格和参考图方案编排提示词；不保存，也不调用模型。 */

@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -10,25 +11,15 @@ import (
 )
 
 func RegisterLogicalModelRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.GET("/models", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/models", withUser(svc, func(c *gin.Context, user *model.User) {
 		models, err := svc.PublicLogicalModelsForUser(user, nil)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"models": models})
-	})
-	r.POST("/models/available", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/models/available", withUser(svc, func(c *gin.Context, user *model.User) {
 		var intent service.ModelRequestIntent
 		if err := c.ShouldBindJSON(&intent); err != nil {
 			fail(c, http.StatusBadRequest, errors.New("模型能力请求格式错误"))
@@ -40,13 +31,8 @@ func RegisterLogicalModelRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"models": models})
-	})
-	r.POST("/models/:id/quote", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/models/:id/quote", withUser(svc, func(c *gin.Context, user *model.User) {
 		var intent service.ModelRequestIntent
 		if err := c.ShouldBindJSON(&intent); err != nil {
 			fail(c, http.StatusBadRequest, errors.New("模型报价请求格式错误"))
@@ -58,7 +44,7 @@ func RegisterLogicalModelRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"quote": quote})
-	})
+	}))
 	r.GET("/admin/logical-models", func(c *gin.Context) {
 		actor, err := currentUser(c, svc)
 		if err != nil {

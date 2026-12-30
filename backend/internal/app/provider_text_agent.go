@@ -207,8 +207,9 @@ func runDeclarativeAgentTask(ctx context.Context, input canvasGenerationInput, a
 			return parseAgentToolPayload(payload, wire)
 		}
 	}
-	if thinkingWire := textThinkingWire(ctx, input.Config.InterfaceType, true); thinkingWire != "" {
+	if thinkingWire := textThinkingWire(ctx, input.Config.InterfaceType, true); !knownWire && thinkingWire != "" {
 		// Gemini generateContent 等插件自定义线格式：请求体由插件映射，宿主只补思考参数。
+		// 已知线格式已在上面应用过思考参数，这里不能再次写入。
 		if body := protocolBodyObject(spec.Body); body != nil {
 			applyAgentThinking(body, input, thinkingWire)
 			spec.Body = body
@@ -217,6 +218,12 @@ func runDeclarativeAgentTask(ctx context.Context, input canvasGenerationInput, a
 	body, err := executeDeclarativeAgentWithGeminiCache(ctx, input, spec)
 	if err != nil {
 		return nil, err
+	}
+	// Responses 的失败回包也可能带有部分正文，必须在插件提取正文和工具前判错。
+	if wire == protocol.TextWireResponses {
+		if code, message, failed := providerResponseBusinessFailure(body); failed {
+			return nil, textPayloadError(code, message)
+		}
 	}
 	parsed, err := adapter.ParseAgent(ctx, body)
 	if err != nil {
@@ -424,14 +431,14 @@ func isAutoAgentToolChoice(value interface{}) bool {
 	return ok && strings.EqualFold(strings.TrimSpace(choice), "auto")
 }
 
-func parseAgentToolPayload(payload map[string]interface{}, protocol string) (map[string]interface{}, error) {
+func parseAgentToolPayload(payload map[string]interface{}, wire string) (map[string]interface{}, error) {
 	if err := validateTextPayload(payload); err != nil {
 		return nil, err
 	}
 	result := map[string]interface{}{"mode": "text", "text": "", "toolCalls": []interface{}{}}
-	if protocol == "responses" {
-		result["text"] = firstNonEmptyString(stringField(payload, "output_text"), extractResponseText(payload))
-		if reasoning := extractResponseReasoning(payload); reasoning != "" {
+	if wire == protocol.TextWireResponses {
+		result["text"] = firstNonEmpty(stringField(payload, "output_text"), protocol.ResponsesOutputText(payload))
+		if reasoning := protocol.ResponsesOutputReasoning(payload); reasoning != "" {
 			result["reasoning"] = reasoning
 		}
 		calls := make([]interface{}, 0)
@@ -440,7 +447,7 @@ func parseAgentToolPayload(payload map[string]interface{}, protocol string) (map
 			if stringField(item, "type") != "function_call" {
 				continue
 			}
-			callID := firstNonEmptyString(stringField(item, "call_id"), stringField(item, "id"))
+			callID := firstNonEmpty(stringField(item, "call_id"), stringField(item, "id"))
 			call := map[string]interface{}{"id": callID, "type": "function", "function": map[string]interface{}{"name": stringField(item, "name"), "arguments": stringField(item, "arguments")}}
 			if itemID := stringField(item, "id"); itemID != "" && stringField(item, "call_id") != "" {
 				call["item_id"] = itemID
@@ -448,10 +455,10 @@ func parseAgentToolPayload(payload map[string]interface{}, protocol string) (map
 			calls = append(calls, call)
 		}
 		result["toolCalls"] = calls
-		markAgentReasoningWire(result, protocol)
+		markAgentReasoningWire(result, wire)
 		return result, nil
 	}
-	if protocol == "claude-api" {
+	if wire == protocol.TextWireClaude {
 		content := interfaceSlice(payload["content"])
 		calls := make([]interface{}, 0)
 		var blocks []interface{}
@@ -461,7 +468,7 @@ func parseAgentToolPayload(payload map[string]interface{}, protocol string) (map
 			case "text":
 				result["text"] = result["text"].(string) + stringField(item, "text")
 			case "thinking":
-				result["reasoning"] = resultString(result, "reasoning") + firstNonEmptyString(stringField(item, "thinking"), stringField(item, "text"))
+				result["reasoning"] = resultString(result, "reasoning") + firstNonEmpty(stringField(item, "thinking"), stringField(item, "text"))
 				blocks = append(blocks, map[string]interface{}{"type": "thinking", "thinking": stringField(item, "thinking"), "signature": stringField(item, "signature")})
 			case "redacted_thinking":
 				blocks = append(blocks, map[string]interface{}{"type": "redacted_thinking", "data": stringField(item, "data")})
@@ -477,7 +484,7 @@ func parseAgentToolPayload(payload map[string]interface{}, protocol string) (map
 		if len(blocks) > 0 {
 			result["reasoningBlocks"] = blocks
 		}
-		markAgentReasoningWire(result, protocol)
+		markAgentReasoningWire(result, wire)
 		if result["text"] == "" && len(calls) == 0 {
 			return nil, agentModelFailure(agentModelFailureEmpty, errors.New("Claude Agent 接口没有返回内容"))
 		}
@@ -490,7 +497,7 @@ func parseAgentToolPayload(payload map[string]interface{}, protocol string) (map
 	choice, _ := choices[0].(map[string]interface{})
 	message, _ := choice["message"].(map[string]interface{})
 	result["text"] = stringField(message, "content")
-	if reasoning := firstNonEmptyString(stringField(message, "reasoning_content"), stringField(message, "reasoning")); reasoning != "" {
+	if reasoning := firstNonEmpty(stringField(message, "reasoning_content"), stringField(message, "reasoning")); reasoning != "" {
 		result["reasoning"] = reasoning
 	}
 	calls := make([]interface{}, 0)
@@ -500,6 +507,6 @@ func parseAgentToolPayload(payload map[string]interface{}, protocol string) (map
 		calls = append(calls, map[string]interface{}{"id": stringField(item, "id"), "type": "function", "function": map[string]interface{}{"name": stringField(function, "name"), "arguments": stringField(function, "arguments")}})
 	}
 	result["toolCalls"] = calls
-	markAgentReasoningWire(result, protocol)
+	markAgentReasoningWire(result, wire)
 	return result, nil
 }

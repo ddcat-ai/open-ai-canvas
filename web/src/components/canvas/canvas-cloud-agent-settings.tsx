@@ -10,15 +10,15 @@ import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { LEGACY_TEXT_THINKING_CONFIG, resolveThinkingLevel, thinkingLevelsFor } from "@/lib/text-thinking";
 import { Switch } from "@/components/ui/base/switch";
 import type { CanvasTheme } from "@/lib/canvas-theme";
-import AgentMemoryPane from "@/pages/settings/agent-memory-pane";
-import { useAppearancePreferencesStore, usePersonalAppearancePreferences } from "@/stores/use-appearance-preferences-store";
+import AgentMemoryPane from "@/components/settings/agent-memory-pane";
+import { PersonalAvatarDialog, usePersonalAssistantControl } from "@/components/settings/personal-assistant-control";
+import { usePersonalAppearancePreferences } from "@/stores/use-appearance-preferences-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { AgentPermissionMode, AgentProfileLayer, AgentProfileScope, AgentProfileView, AgentReasoningMode } from "@/services/api/agent";
 import type { Skill, SkillAgentMode } from "@/services/api/skills";
 import type { AiConfig } from "@/stores/use-config-store";
 
 const MCPManager = lazy(() => import("@/components/mcp/mcp-manager"));
-const PersonalAvatarDialog = lazy(() => import("@/pages/settings/personal-avatar-dialog").then((module) => ({ default: module.PersonalAvatarDialog })));
 
 /** 对话固定的技能上限；与技能商店弹窗一致，后端另有含点名在内的 16 个硬上限。 */
 export const AGENT_PINNED_SKILL_LIMIT = 8;
@@ -410,7 +410,7 @@ function ProfileWorkspace({ props, theme }: { props: AgentSettingsProps; theme: 
                 </Button>
             </div>
             {error ? (
-                <div className="mt-3 rounded-lg px-3 py-2 text-xs" style={{ background: "#d66b6b1f", color: "#d66b6b" }}>
+                <div className="mt-3 rounded-lg px-3 py-2 text-xs" style={{ background: "color-mix(in srgb, var(--status-error) 12%, transparent)", color: "var(--status-error)" }}>
                     {error}
                 </div>
             ) : null}
@@ -439,7 +439,7 @@ function scopeLabel(scope: AgentProfileScope) {
 
 function ProfileError({ message, onRetry, theme }: { message: string; onRetry: () => Promise<void>; theme: CanvasTheme }) {
     return (
-        <div className="mt-3 rounded-lg px-3 py-2 text-xs" style={{ background: "#d6a24a1f", color: theme.node.text }}>
+        <div className="mt-3 rounded-lg px-3 py-2 text-xs" style={{ background: "color-mix(in srgb, var(--status-warning) 12%, transparent)", color: theme.node.text }}>
             <div>{message}</div>
             <button type="button" className="mt-2 underline" onClick={() => void onRetry()}>
                 重新读取
@@ -559,22 +559,13 @@ function ContextWorkspace({ props, theme }: { props: AgentSettingsProps; theme: 
 
 function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
     const userId = useUserStore((state) => state.user?.id);
-    const prefs = usePersonalAppearancePreferences();
-    const [avatarDialogOpen, setAvatarDialogOpen] = useState(false);
+    const { preferences: prefs, open: avatarDialogOpen, setOpen: setAvatarDialogOpen, choose, applyCustom, disabled, query } = usePersonalAssistantControl(userId);
     const options: Array<{ value: "site" | "classic" | "orb" | "custom"; title: string; description: string }> = [
         { value: "site", title: "跟随站点", description: "使用后台配置的站点 Agent 形象" },
         { value: "classic", title: "默认小人", description: "内置的 3D 小人，带完整状态动画" },
         { value: "orb", title: "动态球", description: "轻量的主题动态球，占用最低" },
-        { value: "custom", title: "自定义", description: "上传自己的动画包或 Live2D 模型" },
+        { value: "custom", title: "自定义", description: "上传图片、动画包或 Live2D 模型" },
     ];
-    const choose = (value: "site" | "classic" | "orb" | "custom" | `preset:${string}`) => {
-        if (!userId) return;
-        if (value === "custom" && !prefs.customAvatar) {
-            setAvatarDialogOpen(true);
-            return;
-        }
-        useAppearancePreferencesStore.getState().update(userId, { avatar: value });
-    };
     return (
         <div className="canvas-agent-settings-scroll thin-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
             <p className="text-xs leading-5" style={{ color: theme.node.muted }}>
@@ -594,6 +585,7 @@ function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
                                 type="button"
                                 className="relative flex min-h-32 flex-col items-center gap-2 rounded-xl p-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/30"
                                 style={{ background: theme.node.fill, color: theme.node.text, boxShadow: active ? `inset 0 0 0 2px ${preset.accent}` : "none" }}
+                                disabled={disabled}
                                 onClick={() => choose(value)}
                                 aria-pressed={active}
                             >
@@ -617,6 +609,7 @@ function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
                             type="button"
                             className="relative flex min-h-20 flex-col gap-2 rounded-xl p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/30"
                             style={{ background: theme.node.fill, color: theme.node.text, boxShadow: active ? `inset 0 0 0 1px ${theme.accent.primary}` : "none" }}
+                            disabled={disabled}
                             onClick={() => choose(option.value)}
                             aria-pressed={active}
                         >
@@ -638,22 +631,23 @@ function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
                 })}
             </div>
             <div className="flex flex-wrap gap-2">
-                <Button onClick={() => setAvatarDialogOpen(true)} disabled={!userId}>
+                {query.isError ? (
+                    <Button title={query.error.message} onClick={() => void query.refetch()}>
+                        重新读取
+                    </Button>
+                ) : null}
+                <Button onClick={() => setAvatarDialogOpen(true)} disabled={disabled}>
                     {prefs.customAvatar ? "更换自定义形象" : "上传自定义形象"}
                 </Button>
                 {prefs.avatar === "custom" ? (
-                    <Button
-                        onClick={() => {
-                            if (userId) useAppearancePreferencesStore.getState().update(userId, { avatar: "site" });
-                        }}
-                    >
+                    <Button disabled={disabled} onClick={() => choose("site")}>
                         恢复跟随站点
                     </Button>
                 ) : null}
             </div>
             {avatarDialogOpen && userId ? (
                 <Suspense fallback={null}>
-                    <PersonalAvatarDialog key={userId} userId={userId} onClose={() => setAvatarDialogOpen(false)} />
+                    <PersonalAvatarDialog key={userId} userId={userId} onApply={applyCustom} onClose={() => setAvatarDialogOpen(false)} />
                 </Suspense>
             ) : null}
         </div>

@@ -87,6 +87,18 @@ func TestDramaSummaryPublishesNextActionForManualMedia(t *testing.T) {
 	if summary.Production.NextAction.NextEpisodeID == "" || summary.Production.NextAction.AwaitingMediaCount == 0 {
 		t.Fatalf("next action must point to the first waiting episode: %+v", summary.Production.NextAction)
 	}
+	first, second := summary.Episodes[0], summary.Episodes[1]
+	if _, err := svc.GenerateDramaSegments("usr-drama", project, first.ID, GenerateDramaSegmentsRequest{Segments: []int{0, 1}, OnlySelected: true}); err != nil {
+		t.Fatal(err)
+	}
+	summary, err = svc.DramaSummary("usr-drama", project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	action := summary.Production.NextAction
+	if summary.Episodes[0].AwaitingMedia || action.Action != DramaNextActionReleaseMedia || action.NextEpisodeID != second.ID || action.AwaitingMediaCount != 1 {
+		t.Fatalf("queued videos must not intercept release of the next episode: %+v", action)
+	}
 }
 
 func TestDramaWorkflowSnapshotAggregatesProjectState(t *testing.T) {

@@ -133,7 +133,8 @@ func TestAgentLessonAdminViewExposesParsedSteps(t *testing.T) {
 	if err := s.repo.Create(entry); err != nil {
 		t.Fatal(err)
 	}
-	views, err := s.AdminAgentLessons("pending", "", "", 10)
+	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	views, err := s.AdminAgentLessons(admin, "pending", "", "", 10)
 	if err != nil || len(views) != 1 {
 		t.Fatalf("管理端应看到待审条目：%+v（%v）", views, err)
 	}
@@ -340,20 +341,24 @@ func TestAdminAgentLessonsFiltersByUser(t *testing.T) {
 	if err := s.repo.Create(&model.User{ID: "user-a", Username: "alice", DisplayName: "爱丽丝"}); err != nil {
 		t.Fatal(err)
 	}
-	filtered, err := s.AdminAgentLessons("", "user-a", "", 20)
+	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	filtered, err := s.AdminAgentLessons(admin, "", "user-a", "", 20)
 	if err != nil || len(filtered) != 1 || filtered[0].AuthorUserID != "user-a" {
 		t.Fatalf("应按用户筛选：%+v（%v）", filtered, err)
 	}
 	if filtered[0].AuthorUsername != "alice" {
 		t.Fatalf("管理端应带上用户名：%+v", filtered[0])
 	}
-	byName, err := s.AdminAgentLessons("", "", "alice", 20)
+	byName, err := s.AdminAgentLessons(admin, "", "", "alice", 20)
 	if err != nil || len(byName) != 1 || byName[0].AuthorUserID != "user-a" {
 		t.Fatalf("应按用户名搜索：%+v（%v）", byName, err)
 	}
-	all, err := s.AdminAgentLessons("", "", "", 20)
+	all, err := s.AdminAgentLessons(admin, "", "", "", 20)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("不筛选时应看到全部：%d（%v）", len(all), err)
+	}
+	if _, err := s.AdminAgentLessons(&model.User{ID: "member", Role: model.UserRoleUser}, "", "", "", 20); err == nil {
+		t.Fatal("普通用户不应读取管理端经验列表")
 	}
 }
 

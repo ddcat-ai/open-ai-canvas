@@ -195,14 +195,15 @@ func (r *Repository) AgentMemoryDocumentRevision(userID, id string) (*model.Agen
 	return &row, nil
 }
 
-// AgentMemoryDocumentRevisionByCall 查找某个 Agent 工具调用已经产生的修订，用于重放幂等。
-func (r *Repository) AgentMemoryDocumentRevisionByCall(userID, callID string) (*model.AgentMemoryDocumentRevision, error) {
-	userID, callID = strings.TrimSpace(userID), strings.TrimSpace(callID)
-	if userID == "" || callID == "" {
+// AgentMemoryDocumentRevisionByCall 查找同一运行内某个 Agent 工具调用已经产生的修订。
+// callID 只在一次运行内唯一，必须连同 runID 一起匹配，否则后续运行复用 callID 会读到旧修订。
+func (r *Repository) AgentMemoryDocumentRevisionByCall(userID, runID, callID string) (*model.AgentMemoryDocumentRevision, error) {
+	userID, runID, callID = strings.TrimSpace(userID), strings.TrimSpace(runID), strings.TrimSpace(callID)
+	if userID == "" || runID == "" || callID == "" {
 		return nil, gorm.ErrRecordNotFound
 	}
 	var row model.AgentMemoryDocumentRevision
-	if err := r.db.Where("user_id = ? AND call_id = ?", userID, callID).Order("created_at ASC").First(&row).Error; err != nil {
+	if err := r.db.Where("user_id = ? AND run_id = ? AND call_id = ?", userID, runID, callID).Order("created_at ASC").First(&row).Error; err != nil {
 		return nil, err
 	}
 	return &row, nil

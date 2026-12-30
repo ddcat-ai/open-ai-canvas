@@ -67,7 +67,7 @@ export default function DiagnosticsPanel({ taskId, projectId }: DiagnosticsPanel
                         <span className="h-px w-6 bg-[var(--workspace-accent)]" aria-hidden="true" />
                         <span>{t("account.settings.diagnostics.kicker")}</span>
                     </div>
-                    <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(240px,0.72fr)] md:items-end md:gap-10">
+                    <div className="settings-diagnostic-summary grid gap-5">
                         <div className="min-w-0">
                             <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground sm:text-2xl">{t("settings.sections.diagnostics.label")}</h2>
                             <p className="mt-2 max-w-xl text-sm leading-6 text-foreground/55">{t("account.settings.diagnostics.description")}</p>
@@ -96,7 +96,7 @@ export default function DiagnosticsPanel({ taskId, projectId }: DiagnosticsPanel
                             </div>
                             <span className="rounded-full bg-foreground/[.045] px-2 py-1 text-[var(--fs-tiny)] font-medium text-foreground/48">{t("account.settings.diagnostics.maxRange")}</span>
                         </div>
-                        <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,230px)_minmax(0,1fr)] md:items-end">
+                        <div className="settings-diagnostic-range mt-4 grid gap-4">
                             <label className="block">
                                 <span className="mb-2 block text-xs font-semibold text-foreground/65">{t("account.settings.diagnostics.range")}</span>
                                 <Select
@@ -115,7 +115,7 @@ export default function DiagnosticsPanel({ taskId, projectId }: DiagnosticsPanel
                                     <Activity className="size-4 text-emerald-500" strokeWidth={1.8} aria-hidden="true" />
                                     <span>{t("account.settings.diagnostics.records")}</span>
                                 </div>
-                                <div className="mt-3 grid grid-cols-3 divide-x divide-border/55">
+                                <div className="settings-diagnostic-metrics mt-3 grid gap-2">
                                     <DiagnosticMetric label={t("account.settings.diagnostics.clientEvents")} value={loadingPreview ? t("account.settings.diagnostics.loading") : t("account.settings.diagnostics.max500")} />
                                     <DiagnosticMetric label={t("account.settings.diagnostics.tasks")} value={loadingPreview ? t("account.settings.diagnostics.loading") : preview ? String(preview.taskCount) : t("account.settings.diagnostics.pending")} />
                                     <DiagnosticMetric
@@ -166,9 +166,9 @@ export default function DiagnosticsPanel({ taskId, projectId }: DiagnosticsPanel
 
 function DiagnosticMetric({ label, value }: { label: string; value: string }) {
     return (
-        <div className="min-w-0 px-3 first:pl-0 last:pr-0">
-            <div className="truncate text-[var(--fs-tiny)] text-foreground/45">{label}</div>
-            <div className="mt-1 truncate text-sm font-semibold tabular-nums text-foreground/78">{value}</div>
+        <div className="min-w-0">
+            <div className="text-xs text-foreground/65">{label}</div>
+            <div className="mt-1 text-sm font-semibold tabular-nums text-foreground/85">{value}</div>
         </div>
     );
 }

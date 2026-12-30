@@ -1,8 +1,9 @@
 import { createClientUUID } from "@/lib/client-id";
-import { App, Button, Input, Select } from "antd";
+import { App, Button, Input, Select, type InputRef } from "antd";
 import { AlertCircle, ArrowDownToLine, ArrowUp, ChevronDown, Clapperboard, Image as ImageIcon, LoaderCircle, Minus, Plus, RotateCcw, Save, Sparkles } from "lucide-react";
 import { HistoryIcon, LightbulbIcon } from "@/components/ui/ecommerce-icons";
 import { WorkspacePage } from "@/components/layout/workspace-page";
+import { toolCoverPosition } from "@/constant/creation-presets";
 import { SegmentedControl } from "@/components/ui/base/segmented-control/segmented-control";
 import { AntTooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
@@ -162,7 +163,8 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
     const videoWorkbenchEnabled = useUserStore((state) => state.features.videoWorkbenchEnabled);
     const nickname = useUserStore((state) => state.user?.displayName?.trim() || state.user?.username?.trim() || "创作者");
     const navigate = useNavigate();
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const entryScene = searchParams.get("scene");
     const requestedProjectId = searchParams.get("project");
     const requestedFocusId = searchParams.get("focus");
     const sourceCanvasId = searchParams.get("canvas");
@@ -177,11 +179,14 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
     const hydrated = useRef(false);
     const [restoring, setRestoring] = useState(true);
     const [cacheError, setCacheError] = useState("");
+    const [suggestedScene, setSuggestedScene] = useState<CommerceScene | null>(null);
+    const productNameRef = useRef<InputRef>(null);
     const isCurrent = (owner: EcommerceSession) => mounted.current && sessionRef.current === owner && getActiveUserScope() === scope;
     const activateSession = (owner: EcommerceSession) => {
         if (sessionRef.current !== owner) {
             uploadLock.current = false;
             setUploading(false);
+            setSuggestedScene(null);
         }
         sessionRef.current = owner;
         setSession(owner);
@@ -443,6 +448,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
     const scene = currentCommerceScene(draft);
     const selectedQuickType = scene?.label || labelOf(imageTypes, draft.imageType);
     const chooseQuickType = (type: CommerceScene) => {
+        setSuggestedScene(null);
         setCreativeDirections([]);
         setRecommendationId("");
         selectedDirectionRef.current = null;
@@ -1920,6 +1926,33 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
     };
     const submitted = plan?.images.filter((image) => image.taskId).length || 0;
     const activeImages = plan?.images.filter((image) => image.taskId && (!tasks[image.taskId] || !terminal(tasks[image.taskId].status))).length || 0;
+    useEffect(() => {
+        if (!entryScene || !ecommerceEnabled || restoring || !hydrated.current) return;
+        if (requestedProjectId || newWorkspaceId || sourceCanvasId || incomingImageModel || incomingReferences.length) return;
+        const target = entryScene === "detail" || entryScene === "marketing" ? commerceScenes.find((item) => item.imageType === entryScene) : undefined;
+        if (!target && entryScene !== "product") return;
+        // 首页只传一次导航意图，刷新页面或更改场景时不能重新套用默认张数与物料。
+        const next = new URLSearchParams(searchParams);
+        next.delete("scene");
+        setSearchParams(next, { replace: true });
+        setMobileView("create");
+        setSuggestedScene(null);
+        if (!target) {
+            productNameRef.current?.focus();
+            return;
+        }
+        if (draft.imageType === target.imageType) {
+            if (target.imageType === "marketing") setFlyPanel("material");
+            return;
+        }
+        // 切换场景会清空原场景配置。已有方案或未提交的物料选择由用户主动切换。
+        if (project || plan || draft.planningTaskId || draft.directionsTaskId || draft.referenceMode === "detail" || Object.keys(draft.typeOptions ?? {}).length) {
+            setSuggestedScene(target);
+            return;
+        }
+        if (target.imageType === "detail") setCreationMode("ai");
+        chooseQuickType(target);
+    }, [entryScene, ecommerceEnabled, restoring]);
     const total = plan?.images.length || requestedCount;
     // The next paid analysis starts from the user's follow-up action, never
     // automatically after the last image or when reopening a completed project.
@@ -2116,7 +2149,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
     const nextStep = !ecommerceEnabled
         ? "电商创作暂未开放，历史方案和作品仍可查看与下载。"
         : !productReferences.length && !rememberedReferenceCount
-          ? `先在右侧添加${scene?.materials.required || "商品图"}，作品会显示在这里。`
+          ? `先在创作面板添加${scene?.materials.required || "商品图"}，作品会显示在这里。`
           : commerceFlowNextStep(flowSteps);
     const roundDelivered = Boolean(plan && submitted > 0 && completed === total);
     // 商品视频交给视频生成页：带上一张已完成的作品做首帧。两个开关都开着才出现入口。
@@ -2463,9 +2496,15 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                     ) : null}
                     <div className="ecs-composer-scroll" data-canvas-wheel-scroll>
                         <ComposerBlock title="做什么">
+                            {suggestedScene && (
+                                <p className="ecs-note" role="status">
+                                    已保留当前方案，选择「{suggestedScene.label}」可切换创作场景。
+                                </p>
+                            )}
                             <div className="ecs-scene-grid" role="group" aria-label="创作场景">
                                 {commerceScenes.map((item) => (
                                     <button type="button" key={item.label} className="ecs-scene" aria-pressed={selectedQuickType === item.label} onClick={() => chooseQuickType(item)}>
+                                        {item.cover === "white" ? <span aria-hidden="true" className="ecs-scene-art is-white" /> : <span aria-hidden="true" className="ecs-scene-art" style={{ backgroundPosition: toolCoverPosition(item.cover) }} />}
                                         <strong>{item.label}</strong>
                                         <small>{item.planned ? "策划整套" : `${item.count} 张起`}</small>
                                     </button>
@@ -2497,7 +2536,7 @@ function EcommerceWorkspace({ scope }: { scope: string }) {
                             {rememberedReferenceCount ? <p className="ecs-note">沿用本商品的 {rememberedReferenceCount} 张商品图与已完成文案，可直接写下一轮需求。</p> : null}
                             <label className="ecs-field">
                                 <span>商品名称</span>
-                                <Input variant="filled" value={draft.productName} placeholder="例如：便携式香薰机" disabled={busy || restoring || uploading} onChange={(event) => update("productName", event.target.value)} />
+                                <Input ref={productNameRef} variant="filled" value={draft.productName} placeholder="例如：便携式香薰机" disabled={busy || restoring || uploading} onChange={(event) => update("productName", event.target.value)} />
                             </label>
                             <div className="ecs-field">
                                 <span>参考方式</span>

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"gorm.io/gorm"
+	"log"
 	"strings"
 	"time"
 	"yingce/backend/internal/emailtpl"
@@ -38,6 +39,8 @@ type VerificationConfirm struct {
 	Ticket       string          `json:"ticket"`
 	EmailCode    string          `json:"emailCode"`
 	SMSCode      string          `json:"smsCode"`
+	// AcceptedTerms 只由验证码登录校验；同结构的绑定、找回密码和注册票据不要求该字段。
+	AcceptedTerms bool `json:"acceptedTerms"`
 }
 
 func (s *Service) verificationHash(value string) (string, error) {
@@ -198,7 +201,16 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 		return nil, err
 	}
 	ticket := &VerificationTicket{Ticket: v.ID + "." + hex.EncodeToString(secret), ExpiresIn: 600, RetryAfter: 60}
-	if existingAccount && userID == "" {
+	if existingAccount {
+		if userID == "" {
+			return ticket, nil
+		}
+		// Mark ready before sending so a recipient can submit as soon as the message arrives.
+		// Delivery runs off the request path so timing and public errors match unknown accounts.
+		if err := s.repo.SetAuthVerificationReady(v.ID); err != nil {
+			return nil, err
+		}
+		s.dispatchAccountVerificationAsync(ctx, userID, req.Purpose, email, emailCode, phone, smsCode)
 		return ticket, nil
 	}
 	if phone != "" {
@@ -228,6 +240,41 @@ func (s *Service) StartVerification(ctx context.Context, actor *model.User, req 
 		return nil, err
 	}
 	return ticket, nil
+}
+
+func (s *Service) dispatchAccountVerificationAsync(ctx context.Context, userID, purpose, email, emailCode, phone, smsCode string) {
+	base := context.Background()
+	if ctx != nil {
+		base = context.WithoutCancel(ctx)
+	}
+	go func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				log.Printf("account verification delivery panic: purpose=%s panic=%v", purpose, recovered)
+			}
+		}()
+		deliveryCtx, cancel := context.WithTimeout(base, smtpSessionTimeout)
+		defer cancel()
+		if phone != "" && s.sms != nil {
+			if err := s.sms.SendCode(deliveryCtx, purpose, phone, smsCode); err != nil {
+				log.Printf("account verification sms delivery failed: purpose=%s error=%v", purpose, err)
+			}
+		}
+		if email != "" {
+			_, setting, err := s.readEmailSetting()
+			if err != nil {
+				log.Printf("account verification email setting read failed: error=%v", err)
+				return
+			}
+			setting = resolveEmailSender(setting, s.host.BrandName())
+			rendered, err := codeMail(emailtpl.CodeEmail{Brand: setting.FromName, Heading: verificationHeading(purpose), Intro: "你正在" + setting.FromName + "进行" + verificationHeading(purpose) + "。请在页面中输入下方验证码完成身份验证。", Code: emailCode, TTLMinutes: 10, Recipient: email})
+			if err != nil {
+				log.Printf("account verification email render failed: error=%v", err)
+				return
+			}
+			_ = s.deliverEmail(setting, EmailDelivery{Purpose: EmailPurposeVerification, UserID: userID, Recipient: email, Mail: rendered})
+		}
+	}()
 }
 func (s *Service) contactAvailable(email, phone, ownID string) error {
 	for _, kind := range []string{"email", "sms"} {
@@ -329,6 +376,9 @@ func (s *Service) LoginVerification(req VerificationConfirm) (result *AuthSessio
 	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.LoginContext.IP); err != nil {
 		return nil, err
 	}
+	if err := s.requireAcceptedAgreement(req.AcceptedTerms); err != nil {
+		return nil, err
+	}
 	if id, secret, ok := strings.Cut(req.Ticket, "."); ok && len(id) <= 36 && len(secret) == 64 {
 		candidate, lookupErr := s.repo.AuthVerification(id)
 		if lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
@@ -376,7 +426,10 @@ func (s *Service) BindVerification(actor *model.User, req VerificationConfirm) (
 	}
 	user, err := s.repo.CompleteAuthVerification(v, true)
 	if err != nil {
-		return nil, invalidVerification()
+		if errors.Is(err, repository.ErrVerificationInvalid) {
+			return nil, invalidVerification()
+		}
+		return nil, err
 	}
 	result, err := s.PublicAuthUser(user)
 	return &result, err

@@ -19,50 +19,63 @@ import (
 const (
 	maxTradeBillBytes   = 64 << 20
 	maxTradeBillRecords = 500_000
+	// 物理行上限用于约束跳过/汇总/非成功行扫描量，防止海量短行放大解析开销。
+	maxTradeBillCSVRows = 2_000_000
 )
 
 func parseWeChatTradeBill(raw []byte) ([]BillRecord, error) {
-	rows, err := readBillCSV(raw)
-	if err != nil {
-		return nil, fmt.Errorf("解析微信交易账单：%w", err)
-	}
-	headerIndex, columns := findBillHeader(rows, []string{"商户订单号", "微信订单号", "交易状态"})
-	if headerIndex < 0 {
-		return nil, errors.New("微信交易账单缺少明细表头")
-	}
-	amountColumn := firstBillColumn(columns, "订单金额", "总金额", "应结订单金额")
-	if amountColumn < 0 {
-		return nil, errors.New("微信交易账单缺少订单金额")
-	}
-	records := make([]BillRecord, 0, len(rows)-headerIndex-1)
-	for _, row := range rows[headerIndex+1:] {
-		if len(records) >= maxTradeBillRecords {
-			return nil, errors.New("微信交易账单记录数超过安全限制")
+	var columns map[string]int
+	amountColumn, currencyColumn, paidAtColumn := -1, -1, -1
+	records := make([]BillRecord, 0, 1024)
+	err := forEachBillCSVRow(raw, func(_ int, row []string) error {
+		if columns == nil {
+			cols, ok := billHeaderColumns(row, []string{"商户订单号", "微信订单号", "交易状态"})
+			if !ok {
+				return nil
+			}
+			columns = cols
+			amountColumn = firstBillColumn(columns, "订单金额", "总金额", "应结订单金额")
+			if amountColumn < 0 {
+				return errors.New("微信交易账单缺少订单金额")
+			}
+			currencyColumn = firstBillColumn(columns, "货币种类")
+			paidAtColumn = firstBillColumn(columns, "交易时间")
+			return nil
 		}
 		status := billCell(row, columns["交易状态"])
 		if status != "SUCCESS" {
-			continue
+			return nil
 		}
 		merchantOrderNo := billCell(row, columns["商户订单号"])
 		providerTradeNo := billCell(row, columns["微信订单号"])
 		if merchantOrderNo == "" || providerTradeNo == "" {
-			continue
+			return nil
+		}
+		if len(records) >= maxTradeBillRecords {
+			return errors.New("微信交易账单记录数超过安全限制")
 		}
 		amountFen, err := parseYuanToFen(billCell(row, amountColumn))
 		if err != nil {
-			return nil, fmt.Errorf("微信订单 %s 金额无效", merchantOrderNo)
+			return fmt.Errorf("微信订单 %s 金额无效", merchantOrderNo)
 		}
 		currency := "CNY"
-		if column := firstBillColumn(columns, "货币种类"); column >= 0 {
-			if value := billCell(row, column); value != "" {
+		if currencyColumn >= 0 {
+			if value := billCell(row, currencyColumn); value != "" {
 				currency = value
 			}
 		}
-		paidAt := parseBillTime(billCell(row, firstBillColumn(columns, "交易时间")))
+		paidAt := parseBillTime(billCell(row, paidAtColumn))
 		records = append(records, BillRecord{
 			MerchantOrderNo: merchantOrderNo, ProviderTradeNo: providerTradeNo,
 			ProviderStatus: status, AmountFen: amountFen, Currency: currency, PaidAt: paidAt,
 		})
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("解析微信交易账单：%w", err)
+	}
+	if columns == nil {
+		return nil, errors.New("微信交易账单缺少明细表头")
 	}
 	return records, nil
 }
@@ -75,44 +88,53 @@ func parseAlipayTradeBill(raw []byte) ([]BillRecord, error) {
 	var records []BillRecord
 	foundHeader := false
 	for fileIndex, file := range files {
-		rows, err := readBillCSV(decodeAlipayBill(file))
-		if err != nil {
-			return nil, fmt.Errorf("解析支付宝账单第 %d 个 CSV：%w", fileIndex+1, err)
-		}
-		headerIndex, columns := findBillHeader(rows, []string{"商户订单号", "支付宝交易号"})
-		if headerIndex < 0 {
-			continue
-		}
-		foundHeader = true
-		amountColumn := firstBillColumn(columns, "订单金额（元）", "订单金额(元)", "订单金额")
-		if amountColumn < 0 {
-			return nil, errors.New("支付宝交易账单缺少订单金额列")
-		}
-		businessColumn := firstBillColumn(columns, "业务类型", "交易状态")
-		paidAtColumn := firstBillColumn(columns, "完成时间", "交易付款时间", "交易时间")
-		for offset, row := range rows[headerIndex+1:] {
+		var columns map[string]int
+		amountColumn, businessColumn, paidAtColumn := -1, -1, -1
+		detailOffset := 0
+		err := forEachBillCSVRow(decodeAlipayBill(file), func(_ int, row []string) error {
+			if columns == nil {
+				cols, ok := billHeaderColumns(row, []string{"商户订单号", "支付宝交易号"})
+				if !ok {
+					return nil
+				}
+				columns = cols
+				amountColumn = firstBillColumn(columns, "订单金额（元）", "订单金额(元)", "订单金额")
+				if amountColumn < 0 {
+					return errors.New("支付宝交易账单缺少订单金额列")
+				}
+				businessColumn = firstBillColumn(columns, "业务类型", "交易状态")
+				paidAtColumn = firstBillColumn(columns, "完成时间", "交易付款时间", "交易时间")
+				foundHeader = true
+				return nil
+			}
+			offset := detailOffset
+			detailOffset++
 			if len(row) == 0 || strings.HasPrefix(billCell(row, 0), "#") || (len(row) == 1 && billCell(row, 0) == "") {
-				continue
+				return nil
 			}
 			business := billCell(row, businessColumn)
 			if strings.Contains(business, "退款") || strings.Contains(business, "撤销") || strings.Contains(business, "关闭") {
-				continue
+				return nil
 			}
 			merchantOrderNo := billCell(row, columns["商户订单号"])
 			providerTradeNo := billCell(row, columns["支付宝交易号"])
-			amountFen, err := parseYuanToFen(billCell(row, amountColumn))
+			amountFen, amountErr := parseYuanToFen(billCell(row, amountColumn))
 			if len(records) >= maxTradeBillRecords {
-				return nil, errors.New("支付宝交易账单记录数超过安全限制")
+				return errors.New("支付宝交易账单记录数超过安全限制")
 			}
 			record := BillRecord{
 				MerchantOrderNo: merchantOrderNo, ProviderTradeNo: providerTradeNo,
 				ProviderStatus: "SUCCESS", AmountFen: amountFen, Currency: "CNY",
 				PaidAt: parseBillTime(billCell(row, paidAtColumn)),
 			}
-			if merchantOrderNo == "" || providerTradeNo == "" || err != nil || amountFen <= 0 {
+			if merchantOrderNo == "" || providerTradeNo == "" || amountErr != nil || amountFen <= 0 {
 				record.InvalidReason = fmt.Sprintf("账单第 %d 个 CSV 的明细第 %d 行缺少有效的订单号、交易号或金额", fileIndex+1, offset+1)
 			}
 			records = append(records, record)
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("解析支付宝账单第 %d 个 CSV：%w", fileIndex+1, err)
 		}
 	}
 	if !foundHeader {
@@ -172,32 +194,40 @@ func decodeAlipayBill(raw []byte) []byte {
 	return decoded
 }
 
-func readBillCSV(raw []byte) ([][]string, error) {
+// forEachBillCSVRow 逐行流式读取 CSV，不把完整 [][]string 物化到内存；yield 返回错误立即终止读取。
+func forEachBillCSVRow(raw []byte, yield func(rowIndex int, row []string) error) error {
 	reader := csv.NewReader(bytes.NewReader(raw))
 	reader.FieldsPerRecord = -1
 	reader.LazyQuotes = true
 	reader.TrimLeadingSpace = true
-	return reader.ReadAll()
-}
-
-func findBillHeader(rows [][]string, required []string) (int, map[string]int) {
-	for rowIndex, row := range rows {
-		columns := make(map[string]int, len(row))
-		for columnIndex, value := range row {
-			columns[normalizeBillCell(value)] = columnIndex
+	for rowIndex := 0; ; rowIndex++ {
+		row, err := reader.Read()
+		if errors.Is(err, io.EOF) {
+			return nil
 		}
-		valid := true
-		for _, field := range required {
-			if _, ok := columns[field]; !ok {
-				valid = false
-				break
-			}
+		if err != nil {
+			return err
 		}
-		if valid {
-			return rowIndex, columns
+		if rowIndex >= maxTradeBillCSVRows {
+			return errors.New("账单物理行数超过安全限制")
+		}
+		if err := yield(rowIndex, row); err != nil {
+			return err
 		}
 	}
-	return -1, nil
+}
+
+func billHeaderColumns(row []string, required []string) (map[string]int, bool) {
+	columns := make(map[string]int, len(row))
+	for columnIndex, value := range row {
+		columns[normalizeBillCell(value)] = columnIndex
+	}
+	for _, field := range required {
+		if _, ok := columns[field]; !ok {
+			return nil, false
+		}
+	}
+	return columns, true
 }
 
 func firstBillColumn(columns map[string]int, names ...string) int {
@@ -290,7 +320,7 @@ func clientWithTrustedRedirects(client *http.Client, baseURL string, allowedSuff
 
 func clientWithTrustedRedirectPolicy(client *http.Client, baseURL string, allowedHTTPHosts []string, allowedSuffixes ...string) *http.Client {
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultPluginHTTPClient()
 	}
 	copyClient := *client
 	previous := client.CheckRedirect

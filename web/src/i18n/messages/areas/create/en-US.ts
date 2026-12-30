@@ -2,6 +2,7 @@ import type { DeepStringRecord } from "../../zh-CN";
 import type { zhCN } from "./zh-CN";
 
 export const enUS: DeepStringRecord<typeof zhCN> = {
+    studio: { generate: "Generate", tools: "Recommended tools", video: "Create video" },
     historySync: {
         manage: "View history backups ({{count}})",
         backupsTitle: "History conflict backups",
@@ -105,6 +106,27 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         image: "Image",
         video: "Video",
     },
+    landing: {
+        tools: "Creative tools",
+        allTools: "All tools",
+        searchTools: "Search tools, prompts or pages…",
+        usePrompt: "Use the {{mode}} prompt for “{{title}}”",
+        switchMode: "Switch to {{mode}}",
+        replace: "Replace",
+        append: "Append",
+        referenceWarning: "Switching to {{mode}} will remove any references the model doesn’t support from the editor.",
+        waitForComposer: "Wait for the current action to finish before switching.",
+        reference: "Reference",
+        placeholder: {
+            text: "Describe your product and audience. Try writing three short video scripts for a waterproof backpack.",
+            image: "Describe your scene. Try white earbuds on pale blue acrylic, lit softly from the side.",
+            video: "Describe a subject and a camera move. Try a slow push in on a metallic watch face.",
+        },
+        submit: { text: "Send", image: "Generate image", video: "Generate video" },
+        searchFilters: "Search & filter",
+        hideFilters: "Hide filters",
+        filtered: "Filtered",
+    },
     shotScript: {
         text: "Creative notes",
         image: "Image direction",
@@ -178,6 +200,8 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         videoGeneration: "Video generation",
     },
     page: {
+        commerceHeading: "{{brand}}, your AI assistant for e-commerce",
+        commerceSubheading: "Create product shots, SKU images, detail pages and sales videos together.",
         taskSyncFailed: "Task status can't be synced right now. Refresh later.",
         taskStillRunning: "Still generating. The result will appear when it's done.",
         resultNotLoaded: "The result was generated but can't be loaded right now. Try again later.",

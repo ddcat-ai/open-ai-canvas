@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AdminTooltip } from "@/pages/admin/ui/controls";
-import { getAdminChannelModelHealth, type AdminChannelModelHealth } from "@/services/api/wallet";
+import { getAdminChannelModelHealth, type AdminChannelModelHealth } from "@/services/api/admin-channels";
 import { cn } from "@/lib/utils";
 
 export function channelModelHealthKey(channelId: string, modelKey: string) {

@@ -279,11 +279,3 @@ func quoteInput(intent ModelRequestIntent, modelKey string) map[string]any {
 	}
 	return input
 }
-
-func inputConfigValue(input map[string]any, key string) any {
-	config, _ := input["config"].(map[string]any)
-	if config == nil {
-		return nil
-	}
-	return config[key]
-}

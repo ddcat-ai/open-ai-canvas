@@ -186,11 +186,13 @@ func (s *Service) PrepareCanvasTransferImport(userID string, req CanvasTransferI
 					return err
 				}
 			}
-			used, err := tx.UserStoredFileBytes(userID)
+			// 内部迁移会保留源对象并在提交时克隆整批资源且不持有上传预留，
+			// 准入必须按普通未预留写入的严格口径计入在途上传容量。
+			stored, pending, err := tx.UploadStorageSnapshotLocked(userID)
 			if err != nil {
 				return err
 			}
-			if used > limit {
+			if stored >= limit || pending >= limit-stored {
 				return transferError(403, "transfer_quota_exceeded", "账号文件容量不足")
 			}
 		}

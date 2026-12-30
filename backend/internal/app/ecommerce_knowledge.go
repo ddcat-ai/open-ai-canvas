@@ -642,16 +642,6 @@ var ecommerceCategoryTerms = map[string][]string{
 
 var ecommerceProductTerms = []string{"榨汁机", "搅拌机", "破壁机", "奶瓶", "奶嘴", "耳机", "手机", "键盘", "手表", "连衣裙", "女装", "外套", "鞋", "沙发", "家具", "台灯", "扫地", "吸尘器", "净化器", "加湿器", "洗面奶", "口红", "香水", "咖啡", "零食", "马桶"}
 
-func ecommerceKnowledgeTerms(category, query string) []string {
-	terms := append([]string{}, ecommerceCategoryTerms[category]...)
-	for _, term := range ecommerceProductTerms {
-		if strings.Contains(query, term) {
-			terms = append(terms, term)
-		}
-	}
-	return terms
-}
-
 func nonEmptyFacts(req EcommerceCreativeDirectionsRequest) []string {
 	values := []string{strings.TrimSpace(req.ProductName), strings.TrimSpace(req.Claims), strings.TrimSpace(req.Materials), strings.TrimSpace(req.Colors), strings.TrimSpace(req.Specifications)}
 	result := make([]string, 0, len(values))

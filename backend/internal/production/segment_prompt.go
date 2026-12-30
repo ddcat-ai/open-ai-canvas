@@ -136,71 +136,98 @@ func secondsText(ms int64) string {
 	return strings.TrimSuffix(strings.TrimRight(seconds, "0"), ".")
 }
 
+const (
+	segmentDefaultTitle    = "剧情段"
+	segmentDefaultAspect   = "9:16"
+	segmentDefaultLanguage = "中文"
+	segmentDefaultStyle    = "写实电影感"
+	segmentCustomStyleName = "自定义画风"
+	segmentDefaultShotSize = "镜头"
+	segmentNarratorSpeaker = "旁白"
+	segmentClosingCapMs    = 800
+	segmentFixedCamera     = "固定"
+)
+
 // SegmentVideoPrompt 把一个剧情段组装成可整段生成的多镜头视频提示词：
 // 段头（承接、时长、画幅、风格）、视觉与首帧、场景与站位、角色参考、声音，以及按段内时间码切分的每个镜头。
 // 尾帧续接时段末镜头预留收势作为下一段的接续基准；并行出片（Independent）不留。
 func SegmentVideoPrompt(in SegmentPromptInput) string {
-	var b strings.Builder
-	style := RenderStylePrompt(firstNonEmpty(in.Style, in.StyleName, "写实电影感"))
-	styleName := firstNonEmpty(in.StyleName, style)
-	unnamedSentence := strings.TrimSpace(in.StyleName) == "" && strings.ContainsAny(style, "，。；！？")
-	if unnamedSentence || utf8.RuneCountInString(styleName) > maxStyleNameRunes || strings.ContainsAny(styleName, "\r\n|｜") {
-		styleName = "自定义画风"
-	}
-	language := firstNonEmpty(in.Language, "中文")
-	var total int64
-	var characterSpeech, narration bool
-	for _, shot := range in.Shots {
-		total += shot.DurationMs
-		if strings.TrimSpace(shot.Dialogue) != "" {
-			if speaker := strings.TrimSpace(shot.Speaker); speaker == "" || IsNarrator(speaker) {
-				narration = true
-			} else {
-				characterSpeech = true
-			}
-		}
-	}
-	withRef := func(ref SegmentReference) string {
-		if ref.Label != "" {
-			return ref.Name + "（" + ref.Label + "）"
-		}
-		return ref.Name
-	}
+	style := RenderStylePrompt(firstNonEmpty(in.Style, in.StyleName, segmentDefaultStyle))
+	styleName := segmentStyleName(in.StyleName, style)
+	total, speech := summarizeSegmentShots(in.Shots)
 
-	audioMode := "有声·无台词"
+	var b strings.Builder
+	writeSegmentHeader(&b, in, styleName, total, speech)
+	writeSegmentVisualSection(&b, in, style, styleName)
+	writeSegmentSceneSection(&b, in)
+	characters, props := splitSegmentReferences(in.References)
+	writeSegmentCharacters(&b, characters)
+	writeSegmentProps(&b, props)
+	writeSegmentSoundSection(&b, in, speech, characters)
+	writeSegmentShots(&b, in)
+	if in.TrailingHandleMs > 0 {
+		fmt.Fprintf(&b, "\n原分镜于 %s 秒结束。其后至 %s 秒延续末镜自然余韵，作为剪辑尾柄。保留上述切点和对白结束时间。\n", secondsText(total), secondsText(total+in.TrailingHandleMs))
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+type segmentSpeechSummary struct {
+	characterSpeech bool
+	narration       bool
+}
+
+func summarizeSegmentShots(shots []SegmentShot) (int64, segmentSpeechSummary) {
+	var total int64
+	var speech segmentSpeechSummary
+	for _, shot := range shots {
+		total += shot.DurationMs
+		if strings.TrimSpace(shot.Dialogue) == "" {
+			continue
+		}
+		if speaker := strings.TrimSpace(shot.Speaker); speaker == "" || IsNarrator(speaker) {
+			speech.narration = true
+		} else {
+			speech.characterSpeech = true
+		}
+	}
+	return total, speech
+}
+
+func segmentStyleName(declared, style string) string {
+	styleName := firstNonEmpty(declared, style)
+	unnamedSentence := strings.TrimSpace(declared) == "" && strings.ContainsAny(style, "，。；！？")
+	if unnamedSentence || utf8.RuneCountInString(styleName) > maxStyleNameRunes || strings.ContainsAny(styleName, "\r\n|｜") {
+		return segmentCustomStyleName
+	}
+	return styleName
+}
+
+func writeSegmentHeader(b *strings.Builder, in SegmentPromptInput, styleName string, total int64, speech segmentSpeechSummary) {
+	language := firstNonEmpty(in.Language, segmentDefaultLanguage)
+	fmt.Fprintf(b, "第%d段视频《%s》\n", in.Index+1, firstNonEmpty(in.Title, segmentDefaultTitle))
+	fmt.Fprintf(b, "%s秒｜%s｜%s｜%s｜无字幕｜%d个镜头\n",
+		secondsText(total+in.TrailingHandleMs), firstNonEmpty(in.AspectRatio, segmentDefaultAspect),
+		styleName, segmentAudioMode(in, language, speech), len(in.Shots))
+}
+
+func segmentAudioMode(in SegmentPromptInput, language string, speech segmentSpeechSummary) string {
 	switch {
 	case !in.GenerateAudio || in.SoundMode == SoundSilent:
-		audioMode = "静音画面"
-	case characterSpeech:
-		audioMode = language + "对白"
-	case narration:
-		audioMode = language + "旁白"
+		return "静音画面"
+	case speech.characterSpeech:
+		return language + "对白"
+	case speech.narration:
+		return language + "旁白"
+	default:
+		return "有声·无台词"
 	}
-	fmt.Fprintf(&b, "第%d段视频《%s》\n", in.Index+1, firstNonEmpty(in.Title, "剧情段"))
-	fmt.Fprintf(&b, "%s秒｜%s｜%s｜%s｜无字幕｜%d个镜头\n", secondsText(total+in.TrailingHandleMs), firstNonEmpty(in.AspectRatio, "9:16"), styleName, audioMode, len(in.Shots))
+}
 
+func writeSegmentVisualSection(b *strings.Builder, in SegmentPromptInput, style, styleName string) {
 	b.WriteString("\n【视觉与首帧】\n")
-	if len(in.Shots) > 0 {
-		first := in.Shots[0]
-		if in.NewScene {
-			b.WriteString("换场按本段首镜重新建立空间。")
-		}
-		switch {
-		case in.TailFrameAsReference:
-			fmt.Fprintf(&b, "视频请求将以第%d段尾帧作开场参考图。本段起幅：", in.Index)
-		case in.FirstFrame:
-			fmt.Fprintf(&b, "视频请求将以第%d段尾帧作首帧。本段起幅：", in.Index)
-		case in.Index > 0 && in.Independent:
-			b.WriteString("本段独立生成，起幅依据本段文字：")
-		case in.Index > 0:
-			b.WriteString("首帧（未附上段画面，按文字描述）：")
-		default:
-			b.WriteString("首帧：")
-		}
-		b.WriteString(strings.TrimSpace(firstNonEmpty(first.ImagePrompt, first.Action)) + "。\n")
-	}
+	writeSegmentOpeningFrame(b, in)
 	if style != styleName {
-		fmt.Fprintf(&b, "画风：%s\n", style)
+		fmt.Fprintf(b, "画风：%s\n", style)
 	}
 	if rules := strings.TrimSpace(RenderStylePrompt(in.VisualRules)); rules != "" && rules != style {
 		b.WriteString(rules + "。\n")
@@ -208,45 +235,97 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 	if in.WorldDirection != "" {
 		b.WriteString("【作品世界锚卡】\n" + in.WorldDirection + "\n")
 	}
-	for _, ref := range in.References {
-		if ref.Kind == "image" {
-			if ref.Label != "" {
-				fmt.Fprintf(&b, "补充参考：%s（%s），结合本段剧情使用该图的视觉信息，不凭图片名称增加角色或台词。\n", ref.Name, ref.Label)
-			} else if ref.AttachmentOnly {
-				fmt.Fprintf(&b, "随段附图：%s，按本段动作使用其视觉特征。\n", ref.Name)
-			} else {
-				fmt.Fprintf(&b, "文字参考：%s，结合本段剧情使用这张图片所代表的视觉设定，不凭图片名称增加角色或台词。\n", ref.Name)
-			}
-		}
-	}
+	writeSegmentImageReferences(b, in.References)
+}
 
+func writeSegmentOpeningFrame(b *strings.Builder, in SegmentPromptInput) {
+	if len(in.Shots) == 0 {
+		return
+	}
+	first := in.Shots[0]
+	if in.NewScene {
+		b.WriteString("换场按本段首镜重新建立空间。")
+	}
+	b.WriteString(segmentOpeningFrameLead(in))
+	b.WriteString(strings.TrimSpace(firstNonEmpty(first.ImagePrompt, first.Action)) + "。\n")
+}
+
+func segmentOpeningFrameLead(in SegmentPromptInput) string {
+	switch {
+	case in.TailFrameAsReference:
+		return fmt.Sprintf("视频请求将以第%d段尾帧作开场参考图。本段起幅：", in.Index)
+	case in.FirstFrame:
+		return fmt.Sprintf("视频请求将以第%d段尾帧作首帧。本段起幅：", in.Index)
+	case in.Index > 0 && in.Independent:
+		return "本段独立生成，起幅依据本段文字："
+	case in.Index > 0:
+		return "首帧（未附上段画面，按文字描述）："
+	default:
+		return "首帧："
+	}
+}
+
+func writeSegmentImageReferences(b *strings.Builder, references []SegmentReference) {
+	for _, ref := range references {
+		if ref.Kind != "image" {
+			continue
+		}
+		switch {
+		case ref.Label != "":
+			fmt.Fprintf(b, "补充参考：%s（%s），结合本段剧情使用该图的视觉信息，不凭图片名称增加角色或台词。\n", ref.Name, ref.Label)
+		case ref.AttachmentOnly:
+			fmt.Fprintf(b, "随段附图：%s，按本段动作使用其视觉特征。\n", ref.Name)
+		default:
+			fmt.Fprintf(b, "文字参考：%s，结合本段剧情使用这张图片所代表的视觉设定，不凭图片名称增加角色或台词。\n", ref.Name)
+		}
+	}
+}
+
+func writeSegmentSceneSection(b *strings.Builder, in SegmentPromptInput) {
 	b.WriteString("\n【场景布局、人物站位与机位轴线】\n")
-	scenes := []string{}
-	for _, ref := range in.References {
-		if ref.Kind == "scene" {
-			line := withRef(ref)
-			if detail := strings.TrimSpace(ref.Detail); detail != "" {
-				line += "：" + detail
-			}
-			scenes = append(scenes, line)
-		}
-	}
-	if len(scenes) == 0 {
-		seen := map[string]bool{}
-		for _, shot := range in.Shots {
-			if name := strings.TrimSpace(shot.Scene); name != "" && !seen[name] {
-				seen[name] = true
-				scenes = append(scenes, name)
-			}
-		}
-	}
-	if len(scenes) > 0 {
+	if scenes := segmentScenes(in.References, in.Shots); len(scenes) > 0 {
 		b.WriteString("空间锁定：" + strings.Join(scenes, "；") + "。\n")
 	}
 	b.WriteString("按各镜的起幅、动作和机位呈现可见主体，沿地标保持轴线、画面左右与运动方向。角色参考图只用于核对出镜时的外形，画外来声保持在画外。\n")
+}
 
-	characters, props := []SegmentReference{}, []SegmentReference{}
-	for _, ref := range in.References {
+func segmentScenes(references []SegmentReference, shots []SegmentShot) []string {
+	scenes := []string{}
+	for _, ref := range references {
+		if ref.Kind == "scene" {
+			scenes = append(scenes, segmentReferenceDetailLine(ref))
+		}
+	}
+	if len(scenes) > 0 {
+		return scenes
+	}
+	seen := map[string]bool{}
+	for _, shot := range shots {
+		if name := strings.TrimSpace(shot.Scene); name != "" && !seen[name] {
+			seen[name] = true
+			scenes = append(scenes, name)
+		}
+	}
+	return scenes
+}
+
+func segmentReferenceLabel(ref SegmentReference) string {
+	if ref.Label != "" {
+		return ref.Name + "（" + ref.Label + "）"
+	}
+	return ref.Name
+}
+
+func segmentReferenceDetailLine(ref SegmentReference) string {
+	line := segmentReferenceLabel(ref)
+	if detail := strings.TrimSpace(ref.Detail); detail != "" {
+		line += "：" + detail
+	}
+	return line
+}
+
+func splitSegmentReferences(references []SegmentReference) (characters, props []SegmentReference) {
+	for _, ref := range references {
 		switch ref.Kind {
 		case "character":
 			characters = append(characters, ref)
@@ -254,95 +333,116 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 			props = append(props, ref)
 		}
 	}
-	if len(characters) > 0 {
-		b.WriteString("\n【角色与参考图】\n")
-		for _, ref := range characters {
-			line := withRef(ref)
-			if detail := strings.TrimSpace(ref.Detail); detail != "" {
-				line += "：" + detail
-			}
-			if ref.Label != "" || ref.AttachmentOnly {
-				line += "。外貌、服装与发型严格以参考图为准"
-			} else {
-				line += "。外貌、服装与发型按文字设定保持一致"
-			}
-			b.WriteString(line + "。\n")
-		}
-	}
+	return characters, props
+}
 
-	if len(props) > 0 {
-		b.WriteString("\n【道具与参考图】\n道具按各镜的关联与动作入画。以下设定供出镜时核对外形。\n")
-		for _, ref := range props {
-			line := withRef(ref)
-			if detail := strings.TrimSpace(ref.Detail); detail != "" {
-				line += "：" + detail
-			}
-			if ref.Label != "" || ref.AttachmentOnly {
-				line += "。外形与材质以参考图为准"
-			} else {
-				line += "。外形与材质按文字设定保持一致"
-			}
-			b.WriteString(line + "。\n")
-		}
+func writeSegmentCharacters(b *strings.Builder, characters []SegmentReference) {
+	if len(characters) == 0 {
+		return
 	}
+	b.WriteString("\n【角色与参考图】\n")
+	for _, ref := range characters {
+		b.WriteString(segmentReferenceDetailLine(ref) + segmentReferenceVisualCue(ref,
+			"。外貌、服装与发型严格以参考图为准", "。外貌、服装与发型按文字设定保持一致") + "。\n")
+	}
+}
 
+func writeSegmentProps(b *strings.Builder, props []SegmentReference) {
+	if len(props) == 0 {
+		return
+	}
+	b.WriteString("\n【道具与参考图】\n道具按各镜的关联与动作入画。以下设定供出镜时核对外形。\n")
+	for _, ref := range props {
+		b.WriteString(segmentReferenceDetailLine(ref) + segmentReferenceVisualCue(ref,
+			"。外形与材质以参考图为准", "。外形与材质按文字设定保持一致") + "。\n")
+	}
+}
+
+func segmentReferenceVisualCue(ref SegmentReference, imageCue, textCue string) string {
+	if ref.Label != "" || ref.AttachmentOnly {
+		return imageCue
+	}
+	return textCue
+}
+
+func writeSegmentSoundSection(b *strings.Builder, in SegmentPromptInput, speech segmentSpeechSummary, characters []SegmentReference) {
 	b.WriteString("\n【声音】\n" + SegmentSoundDirection(in.GenerateAudio, in.SoundMode) + "\n")
-	if in.GenerateAudio && in.SoundMode != SoundSilent && characterSpeech {
-		b.WriteString("画内发话时口型与台词同步，画外声源保持画外。\n")
-		for _, ref := range characters {
-			if voice := strings.TrimSpace(ref.Voice); voice != "" {
-				b.WriteString(ref.Name + "：" + voice + "\n")
-			}
+	if !in.GenerateAudio || in.SoundMode == SoundSilent || !speech.characterSpeech {
+		return
+	}
+	b.WriteString("画内发话时口型与台词同步，画外声源保持画外。\n")
+	for _, ref := range characters {
+		if voice := strings.TrimSpace(ref.Voice); voice != "" {
+			b.WriteString(ref.Name + "：" + voice + "\n")
 		}
 	}
+}
 
+func writeSegmentShots(b *strings.Builder, in SegmentPromptInput) {
 	var cursor int64
 	for index, shot := range in.Shots {
 		start, end := cursor, cursor+shot.DurationMs
 		cursor = end
-		heading := firstNonEmpty(shot.ShotSize, "镜头")
-		move := cameraMoveText(in.CameraMotion, shot.Camera)
-		if move != "" && shot.Camera != "固定" {
-			heading += "·" + shot.Camera
-		}
-		fmt.Fprintf(&b, "\n【%s—%s秒｜镜头%s：%s】\n", segmentClock(start), segmentClock(end), chineseOrdinal(index), heading)
-		framing := strings.TrimSpace(shotLens[shot.ShotSize] + shot.ShotSize)
-		if move != "" {
-			framing = strings.TrimSpace(framing + "，" + move)
-		}
-		if framing != "" {
-			b.WriteString(strings.TrimPrefix(framing, "，") + "。\n")
-		}
-		if len(shot.Props) > 0 {
-			b.WriteString("本镜关联道具：" + strings.Join(shot.Props, "、") + "。\n")
-		}
-		if index > 0 && shot.Transition == TransitionBlack {
-			b.WriteString("本镜从黑场淡入。\n")
-		} else if index > 0 && shot.Transition == TransitionWhite {
-			b.WriteString("本镜以短暂闪白切入。\n")
-		}
-		if index > 0 && strings.TrimSpace(shot.ImagePrompt) != "" {
-			b.WriteString("起幅：" + strings.TrimSpace(shot.ImagePrompt) + "\n")
-		}
-		if action := strings.TrimSpace(shot.Action); action != "" {
-			b.WriteString(action + "\n")
-		}
-		if motion := strings.TrimSpace(shot.VideoPrompt); motion != "" && motion != strings.TrimSpace(shot.Action) {
-			b.WriteString(motion + "\n")
-		}
-		if dialogue := strings.TrimSpace(shot.Dialogue); dialogue != "" {
-			speaker := strings.TrimSpace(shot.Speaker)
-			if speaker == "" || IsNarrator(speaker) {
-				speaker = "旁白"
-			}
-			fmt.Fprintf(&b, "%s：“%s”\n", speaker, dialogue)
-		}
-		if index == len(in.Shots)-1 && in.continuesToNextSegment() {
-			fmt.Fprintf(&b, "末%s秒动作收住、镜头停稳，作为第%d段的接续基准。保留本镜结束状态与声尾。\n", secondsText(min(800, shot.DurationMs)), in.Index+2)
-		}
+		writeSegmentShot(b, in, index, shot, start, end)
 	}
-	if in.TrailingHandleMs > 0 {
-		fmt.Fprintf(&b, "\n原分镜于 %s 秒结束。其后至 %s 秒延续末镜自然余韵，作为剪辑尾柄。保留上述切点和对白结束时间。\n", secondsText(total), secondsText(total+in.TrailingHandleMs))
+}
+
+func writeSegmentShot(b *strings.Builder, in SegmentPromptInput, index int, shot SegmentShot, start, end int64) {
+	move := cameraMoveText(in.CameraMotion, shot.Camera)
+	heading := firstNonEmpty(shot.ShotSize, segmentDefaultShotSize)
+	if move != "" && shot.Camera != segmentFixedCamera {
+		heading += "·" + shot.Camera
 	}
-	return strings.TrimRight(b.String(), "\n")
+	fmt.Fprintf(b, "\n【%s—%s秒｜镜头%s：%s】\n", segmentClock(start), segmentClock(end), chineseOrdinal(index), heading)
+	writeSegmentShotFraming(b, shot.ShotSize, move)
+	if len(shot.Props) > 0 {
+		b.WriteString("本镜关联道具：" + strings.Join(shot.Props, "、") + "。\n")
+	}
+	if index > 0 {
+		writeSegmentShotTransition(b, shot.Transition)
+	}
+	if index > 0 && strings.TrimSpace(shot.ImagePrompt) != "" {
+		b.WriteString("起幅：" + strings.TrimSpace(shot.ImagePrompt) + "\n")
+	}
+	if action := strings.TrimSpace(shot.Action); action != "" {
+		b.WriteString(action + "\n")
+	}
+	if motion := strings.TrimSpace(shot.VideoPrompt); motion != "" && motion != strings.TrimSpace(shot.Action) {
+		b.WriteString(motion + "\n")
+	}
+	writeSegmentShotDialogue(b, shot)
+	if index == len(in.Shots)-1 && in.continuesToNextSegment() {
+		fmt.Fprintf(b, "末%s秒动作收住、镜头停稳，作为第%d段的接续基准。保留本镜结束状态与声尾。\n", secondsText(min(segmentClosingCapMs, shot.DurationMs)), in.Index+2)
+	}
+}
+
+func writeSegmentShotFraming(b *strings.Builder, shotSize, move string) {
+	framing := strings.TrimSpace(shotLens[shotSize] + shotSize)
+	if move != "" {
+		framing = strings.TrimSpace(framing + "，" + move)
+	}
+	if framing != "" {
+		b.WriteString(strings.TrimPrefix(framing, "，") + "。\n")
+	}
+}
+
+func writeSegmentShotTransition(b *strings.Builder, transition string) {
+	switch transition {
+	case TransitionBlack:
+		b.WriteString("本镜从黑场淡入。\n")
+	case TransitionWhite:
+		b.WriteString("本镜以短暂闪白切入。\n")
+	}
+}
+
+func writeSegmentShotDialogue(b *strings.Builder, shot SegmentShot) {
+	dialogue := strings.TrimSpace(shot.Dialogue)
+	if dialogue == "" {
+		return
+	}
+	speaker := strings.TrimSpace(shot.Speaker)
+	if speaker == "" || IsNarrator(speaker) {
+		speaker = segmentNarratorSpeaker
+	}
+	fmt.Fprintf(b, "%s：“%s”\n", speaker, dialogue)
 }

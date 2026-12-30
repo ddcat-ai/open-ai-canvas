@@ -1,0 +1,314 @@
+/* The populated view stays distinct from the bare command menu. All affordances keep their place. */
+.canvas-command-menu-layer--create .canvas-command-menu {
+    width: min(var(--canvas-menu-preferred-width, 360px), var(--canvas-menu-available-width, calc(100vw - 16px)));
+    overflow: visible;
+    gap: 0;
+    padding: 8px;
+    background: var(--canvas-menu-surface);
+    color: var(--canvas-menu-text);
+}
+
+.canvas-create-menu {
+    display: flex;
+    max-height: var(--canvas-menu-available-height, calc(100dvh - 16px));
+    min-width: 0;
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.canvas-create-menu button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+
+.canvas-create-menu button:focus-visible,
+.canvas-create-menu input:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+}
+
+.canvas-create-menu__header {
+    display: flex;
+    min-width: 0;
+    min-height: 28px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 0 8px;
+}
+
+.canvas-create-menu__header h2 {
+    flex-shrink: 0;
+    padding-inline: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+}
+
+.canvas-create-menu__tools {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 2px;
+}
+
+.canvas-create-menu__tool {
+    display: inline-flex;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    transition: background-color 150ms ease-out;
+}
+
+.canvas-create-menu__tool > svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    stroke-width: 1.75;
+}
+
+.canvas-create-menu__tool > span {
+    display: none;
+}
+
+.canvas-create-menu__tool:hover,
+.canvas-create-menu__tool[aria-expanded="true"] {
+    background: var(--canvas-menu-hover);
+}
+
+.canvas-create-menu__search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    margin: 0 0 6px;
+    padding: 0 8px;
+    border: 1px solid var(--canvas-menu-border);
+    border-radius: 8px;
+    background: transparent;
+}
+
+.canvas-create-menu__search[hidden],
+.canvas-create-menu__more-clip[hidden] {
+    display: none;
+}
+
+.canvas-create-menu__search > svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    color: var(--text-secondary);
+}
+
+.canvas-create-menu__search input {
+    width: 100%;
+    min-width: 0;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 13px;
+}
+
+.canvas-create-menu__search input::placeholder {
+    color: var(--text-tertiary);
+}
+
+.canvas-create-menu__search > button {
+    display: grid;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+}
+
+.canvas-create-menu__search > button > svg {
+    width: 14px;
+    height: 14px;
+}
+
+.canvas-create-menu__pinned {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    max-height: min(240px, var(--canvas-menu-available-height, 480px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.canvas-create-menu .canvas-create-pinned {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px 4px;
+}
+
+.canvas-create-pinned__icon {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 8px;
+    background: var(--create-track);
+    transition: background-color 150ms ease-out;
+}
+
+.canvas-create-menu .canvas-create-pinned:hover .canvas-create-pinned__icon {
+    background: var(--create-chip-hover);
+}
+
+.canvas-create-pinned__icon > svg {
+    width: 18px;
+    height: 18px;
+    stroke-width: 1.75;
+}
+
+.canvas-create-pinned__label {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 20px;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.canvas-create-menu__more {
+    display: flex;
+    min-height: 0;
+    flex: 0 1 auto;
+    flex-direction: column;
+    margin-top: 6px;
+}
+
+.canvas-create-menu .canvas-create-menu__more-toggle {
+    display: flex;
+    width: 100%;
+    height: 32px;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--create-track);
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 18px;
+    transition:
+        background-color 150ms ease-out,
+        color 150ms ease-out;
+}
+
+.canvas-create-menu__more-toggle:hover:not(:disabled) {
+    background: var(--create-chip-hover);
+    color: var(--canvas-menu-text);
+}
+
+.canvas-create-menu__more-toggle:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.canvas-create-menu__more-toggle > svg {
+    width: 14px;
+    height: 14px;
+    transition: transform 150ms ease-out;
+}
+
+.canvas-create-menu__more-toggle[aria-expanded="true"] > svg {
+    transform: rotate(180deg);
+}
+
+.canvas-create-menu__more-clip {
+    min-height: 0;
+    max-height: min(264px, calc(var(--canvas-menu-available-height, 480px) - 88px));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.canvas-create-menu__more[data-expanded="true"] .canvas-create-menu__more-clip {
+    animation: canvas-create-reveal 150ms ease-out both;
+}
+
+.canvas-create-menu__more-content {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px;
+    padding-top: 4px;
+}
+
+.canvas-create-menu__section {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.canvas-create-menu__resources {
+    padding: 4px;
+    border-radius: 8px;
+    background: var(--create-track);
+}
+
+.canvas-create-menu__empty {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 8px;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+@keyframes canvas-create-reveal {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@media (max-width: 359px) {
+    .canvas-create-menu__more-content {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .canvas-create-menu .canvas-create-pinned,
+    .canvas-create-menu__tool,
+    .canvas-create-pinned__icon,
+    .canvas-create-menu__more-toggle {
+        transition: none;
+    }
+    .canvas-create-menu__more[data-expanded="true"] .canvas-create-menu__more-clip {
+        animation: none;
+    }
+    .canvas-create-menu__more-toggle[aria-expanded="true"] > svg {
+        transform: none;
+    }
+}

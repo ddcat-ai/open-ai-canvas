@@ -225,6 +225,53 @@ async fn bridge_doctor(state: State<'_, BridgeState>) -> Result<Value, String> {
     ipc_call(&hs, "GET", "/doctor", None).await
 }
 
+#[tauri::command]
+async fn bridge_cloud_overview(state: State<'_, BridgeState>, force: Option<bool>) -> Result<Value, String> {
+    let hs = current_handshake(&state)?;
+    let path = if force.unwrap_or(false) {
+        "/cloud/overview?force=1"
+    } else {
+        "/cloud/overview"
+    };
+    ipc_call(&hs, "GET", path, None).await
+}
+
+#[tauri::command]
+async fn bridge_agent_setup_status(state: State<'_, BridgeState>) -> Result<Value, String> {
+    let hs = current_handshake(&state)?;
+    ipc_call(&hs, "GET", "/agent-setup/status", None).await
+}
+
+#[tauri::command]
+async fn bridge_install_cli(state: State<'_, BridgeState>) -> Result<Value, String> {
+    let hs = current_handshake(&state)?;
+    ipc_call(&hs, "POST", "/agent-setup/install-cli", Some(serde_json::json!({}))).await
+}
+
+#[tauri::command]
+async fn bridge_install_skill(state: State<'_, BridgeState>, target: String) -> Result<Value, String> {
+    let hs = current_handshake(&state)?;
+    ipc_call(&hs, "POST", "/agent-setup/install-skill", Some(serde_json::json!({ "target": target }))).await
+}
+
+#[tauri::command]
+async fn bridge_install_mcp(state: State<'_, BridgeState>, target: String) -> Result<Value, String> {
+    let hs = current_handshake(&state)?;
+    ipc_call(&hs, "POST", "/agent-setup/install-mcp", Some(serde_json::json!({ "target": target }))).await
+}
+
+#[tauri::command]
+async fn bridge_test_cloud(state: State<'_, BridgeState>) -> Result<Value, String> {
+    let hs = current_handshake(&state)?;
+    ipc_call(&hs, "POST", "/agent-setup/test-cloud", Some(serde_json::json!({}))).await
+}
+
+#[tauri::command]
+async fn bridge_open_url(state: State<'_, BridgeState>, url: String) -> Result<Value, String> {
+    let hs = current_handshake(&state)?;
+    ipc_call(&hs, "POST", "/open-url", Some(serde_json::json!({ "url": url }))).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let state = BridgeState::default();
@@ -280,6 +327,13 @@ pub fn run() {
             bridge_save_adapters,
             bridge_detect_adapters,
             bridge_doctor,
+            bridge_cloud_overview,
+            bridge_agent_setup_status,
+            bridge_install_cli,
+            bridge_install_skill,
+            bridge_install_mcp,
+            bridge_test_cloud,
+            bridge_open_url,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Yingce Bridge desktop shell")

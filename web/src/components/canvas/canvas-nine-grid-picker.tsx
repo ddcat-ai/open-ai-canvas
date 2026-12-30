@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { MenuProps } from "antd";
 import { ChevronDown, Grid3x3, Ratio } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import { CanvasAnchoredDropdown as Dropdown } from "./canvas-anchored-dropdown";
 import { getNineGridMenuItems } from "./canvas-image-toolbar-tools";
 import { TOOL_ICON_MAP } from "./canvas-mention-chips";
 import { CanvasToolMenuOption, CanvasToolMenuSurface } from "./canvas-tool-menu";
+import { useCanvasToolMenu } from "./use-canvas-tool-menu";
 
 export function CanvasNineGridPicker({
     open,
@@ -15,6 +16,7 @@ export function CanvasNineGridPicker({
     selectedToolId,
     toolbar = false,
     iconOnly = false,
+    shiftIntoViewport = false,
     onSelect,
 }: {
     open?: boolean;
@@ -23,14 +25,15 @@ export function CanvasNineGridPicker({
     selectedToolId?: number;
     toolbar?: boolean;
     iconOnly?: boolean;
+    /** 放大编辑器内锚点靠右，菜单宽会伸出视口：允许贴边平移进视口（普通面板仍固定展开）。 */
+    shiftIntoViewport?: boolean;
     onSelect: (toolId: number, label: string, icon: string) => void;
 }) {
     const { t } = useTranslation();
     const [internalOpen, setInternalOpen] = useState(false);
     const [inspectedId, setInspectedId] = useState<number>();
-    const triggerRef = useRef<HTMLButtonElement>(null);
-    const panelRef = useRef<HTMLDivElement>(null);
     const actualOpen = open ?? internalOpen;
+    const { triggerRef, menuRef: panelRef, toolbarProps } = useCanvasToolMenu(actualOpen, toolbar);
     const setOpen = (next: boolean) => {
         if (!next) setInspectedId(undefined);
         setInternalOpen(next);
@@ -75,10 +78,11 @@ export function CanvasNineGridPicker({
             open={actualOpen}
             onOpenChange={setOpen}
             trigger={["click"]}
-            placement={toolbar ? "top" : "bottomLeft"}
+            placement={toolbar ? "bottom" : "bottomLeft"}
             autoFocus
-            align={{ offset: [0, 0], overflow: { adjustX: true, adjustY: true, shiftX: true, shiftY: true } }}
-            styles={{ root: { padding: 8 } }}
+            autoAdjustOverflow={toolbar}
+            align={toolbar ? toolbarProps.align : { offset: [0, 0], overflow: { adjustX: false, adjustY: false, shiftX: shiftIntoViewport, shiftY: shiftIntoViewport } }}
+            styles={toolbar ? toolbarProps.styles : { root: { padding: 8 } }}
             menu={{ items, selectable: false, "aria-label": label }}
             popupRender={(menu) => (
                 <div

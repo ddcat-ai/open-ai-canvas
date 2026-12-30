@@ -72,90 +72,132 @@ type upstreamPose struct {
 	Image    string `json:"原图"`
 }
 
+const (
+	importPackVersion = 1
+
+	upstreamPoseSourceName  = "AI 姿势参考图库（ai-pose-gallery-zh）"
+	upstreamPoseAttribution = "姿势素体原作者 ギア（@giaaibusi），中文整理 Anhao"
+	upstreamPoseHomepage    = "https://github.com/anhao/ai-pose-gallery-zh"
+)
+
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
+type genericPackSource struct {
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Attribution string `json:"attribution"`
+	Homepage    string `json:"homepage"`
+	BaseURL     string `json:"baseUrl"`
+}
+
+type genericPackItem struct {
+	Key      string   `json:"key"`
+	Group    string   `json:"group"`
+	Code     string   `json:"code"`
+	System   string   `json:"system"`
+	Category string   `json:"category"`
+	Name     string   `json:"name"`
+	Angle    string   `json:"angle"`
+	Thumb    string   `json:"thumb"`
+	Image    string   `json:"image"`
+	Keywords []string `json:"keywords"`
+}
+
 // genericPack 是影策通用姿势包：{"format":"yingce-pose-library","version":1,"source":{...},"items":[...]}。
 type genericPack struct {
-	Format  string `json:"format"`
-	Version int    `json:"version"`
-	Source  struct {
-		Key         string `json:"key"`
-		Name        string `json:"name"`
-		Attribution string `json:"attribution"`
-		Homepage    string `json:"homepage"`
-		BaseURL     string `json:"baseUrl"`
-	} `json:"source"`
-	Items []struct {
-		Key      string   `json:"key"`
-		Group    string   `json:"group"`
-		Code     string   `json:"code"`
-		System   string   `json:"system"`
-		Category string   `json:"category"`
-		Name     string   `json:"name"`
-		Angle    string   `json:"angle"`
-		Thumb    string   `json:"thumb"`
-		Image    string   `json:"image"`
-		Keywords []string `json:"keywords"`
-	} `json:"items"`
+	Format  string            `json:"format"`
+	Version int               `json:"version"`
+	Source  genericPackSource `json:"source"`
+	Items   []genericPackItem `json:"items"`
 }
 
 func parseImportPack(data []byte) (*importPack, error) {
-	data = bytes.TrimSpace(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))
+	data = bytes.TrimSpace(bytes.TrimPrefix(data, utf8BOM))
 	if len(data) == 0 {
 		return nil, kernel.BadAuthRequest("导入文件为空")
 	}
 	switch data[0] {
 	case '[':
-		var rows []upstreamPose
-		if err := json.Unmarshal(data, &rows); err != nil {
-			return nil, kernel.BadAuthRequest("无法解析姿势 JSON：请上传 ai-pose-gallery-zh 的 data/pose-zh.json")
-		}
-		if len(rows) == 0 || rows[0].ID == "" || rows[0].Name == "" {
-			return nil, kernel.BadAuthRequest("文件不是 ai-pose-gallery-zh 的 pose-zh.json（缺少 id / 姿势名称 字段）")
-		}
-		pack := &importPack{format: SourceAIPoseGalleryZH, source: model.PoseLibrarySource{
-			Key:         SourceAIPoseGalleryZH,
-			Name:        "AI 姿势参考图库（ai-pose-gallery-zh）",
-			Attribution: "姿势素体原作者 ギア（@giaaibusi），中文整理 Anhao",
-			Homepage:    "https://github.com/anhao/ai-pose-gallery-zh",
-		}}
-		for _, row := range rows {
-			pack.entries = append(pack.entries, importEntry{
-				key: row.ID, group: upstreamGroup(row.ID), code: row.Code, system: row.System, category: row.Category,
-				name: row.Name, angle: row.Angle, thumb: row.Thumb, image: row.Image,
-			})
-		}
-		return pack, nil
+		return parseUpstreamPosePack(data)
 	case '{':
-		var raw genericPack
-		if err := json.Unmarshal(data, &raw); err != nil {
-			return nil, kernel.BadAuthRequest("无法解析姿势包 JSON")
-		}
-		if raw.Format != PackFormat || raw.Version != 1 {
-			return nil, kernel.BadAuthRequest(fmt.Sprintf("姿势包须声明 format=%q、version=1", PackFormat))
-		}
-		key := strings.TrimSpace(raw.Source.Key)
-		if !validSourceKey(key) || key == SourceCustom {
-			return nil, kernel.BadAuthRequest("姿势包 source.key 只能使用 2–64 位小写字母、数字、- 或 _，且不能为 custom")
-		}
-		name := clip(raw.Source.Name, 120)
-		if name == "" {
-			name = key
-		}
-		pack := &importPack{format: PackFormat, source: model.PoseLibrarySource{
-			Key: key, Name: name, Attribution: clip(raw.Source.Attribution, 300), Homepage: clip(raw.Source.Homepage, 500), BaseURL: strings.TrimSpace(raw.Source.BaseURL),
-		}}
-		for _, item := range raw.Items {
-			group := strings.TrimSpace(item.Group)
-			if group == "" {
-				group = item.Key
-			}
-			pack.entries = append(pack.entries, importEntry{
-				key: item.Key, group: group, code: item.Code, system: item.System, category: item.Category,
-				name: item.Name, angle: item.Angle, thumb: item.Thumb, image: item.Image, keywords: item.Keywords,
-			})
-		}
-		return pack, nil
+		return parseGenericPosePack(data)
 	default:
 		return nil, kernel.BadAuthRequest("导入文件必须是 JSON")
+	}
+}
+
+func parseUpstreamPosePack(data []byte) (*importPack, error) {
+	var rows []upstreamPose
+	if err := json.Unmarshal(data, &rows); err != nil {
+		return nil, kernel.BadAuthRequest("无法解析姿势 JSON：请上传 ai-pose-gallery-zh 的 data/pose-zh.json")
+	}
+	if len(rows) == 0 || rows[0].ID == "" || rows[0].Name == "" {
+		return nil, kernel.BadAuthRequest("文件不是 ai-pose-gallery-zh 的 pose-zh.json（缺少 id / 姿势名称 字段）")
+	}
+	pack := &importPack{
+		format: SourceAIPoseGalleryZH,
+		source: model.PoseLibrarySource{
+			Key:         SourceAIPoseGalleryZH,
+			Name:        upstreamPoseSourceName,
+			Attribution: upstreamPoseAttribution,
+			Homepage:    upstreamPoseHomepage,
+		},
+	}
+	for _, row := range rows {
+		pack.entries = append(pack.entries, upstreamImportEntry(row))
+	}
+	return pack, nil
+}
+
+func upstreamImportEntry(row upstreamPose) importEntry {
+	return importEntry{
+		key: row.ID, group: upstreamGroup(row.ID), code: row.Code, system: row.System, category: row.Category,
+		name: row.Name, angle: row.Angle, thumb: row.Thumb, image: row.Image,
+	}
+}
+
+func parseGenericPosePack(data []byte) (*importPack, error) {
+	var raw genericPack
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, kernel.BadAuthRequest("无法解析姿势包 JSON")
+	}
+	if raw.Format != PackFormat || raw.Version != importPackVersion {
+		return nil, kernel.BadAuthRequest(fmt.Sprintf("姿势包须声明 format=%q、version=1", PackFormat))
+	}
+	source, err := genericPackLibrarySource(raw.Source)
+	if err != nil {
+		return nil, err
+	}
+	pack := &importPack{format: PackFormat, source: source}
+	for _, item := range raw.Items {
+		pack.entries = append(pack.entries, genericPackImportEntry(item))
+	}
+	return pack, nil
+}
+
+func genericPackLibrarySource(raw genericPackSource) (model.PoseLibrarySource, error) {
+	key := strings.TrimSpace(raw.Key)
+	if !validSourceKey(key) || key == SourceCustom {
+		return model.PoseLibrarySource{}, kernel.BadAuthRequest("姿势包 source.key 只能使用 2–64 位小写字母、数字、- 或 _，且不能为 custom")
+	}
+	name := clip(raw.Name, 120)
+	if name == "" {
+		name = key
+	}
+	return model.PoseLibrarySource{
+		Key: key, Name: name, Attribution: clip(raw.Attribution, 300),
+		Homepage: clip(raw.Homepage, 500), BaseURL: strings.TrimSpace(raw.BaseURL),
+	}, nil
+}
+
+func genericPackImportEntry(item genericPackItem) importEntry {
+	group := strings.TrimSpace(item.Group)
+	if group == "" {
+		group = item.Key
+	}
+	return importEntry{
+		key: item.Key, group: group, code: item.Code, system: item.System, category: item.Category,
+		name: item.Name, angle: item.Angle, thumb: item.Thumb, image: item.Image, keywords: item.Keywords,
 	}
 }
 

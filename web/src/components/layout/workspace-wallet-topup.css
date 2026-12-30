@@ -67,6 +67,29 @@
     padding-right: 2px;
 }
 
+.wallet-topup-groups.is-empty {
+    display: flex;
+    flex-direction: column;
+}
+
+.wallet-topup-groups.is-empty > .workspace-state {
+    flex: 1 0 auto;
+    padding-block: var(--space-4);
+}
+
+.wallet-topup-groups.is-empty .wallet-topup-group-empty {
+    background: transparent;
+    padding: 0;
+    justify-content: flex-start;
+    text-align: left;
+}
+
+.wallet-topup-group {
+    min-width: 0;
+    flex-shrink: 0;
+    overflow-wrap: anywhere;
+}
+
 .wallet-topup-group-head {
     display: flex;
     min-width: 0;
@@ -112,7 +135,7 @@
 
 .wallet-topup-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr));
     gap: 8px;
 }
 
@@ -451,6 +474,7 @@
     height: 100%;
     border-radius: inherit;
     background: var(--wallet-topup-storage-ink);
+    transition: transform var(--motion-dur-base-calc) var(--motion-ease-out);
 }
 
 .wallet-topup-storage-track.is-warn > span {
@@ -500,6 +524,9 @@
 }
 
 .wallet-topup-grants li {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     border-radius: 8px;
     background: var(--wallet-topup-card-surface);
     padding: 1px 8px;
@@ -525,7 +552,7 @@
 
 .wallet-topup-checkout-summary {
     display: flex;
-    min-width: 200px;
+    min-width: 0;
     flex: 1 1 220px;
     align-items: center;
     gap: 8px;
@@ -575,6 +602,10 @@
 
 .wallet-topup-checkout .workspace-wallet-providers {
     flex: 0 1 auto;
+    min-width: 0;
+    max-height: min(136px, 24dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
 }
 
 .wallet-topup-checkout .workspace-wallet-providers button:disabled {
@@ -584,33 +615,44 @@
 
 /* 头部：积分余额与存储容量两张摘要卡。 */
 .workspace-wallet-stats {
-    display: flex;
-    flex-shrink: 0;
-    gap: 8px;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: var(--space-2);
 }
 
-.workspace-wallet-stats .workspace-wallet-balance {
-    min-width: 168px;
-    text-align: left;
+.workspace-wallet-balance:only-child {
+    width: min(100%, 248px);
+    justify-self: end;
 }
 
-.workspace-wallet-balance.is-storage {
+.workspace-wallet-balance:enabled {
     cursor: pointer;
-    transition: background-color 180ms ease;
+    transition: background-color var(--motion-dur-fast-calc) var(--motion-ease-out);
 }
 
-.workspace-wallet-balance.is-storage:hover {
+.workspace-wallet-balance:enabled:hover {
     background: var(--user-surface-hover);
 }
 
-.workspace-wallet-balance.is-storage:focus-visible {
+.workspace-wallet-balance:focus-visible {
     outline: 2px solid var(--control-focus-ring);
     outline-offset: 2px;
 }
 
+.workspace-wallet-storage-meta {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+}
+
 .workspace-wallet-balance .wallet-topup-storage-track {
-    margin: 8px 0 2px;
-    background: var(--user-surface-muted);
+    height: var(--space-1);
+    min-width: var(--space-6);
+    flex: 1 1 auto;
+    background: var(--control-selected-bg);
 }
 
 .workspace-wallet-balance .wallet-topup-storage-track > span {
@@ -635,7 +677,26 @@
     outline-offset: 2px;
 }
 
+@media (max-width: 720px), (max-height: 600px) {
+    .workspace-wallet-panel:has(.wallet-topup-checkout),
+    .workspace-wallet-content.wallet-topup:has(.wallet-topup-checkout),
+    .wallet-topup:has(.wallet-topup-checkout) .wallet-topup-groups {
+        flex: none;
+        min-height: auto;
+        overflow: visible;
+    }
+}
+
 @media (max-width: 720px) {
+    .workspace-wallet-tabs:has(button:nth-child(3)) button {
+        font-size: var(--fs-caption);
+        padding-inline: clamp(2px, calc(6vw - 17px), 12px);
+    }
+
+    .workspace-wallet-tabs:has(button:nth-child(3)) button svg {
+        display: none;
+    }
+
     .wallet-topup-group.is-membership .wallet-topup-grid {
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr));
         gap: var(--space-2);
@@ -646,17 +707,44 @@
         padding: var(--space-3);
     }
 
-    .workspace-wallet-stats {
-        width: 100%;
+    .wallet-topup-group-head > div {
+        align-items: stretch;
+        flex-direction: column;
+        gap: var(--space-1);
     }
 
-    .workspace-wallet-stats > * {
-        flex: 1;
-        min-width: 0;
+    .wallet-topup-group-head p {
+        white-space: normal;
+    }
+
+    .workspace-wallet-balance:only-child {
+        width: 100%;
     }
 
     .wallet-topup-checkout .ant-btn {
         width: 100%;
+    }
+}
+
+@media (max-width: 440px) {
+    .workspace-wallet-stats {
+        grid-auto-flow: row;
+    }
+
+    .workspace-wallet-balance {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr);
+        align-items: center;
+        gap: var(--space-1) var(--space-2);
+    }
+
+    .workspace-wallet-balance strong {
+        font-size: var(--fs-body);
+        text-align: right;
+    }
+
+    .workspace-wallet-balance small {
+        grid-column: 1 / -1;
+        text-align: right;
     }
 }
 

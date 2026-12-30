@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -9,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	feishuintegration "yingce/backend/internal/integrations/feishu"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/payment"
 	"yingce/backend/internal/repository"
@@ -230,6 +234,11 @@ func (s *Service) checkPaymentReconciliationItem(ctx context.Context, repo *repo
 		item.Result, item.Detail = model.PaymentReconciliationTradeNoMismatch, "渠道账单交易号与本地已记录交易号不一致"
 		return nil
 	case order.Status == model.PaymentOrderCredited:
+		// 已入账订单也补查返佣（唯一约束去重），此前失败或漏发的返佣在这里补偿。
+		if err := s.tryGrantReferralCommission(order); err != nil {
+			// 返回错误让该明细保持 unchecked，run 失败后会重试补发。
+			return err
+		}
 		item.Result, item.Resolved = model.PaymentReconciliationMatched, true
 		return nil
 	}
@@ -288,7 +297,9 @@ func (s *Service) checkPaymentReconciliationItem(ctx context.Context, repo *repo
 	} else {
 		item.Result = model.PaymentReconciliationMatched
 	}
-	s.grantReferralCommission(recovered)
+	if err := s.tryGrantReferralCommission(recovered); err != nil {
+		return err
+	}
 	item.Resolved = true
 	return nil
 }
@@ -375,8 +386,13 @@ func parsePaymentBillDate(value string) (time.Time, error) {
 	return parsed, nil
 }
 
+var (
+	paymentReconciliationNow                = time.Now
+	maxPaymentReconciliationAutoRetryWindow = 24 * time.Hour
+)
+
 func (s *Service) maybeRunDailyPaymentReconciliation(ctx context.Context) {
-	now := time.Now().In(paymentBillLocation)
+	now := paymentReconciliationNow().In(paymentBillLocation)
 	if now.Hour() < 10 || (now.Hour() == 10 && now.Minute() < 15) {
 		return
 	}
@@ -386,7 +402,7 @@ func (s *Service) maybeRunDailyPaymentReconciliation(ctx context.Context) {
 		firstConfig, err := s.repo.WithContext(ctx).FirstPaymentProviderConfig(descriptor.ID)
 		if err != nil {
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				log.Printf("payment reconciliation config lookup failed: provider=%s error_type=%T", descriptor.ID, err)
+				log.Printf("payment reconciliation config lookup failed: provider=%s error=%s", descriptor.ID, paymentSafeDiagnostic(err))
 			}
 			continue
 		}
@@ -403,7 +419,7 @@ func (s *Service) maybeRunDailyPaymentReconciliation(ctx context.Context) {
 		}
 		runs, err := s.repo.WithContext(ctx).PaymentReconciliationRunsBetween(descriptor.ID, oldest.Format(time.DateOnly), yesterday.Format(time.DateOnly))
 		if err != nil {
-			log.Printf("payment reconciliation schedule lookup failed: provider=%s error_type=%T", descriptor.ID, err)
+			log.Printf("payment reconciliation schedule lookup failed: provider=%s error=%s", descriptor.ID, paymentSafeDiagnostic(err))
 			continue
 		}
 		dates := paymentReconciliationDates(from, yesterday, now.Add(-30*time.Minute), runs)
@@ -411,9 +427,17 @@ func (s *Service) maybeRunDailyPaymentReconciliation(ctx context.Context) {
 			run, err := s.runPaymentReconciliation(ctx, nil, descriptor.ID, date)
 			switch {
 			case err != nil && run != nil:
-				log.Printf("payment reconciliation incomplete: provider=%s bill_date=%s run_id=%s", descriptor.ID, date, run.ID)
+				reason := strings.TrimSpace(run.Error)
+				if reason == "" {
+					reason = safePaymentReconciliationError(err)
+				}
+				detail := paymentSafeDiagnostic(err)
+				log.Printf("payment reconciliation incomplete: provider=%s bill_date=%s run_id=%s reason=%s detail=%s", descriptor.ID, date, run.ID, reason, detail)
+				s.recordPaymentReconciliationAlert(descriptor.ID, date, run.ID, reason, detail)
 			case err != nil:
-				log.Printf("payment reconciliation start failed: provider=%s bill_date=%s error_type=%T", descriptor.ID, date, err)
+				detail := paymentSafeDiagnostic(err)
+				log.Printf("payment reconciliation start failed: provider=%s bill_date=%s error=%s", descriptor.ID, date, detail)
+				s.recordPaymentReconciliationAlert(descriptor.ID, date, "", safePaymentReconciliationError(err), detail)
 			case err == nil && run != nil && run.Status == model.PaymentReconciliationCompleted && run.ErrorItems > 0:
 				log.Printf("payment reconciliation discrepancies: provider=%s bill_date=%s run_id=%s items=%d", descriptor.ID, date, run.ID, run.ErrorItems)
 			}
@@ -421,19 +445,78 @@ func (s *Service) maybeRunDailyPaymentReconciliation(ctx context.Context) {
 	}
 }
 
+// recordPaymentReconciliationAlert 持久化管理员告警（同一 provider+日期只告警一次）并按既有飞书配置推送。
+func (s *Service) recordPaymentReconciliationAlert(providerID, billDate, runID, reason, detail string) {
+	alertCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	repo := s.repo.WithContext(alertCtx)
+	targetType := "payment_reconciliation_alert"
+	targetID := providerID + ":" + billDate
+	if existing, _, err := repo.AdminAuditEvents(targetType, targetID, 1, 0); err == nil && len(existing) > 0 {
+		return
+	}
+	sum := sha256.Sum256([]byte("payment-reconciliation-alert:" + targetID))
+	event := &model.AdminAuditEvent{
+		ID:          hex.EncodeToString(sum[:])[:36],
+		ActorUserID: "system",
+		Action:      "payment.reconciliation.alert",
+		TargetType:  targetType,
+		TargetID:    targetID,
+		Summary:     truncateRunes("支付渠道每日对账失败："+providerID+" "+billDate, 500),
+	}
+	metadata, err := json.Marshal(map[string]any{
+		"providerId": providerID, "billDate": billDate, "runId": runID,
+		"reason": truncateRunes(reason, 200), "detail": truncateRunes(detail, 400),
+	})
+	if err != nil {
+		return
+	}
+	event.MetadataJSON = string(metadata)
+	event.CreatedAt = time.Now()
+	if err := repo.AppendAdminAudit(event); err != nil {
+		// 并发实例唯一键冲突同样说明告警已写入；只记录错误类型不重复推送。
+		log.Printf("payment reconciliation alert persist failed: provider=%s bill_date=%s error_type=%T", providerID, billDate, err)
+		return
+	}
+	log.Printf("payment reconciliation ALERT: provider=%s bill_date=%s run_id=%s reason=%s detail=%s", providerID, billDate, runID, reason, detail)
+
+	feishuConfig, cfgErr := s.readFeishuFeedbackConfig()
+	if cfgErr != nil || !feishuConfig.Enabled || feishuConfig.AppID == "" || feishuConfig.AppSecret == "" || feishuConfig.AdminChatID == "" {
+		return
+	}
+	sendCtx, sendCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer sendCancel()
+	client := feishuintegration.NewClient(feishuintegration.Config{AppID: feishuConfig.AppID, AppSecret: feishuConfig.AppSecret, BaseURL: feishuConfig.BaseURL}, nil)
+	message := fmt.Sprintf("【影策对账告警】渠道 %s 账单日期 %s 对账失败。\n原因：%s\n详情：%s\n请前往后台对账页核查。", providerID, billDate, reason, detail)
+	if err := client.SendText(sendCtx, feishuConfig.AdminChatID, message); err != nil {
+		log.Printf("payment reconciliation feishu alert send failed: provider=%s bill_date=%s error_type=%T", providerID, billDate, err)
+	}
+}
+
 func paymentReconciliationDates(from, yesterday, retryBefore time.Time, runs []model.PaymentReconciliationRun) []string {
 	byDate := make(map[string]model.PaymentReconciliationRun, len(runs))
 	yesterdayKey := yesterday.Format(time.DateOnly)
 	var retry model.PaymentReconciliationRun
+	now := retryBefore.Add(30 * time.Minute)
+	autoRetryDue := func(run model.PaymentReconciliationRun) bool {
+		if run.UpdatedAt.After(retryBefore) {
+			return false
+		}
+		// 持续失败超过窗口后停止自动重试，保留 failed 状态由管理员人工处理。
+		if run.Status == model.PaymentReconciliationFailed && !run.CreatedAt.IsZero() && now.Sub(run.CreatedAt) > maxPaymentReconciliationAutoRetryWindow {
+			return false
+		}
+		return true
+	}
 	for _, run := range runs {
 		byDate[run.BillDate] = run
-		if run.BillDate != yesterdayKey && run.Status != model.PaymentReconciliationCompleted && !run.UpdatedAt.After(retryBefore) &&
+		if run.BillDate != yesterdayKey && run.Status != model.PaymentReconciliationCompleted && autoRetryDue(run) &&
 			(retry.BillDate == "" || run.UpdatedAt.Before(retry.UpdatedAt) || (run.UpdatedAt.Equal(retry.UpdatedAt) && run.BillDate < retry.BillDate)) {
 			retry = run
 		}
 	}
 	dates := make([]string, 0, 3)
-	if run, ok := byDate[yesterdayKey]; !ok || (run.Status != model.PaymentReconciliationCompleted && !run.UpdatedAt.After(retryBefore)) {
+	if run, ok := byDate[yesterdayKey]; !ok || (run.Status != model.PaymentReconciliationCompleted && autoRetryDue(run)) {
 		dates = append(dates, yesterdayKey)
 	}
 	if retry.BillDate != "" {

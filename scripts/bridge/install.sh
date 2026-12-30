@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-VERSION="${YINGCE_BRIDGE_VERSION:-2.0.0-alpha.1}"
+VERSION="${YINGCE_BRIDGE_VERSION:-2.1.0}"
 BASE_URL="${YINGCE_BRIDGE_BASE_URL:-https://github.com/ddcat-ai/open-ai-canvas/releases/download/bridge-v${VERSION}}"
 INSTALL_DIR="${YINGCE_BRIDGE_INSTALL_DIR:-$HOME/.local/bin}"
 
@@ -39,5 +39,6 @@ fi
 mkdir -p "$INSTALL_DIR"
 tar -xzf "${TMP}/${ASSET}" -C "$TMP"
 install -m 0755 "${TMP}/yingce-bridge" "${INSTALL_DIR}/yingce-bridge"
-echo "安装完成: ${INSTALL_DIR}/yingce-bridge"
-echo "下一步: yingce-bridge login --server <你的影策域名>"
+ln -sf "${INSTALL_DIR}/yingce-bridge" "${INSTALL_DIR}/yc"
+echo "安装完成: ${INSTALL_DIR}/yingce-bridge (短别名: ${INSTALL_DIR}/yc)"
+echo "下一步: yc login --server <你的影策域名>"

@@ -70,7 +70,7 @@ describe("登录入口打开方式", () => {
         expect(panel).toContain("<WechatSettingsSection");
         expect(panel).toContain("updateAdminRegistrationSetting({ enabled: registration.enabled, loginMode })");
         expect(panel).toContain('role="radiogroup"');
-        expect(source("services/api/wallet.ts")).toContain("loginMode?: AuthLoginMode");
+        expect(source("services/api/admin-settings.ts")).toContain("loginMode?: AuthLoginMode");
         expect(source("services/api/auth.ts")).toContain("loginMode: AuthLoginMode;");
     });
 });

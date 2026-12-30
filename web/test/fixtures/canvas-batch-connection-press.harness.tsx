@@ -222,7 +222,7 @@ const isNodePart = (part: Part) => !BACKGROUND_PARTS.has(part) && !OTHER_PARTS.h
 
 // 落点的世界坐标；客户端坐标 = 世界坐标 × 缩放（视口原点在 0,0）。
 function worldPoint(part: Part, k: number) {
-    const radius = 56 / k; // 与控制器的 CONNECTION_SNAP_RADIUS 相同
+    const radius = 80; // 世界坐标端口热区，不随 k 变化。
     switch (part) {
         case "videoCard":
             return { x: 1200, y: 112 };
@@ -553,6 +553,7 @@ async function mount() {
         const [nodes, setNodes] = useState(sceneNodes);
         const [connections, setConnections] = useState<CanvasConnection[]>([]);
         const [selected, setSelected] = useState(() => new Set<string>());
+        const [selectedConnections, setSelectedConnections] = useState(() => new Set<string>());
         const [k, setK] = useState(1);
         const [epoch, setEpoch] = useState(0);
         const nodesRef = useRef(nodes);
@@ -561,6 +562,8 @@ async function mount() {
         connectionsRef.current = connections;
         const selectedRef = useRef(selected);
         selectedRef.current = selected;
+        const selectedConnectionsRef = useRef(selectedConnections);
+        selectedConnectionsRef.current = selectedConnections;
         const viewportRef = useRef({ x: 0, y: 0, k });
         viewportRef.current.k = k;
         const containerRef = useRef<HTMLDivElement>(null);
@@ -581,6 +584,7 @@ async function mount() {
             defaultDrawingEngine: "excalidraw",
             nodesRef,
             connectionsRef,
+            containerRef,
             viewportRef,
             scriptScrollTopById: EMPTY_SCROLL,
             screenToCanvas,
@@ -600,11 +604,14 @@ async function mount() {
             nodesRef,
             viewportRef,
             selectedNodeIdsRef: selectedRef,
+            selectedConnectionIdsRef: selectedConnectionsRef,
+            connectionsRef,
             historyPausedRef,
             screenToCanvas,
             setNodes,
             setSelectedNodeIds: setSelected,
             setSelectedConnectionId: noop,
+            setSelectedConnectionIds: setSelectedConnections,
             cancelPendingConnectionCreate: controller.cancelPendingConnectionCreate,
             onCanvasSelectionStart: noop,
             onNodeInteractionStart: noop,

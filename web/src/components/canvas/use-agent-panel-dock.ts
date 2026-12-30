@@ -20,6 +20,7 @@ export function useAgentPanelDock() {
     const onCanvas = useGlobalAgentStore((state) => state.canvas !== null);
     const docked = useGlobalAgentStore((state) => state.dock.docked);
     const storedWidth = useGlobalAgentStore((state) => state.dock.width);
+    const workspaceMinWidth = useGlobalAgentStore((state) => state.canvasWorkspaceMinWidth);
     const width = useSyncExternalStore(subscribeViewport, viewportWidth, serverViewportWidth);
     const available = onCanvas && width >= AGENT_DOCK_MIN_VIEWPORT;
     return {
@@ -27,7 +28,8 @@ export function useAgentPanelDock() {
         available,
         /** 正在停靠：面板贴右侧全高，工作区让出 width。 */
         active: open && docked && available,
-        width: clampAgentDockWidth(storedWidth, width),
-        bounds: agentDockWidthBounds(width),
+        width: clampAgentDockWidth(storedWidth, width, workspaceMinWidth),
+        bounds: agentDockWidthBounds(width, workspaceMinWidth),
+        workspaceMinWidth,
     };
 }

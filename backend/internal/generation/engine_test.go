@@ -6,11 +6,7 @@ import (
 	"yingce/backend/internal/generation"
 )
 
-func TestGenerationPackageHasEngineAndOfficialRegistry(t *testing.T) {
-	engine := generation.NewEngine(generation.Deps{})
-	if engine == nil {
-		t.Fatal("NewEngine returned nil")
-	}
+func TestGenerationPackageHasOfficialRegistry(t *testing.T) {
 	if name, ok := generation.OfficialDeclarativeImageInterface("openai-image"); !ok || name == "" {
 		t.Fatalf("openai-image whitelist = %q %v", name, ok)
 	}

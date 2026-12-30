@@ -21,7 +21,7 @@ import {
     type ChannelModel,
     type ChannelCatalogDiff,
     type ChannelCatalogStatus,
-} from "@/services/api/wallet";
+} from "@/services/api/admin-channels";
 import { ChannelModelHealthCell, channelModelHealthKey } from "./channel-model-health";
 import type { ModelChannel } from "@/stores/use-config-store";
 import { ChannelModelEditor } from "./channel-model-editor";

@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"fmt"
 	"time"
 
 	"gorm.io/gorm/clause"
@@ -20,7 +21,11 @@ func (r *Repository) ChannelModelsForBatchUpdate(ids []string) ([]model.ChannelM
 	for i := range items {
 		for _, tier := range tiers {
 			if tier.ChannelModelID == items[i].ID {
-				tier.Selector = model.DecodeSKUSelector(tier.SelectorJSON)
+				selector, err := model.DecodeSKUSelector(tier.SelectorJSON)
+				if err != nil {
+					return nil, fmt.Errorf("解析渠道模型价格档 %s 选择器：%w", tier.ID, err)
+				}
+				tier.Selector = selector
 				items[i].PriceTiers = append(items[i].PriceTiers, tier)
 			}
 		}

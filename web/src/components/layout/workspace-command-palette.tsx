@@ -1,20 +1,19 @@
 import { Bot, Command, Home, Search, X } from "lucide-react";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
-import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 
 import { navigationTools } from "@/constant/navigation-tools";
+import { AppModal } from "@/components/ui/product/app-modal";
 import { Kbd } from "@/components/ui/base/kbd";
 import { cn } from "@/lib/utils";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { useUserStore } from "@/stores/use-user-store";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { useTranslation } from "react-i18next";
+import { usePageCommands, workspaceSearchShortcut, type WorkspaceCommand } from "./workspace-top-bar-extension";
 
-type PaletteEntry = {
-    id: string;
-    title: string;
-    icon: ComponentType<{ className?: string; strokeWidth?: number }>;
+type PaletteEntry = Omit<WorkspaceCommand, "run"> & {
     to?: string;
     run?: () => void;
 };
@@ -26,14 +25,20 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
     const canUseSkills = useSkillLibraryAccess();
     const [query, setQuery] = useState("");
     const [highlight, setHighlight] = useState(0);
+    const [trigger] = useState(() => document.activeElement);
     const inputRef = useRef<HTMLInputElement>(null);
+    const listId = useId();
+    const resultsRef = useRef<HTMLDivElement>(null);
+    const commands = usePageCommands();
     const { t, i18n } = useTranslation();
+    const placeholder = t(commands.length ? "create.landing.searchTools" : "shell.palette.placeholder");
     const entries = useMemo<PaletteEntry[]>(() => {
         const toolEntry = (slug: string, to?: string): PaletteEntry => {
             const tool = navigationTools.find((item) => item.slug === slug);
             return { id: slug, title: tool ? t(tool.labelKey) : slug, icon: tool?.icon ?? Home, to };
         };
         return [
+            ...commands,
             { id: "home", title: t("shell.palette.home"), icon: Home, to: "/" },
             ...(features.shortDramaEnabled ? [toolEntry("projects", "/projects")] : []),
             toolEntry("canvas", "/canvas"),
@@ -45,12 +50,12 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
             // 与 ⌘/Ctrl+J 相同：打开平台 Agent 面板。
             { id: "agent", title: t("shell.palette.agent"), icon: Bot, run: () => useGlobalAgentStore.getState().openAgent() },
         ];
-    }, [features, t, i18n.language, canUseSkills]);
+    }, [commands, features, t, i18n.language, canUseSkills]);
 
     const filtered = useMemo(() => {
         const keyword = query.trim().toLowerCase();
         if (!keyword) return entries;
-        return entries.filter((entry) => entry.title.toLowerCase().includes(keyword));
+        return entries.filter((entry) => entry.title.toLowerCase().includes(keyword) || entry.hint?.toLowerCase().includes(keyword));
     }, [entries, query]);
 
     const activateEntry = (entry: PaletteEntry) => {
@@ -62,62 +67,60 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
         if (entry.to) navigate(entry.to);
     };
 
-    useEffect(() => {
-        if (open) {
-            setQuery("");
-            window.setTimeout(() => inputRef.current?.focus(), 20);
-        }
-    }, [open]);
+    useLayoutEffect(() => {
+        if (!open) return;
+        const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
+        return () => {
+            window.cancelAnimationFrame(frame);
+            // 命令面板关闭时立即卸载，待弹窗焦点锁释放后再回到入口。
+            window.requestAnimationFrame(() => {
+                if (document.activeElement === document.body && trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+            });
+        };
+    }, [open, trigger]);
 
     useEffect(() => {
         setHighlight(0);
-    }, [filtered.length, open]);
+    }, [query, open]);
 
     useEffect(() => {
-        if (!open) return;
-        const handler = (event: KeyboardEvent) => {
-            if (event.key === "Escape") {
-                event.preventDefault();
-                onClose();
-                return;
-            }
-            if (event.key === "ArrowDown") {
-                event.preventDefault();
-                setHighlight((index) => Math.min(index + 1, Math.max(filtered.length - 1, 0)));
-                return;
-            }
-            if (event.key === "ArrowUp") {
-                event.preventDefault();
-                setHighlight((index) => Math.max(index - 1, 0));
-                return;
-            }
-            if (event.key === "Enter" && filtered[highlight]) {
-                event.preventDefault();
-                activateEntry(filtered[highlight]);
-            }
-        };
-        window.addEventListener("keydown", handler);
-        return () => window.removeEventListener("keydown", handler);
-    }, [activateEntry, filtered, highlight, onClose, open]);
+        resultsRef.current?.querySelectorAll("li")[highlight]?.scrollIntoView({ block: "nearest" });
+    }, [highlight, query]);
 
-    if (!open) return null;
+    const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+        if (event.nativeEvent.isComposing || event.defaultPrevented) return;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            setHighlight((index) => Math.max(0, Math.min(index + step, filtered.length - 1)));
+        } else if (event.key === "Enter" && filtered[highlight]) {
+            event.preventDefault();
+            activateEntry(filtered[highlight]);
+        }
+    };
 
     return (
-        <div className="absolute inset-0 z-50 flex items-start justify-center bg-background/40 px-4 pt-28 backdrop-blur-sm lg:pt-32">
-            <div className="absolute inset-0" onClick={onClose} />
-            <div className="relative w-full max-w-xl overflow-hidden rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface-strong)] shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+        <AppModal flush open={open} onCancel={onClose} title={null} aria-label={placeholder} closable={false} footer={null} width={576} style={{ top: "min(12dvh, 128px)" }}>
+            <div className="bg-[var(--workspace-surface-strong)]">
                 <div className="p-3 pb-2">
                     <div className="flex h-10 items-center gap-2 rounded-[var(--r-md)] border border-[var(--workspace-border)] bg-foreground/5 px-3 transition-colors hover:border-[var(--workspace-border-strong)] focus-within:border-[var(--workspace-border-strong)] focus-within:bg-foreground/[.06]">
                         <Search className="size-4 shrink-0 text-foreground/45" strokeWidth={1.6} />
                         <input
                             ref={inputRef}
+                            role="combobox"
+                            aria-label={placeholder}
+                            aria-autocomplete="list"
+                            aria-expanded={Boolean(filtered.length)}
+                            aria-controls={filtered.length ? listId : undefined}
+                            aria-activedescendant={filtered[highlight] ? `${listId}-${highlight}` : undefined}
+                            onKeyDown={onSearchKeyDown}
                             value={query}
                             onChange={(event) => setQuery(event.target.value)}
                             className="min-w-0 flex-1 bg-transparent text-[var(--fs-body)] outline-none placeholder:text-foreground/45"
-                            placeholder={t("shell.palette.placeholder")}
+                            placeholder={placeholder}
                         />
-                        <Kbd onClick={onClose} className="hidden shrink-0 cursor-pointer transition-colors hover:bg-surface-hover hover:text-foreground sm:inline-flex">
-                            ⌘K
+                        <Kbd aria-hidden className="hidden shrink-0 sm:inline-flex">
+                            {workspaceSearchShortcut}
                         </Kbd>
                         <button type="button" onClick={onClose} className="ml-0.5 shrink-0 rounded-md p-1 text-foreground/50 transition-colors hover:bg-surface-hover hover:text-foreground" aria-label={t("shell.palette.close")}>
                             <X className="size-4" strokeWidth={1.6} />
@@ -125,34 +128,39 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
                     </div>
                 </div>
 
-                <div className="max-h-80 overflow-y-auto p-2">
+                <div ref={resultsRef} className="max-h-[min(20rem,55dvh)] overflow-y-auto p-2">
                     {filtered.length ? (
-                        <ul className="flex flex-col gap-0.5">
+                        <ul id={listId} role="listbox" aria-label={placeholder} className="flex flex-col gap-0.5">
                             {filtered.map((entry, index) => {
                                 const Icon = entry.icon;
                                 return (
-                                    <li key={entry.id}>
+                                    <li key={entry.id} role="none">
                                         <button
                                             type="button"
+                                            role="option"
+                                            id={`${listId}-${index}`}
+                                            aria-selected={index === highlight}
+                                            tabIndex={-1}
                                             onMouseEnter={() => setHighlight(index)}
                                             onClick={() => activateEntry(entry)}
                                             className={cn("flex w-full items-center gap-2 rounded-[var(--r-sm)] px-3 py-2 text-left text-[var(--fs-body)] transition-colors", index === highlight ? "bg-surface-hover text-foreground" : "text-foreground/65")}
                                         >
                                             <Icon className={cn("size-4 shrink-0", index === highlight ? "text-foreground" : "text-foreground/55")} strokeWidth={1.6} />
                                             <span className="truncate">{entry.title}</span>
+                                            {entry.hint && <span className="ml-auto text-[var(--fs-caption)] text-foreground/60">{entry.hint}</span>}
                                         </button>
                                     </li>
                                 );
                             })}
                         </ul>
                     ) : (
-                        <div className="flex flex-col items-center justify-center py-8">
+                        <div role="status" className="flex flex-col items-center justify-center py-8">
                             <Command className="mb-2 size-6 text-foreground/30" strokeWidth={1.5} />
                             <p className="text-[var(--fs-caption)] font-medium text-foreground/55">{t("shell.palette.empty", { query })}</p>
                         </div>
                     )}
                 </div>
             </div>
-        </div>
+        </AppModal>
     );
 }

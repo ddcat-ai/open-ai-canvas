@@ -93,6 +93,54 @@ export function canvasToolbarLayoutLevel(availableWidth: number, measuredWidths:
     return measuredWidths[current] > availableWidth ? Math.min(2, current + 1) : current;
 }
 
+export type CanvasNodeToolbarPlacement = {
+    /** 工具条水平中心在容器坐标中的 x。 */
+    left: number;
+    /** 工具条底边在容器坐标中的 y。 */
+    top: number;
+    placement: "above" | "below";
+};
+
+/**
+ * 浮动节点工具条保持屏幕尺寸，因此按实时节点矩形定位而不是放进缩放世界层。
+ * 优先贴在节点上方，上侧安全区不足时翻到下方；四角处都整体收进画布安全范围。
+ */
+export function placeCanvasNodeToolbar(node: { left: number; top: number; right: number; bottom: number }, size: Size, bounds: CanvasOverlayBounds, panels: readonly CanvasOverlayBounds[], gap = 10): CanvasNodeToolbarPlacement {
+    const width = Math.max(0, size.width);
+    const height = Math.max(0, size.height);
+    const minLeft = bounds.left + width / 2;
+    const maxLeft = Math.max(minLeft, bounds.right - width / 2);
+    const minTop = bounds.top + height;
+    const maxTop = Math.max(minTop, bounds.bottom);
+    const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+    const above = node.top - gap;
+    const below = node.bottom + gap + height;
+    const fitsAbove = above - height >= bounds.top;
+    const fitsBelow = below <= bounds.bottom;
+    let placement: "above" | "below";
+    let top: number;
+    if (fitsAbove) {
+        placement = "above";
+        top = above;
+    } else if (fitsBelow) {
+        placement = "below";
+        top = below;
+    } else {
+        // 上下都放不下完整高度时选更宽裕的一侧，再向安全范围内收。
+        const aboveRoom = node.top - bounds.top;
+        const belowRoom = bounds.bottom - node.bottom;
+        placement = aboveRoom >= belowRoom ? "above" : "below";
+        top = placement === "above" ? Math.max(minTop, node.top - gap) : Math.min(maxTop, node.bottom + gap + height);
+    }
+    top = clamp(top, minTop, maxTop);
+    const availableWidth = Math.max(0, bounds.right - bounds.left);
+    let left = width > availableWidth ? (bounds.left + bounds.right) / 2 : clamp((node.left + node.right) / 2, minLeft, maxLeft);
+    const avoided = avoidCanvasNodePanels({ left, top }, { width, height }, bounds, panels);
+    left = width > availableWidth ? left : clamp(avoided.left, minLeft, maxLeft);
+    top = clamp(avoided.top, minTop, maxTop);
+    return { left, top, placement };
+}
+
 /** Toolbar anchors are their horizontal center and bottom edge. */
 export function avoidCanvasNodePanels(anchor: { left: number; top: number }, size: Size, bounds: CanvasOverlayBounds, panels: readonly CanvasOverlayBounds[]) {
     let { left, top } = anchor;
@@ -107,18 +155,17 @@ export function avoidCanvasNodePanels(anchor: { left: number; top: number }, siz
     return { left, top };
 }
 
-export function placeCanvasNodePanel(node: CanvasNodeData, viewport: ViewportTransform, bounds: CanvasOverlayBounds, size: Size, dragOffset?: Position | null) {
-    const width = Math.min(size.width, Math.max(0, bounds.right - bounds.left));
-    const height = Math.min(size.height, Math.max(0, bounds.bottom - bounds.top));
+/**
+ * 节点二级面板固定锚定在节点正下方居中展开，随节点/画布同步移动；
+ * 不做视口钳制、不翻转到节点上方，节点靠边时允许面板超出屏幕，
+ * 避免面板被推回视口内遮盖节点。bounds 保留入参兼容调用方，不再参与定位。
+ */
+export function placeCanvasNodePanel(node: CanvasNodeData, viewport: ViewportTransform, _bounds: CanvasOverlayBounds, size: Size, dragOffset?: Position | null) {
     const center = viewport.x + (node.position.x + (dragOffset?.x || 0) + node.width / 2) * viewport.k;
-    const nodeTop = viewport.y + (node.position.y + (dragOffset?.y || 0)) * viewport.k;
-    const nodeBottom = nodeTop + node.height * viewport.k;
-    const below = nodeBottom + 10;
-    const above = nodeTop - height - 10;
-    const placement = below + height > bounds.bottom && above >= bounds.top ? "above" : "below";
+    const nodeBottom = viewport.y + (node.position.y + (dragOffset?.y || 0) + node.height) * viewport.k;
     return {
-        left: Math.min(Math.max(center - width / 2, bounds.left), bounds.right - width),
-        top: Math.min(Math.max(placement === "above" ? above : below, bounds.top), bounds.bottom - height),
-        placement,
+        left: center - size.width / 2,
+        top: nodeBottom + 10,
+        placement: "below" as const,
     };
 }

@@ -335,19 +335,32 @@ test.each([390, 768, 1440, 2048])("真实底部控件在 %ipx 视口内按 Agent
 
 test("真实视图控制保留缩放、快速比例、连线、小地图及快捷键入口", async () => {
     const host = document.createElement("div");
-    document.body.append(host);
+    const viewport = document.createElement("div");
+    const overlay = document.createElement("button");
+    viewport.dataset.canvasViewport = "true";
+    overlay.dataset.canvasNoZoom = "true";
+    viewport.append(overlay);
+    document.body.append(host, viewport);
     const root = createRoot(host);
     const scales: number[] = [];
+    const modes: (string | undefined)[] = [];
     const calls: string[] = [];
     function ViewControls() {
         const [scale, setScale] = useState(1);
         const [minimap, setMinimap] = useState(false);
         const [hideConnections, setHideConnections] = useState(false);
+        const [snap, setSnap] = useState(true);
+        const [move, setMove] = useState(false);
         return (
             <CanvasZoomControls
                 scale={scale}
-                onScaleChange={(next) => {
+                gridSnapEnabled={snap}
+                onToggleGridSnap={setSnap}
+                isMoveToolActive={move}
+                onMoveToolChange={setMove}
+                onScaleChange={(next, mode) => {
                     scales.push(next);
+                    modes.push(mode);
                     setScale(next);
                 }}
                 onFitContent={() => calls.push("fit")}
@@ -360,33 +373,79 @@ test("真实视图控制保留缩放、快速比例、连线、小地图及快�
             />
         );
     }
-    const click = async (label: string) => act(async () => host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click());
+    const click = async (label: string) => act(async () => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click());
     try {
         await act(async () => root.render(<ViewControls />));
-        expect(host.querySelector('[aria-label="放大画布"]')).toBeNull();
+        expect(document.querySelector('[aria-label="放大画布"]')).toBeNull();
         await click("精确缩放");
         await click("放大画布");
         await click("缩小画布");
-        expect(scales).toEqual([1.1, 1]);
+        expect(scales).toEqual([1.2, 1]);
         const precision = host.querySelector<HTMLButtonElement>('[aria-label="精确缩放"]')!;
         expect(precision.getAttribute("aria-expanded")).toBe("true");
-        const half = [...host.querySelectorAll("button")].find((button) => button.textContent === "50%")!;
+        const menu = document.getElementById(precision.getAttribute("aria-controls")!)!;
+        expect(menu.querySelectorAll("button").length).toBe(8);
+        const half = [...menu.querySelectorAll("button")].find((button) => button.textContent === "50%")!;
         await act(async () => half.click());
         expect(scales.at(-1)).toBe(0.5);
         expect(host.querySelector(`[id="${precision.getAttribute("aria-describedby")}"]`)?.textContent).toBe("50%");
         await click("适应画布");
+        await click("打开小地图");
+        expect(menu.querySelector('[aria-label="关闭小地图"]')?.getAttribute("aria-pressed")).toBe("true");
+        const snap = [...menu.querySelectorAll("button")].find((button) => button.textContent === "网格吸附")!;
+        await act(async () => snap.click());
+        expect(snap.getAttribute("aria-pressed")).toBe("false");
+        const input = menu.querySelector("input")!;
+        const enter = async (text: string, key: string) =>
+            act(async () => {
+                input.focus();
+                input.value = text;
+                input.dispatchEvent(new dom.Event("input", { bubbles: true }));
+                input.dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true }));
+            });
+        await enter("38.5%", "Enter");
+        expect(scales.at(-1)).toBe(3.85);
+        expect(modes.at(-1)).toBe("step");
+        await enter("999", "Enter");
+        await enter("1", "Enter");
+        await enter("", "Enter");
+        expect(scales.slice(-2)).toEqual([8, 0.05]);
+        await enter("88", "Escape");
+        expect(scales.at(-1)).toBe(0.05);
+        expect(precision.getAttribute("aria-expanded")).toBe("false");
+        const countBeforeBlur = scales.length;
+        const editThenPress = async (percent: string, target: Element) => {
+            await click("精确缩放");
+            await act(async () => {
+                const reopened = document.getElementById(precision.getAttribute("aria-controls")!)!.querySelector("input")!;
+                reopened.focus();
+                reopened.value = percent;
+                reopened.dispatchEvent(new dom.Event("input", { bubbles: true }));
+                target.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true }));
+            });
+            expect(precision.getAttribute("aria-expanded")).toBe("false");
+        };
+        await editThenPress("210", viewport);
+        await editThenPress("150", overlay);
+        await editThenPress("120", host);
+        expect(scales.slice(countBeforeBlur)).toEqual([2.1, 1.5, 1.2]);
+        expect(modes.slice(countBeforeBlur)).toEqual(["live", "step", "step"]);
+        await click("精确缩放");
         await act(async () => document.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
         expect(precision.getAttribute("aria-expanded")).toBe("false");
         expect(document.activeElement).toBe(precision);
-        await click("打开小地图");
-        expect(host.querySelector('[aria-label="关闭小地图"]')?.getAttribute("aria-pressed")).toBe("true");
         await click("设置隐藏节点连线");
         expect(host.querySelector('[aria-label="显示全部连线"]')?.getAttribute("aria-pressed")).toBe("true");
         await click("自动整理节点");
+        await click("选择工具");
+        await act(async () => document.querySelectorAll<HTMLButtonElement>('.canvas-zoom-menu[aria-label="切换工具"] button')[1].click());
+        expect(host.querySelector('[aria-label="抓手工具"]')).not.toBeNull();
+        await click("画布视图");
         await click("画布快捷键");
         expect(calls).toEqual(["fit", "arrange", "shortcuts"]);
     } finally {
         await act(async () => root.unmount());
         host.remove();
+        viewport.remove();
     }
 });

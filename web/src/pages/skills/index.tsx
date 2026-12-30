@@ -467,7 +467,6 @@ export default function SkillsPage() {
         ) : (
             <WorkspaceState
                 compact
-                className="min-h-[188px]"
                 icon="skills"
                 title={filtersActive ? (search.trim() ? `没有找到与“${search.trim()}”相关的技能` : "没有符合筛选条件的技能") : scope === "created" ? "还没有创建技能" : scope === "public" ? "技能广场还是空的" : "这里还没有技能"}
                 description={
@@ -496,7 +495,7 @@ export default function SkillsPage() {
         );
 
     const railItem = ({ key, label, icon: Icon, count, active, nested = false, onClick }: { key: string; label: string; icon?: LucideIcon; count?: number; active: boolean; nested?: boolean; onClick: () => void }) => (
-        <button key={key} type="button" className={cn("skills-rail-item", nested && "is-nested")} aria-pressed={active} onClick={onClick}>
+        <button key={key} type="button" className={cn("skills-rail-item", nested && "is-nested")} aria-pressed={active} title={label} onClick={onClick}>
             {Icon ? <Icon aria-hidden="true" /> : null}
             <span className="skills-rail-item-label">{label}</span>
             {count !== undefined ? <span className="skills-rail-count">{formatSkillCount(count)}</span> : null}
@@ -509,7 +508,22 @@ export default function SkillsPage() {
         <>
             <WorkspacePage className="library-page skills-library-page" grid>
                 <div className="studio-band skills-library-band">
-                    <PageHeader title="技能库" description="把提示词、角色设定和创作方法，变成随时可用的能力。" />
+                    <PageHeader
+                        title="技能库"
+                        description="把提示词、角色设定和创作方法，变成随时可用的能力。"
+                        actions={
+                            <>
+                                <Button icon={<Sparkles className="size-4" />} onClick={() => setRecommendationsOpen(true)}>
+                                    按行业推荐
+                                </Button>
+                                {isAdmin ? (
+                                    <Button type="primary" icon={<Plus className="size-4" />} onClick={() => setInstallOpen(true)}>
+                                        安装技能
+                                    </Button>
+                                ) : null}
+                            </>
+                        }
+                    />
                 </div>
 
                 <div className="skills-browser">
@@ -618,28 +632,14 @@ export default function SkillsPage() {
                                         <ChevronRight className="skills-results-separator" aria-hidden="true" />
                                     </>
                                 ) : null}
-                                <h2 id="skills-results-title">{viewLabel}</h2>
+                                <h2 id="skills-results-title" title={viewLabel}>
+                                    {viewLabel}
+                                </h2>
                                 <span className="app-projects-header-meta">{loading && !skills.length ? "—" : `${total} 个`}</span>
                             </div>
-                            <CollectionToolbar
-                                label="搜索与排序技能"
-                                active={filtersActive}
-                                onReset={resetFilters}
-                                trailing={
-                                    <>
-                                        <Button icon={<Sparkles className="size-4" />} onClick={() => setRecommendationsOpen(true)}>
-                                            按行业推荐
-                                        </Button>
-                                        {isAdmin ? (
-                                            <Button type="primary" icon={<Plus className="size-4" />} onClick={() => setInstallOpen(true)}>
-                                                安装技能
-                                            </Button>
-                                        ) : null}
-                                    </>
-                                }
-                            >
+                            <CollectionToolbar label="搜索与排序技能" active={filtersActive} onReset={resetFilters}>
                                 <ListSearchInput
-                                    className="min-w-0 sm:!w-56"
+                                    className="min-w-0"
                                     value={search}
                                     placeholder="搜索技能或作者"
                                     aria-label="搜索技能或作者"
@@ -650,7 +650,7 @@ export default function SkillsPage() {
                                 />
                                 <Select
                                     aria-label="技能排序"
-                                    className="w-28"
+                                    className="skills-results-sort"
                                     value={sort}
                                     options={sortOptions}
                                     onChange={(value) => {
@@ -857,51 +857,65 @@ function SkillCard({
     ];
     return (
         <article className={cn("product-collection-card skill-tile", skill.isAdded && "is-added")} data-accent={skillAccent(accentKey)}>
+            <SkillShowcaseCover media={skill.showcaseMedia} variant="card" />
             <div className="skill-tile-head">
                 <span className="skill-tile-glyph" aria-hidden="true">
                     {skillGlyph(skill.skillName)}
                 </span>
-                <div className="skill-tile-heading">
-                    <h3 className="skill-tile-name">
-                        <button type="button" className="skill-tile-open" title={skill.skillName} onClick={onOpen}>
-                            <span className="skill-tile-name-text">{skill.skillName}</span>
-                        </button>
-                    </h3>
-                    <div className="skill-tile-byline">
-                        <span className="skill-tile-author" title={`作者：${author}`}>
-                            {author}
+                <h3 className="skill-tile-name">
+                    <button type="button" className="skill-tile-open" title={skill.skillName} onClick={onOpen}>
+                        <span className="skill-tile-name-text">{skill.skillName}</span>
+                    </button>
+                </h3>
+                <div className="skill-tile-corner">
+                    {skill.isOwner ? (
+                        <span className="skill-tile-own" title="你创建或导入的技能，其他用户可在广场加入">
+                            我的
                         </span>
-                        {canCategorize ? (
-                            <Dropdown
-                                trigger={["click"]}
-                                menu={{
-                                    selectable: true,
-                                    selectedKeys: [skill.libraryCategoryId || "__uncategorized__"],
-                                    items: [{ key: "__uncategorized__", label: "未分类" }, ...libraryCategories.map((category) => ({ key: category.id, label: category.name }))],
-                                    onClick: ({ key }) => onSetLibraryCategory(key === "__uncategorized__" ? "" : key),
-                                }}
-                            >
-                                <button type="button" className="skill-tile-chip is-picker" aria-label={`设置技能分类，当前为${libraryCategoryLabel}`} title="设置技能库分类" disabled={loading}>
-                                    <FolderInput aria-hidden="true" />
-                                    <span>{libraryCategoryLabel}</span>
-                                    <ChevronDown aria-hidden="true" />
-                                </button>
-                            </Dropdown>
-                        ) : categoryLabel ? (
-                            <span className="skill-tile-chip">{categoryLabel}</span>
-                        ) : null}
-                        {skill.isPrivate ? (
-                            <Tooltip title="仅自己可见">
-                                <span className="skill-tile-private" role="img" aria-label="仅自己可见">
-                                    <Lock aria-hidden="true" />
-                                </span>
-                            </Tooltip>
-                        ) : null}
-                    </div>
+                    ) : (
+                        <Tooltip title={skill.isAdded ? "已加入我的技能，点击移除" : "加入我的技能"}>
+                            <button type="button" className="skill-tile-add" aria-pressed={skill.isAdded} aria-label={skill.isAdded ? `从我的技能移除 ${skill.skillName}` : `加入我的技能 ${skill.skillName}`} disabled={loading} onClick={onAdd}>
+                                {loading ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : skill.isAdded ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
+                                <span>{skill.isAdded ? "已加入" : "加入"}</span>
+                            </button>
+                        </Tooltip>
+                    )}
+                </div>
+                <div className="skill-tile-byline">
+                    <span className="skill-tile-author" title={`作者：${author}`}>
+                        {author}
+                    </span>
+                    {canCategorize ? (
+                        <Dropdown
+                            trigger={["click"]}
+                            menu={{
+                                selectable: true,
+                                selectedKeys: [skill.libraryCategoryId || "__uncategorized__"],
+                                items: [{ key: "__uncategorized__", label: "未分类" }, ...libraryCategories.map((category) => ({ key: category.id, label: category.name }))],
+                                onClick: ({ key }) => onSetLibraryCategory(key === "__uncategorized__" ? "" : key),
+                            }}
+                        >
+                            <button type="button" className="skill-tile-chip is-picker" aria-label={`设置技能分类，当前为${libraryCategoryLabel}`} title="设置技能库分类" disabled={loading}>
+                                <FolderInput aria-hidden="true" />
+                                <span title={libraryCategoryLabel}>{libraryCategoryLabel}</span>
+                                <ChevronDown aria-hidden="true" />
+                            </button>
+                        </Dropdown>
+                    ) : categoryLabel ? (
+                        <span className="skill-tile-chip" title={categoryLabel}>
+                            <span>{categoryLabel}</span>
+                        </span>
+                    ) : null}
+                    {skill.isPrivate ? (
+                        <Tooltip title="仅自己可见">
+                            <span className="skill-tile-private" role="img" aria-label="仅自己可见">
+                                <Lock aria-hidden="true" />
+                            </span>
+                        </Tooltip>
+                    ) : null}
                 </div>
             </div>
 
-            <SkillShowcaseCover media={skill.showcaseMedia} variant="card" />
             <p className="skill-tile-description">{skill.description || "暂无技能简介"}</p>
 
             <div className="skill-tile-footer">
@@ -938,25 +952,6 @@ function SkillCard({
                     </Dropdown>
                 </div>
             </div>
-
-            {/* 加入状态是持久业务状态，常显：未加入为细线 +，已加入为安静的对勾。
-                作者本人的技能不需要「加入」，但也不能什么都不显示——那会让用户把「没有按钮」误判成缺少操作。 */}
-            {skill.isOwner ? (
-                <div className="skill-tile-corner">
-                    <span className="skill-tile-own" title="你创建或导入的技能，其他用户可在广场加入">
-                        我的
-                    </span>
-                </div>
-            ) : (
-                <div className="skill-tile-corner">
-                    <Tooltip title={skill.isAdded ? "已加入我的技能，点击移除" : "加入我的技能"}>
-                        <button type="button" className="skill-tile-add" aria-pressed={skill.isAdded} aria-label={skill.isAdded ? `从我的技能移除 ${skill.skillName}` : `加入我的技能 ${skill.skillName}`} disabled={loading} onClick={onAdd}>
-                            {loading ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : skill.isAdded ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
-                            <span>{skill.isAdded ? "已加入" : "加入"}</span>
-                        </button>
-                    </Tooltip>
-                </div>
-            )}
         </article>
     );
 }

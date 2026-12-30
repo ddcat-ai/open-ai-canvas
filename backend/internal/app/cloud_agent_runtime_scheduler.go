@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
@@ -52,7 +53,10 @@ func (s *Service) cloudAgentExecutionOutput(task *model.Task, initial cloudAgent
 			return nil, err
 		}
 	} else {
-		out.Events = s.cloudAgentRunEventsForView(task.UserID, run, &state, view.SinceSeq, view.EventLimit, view.FromStart)
+		out.Events, err = s.cloudAgentRunEventsForView(task.UserID, run, &state, view.SinceSeq, view.EventLimit, view.FromStart)
+		if err != nil {
+			return nil, err
+		}
 		out.EventCount = s.cloudAgentRunEventCount(task.UserID, run, &state)
 	}
 	// EventSeqBase 必须与真正返回的这一页对齐（eventLimit 把它收窄时也一样），
@@ -139,13 +143,23 @@ func (s *Service) advanceCloudAgentByID(userID, id string) error {
 	return s.advanceCloudAgent(run)
 }
 
+var cloudAgentRootRecoveryCursor sync.Map // map[*Service]string，仅在持有 s.agentSchedulerMu 时读写
+
 func (s *Service) advanceCloudAgents() {
 	s.agentSchedulerMu.Lock()
 	defer s.agentSchedulerMu.Unlock()
-	roots, err := s.repo.CloudAgentRoots()
+	afterID, _ := cloudAgentRootRecoveryCursor.Load(s)
+	cursor, _ := afterID.(string)
+	roots, err := s.repo.CloudAgentRootsAfter(cursor)
 	if err != nil {
 		log.Printf("agent recovery: %v", err)
 		return
+	}
+	// 游标按 id 推进并在末尾回绕：持续失败的前 50 个根任务不会挡住后续任务。
+	if len(roots) == 0 || len(roots) < 50 {
+		cloudAgentRootRecoveryCursor.Delete(s)
+	} else {
+		cloudAgentRootRecoveryCursor.Store(s, roots[len(roots)-1].ID)
 	}
 	for _, task := range roots {
 		_, state, e := s.cloudAgentTask(task.UserID, task.ID)
@@ -196,6 +210,15 @@ func (s *Service) wakeCloudAgentScheduler() {
 	}
 }
 
+type cloudAgentModelResult struct {
+	Text            string           `json:"text"`
+	Reasoning       string           `json:"reasoning"`
+	ReasoningWire   string           `json:"reasoningWire"`
+	ReasoningBlocks []interface{}    `json:"reasoningBlocks"`
+	ToolCalls       []cloudAgentCall `json:"toolCalls"`
+	Legacy          []cloudAgentCall `json:"tool_calls"`
+}
+
 func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) {
 	defer func() {
 		if errors.Is(err, errCloudAgentCheckpoint) {
@@ -218,19 +241,8 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 	if run.Status != "running" && run.Status != "queued" {
 		return nil
 	}
-	state, err := cloudAgentDecodeForExecution(run)
+	state, err := s.loadCloudAgentAdvanceState(run)
 	if err != nil {
-		var appErr *AppError
-		if errors.As(err, &appErr) && appErr != nil {
-			return s.terminateCloudAgent(run, appErr.Message)
-		}
-		return s.terminateCloudAgent(run, "Agent 运行状态损坏，本轮已停止")
-	}
-	if err := s.RequireSkillAccess(run.UserID); err != nil {
-		var appErr *AppError
-		if errors.As(err, &appErr) && (appErr.Status == 401 || appErr.Status == 403) {
-			return s.terminateCloudAgent(run, appErr.Message)
-		}
 		return err
 	}
 	// 单步边界每次推进都重新解析：管理员改配置后，正在跑的这一轮下一步就用新值.
@@ -239,149 +251,7 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 		return err
 	}
 	if state.ActiveTaskID != "" {
-		task, err := s.repo.TaskForUser(run.UserID, state.ActiveTaskID)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return s.terminateCloudAgent(run, "Agent 模型任务已不存在，本轮已停止")
-		}
-		if err != nil {
-			return err // Transient database failures must not terminate a live task.
-		}
-		// 停在压缩上时，这个在跑的任务就是压缩调用：它的结果只用来生成检查点，
-		// 不走"正文/工具调用"那套解析，也不会计入步数。
-		if state.ContextCompaction != nil {
-			return s.advanceCloudAgentContextCompaction(run, &state, task)
-		}
-		if task.Status == model.TaskStatusQueued || task.Status == model.TaskStatusRunning {
-			// 将已持久化的模型增量转成 Agent 事件；不拆分完整答案伪装成流式。
-			if task.TextDraft != state.ActiveTextDraft {
-				delta := ""
-				eventType := "assistant_snapshot"
-				payload := map[string]any{"messageId": task.ID, "text": task.TextDraft, "replace": true}
-				if strings.HasPrefix(task.TextDraft, state.ActiveTextDraft) {
-					delta = strings.TrimPrefix(task.TextDraft, state.ActiveTextDraft)
-					if delta == "" {
-						return nil
-					}
-					eventType = "assistant_delta"
-					payload = map[string]any{"messageId": task.ID, "text": delta}
-				}
-				if err := s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-					state.event(run.ID, eventType, payload)
-					state.ActiveTextDraft = task.TextDraft
-					return cloudAgentSave(current, &state)
-				}); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-		var result struct {
-			Text            string           `json:"text"`
-			Reasoning       string           `json:"reasoning"`
-			ReasoningWire   string           `json:"reasoningWire"`
-			ReasoningBlocks []interface{}    `json:"reasoningBlocks"`
-			ToolCalls       []cloudAgentCall `json:"toolCalls"`
-			Legacy          []cloudAgentCall `json:"tool_calls"`
-		}
-		if task.Status == model.TaskStatusSucceeded {
-			if err := json.Unmarshal([]byte(task.ResultJSON), &result); err != nil {
-				return s.terminateCloudAgent(run, "模型任务结果损坏，本轮已停止")
-			}
-			calls := result.ToolCalls
-			if len(calls) == 0 {
-				calls = result.Legacy
-			}
-			if violation := cloudAgentOutputViolation(result.Text, len(calls)); violation != "" {
-				return s.correctCloudAgentOutput(run, &state, violation)
-			}
-			if err := validateCloudAgentCalls(calls); err != nil {
-				return s.correctCloudAgentOutput(run, &state, "工具调用无效或重复（callId 不能重复、参数必须是 JSON 对象）")
-			}
-			result.ToolCalls = calls
-		}
-		if task.Status != model.TaskStatusSucceeded && cloudAgentTruncatedToolArguments(task) {
-			return s.correctCloudAgentTruncatedCalls(run, &state, task)
-		}
-		if cloudAgentEmptyModelOutput(task) {
-			if state.EmptyOutputNudged < cloudAgentMaxEmptyOutputNudges {
-				return s.correctCloudAgentEmptyOutput(run, &state)
-			}
-			// 催过仍然空：改为"关思考 + 放大输出预算"重试同一步，而不是把整轮判死。
-			if state.EmptyOutputEscalated < cloudAgentMaxEmptyOutputEscalations {
-				return s.correctCloudAgentEmptyOutputEscalation(run, &state)
-			}
-		}
-		// 单步墙钟到点同样是可恢复失败：关思考重试一次，而不是把整轮判死。
-		if cloudAgentStepTimedOut(task) && state.StepTimeoutEscalated < cloudAgentMaxStepTimeoutEscalations {
-			return s.correctCloudAgentStepTimeout(run, &state)
-		}
-		return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-			if task.Status != model.TaskStatusSucceeded {
-				current.Status = "failed"
-				text, reason := cloudAgentModelFailure(task)
-				current.FailureMessage = truncateRunes(text, 1000)
-				cloudAgentDropInterjections(run.ID, "本轮已结束："+truncateRunes(text, 120), &state)
-				state.event(run.ID, "run_failed", map[string]any{"text": text, "reason": reason, "taskId": task.ID})
-				return cloudAgentSave(current, &state)
-			}
-			calls := result.ToolCalls
-			if result.Reasoning != "" {
-				state.event(run.ID, "reasoning_message", map[string]any{"messageId": task.ID + ":reasoning", "text": truncateRunes(result.Reasoning, 8000)})
-			}
-			if result.Text != "" {
-				state.event(run.ID, "assistant_message", map[string]any{"messageId": task.ID, "text": result.Text})
-				// 普通正文可能是读取失败或多图混合回答，不能自动归为某张图的视觉事实。
-				if len(calls) == 0 {
-					message := map[string]any{"role": "assistant", "content": result.Text}
-					canonicalAssistantReasoning(message, result.Reasoning, result.ReasoningWire, result.ReasoningBlocks)
-					state.Canonical.Messages = append(state.Canonical.Messages, message)
-				}
-			}
-			state.ActiveTaskID = ""
-			if len(calls) > 0 || strings.TrimSpace(result.Text) != "" {
-				state.EmptyOutputNudged = 0
-			}
-			state.Canonical.ToolChoice = "auto"
-			state.Calls = calls
-			state.CallIndex = 0
-			state.StepSnapshotHash = cloudAgentCaptureStepSnapshotHash(calls)
-			if len(calls) > 0 {
-				message := map[string]any{"role": "assistant", "content": result.Text, "tool_calls": calls}
-				canonicalAssistantReasoning(message, result.Reasoning, result.ReasoningWire, result.ReasoningBlocks)
-				state.Canonical.Messages = append(state.Canonical.Messages, message)
-			}
-			if strings.TrimSpace(result.Text) != "" {
-				cloudAgentConsumeInspectedImages(&state.Canonical)
-			}
-			if len(calls) == 0 {
-				if len(state.PendingInterjections) > 0 {
-					if !cloudAgentStepBudgetExhausted(&state) {
-						return cloudAgentSave(current, &state)
-					}
-					cloudAgentDropInterjections(run.ID, "本轮已达到模型调用上限", &state)
-				}
-				if !cloudAgentStepBudgetExhausted(&state) && !state.ActionNudged {
-					if pending := cloudAgentPendingPlanItems(state.Plan); len(pending) > 0 {
-						state.ActionNudged = true
-						state.Canonical.Messages = append(state.Canonical.Messages, cloudAgentPlanNudgeMessage(&state, pending[0]))
-						return cloudAgentSave(current, &state)
-					}
-				}
-				if state.Request.ActionContract.RequiredTool != "" && !cloudAgentActionContractSatisfied(&state) && !state.RequiredActionNudged && !cloudAgentStepBudgetExhausted(&state) {
-					state.RequiredActionNudged = true
-					state.Canonical.Messages = append(state.Canonical.Messages, cloudAgentRequiredActionNudge(&state))
-					return cloudAgentSave(current, &state)
-				}
-				if state.Request.ActionContract.RequiredTool != "" && !cloudAgentActionContractSatisfied(&state) {
-					current.Status = "failed"
-					current.FailureMessage = "用户要求的实际操作尚未完成，Agent 未获得真实成功回执"
-					state.event(run.ID, "run_failed", map[string]any{"text": current.FailureMessage, "reason": "required_action_not_completed"})
-					return cloudAgentSave(current, &state)
-				}
-				current.Status = "completed"
-			}
-			return cloudAgentSave(current, &state)
-		})
+		return s.advanceCloudAgentActiveTask(run, &state)
 	}
 	if state.CallIndex < len(state.Calls) {
 		if handled, err := s.advanceCloudAgentReadBatch(run, &state); handled {
@@ -398,15 +268,192 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 	if state.ContextCompaction != nil && state.ContextCompaction.Status == "requested" {
 		return s.enqueueCloudAgentContextCompaction(run, &state)
 	}
+	return s.advanceCloudAgentNextStep(run, &state)
+}
+
+func (s *Service) loadCloudAgentAdvanceState(run *model.CloudAgentExecution) (cloudAgentRuntime, error) {
+	state, err := cloudAgentDecodeForExecution(run)
+	if err != nil {
+		var appErr *AppError
+		if errors.As(err, &appErr) && appErr != nil {
+			return state, s.terminateCloudAgent(run, appErr.Message)
+		}
+		return state, s.terminateCloudAgent(run, "Agent 运行状态损坏，本轮已停止")
+	}
+	if err := s.RequireSkillAccess(run.UserID); err != nil {
+		var appErr *AppError
+		if errors.As(err, &appErr) && (appErr.Status == 401 || appErr.Status == 403) {
+			return state, s.terminateCloudAgent(run, appErr.Message)
+		}
+		return state, err
+	}
+	return state, nil
+}
+
+func (s *Service) advanceCloudAgentActiveTask(run *model.CloudAgentExecution, state *cloudAgentRuntime) error {
+	task, err := s.repo.TaskForUser(run.UserID, state.ActiveTaskID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return s.terminateCloudAgent(run, "Agent 模型任务已不存在，本轮已停止")
+	}
+	if err != nil {
+		return err // Transient database failures must not terminate a live task.
+	}
+	// 停在压缩上时，这个在跑的任务就是压缩调用：它的结果只用来生成检查点，
+	// 不走"正文/工具调用"那套解析，也不会计入步数。
+	if state.ContextCompaction != nil {
+		return s.advanceCloudAgentContextCompaction(run, state, task)
+	}
+	if task.Status == model.TaskStatusQueued || task.Status == model.TaskStatusRunning {
+		return s.advanceCloudAgentStreamingTask(run, state, task)
+	}
+	return s.advanceCloudAgentModelResult(run, state, task)
+}
+
+func (s *Service) advanceCloudAgentStreamingTask(run *model.CloudAgentExecution, state *cloudAgentRuntime, task *model.Task) error {
+	if task.TextDraft == state.ActiveTextDraft {
+		return nil
+	}
+	// 将已持久化的模型增量转成 Agent 事件；不拆分完整答案伪装成流式。
+	delta := ""
+	eventType := "assistant_snapshot"
+	payload := map[string]any{"messageId": task.ID, "text": task.TextDraft, "replace": true}
+	if strings.HasPrefix(task.TextDraft, state.ActiveTextDraft) {
+		delta = strings.TrimPrefix(task.TextDraft, state.ActiveTextDraft)
+		if delta == "" {
+			return nil
+		}
+		eventType = "assistant_delta"
+		payload = map[string]any{"messageId": task.ID, "text": delta}
+	}
+	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+		state.event(run.ID, eventType, payload)
+		state.ActiveTextDraft = task.TextDraft
+		return cloudAgentSave(current, state)
+	})
+}
+
+func (s *Service) advanceCloudAgentModelResult(run *model.CloudAgentExecution, state *cloudAgentRuntime, task *model.Task) error {
+	var result cloudAgentModelResult
+	if task.Status == model.TaskStatusSucceeded {
+		if err := json.Unmarshal([]byte(task.ResultJSON), &result); err != nil {
+			return s.terminateCloudAgent(run, "模型任务结果损坏，本轮已停止")
+		}
+		calls := result.ToolCalls
+		if len(calls) == 0 {
+			calls = result.Legacy
+		}
+		if violation := cloudAgentOutputViolation(result.Text, len(calls)); violation != "" {
+			return s.correctCloudAgentOutput(run, state, violation)
+		}
+		if err := validateCloudAgentCalls(calls); err != nil {
+			return s.correctCloudAgentOutput(run, state, "工具调用无效或重复（callId 不能重复、参数必须是 JSON 对象）")
+		}
+		result.ToolCalls = calls
+	}
+	if task.Status != model.TaskStatusSucceeded && cloudAgentTruncatedToolArguments(task) {
+		return s.correctCloudAgentTruncatedCalls(run, state, task)
+	}
+	if cloudAgentEmptyModelOutput(task) {
+		if state.EmptyOutputNudged < cloudAgentMaxEmptyOutputNudges {
+			return s.correctCloudAgentEmptyOutput(run, state)
+		}
+		// 催过仍然空：改为"关思考 + 放大输出预算"重试同一步，而不是把整轮判死。
+		if state.EmptyOutputEscalated < cloudAgentMaxEmptyOutputEscalations {
+			return s.correctCloudAgentEmptyOutputEscalation(run, state)
+		}
+	}
+	// 单步墙钟到点同样是可恢复失败：关思考重试一次，而不是把整轮判死。
+	if cloudAgentStepTimedOut(task) && state.StepTimeoutEscalated < cloudAgentMaxStepTimeoutEscalations {
+		return s.correctCloudAgentStepTimeout(run, state)
+	}
+	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
+		return s.applyCloudAgentModelResult(run, current, state, task, result)
+	})
+}
+
+func (s *Service) applyCloudAgentModelResult(run *model.CloudAgentExecution, current *model.CloudAgentExecution, state *cloudAgentRuntime, task *model.Task, result cloudAgentModelResult) error {
+	if task.Status != model.TaskStatusSucceeded {
+		current.Status = "failed"
+		text, reason := cloudAgentModelFailure(task)
+		current.FailureMessage = truncateRunes(text, 1000)
+		cloudAgentDropInterjections(run.ID, "本轮已结束："+truncateRunes(text, 120), state)
+		state.event(run.ID, "run_failed", map[string]any{"text": text, "reason": reason, "taskId": task.ID})
+		return cloudAgentSave(current, state)
+	}
+	calls := result.ToolCalls
+	if result.Reasoning != "" {
+		state.event(run.ID, "reasoning_message", map[string]any{"messageId": task.ID + ":reasoning", "text": truncateRunes(result.Reasoning, 8000)})
+	}
+	if result.Text != "" {
+		state.event(run.ID, "assistant_message", map[string]any{"messageId": task.ID, "text": result.Text})
+		// 普通正文可能是读取失败或多图混合回答，不能自动归为某张图的视觉事实。
+		if len(calls) == 0 {
+			message := map[string]any{"role": "assistant", "content": result.Text}
+			canonicalAssistantReasoning(message, result.Reasoning, result.ReasoningWire, result.ReasoningBlocks)
+			state.Canonical.Messages = append(state.Canonical.Messages, message)
+		}
+	}
+	state.ActiveTaskID = ""
+	if len(calls) > 0 || strings.TrimSpace(result.Text) != "" {
+		state.EmptyOutputNudged = 0
+	}
+	state.Canonical.ToolChoice = "auto"
+	state.Calls = calls
+	state.CallIndex = 0
+	state.StepSnapshotHash = cloudAgentCaptureStepSnapshotHash(calls)
+	if len(calls) > 0 {
+		message := map[string]any{"role": "assistant", "content": result.Text, "tool_calls": calls}
+		canonicalAssistantReasoning(message, result.Reasoning, result.ReasoningWire, result.ReasoningBlocks)
+		state.Canonical.Messages = append(state.Canonical.Messages, message)
+	}
+	if strings.TrimSpace(result.Text) != "" {
+		cloudAgentConsumeInspectedImages(&state.Canonical)
+	}
+	if len(calls) > 0 {
+		return cloudAgentSave(current, state)
+	}
+	return s.finishCloudAgentNoCallTurn(run, current, state)
+}
+
+func (s *Service) finishCloudAgentNoCallTurn(run *model.CloudAgentExecution, current *model.CloudAgentExecution, state *cloudAgentRuntime) error {
+	if len(state.PendingInterjections) > 0 {
+		if !cloudAgentStepBudgetExhausted(state) {
+			return cloudAgentSave(current, state)
+		}
+		cloudAgentDropInterjections(run.ID, "本轮已达到模型调用上限", state)
+	}
+	if !cloudAgentStepBudgetExhausted(state) && !state.ActionNudged {
+		if pending := cloudAgentPendingPlanItems(state.Plan); len(pending) > 0 {
+			state.ActionNudged = true
+			state.Canonical.Messages = append(state.Canonical.Messages, cloudAgentPlanNudgeMessage(state, pending[0]))
+			return cloudAgentSave(current, state)
+		}
+	}
+	if state.Request.ActionContract.RequiredTool != "" && !cloudAgentActionContractSatisfied(state) && !state.RequiredActionNudged && !cloudAgentStepBudgetExhausted(state) {
+		state.RequiredActionNudged = true
+		state.Canonical.Messages = append(state.Canonical.Messages, cloudAgentRequiredActionNudge(state))
+		return cloudAgentSave(current, state)
+	}
+	if state.Request.ActionContract.RequiredTool != "" && !cloudAgentActionContractSatisfied(state) {
+		current.Status = "failed"
+		current.FailureMessage = "用户要求的实际操作尚未完成，Agent 未获得真实成功回执"
+		state.event(run.ID, "run_failed", map[string]any{"text": current.FailureMessage, "reason": "required_action_not_completed"})
+		return cloudAgentSave(current, state)
+	}
+	current.Status = "completed"
+	return cloudAgentSave(current, state)
+}
+
+func (s *Service) advanceCloudAgentNextStep(run *model.CloudAgentExecution, state *cloudAgentRuntime) error {
 	contextBudget := s.cloudAgentContextBudgetForRequest(state.Request)
 	if compactCloudAgentContext(&state.Canonical, contextBudget) {
 		// Evicted read bodies must be obtainable again after compaction.
 		state.ProfileReads = nil
 	}
 	if stepLimit := cloudAgentStepLimit(state.Request); stepLimit > 0 && state.Step >= stepLimit {
-		return s.failCloudAgent(run, &state, fmt.Sprintf("达到 %d 次模型调用上限，本轮已停止", stepLimit))
+		return s.failCloudAgent(run, state, fmt.Sprintf("达到 %d 次模型调用上限，本轮已停止", stepLimit))
 	}
-	cloudAgentDrainInterjections(run.ID, &state)
+	cloudAgentDrainInterjections(run.ID, state)
 	softReadGuard := state.ReadLoopNudge
 	// 轮内唯一裁剪 = 图片：超出保留轮次的看图结果换成文字回执（正文一律保留）。
 	// 它必须在压缩判定之前跑：图片是最贵的一类内容，先移出再评估 token 压力才有意义。
@@ -416,25 +463,40 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 			"text": "图片裁剪：移出超出保留轮次的看图结果",
 		})
 	}
-	canonical, contextErr := s.cloudAgentModelContext(run, &state, contextBudget)
+	canonical, contextErr := s.cloudAgentModelContext(run, state, contextBudget)
 	if contextErr != nil {
 		// 真实任务帧与用户要求有时在下一步建模时就超过输入预算；
 		// 它会先于下方常规 token 判据失败，仍需给语义压缩一次机会。
 		if errors.Is(contextErr, errCloudAgentContextOverBudget) {
-			if requested, err := s.cloudAgentRequestCompaction(run, &state, contextBudget, contextBudget.CompactAtTokens); err != nil || requested {
+			if requested, err := s.cloudAgentRequestCompaction(run, state, contextBudget, contextBudget.CompactAtTokens); err != nil || requested {
 				return err
 			}
 		}
 		var appErr *AppError
 		if errors.As(contextErr, &appErr) {
-			return s.failCloudAgent(run, &state, appErr.Message)
+			return s.failCloudAgent(run, state, appErr.Message)
 		}
 		return contextErr
 	}
 	references, refErr := s.cloudAgentImageReferences(run.UserID, state.Request, &canonical)
 	if refErr != nil {
-		return s.failCloudAgent(run, &state, cloudAgentSafeToolError(refErr))
+		return s.failCloudAgent(run, state, cloudAgentSafeToolError(refErr))
 	}
+	req, ready, err := s.cloudAgentStepRequest(run, state, contextBudget, canonical, references)
+	if err != nil || !ready {
+		return err
+	}
+	if softReadGuard {
+		// 只对紧接着的一次模型请求暂时收起只读工具。运行仍保持 running，
+		// 下一步模型可以回复、提问或执行有实际变化的写操作。
+		state.ReadLoopNudge = false
+		state.ReadLoopToolName = ""
+		state.ReadLoopCount = 0
+	}
+	return s.enqueueCloudAgentTask(run, state, req, nil)
+}
+
+func (s *Service) cloudAgentStepRequest(run *model.CloudAgentExecution, state *cloudAgentRuntime, contextBudget cloudAgentContextBudget, canonical canonicalAgentRequest, references []providerMedia) (CreateTaskRequest, bool, error) {
 	// 单步输出上限与思考开关：默认按策略给每一步带上界（不带上界时上游按剩余上下文放行，
 	// 思考模型可以把单步拖到几分钟）；空输出升级重试时改为关思考 + 放大预算。
 	stepThinking := cloudAgentThinkingLevel(state.Policy.ReasoningMode, state.ForceThinkingOff)
@@ -445,28 +507,20 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 	}
 	tokens, tokenErr := cloudAgentRequestEstimatedTokens(&canonical)
 	if tokenErr != nil {
-		return s.failCloudAgent(run, &state, "模型上下文估算失败，请稍后重试")
+		return CreateTaskRequest{}, false, s.failCloudAgent(run, state, "模型上下文估算失败，请稍后重试")
 	}
 	// 超预算不再直接判死：先暂停步进、把历史压成结构化检查点，压完用压缩后的上下文继续本轮。
 	// 次数上限（cloudAgentMaxCompactionsPerRun）用完仍超预算时，才回到下面的判死路径。
 	// 分工：这是轮内的**语义压缩**（触发者是 token 线，或没配窗口时的字节/条数兜底）；
 	// compactCloudAgentContext 是轮内可重读正文的**就地卸载**，跨轮 textHistory 由
 	// trimCloudAgentTextHistory 兜底——三者对象不同、不会互相打架。
-	if requested, err := s.cloudAgentRequestCompaction(run, &state, contextBudget, tokens); err != nil || requested {
-		return err
+	if requested, err := s.cloudAgentRequestCompaction(run, state, contextBudget, tokens); err != nil || requested {
+		return CreateTaskRequest{}, false, err
 	}
 	if tokens > contextBudget.InputBudgetTokens {
-		return s.failCloudAgent(run, &state, cloudAgentContextBudgetMessage(contextBudget))
+		return CreateTaskRequest{}, false, s.failCloudAgent(run, state, cloudAgentContextBudgetMessage(contextBudget))
 	}
-	if softReadGuard {
-		// 只对紧接着的一次模型请求暂时收起只读工具。运行仍保持 running，
-		// 下一步模型可以回复、提问或执行有实际变化的写操作。
-		state.ReadLoopNudge = false
-		state.ReadLoopToolName = ""
-		state.ReadLoopCount = 0
-	}
-	req := CreateTaskRequest{ProjectID: state.Request.CanvasID, Type: "canvas_text", Operation: "cloud_agent_step", Prompt: state.Request.Prompt, Model: state.Request.Model, LogicalModelID: state.Request.LogicalModelID, Input: input}
-	return s.enqueueCloudAgentTask(run, &state, req, nil)
+	return CreateTaskRequest{ProjectID: state.Request.CanvasID, Type: "canvas_text", Operation: "cloud_agent_step", Prompt: state.Request.Prompt, Model: state.Request.Model, LogicalModelID: state.Request.LogicalModelID, Input: input}, true, nil
 }
 
 func compactCloudAgentContext(request *canonicalAgentRequest, budget cloudAgentContextBudget) bool {

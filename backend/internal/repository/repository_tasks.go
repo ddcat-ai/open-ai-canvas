@@ -8,11 +8,11 @@ package repository
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 	"yingce/backend/internal/model"
 )
 
@@ -39,6 +39,25 @@ func (r *Repository) TaskForUser(userID string, id string) (*model.Task, error) 
 	return &task, nil
 }
 
+// 详情也供生成轮询使用。只关联任务当前绑定的订单，避免每次轮询多查一次或读到重试前的订单。
+func (r *Repository) TaskWithBillingForUser(userID, id string) (*model.Task, *model.BillingOrder, error) {
+	var row struct {
+		model.Task
+		Order *model.BillingOrder `gorm:"embedded;embeddedPrefix:linked_"`
+	}
+	err := r.db.Model(&model.Task{}).
+		Select(`tasks.*, b.id AS linked_id, b.user_id AS linked_user_id, b.team_id AS linked_team_id,
+			b.status AS linked_status, b.provider_request_id AS linked_provider_request_id,
+			b.amount_microcredits AS linked_amount_microcredits, b.actual_amount_microcredits AS linked_actual_amount_microcredits,
+			b.refunded_amount_microcredits AS linked_refunded_amount_microcredits`).
+		Joins("LEFT JOIN billing_orders b ON b.id = tasks.billing_order_id AND b.task_id = tasks.id AND b.id <> ''").
+		Where("tasks.id = ? AND tasks.user_id = ?", id, userID).Take(&row).Error
+	if err != nil {
+		return nil, nil, err
+	}
+	return &row.Task, row.Order, nil
+}
+
 func (r *Repository) ActiveTaskCountForUser(userID string) (int64, error) {
 	var count int64
 	err := r.db.Model(&model.Task{}).Where("user_id = ? AND status IN ?", userID, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning}).Count(&count).Error
@@ -58,29 +77,14 @@ func (r *Repository) ActiveTaskCountForProjectIDs(userID string, projectIDs []st
 
 // 任务领取以数据库租约为真相；PostgreSQL 锁行跳过竞争任务，SQLite 继续依赖条件更新保证单实例原子性。
 func (r *Repository) ClaimNextTask(owner string, leaseDuration time.Duration) (*model.Task, error) {
-	var task model.Task
+	const available = "(status = ? OR (status = ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?))) AND (next_poll_at IS NULL OR next_poll_at <= ?)"
 	now := time.Now()
-	leaseExpiresAt := now.Add(leaseDuration)
-	err := r.db.Transaction(func(tx *gorm.DB) error {
-		query := tx.Where("(status = ? OR (status = ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?))) AND (next_poll_at IS NULL OR next_poll_at <= ?)", model.TaskStatusQueued, model.TaskStatusRunning, now, now).
-			Order("created_at asc").Limit(1)
-		if r.Dialect() == "postgres" {
-			query = query.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
-		}
-		result := query.Find(&task)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			task = model.Task{}
-			return nil
-		}
-		claim := tx.Model(&model.Task{}).Where("id = ?", task.ID)
-		if r.Dialect() != "postgres" {
-			claim = claim.Where("(status = ? OR (status = ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?))) AND (next_poll_at IS NULL OR next_poll_at <= ?)", model.TaskStatusQueued, model.TaskStatusRunning, now, now)
-		}
-		updated := claim.
-			Updates(map[string]any{
+	task := &model.Task{}
+	claimed, err := claimNextRow(r, task, func(task *model.Task) string { return task.ID }, now, available,
+		[]any{model.TaskStatusQueued, model.TaskStatusRunning, now, now},
+		"created_at asc",
+		func(now time.Time) map[string]any {
+			return map[string]any{
 				"status": model.TaskStatusRunning,
 				// 回查已被上游接收的任务时保留原进度（如“候车 · 前面 N 条”），避免每轮领取时文案来回跳。
 				"stage":            gorm.Expr("CASE WHEN provider_request_id <> '' THEN stage ELSE ? END", "后端接管任务"),
@@ -88,23 +92,15 @@ func (r *Repository) ClaimNextTask(owner string, leaseDuration time.Duration) (*
 				"attempts":         gorm.Expr("attempts + ?", 1),
 				"started_at":       gorm.Expr("COALESCE(started_at, ?)", now),
 				"lease_owner":      owner,
-				"lease_expires_at": leaseExpiresAt,
+				"lease_expires_at": now.Add(leaseDuration),
 				"next_poll_at":     nil,
 				"updated_at":       now,
-			})
-		if updated.Error != nil {
-			return updated.Error
-		}
-		if updated.RowsAffected == 0 {
-			task = model.Task{}
-			return nil
-		}
-		return tx.First(&task, "id = ?", task.ID).Error
-	})
-	if err != nil || task.ID == "" {
-		return nil, err
+			}
+		})
+	if err != nil {
+		return nil, fmt.Errorf("领取生成任务失败：%w", err)
 	}
-	return &task, nil
+	return claimed, nil
 }
 
 func (r *Repository) RenewTaskLease(id string, owner string, leaseDuration time.Duration) error {
@@ -361,39 +357,24 @@ func (r *Repository) UpdateTaskProviderCancellation(id string, expected model.Pr
 
 // 对账任务同样使用数据库租约，多实例和服务重启后只会有一个 worker 查询同一上游任务。
 func (r *Repository) ClaimNextTaskProviderCancellation(owner string, leaseDuration time.Duration) (*model.Task, error) {
-	var task model.Task
+	const available = "status = ? AND provider_cancel_status = ? AND (provider_cancel_next_check_at IS NULL OR provider_cancel_next_check_at <= ?) AND (lease_expires_at IS NULL OR lease_expires_at <= ?)"
 	now := time.Now()
-	err := r.db.Transaction(func(tx *gorm.DB) error {
-		query := tx.Where(
-			"status = ? AND provider_cancel_status = ? AND (provider_cancel_next_check_at IS NULL OR provider_cancel_next_check_at <= ?) AND (lease_expires_at IS NULL OR lease_expires_at <= ?)",
-			model.TaskStatusCancelled, model.ProviderCancelStatusRequested, now, now,
-		).Order("provider_cancel_requested_at asc").Limit(1)
-		if r.Dialect() == "postgres" {
-			query = query.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
-		}
-		if result := query.Find(&task); result.Error != nil || result.RowsAffected == 0 {
-			task = model.Task{}
-			return result.Error
-		}
-		claim := tx.Model(&model.Task{}).Where(
-			"id = ? AND status = ? AND provider_cancel_status = ? AND (lease_expires_at IS NULL OR lease_expires_at <= ?)",
-			task.ID, model.TaskStatusCancelled, model.ProviderCancelStatusRequested, now,
-		).Updates(map[string]any{
-			"lease_owner":              owner,
-			"lease_expires_at":         now.Add(leaseDuration),
-			"provider_cancel_attempts": gorm.Expr("provider_cancel_attempts + 1"),
-			"updated_at":               now,
+	task := &model.Task{}
+	claimed, err := claimNextRow(r, task, func(task *model.Task) string { return task.ID }, now, available,
+		[]any{model.TaskStatusCancelled, model.ProviderCancelStatusRequested, now, now},
+		"provider_cancel_requested_at asc",
+		func(now time.Time) map[string]any {
+			return map[string]any{
+				"lease_owner":              owner,
+				"lease_expires_at":         now.Add(leaseDuration),
+				"provider_cancel_attempts": gorm.Expr("provider_cancel_attempts + 1"),
+				"updated_at":               now,
+			}
 		})
-		if claim.Error != nil || claim.RowsAffected == 0 {
-			task = model.Task{}
-			return claim.Error
-		}
-		return tx.First(&task, "id = ?", task.ID).Error
-	})
-	if err != nil || task.ID == "" {
-		return nil, err
+	if err != nil {
+		return nil, fmt.Errorf("领取上游取消对账任务失败：%w", err)
 	}
-	return &task, nil
+	return claimed, nil
 }
 
 func (r *Repository) Tasks(userID string, limit int, projectID string, activeOnly bool) ([]model.Task, error) {
@@ -425,12 +406,19 @@ func (r *Repository) TasksWithWorkbenchKind(userID string, limit int, projectID 
 	return tasks, err
 }
 
+const successfulWorkflowTaskBatchLimit = 200
+
 // SuccessfulWorkflowTasksForProject 返回需要补偿工作流产物的成功任务。
-// 不设分页，供项目详情读取时修复浏览器中断造成的历史断点。
+// 只读取尚未登记工作流步骤关联的任务，并限制单次补偿批量，避免项目历史越长读取放大。
 func (r *Repository) SuccessfulWorkflowTasksForProject(userID string, projectID string) ([]model.Task, error) {
 	var tasks []model.Task
-	err := r.db.Where("user_id = ? AND project_id = ? AND status = ?", userID, projectID, model.TaskStatusSucceeded).
-		Order("completed_at asc, created_at asc").Find(&tasks).Error
+	err := r.db.Model(&model.Task{}).
+		Select("tasks.id, tasks.user_id, tasks.project_id, tasks.type, tasks.status, tasks.input_json, tasks.result_json").
+		Where("tasks.user_id = ? AND tasks.project_id = ? AND tasks.status = ?", userID, projectID, model.TaskStatusSucceeded).
+		Where("NOT EXISTS (SELECT 1 FROM workflow_step_tasks w WHERE w.task_id = tasks.id)").
+		Order("tasks.completed_at asc, tasks.created_at asc").
+		Limit(successfulWorkflowTaskBatchLimit).
+		Find(&tasks).Error
 	return tasks, err
 }
 

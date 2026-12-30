@@ -5,12 +5,12 @@ import { getSkinAntOverrides } from "@/lib/skin-themes";
 /** 后台保留独立密度与表面，主操作颜色继承站点皮肤。 */
 export function getIsolatedAdminAntTheme(dark: boolean, skinID: unknown = "classic"): ThemeConfig {
     const skin = getSkinAntOverrides(skinID, dark ? "dark" : "light");
-    const text = dark ? "#f5f5f5" : "#111111";
-    const textSecondary = dark ? "#c4c4c4" : "#525252";
+    const text = dark ? "#fafafa" : "#09090b";
+    const textSecondary = dark ? "#d4d4d8" : "#52525b";
     const canvas = dark ? "#111317" : "#f7f8fa";
-    const surface = dark ? "#191c21" : "#ffffff";
-    const surfaceMuted = dark ? "#23272e" : "#f2f4f7";
-    const border = dark ? "rgba(245, 245, 245, 0.12)" : "rgba(17, 17, 17, 0.12)";
+    const surface = dark ? "#171a20" : "#ffffff";
+    const surfaceMuted = dark ? "#20242c" : "#f4f4f5";
+    const border = dark ? "rgba(255, 255, 255, 0.1)" : "#e4e4e7";
     const primary = skin.primary || (dark ? "#f5f5f5" : "#171717");
     const primaryFg = skin.primaryForeground || (dark ? "#171717" : "#ffffff");
     const hover = skin.primaryHover || (dark ? "#ffffff" : "#303030");

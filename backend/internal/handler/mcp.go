@@ -1,8 +1,6 @@
 package handler
 
 import (
-	"net/http"
-
 	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -48,8 +46,8 @@ func RegisterMCPRoutes(api *gin.RouterGroup, svc *service.Service) {
 				return
 			}
 			var input service.MCPConnectionInput
-			if err := decodeAgentJSON(c, &input, 128<<10); err != nil {
-				fail(c, http.StatusBadRequest, err)
+			if err := decodeStrictJSON(c, &input, 128<<10); err != nil {
+				failBind(c, err)
 				return
 			}
 			view, err := svc.SaveMCPConnection(actor, c.Param("id"), admin, input)
@@ -96,8 +94,8 @@ func RegisterMCPRoutes(api *gin.RouterGroup, svc *service.Service) {
 				return
 			}
 			var input service.MCPTemplateInput
-			if err := decodeAgentJSON(c, &input, 64<<10); err != nil {
-				fail(c, http.StatusBadRequest, err)
+			if err := decodeStrictJSON(c, &input, 64<<10); err != nil {
+				failBind(c, err)
 				return
 			}
 			view, err := svc.SaveMCPTemplate(actor, c.Param("id"), input)

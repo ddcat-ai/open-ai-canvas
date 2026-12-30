@@ -151,4 +151,25 @@ describe("已完成生成资产恢复", () => {
         expect(materialized.outputs?.[0]?.materializedAssetId).toBe(derivedId);
         expect(useAssetStore.getState().assets.map((item) => item.id)).toContain(derivedId);
     });
+
+    test("局域网 HTTP 访问（没有 crypto.subtle）时，生成结果仍登记同一素材 ID 并写回画布节点", async () => {
+        const lanTask = { ...task, id: "task-lan-http" };
+        const secureId = await generationAssetId(`materialize:${lanTask.id}:0`);
+        apiClient.defaults.adapter = async (config) => {
+            if (config.url === "/assets/batch") return { config, headers: {}, status: 200, statusText: "OK", data: { code: 0, data: { assets: [] }, msg: "ok" } };
+            if (config.url === "/resources/access") return { config, headers: {}, status: 200, statusText: "OK", data: { code: 0, data: { items: [{ access: { url: "https://media.example.test/video.mp4", delivery: "origin" } }] }, msg: "ok" } };
+            return { config, headers: {}, status: 200, statusText: "OK", data: { code: 0, data: {}, msg: "ok" } };
+        };
+        // 非安全上下文里 crypto 只剩 getRandomValues，subtle 与 randomUUID 都不存在。
+        const secureCrypto = globalThis.crypto;
+        globalThis.crypto = { getRandomValues: secureCrypto.getRandomValues.bind(secureCrypto) } as Crypto;
+        try {
+            const materialized = await materializeGenerationTaskAssets(lanTask);
+            const node: CanvasNodeData = { id: "node-lan-http", type: CanvasNodeType.Video, title: "镜头", position: { x: 0, y: 0 }, width: 320, height: 180, metadata: { taskId: lanTask.id, status: "loading" } };
+            const applied = await applyMaterializedGenerationTaskResultToNodes([node], materialized, materialized.outputs![0]!, "attach-node:task-lan-http:node-lan-http:0", node.id);
+            expect(applied.node?.metadata).toMatchObject({ assetId: secureId, status: "success" });
+        } finally {
+            globalThis.crypto = secureCrypto;
+        }
+    });
 });

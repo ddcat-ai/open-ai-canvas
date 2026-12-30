@@ -150,7 +150,11 @@ func (s *Service) AdminRecoverVideoByURL(ctx context.Context, actor *model.User,
 		return nil, err
 	}
 	task.LeaseOwner = owner
-	defer func() { _ = s.repo.ReleaseTaskProviderRecovery(task.ID, owner) }()
+	defer func() {
+		if releaseErr := s.repo.ReleaseTaskProviderRecovery(task.ID, owner); releaseErr != nil {
+			_ = s.log(task.UserID, task.ID, "error", "人工转存租约释放失败", releaseErr.Error())
+		}
+	}()
 	policy, err := s.RuntimePolicy()
 	if err != nil {
 		return nil, err
@@ -175,6 +179,11 @@ func (s *Service) AdminRecoverVideoByURL(ctx context.Context, actor *model.User,
 	task.PollStage = "succeeded"
 	task.NextPollAt = nil
 	if err := s.saveTaskCompletionWithinStorageQuota(task, resultJSON, nil, false); err != nil {
+		// 上游视频已下载成功，保存失败必须标记计费待核对，与人工查询恢复路径一致。
+		uncertainErr := s.taskBilling().MarkBillingUncertain(task.BillingOrderID, "人工转存视频已下载，但任务结果未保存："+err.Error())
+		if uncertainErr != nil {
+			return nil, errors.Join(err, fmt.Errorf("记录任务结果未保存的计费待核对状态失败：%w", uncertainErr))
+		}
 		return nil, err
 	}
 	if err := s.settleRecoveredBilling(task, task.ProviderRequestID); err != nil {
@@ -196,6 +205,9 @@ func (s *Service) AdminBatchQueryFailedVideoTasks(ctx context.Context, actor *mo
 		return nil, err
 	}
 	ids := uniqueNonEmpty(logIDs)
+	if len(ids) > 50 {
+		return nil, BadAuthRequest("单次批量查询最多 50 条")
+	}
 	result := &ProviderTaskRecoveryBatchResult{Items: make([]ProviderTaskRecoveryItem, len(ids))}
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup

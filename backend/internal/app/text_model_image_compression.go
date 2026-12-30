@@ -25,6 +25,8 @@ import (
 	"golang.org/x/image/draw"
 
 	_ "golang.org/x/image/webp"
+
+	"yingce/backend/internal/imagelimit"
 )
 
 const (
@@ -133,7 +135,7 @@ func compressImageForLimit(data []byte, mimeType string, limit int64, maxEdge in
 	if initialQuality <= 0 {
 		initialQuality = textModelImageQualityProbe
 	}
-	source, _, err := image.Decode(bytes.NewReader(data))
+	source, _, err := imagelimit.DecodeLimited(bytes.NewReader(data), mediaReferenceCompressionMaxInput, imagelimit.MaxReferencePixels)
 	if err != nil {
 		return unchanged
 	}

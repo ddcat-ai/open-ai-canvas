@@ -12,7 +12,7 @@ import (
 // processTask 是任务执行阶段唯一的类型分派入口。
 // 任务已经在 CreateTask 阶段完成 admission；这里不把无效视频任务降级成内部工作流成功。
 func (s *Service) processTask(ctx context.Context, task model.Task) (map[string]interface{}, []map[string]interface{}, error) {
-	if err := validateTaskType(task.Type); err != nil {
+	if err := validateTaskType(task.Type); err != nil && task.Type != voiceTaskType {
 		return nil, nil, err
 	}
 	decryptedInput, err := s.decryptTaskInputJSON(task.InputJSON)
@@ -23,6 +23,10 @@ func (s *Service) processTask(ctx context.Context, task model.Task) (map[string]
 	ctx = withTaskExecutionID(ctx, task.ID)
 	ctx = withProviderAnalytics(ctx, s, task)
 	ctx = context.WithValue(ctx, mediaExecutionTaskKey{}, task)
+	if task.Type == voiceTaskType {
+		result, err := s.processVoiceTask(ctx, task)
+		return result, nil, err
+	}
 
 	if task.Type == "canvas_text" || task.Type == "canvas_image" || task.Type == "canvas_video" || task.Type == "canvas_audio" {
 		result, err := s.processCanvasGenerationTask(ctx, task.UserID, task.ProjectID, task.Type, task.Prompt, task.InputJSON)

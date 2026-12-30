@@ -2,7 +2,7 @@
 //
 // 服务器访问地址只校验 http/https 格式，允许本机、局域网与 HTTP 地址（产品约定，勿收紧）。
 
-import { type AdminOSSSetting } from "@/services/api/auth";
+import { type AdminOSSSetting } from "@/services/api/admin-settings";
 import { DEFAULT_OSS_PATH_PREFIX, normalizeOSSConnectionTestInput, normalizeVolcengineTOSLocation, volcengineTOSLocationError } from "@/lib/oss-settings";
 import { type S3Preset } from "@/lib/oss-settings";
 

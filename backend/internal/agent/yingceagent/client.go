@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -77,6 +78,15 @@ func SetLimit(ctx context.Context, endpoint, serviceToken string, limit int) err
 	return nil
 }
 
+// bridgeListenAddr 跨容器 Compose 中 Agent 需回调本机桥，默认不能绑回环；提供 YINGCE_AGENT_BRIDGE_LISTEN
+// 供单宿主/内网部署显式收窄绑定网卡（例如 "10.0.0.5:0" 或 "127.0.0.1:0"）。
+func bridgeListenAddr() string {
+	if configured := strings.TrimSpace(os.Getenv("YINGCE_AGENT_BRIDGE_LISTEN")); configured != "" {
+		return configured
+	}
+	return "0.0.0.0:0"
+}
+
 // Run executes one Agent session on the independent yingce-agent service.
 // The Go process keeps the bridge, billing, and tool execution. A configured
 // remote endpoint never falls back to an embedded Node process: doing so can
@@ -90,7 +100,7 @@ func Run(ctx context.Context, endpoint, serviceToken, bridgeHost string, request
 	if len(serviceToken) < 32 {
 		return fmt.Errorf("YINGCE_AGENT_TOKEN must contain at least 32 characters")
 	}
-	server, err := agentruntime.StartBridge("0.0.0.0:0", bridgeHost, bridge)
+	server, err := agentruntime.StartBridge(bridgeListenAddr(), bridgeHost, bridge)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,606 @@
+/* 节点、标题、工具条、媒体、脚本与状态外观。 */
+
+.node-element.canvas-node-fidelity .canvas-node-shell {
+    border-radius: var(--node-radius);
+    outline: none;
+    outline-offset: 0;
+    box-shadow: none;
+}
+
+.canvas-node-backdrop {
+    position: absolute;
+    left: -1px;
+    top: -1px;
+    z-index: 0;
+    width: 100%;
+    height: 100%;
+    box-sizing: content-box;
+    border: 1px solid var(--canvas-node-border-color);
+    border-radius: var(--node-radius);
+    pointer-events: none;
+    transition: border-color var(--motion-dur-fast-calc, 150ms) ease;
+}
+
+.canvas-node-shell[data-selected="true"] .canvas-node-backdrop {
+    border-color: var(--canvas-node-selected-border);
+    box-shadow: 0 0 0 max(0px, calc(1px * var(--canvas-live-inverse-scale, 1) - 1px)) var(--canvas-node-selected-border);
+}
+
+.canvas-node-content-surface {
+    position: relative;
+    z-index: 1;
+    border-radius: calc(var(--node-radius) - 1px);
+}
+
+/* —— 普通浮动标题：13px 基准、反向补偿封顶 2 倍，宽度始终贴合节点 —— */
+.canvas-node-external-header {
+    position: absolute;
+    left: 0;
+    top: -28px;
+    z-index: 10;
+    display: flex;
+    width: 100%;
+    height: 24px;
+    min-width: 0;
+    align-items: center;
+    pointer-events: auto;
+    overflow: visible;
+    color: var(--canvas-node-title-color);
+    font-size: 13px;
+    line-height: 24px;
+    transform-origin: left bottom;
+    transition: opacity var(--motion-dur-fast-calc, 150ms) var(--motion-ease-out);
+}
+
+.canvas-node-external-header[data-title-active="true"] {
+    color: var(--canvas-node-title-active);
+}
+
+.canvas-node-title-row {
+    display: flex;
+    width: auto;
+    min-width: 0;
+    flex: 1 1 auto;
+    height: 24px;
+    align-items: center;
+    gap: 4px;
+    overflow: hidden;
+}
+
+.canvas-node-title-icon {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    opacity: 0.8;
+}
+
+.canvas-node-title-button,
+.canvas-node-title-static {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: 24px;
+    text-align: left;
+}
+
+.canvas-node-title-button {
+    cursor: pointer;
+}
+
+.canvas-node-fidelity .canvas-node-external-header .canvas-node-title-button:is(:hover, :focus-visible) {
+    background: transparent;
+}
+
+.canvas-node-title-text {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 24px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.canvas-node-title-pencil {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    opacity: 0.55;
+    transition: opacity var(--motion-dur-fast-calc, 150ms) ease;
+}
+
+.canvas-node-title-button:is(:hover, :focus-visible) .canvas-node-title-pencil {
+    opacity: 1;
+}
+
+.canvas-node-title-button:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+}
+
+.canvas-node-title-input {
+    min-width: 0;
+    flex: 1 1 auto;
+    height: 24px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 4px;
+    outline: none;
+    background: var(--canvas-node-panel-color);
+    color: var(--canvas-node-title-active);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 24px;
+    box-shadow: inset 0 0 0 1px var(--canvas-node-divider-color);
+}
+
+.canvas-node-title-input:focus {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.canvas-node-title-dimensions {
+    flex: none;
+    align-self: flex-end;
+    padding: 0 2px 2px 0;
+    color: var(--canvas-node-muted-color);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    line-height: 14px;
+    white-space: nowrap;
+    opacity: 0.8;
+}
+
+.canvas-node-external-header[data-image-title] {
+    top: -26px;
+    container: canvas-image-title / inline-size;
+    gap: var(--space-2);
+    --canvas-image-label: color-mix(in srgb, var(--canvas-frame-ink, var(--canvas-node-title-active)) 78%, var(--canvas-node-panel-color));
+}
+
+.canvas-node-external-header[data-image-title] .canvas-node-title-text {
+    flex: 0 1 auto;
+    font-weight: 400;
+}
+
+.canvas-node-external-header[data-image-title] .canvas-node-title-icon {
+    opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .canvas-node-external-header[data-image-title] .canvas-node-title-button:not(:hover, :focus-visible) .canvas-node-title-pencil {
+        opacity: 0;
+    }
+}
+
+.canvas-node-external-header[data-image-title] .canvas-node-title-dimensions {
+    align-self: center;
+    padding: 0;
+    color: color-mix(in srgb, var(--canvas-frame-ink, var(--canvas-node-title-active)) 66%, var(--canvas-node-panel-color));
+    opacity: 1;
+}
+
+/* 按补偿后的可排版宽度退让，先保留名称和编辑入口。 */
+@container canvas-image-title (width < 152px) {
+    .canvas-node-title-dimensions {
+        display: none;
+    }
+}
+
+@container canvas-image-title (width < 72px) {
+    .canvas-node-title-icon {
+        display: none;
+    }
+}
+
+/* —— Selected floating toolbar: 32px buttons, 10px corners, quiet glass —— */
+.canvas-node-fidelity.canvas-node-toolbar {
+    --canvas-node-toolbar-bg: var(--node-toolbar-bg-base);
+    animation: canvas-panel-in var(--motion-dur-fast-calc, 150ms) var(--motion-ease-out) both;
+}
+
+.canvas-node-fidelity.canvas-node-toolbar:hover {
+    --canvas-node-toolbar-bg: var(--node-toolbar-bg-hover);
+}
+
+.canvas-node-fidelity.canvas-node-toolbar > .canvas-node-toolbar-dock {
+    height: 32px;
+    gap: 0;
+    padding: 0;
+    border: 1px solid var(--canvas-node-toolbar-border);
+    border-radius: 10px;
+    background: var(--canvas-node-toolbar-bg);
+    color: var(--canvas-node-toolbar-ink);
+    box-shadow: none;
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    transition: background-color 150ms ease;
+}
+
+.canvas-node-fidelity.canvas-node-toolbar > .canvas-node-toolbar-dock:hover {
+    background: var(--canvas-node-toolbar-hover-bg);
+}
+
+.canvas-node-fidelity.canvas-node-toolbar[data-image-toolbar] > .canvas-node-toolbar-dock {
+    height: 38px;
+    padding: 2px 13px;
+    border-radius: var(--r-lg);
+    box-shadow:
+        0 1px 5px rgb(0 0 0 / 6%),
+        0 0 0 0.5px var(--canvas-node-toolbar-border);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+.canvas-node-fidelity[data-image-toolbar] .canvas-node-toolbar-dock .aceternity-dock-command > span:first-child,
+.canvas-node-fidelity[data-image-toolbar] .canvas-node-toolbar-dock .aceternity-dock-command > span:first-child > svg {
+    width: 16px;
+    height: 16px;
+}
+
+.canvas-node-fidelity[data-image-toolbar] .canvas-node-toolbar-dock .aceternity-dock-command > span:first-child > svg {
+    stroke-width: 1.75;
+}
+
+.canvas-node-fidelity[data-image-toolbar] .canvas-node-toolbar-dock .aceternity-dock-command:not(.w-8) {
+    padding-inline: 10px;
+}
+
+.canvas-node-fidelity .canvas-node-toolbar-dock .aceternity-dock-command {
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--canvas-node-toolbar-ink);
+    box-shadow: none;
+    transition:
+        background-color 150ms ease,
+        color 150ms ease,
+        opacity 150ms ease;
+}
+
+.canvas-node-fidelity .canvas-node-toolbar-dock .aceternity-dock-command:is(:hover, [aria-expanded="true"]) {
+    background: var(--canvas-node-toolbar-item-hover);
+    color: var(--canvas-node-toolbar-ink);
+}
+
+.canvas-node-fidelity .canvas-node-toolbar-dock .aceternity-dock-command:disabled {
+    opacity: 0.5;
+}
+
+.canvas-node-fidelity .canvas-node-toolbar-dock .aceternity-dock-command.is-danger:not(:hover) {
+    color: var(--canvas-node-toolbar-danger);
+}
+
+.canvas-node-fidelity .canvas-node-toolbar-dock .aceternity-dock-command:focus-visible {
+    outline: 2px solid var(--canvas-node-toolbar-focus);
+    outline-offset: -2px;
+    box-shadow: none;
+}
+
+.canvas-node-fidelity .canvas-node-toolbar-dock .aceternity-dock-command > span:nth-child(2) {
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 20px;
+}
+
+.canvas-node-fidelity .canvas-node-toolbar-dock .canvas-node-toolbar-chevron {
+    width: 12px;
+    height: 12px;
+    opacity: 0.5;
+}
+
+.canvas-node-fidelity .canvas-node-toolbar-dock .aceternity-dock-separator {
+    height: 14px;
+    width: 1px;
+    margin: 0 4px;
+    background: color-mix(in srgb, currentColor 13%, transparent);
+}
+
+.canvas-node-fidelity[data-image-toolbar] .canvas-node-toolbar-dock .aceternity-dock-separator {
+    height: 24px;
+}
+
+.canvas-node-badges[data-image-actions] {
+    /* 缩放手柄跟随画布放大，角标保持屏幕尺寸。交叠时优先命中操作按钮，空白仍可拖拽。 */
+    z-index: calc(var(--node-z-handle) + 1);
+    width: calc((100% - 2 * var(--badge-inset)) / var(--badge-scale));
+    gap: 6px;
+    pointer-events: none;
+}
+.canvas-node-badges[data-image-actions] > * {
+    pointer-events: auto;
+}
+.canvas-node-badges .canvas-image-quick-action {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border-radius: var(--r-md);
+    background: rgb(24 24 24 / 70%);
+    color: #fff;
+    cursor: pointer;
+}
+.canvas-node-badges .canvas-image-quick-action:is(:hover, :focus-visible) {
+    background: rgb(24 24 24 / 90%);
+    outline: 1px solid rgb(255 255 255 / 80%);
+}
+.canvas-node-badges .canvas-image-uploaded {
+    order: -1;
+    align-self: flex-start;
+    margin-right: auto;
+    opacity: 0.8;
+    font-weight: 400;
+}
+
+/* 悬停桥保持不可见且不拦截外置标题的指针事件。 */
+.canvas-node-fidelity.canvas-node-toolbar::after {
+    pointer-events: none;
+}
+
+/* —— 端口：6×6 基础圆点，中心落在节点边界，按钮保留宽裕命中区 —— */
+.canvas-node-connection-dot {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    display: block;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    box-sizing: border-box;
+    border: 1px solid var(--canvas-handle-border);
+    border-radius: 50%;
+    background: var(--canvas-handle-bg);
+    pointer-events: none;
+}
+
+.canvas-node-connection-rail {
+    color: var(--canvas-handle-border);
+    outline: none;
+}
+
+/* 小倍率下相邻的透明热区可能重叠。未显示时只响应加号本身，留出中间的连线。 */
+.canvas-node-connection-rail[data-image-port="idle"]:not(:focus-visible) {
+    pointer-events: none;
+}
+.canvas-node-connection-rail[data-image-port="idle"] .canvas-node-connection-plus {
+    pointer-events: auto;
+}
+
+.canvas-node-connection-plus {
+    display: grid;
+    width: 50%;
+    height: 50%;
+    margin: 0;
+    place-items: center;
+    color: var(--canvas-frame-ink, var(--canvas-node-title-active));
+    border-color: currentColor;
+    background: var(--canvas-viewport-surface, var(--canvas-node-panel-color));
+    transform: translate(-50%, -50%);
+}
+
+/* 仅遮住实框与加号间的短线，保留连接曲线、命中路径和拖线起点。 */
+.canvas-node-connection-rail[data-image-port]::before {
+    content: "";
+    position: absolute;
+    width: max(0px, calc(25% - 3px));
+    height: 6px;
+    background: var(--canvas-viewport-surface);
+    pointer-events: none;
+}
+.canvas-node-connection-rail[data-canvas-connection-rail="left"]::before {
+    right: 3px;
+}
+.canvas-node-connection-rail[data-canvas-connection-rail="right"]::before {
+    left: 3px;
+}
+
+.canvas-node-connection-rail:is(:hover, :focus-visible) .canvas-node-connection-plus {
+    color: var(--canvas-node-panel-color);
+    background: var(--canvas-frame-ink, var(--canvas-node-title-active));
+    border-color: transparent;
+}
+
+.canvas-node-connection-plus > svg {
+    pointer-events: none;
+}
+
+.canvas-node-connection-rail:focus-visible .canvas-node-connection-dot {
+    outline: 2px solid var(--canvas-node-toolbar-focus);
+    outline-offset: 3px;
+}
+
+.canvas-script-row-handle .canvas-node-connection-dot {
+    position: relative;
+    left: auto;
+    top: auto;
+    margin: 0;
+    border-color: var(--canvas-handle-border);
+    background: var(--canvas-script-row-handle, var(--canvas-handle-bg));
+}
+
+/* —— 脚本节点：#171717 画面，选中时内收 1px 描边 —— */
+.canvas-script-node {
+    border-radius: calc(var(--node-radius) - 1px);
+    background: var(--canvas-script-surface);
+    color: var(--canvas-node-title-active);
+}
+
+.canvas-script-header {
+    border-top-left-radius: inherit;
+    border-top-right-radius: inherit;
+}
+
+.canvas-script-composer {
+    border-bottom-left-radius: inherit;
+    border-bottom-right-radius: inherit;
+}
+
+.canvas-script-row-input::placeholder {
+    opacity: 0.38;
+}
+
+.canvas-script-row-input:focus {
+    background: color-mix(in srgb, currentColor 3%, transparent);
+}
+
+/* —— 待出图媒体与生成输出状态 —— */
+.canvas-node-empty-image {
+    background: var(--canvas-node-reserved-surface);
+    color: var(--canvas-node-muted-color);
+    border-radius: inherit;
+}
+
+.canvas-node-empty-image-icon {
+    width: 90px;
+    height: 90px;
+    opacity: 0.28;
+}
+
+.canvas-node-fidelity .canvas-image-state,
+.canvas-node-fidelity .canvas-image-skeleton {
+    background: var(--canvas-node-reserved-surface);
+    color: var(--canvas-node-muted-color);
+}
+
+.canvas-node-fidelity .canvas-image-state[data-state="idle"] .canvas-image-state-icon {
+    width: 90px;
+    height: 90px;
+    stroke-width: 1.1;
+    opacity: 0.28;
+}
+
+.canvas-node-fidelity .canvas-image-state[data-state="error"] {
+    background: var(--canvas-node-reserved-surface);
+}
+
+.canvas-node-fidelity .canvas-image-state[data-state="error"] .canvas-image-state-icon {
+    width: 30px;
+    height: 30px;
+    stroke-width: 1.75;
+    color: var(--canvas-node-error-ink);
+    opacity: 1;
+}
+
+.canvas-node-fidelity .canvas-image-state[data-state="error"] .canvas-image-state-label {
+    color: var(--canvas-node-error-ink);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 22px;
+}
+
+.canvas-node-fidelity .canvas-image-state-retry {
+    border-radius: 8px;
+    transition:
+        background-color 150ms ease,
+        border-color 150ms ease;
+}
+
+.canvas-node-fidelity .canvas-gen-state {
+    background: var(--canvas-node-loading-surface);
+    color: var(--canvas-node-title-active);
+}
+
+.canvas-node-fidelity .canvas-gen-state[data-phase="generating"]::before,
+.canvas-node-fidelity .canvas-gen-state[data-phase="submitting"]::before,
+.canvas-node-fidelity .canvas-gen-state[data-phase="queued"]::before {
+    display: block;
+    inset: 0;
+    opacity: 1;
+    background-color: transparent;
+    background-image: radial-gradient(circle, var(--canvas-node-sweep-dot) 0.75px, transparent 1.05px);
+    background-position: 5px 5px;
+    background-size: 12px 12px;
+    -webkit-mask-image: linear-gradient(45deg, transparent 0%, #000 28%, #000 72%, transparent 100%);
+    mask-image: linear-gradient(45deg, transparent 0%, #000 28%, #000 72%, transparent 100%);
+    animation: canvas-node-sweep-dots 4s linear infinite;
+}
+
+.canvas-node-fidelity .canvas-gen-state.is-failure,
+.canvas-node-fidelity .canvas-gen-state[data-phase="uncertain"] {
+    background: var(--canvas-node-reserved-surface);
+}
+
+.canvas-node-fidelity .canvas-gen-state.is-failure .canvas-gen-title {
+    color: var(--canvas-node-error-ink);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 22px;
+}
+
+.canvas-node-fidelity .canvas-gen-state.is-failure .canvas-gen-reason {
+    color: var(--canvas-node-muted-color);
+    font-size: 12px;
+    line-height: 15px;
+}
+
+.canvas-node-fidelity .canvas-gen-state .canvas-gen-indicator {
+    width: 44px;
+    height: 44px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--canvas-node-muted-color);
+}
+
+.canvas-node-fidelity .canvas-gen-state.is-failure .canvas-gen-indicator {
+    width: 54px;
+    height: 54px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--canvas-node-error-ink);
+}
+
+.canvas-node-fidelity .canvas-gen-state.is-failure .canvas-gen-indicator > svg {
+    width: 30px;
+    height: 30px;
+    stroke-width: 1.8;
+}
+
+@keyframes canvas-node-sweep-dots {
+    from {
+        background-position: 5px 5px;
+    }
+    to {
+        background-position: 17px 17px;
+    }
+}
+
+[data-canvas-viewport-interacting="true"] .canvas-node-fidelity .canvas-gen-state::before,
+[data-canvas-node-dragging="true"] .canvas-node-fidelity .canvas-gen-state::before,
+.canvas-engine-interacting .canvas-node-fidelity .canvas-gen-state::before,
+.canvas-interacting .canvas-node-fidelity .canvas-gen-state::before {
+    animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .node-element.canvas-node-fidelity,
+    .node-element.canvas-node-fidelity *,
+    .canvas-node-fidelity.canvas-node-toolbar,
+    .canvas-node-fidelity.canvas-node-toolbar > .canvas-node-toolbar-dock {
+        animation: none !important;
+        transition: none !important;
+    }
+    .canvas-node-fidelity .canvas-gen-state::before {
+        animation: none !important;
+        opacity: 0.35;
+        -webkit-mask-image: none;
+        mask-image: none;
+    }
+}
+
+.no-motion .canvas-node-fidelity,
+.no-motion .canvas-node-fidelity *,
+.no-motion .canvas-node-fidelity.canvas-node-toolbar {
+    animation: none !important;
+    transition: none !important;
+}

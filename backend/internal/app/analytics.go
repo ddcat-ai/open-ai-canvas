@@ -129,15 +129,17 @@ func (s *Service) AdminAnalytics(actor *model.User, query AnalyticsQuery) (*Anal
 	if err != nil {
 		return nil, err
 	}
-	logs, err := s.repo.AnalyticsAPICallLogs(filter)
+	logs, err := s.repo.AggregateAnalyticsCreateLogs(filter)
 	if err != nil {
 		return nil, err
 	}
 	if filter.ChannelID != "" {
-		tasks = tasksWithLoggedRequests(tasks, logs)
+		taskIDs, err := s.repo.AnalyticsAPICallLogTaskIDs(filter)
+		if err != nil {
+			return nil, err
+		}
+		tasks = tasksWithLoggedRequests(tasks, taskIDs)
 	}
-	// 请求类指标只看 create；财务仍按全部日志找订单的首条可计费调用，口径见 analyticsFinancialRecords。
-	upstreamLogs := upstreamCreateLogs(logs)
 	activityFilter := filter
 	rollingFrom := filter.To.AddDate(0, 0, -30)
 	if rollingFrom.Before(activityFilter.From) {
@@ -155,13 +157,17 @@ func (s *Service) AdminAnalytics(actor *model.User, query AnalyticsQuery) (*Anal
 			return nil, err
 		}
 		if hasCreationDimensionFilter(filter) {
-			rollingLogs, err = s.repo.AnalyticsAPICallLogs(activityFilter)
+			rollingLogs, err = s.repo.AggregateAnalyticsCreateLogs(activityFilter)
 			if err != nil {
 				return nil, err
 			}
 		}
 		if filter.ChannelID != "" {
-			rollingTasks = tasksWithLoggedRequests(rollingTasks, rollingLogs)
+			taskIDs, err := s.repo.AnalyticsAPICallLogTaskIDs(activityFilter)
+			if err != nil {
+				return nil, err
+			}
+			rollingTasks = tasksWithLoggedRequests(rollingTasks, taskIDs)
 		}
 	}
 	users, err := s.repo.Users()
@@ -176,9 +182,13 @@ func (s *Service) AdminAnalytics(actor *model.User, query AnalyticsQuery) (*Anal
 	if err != nil {
 		return nil, err
 	}
-	result := buildAnalyticsOverview(filter, tasks, rollingTasks, upstreamCreateLogs(rollingLogs), upstreamLogs, activities, users)
+	result := buildAnalyticsOverview(filter, tasks, rollingTasks, rollingLogs, logs, activities, users)
 	result.KPI.TotalBalanceMicrocredits = totalBalance
-	records, err := s.analyticsFinancialRecords(logs)
+	billableLogs, err := s.repo.AnalyticsBillableAPICallLogs(filter)
+	if err != nil {
+		return nil, err
+	}
+	records, err := s.analyticsFinancialRecords(billableLogs)
 	if err != nil {
 		return nil, err
 	}

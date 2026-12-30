@@ -2,6 +2,7 @@ import type { DeepStringRecord } from "../../zh-CN";
 import type { zhCN } from "./zh-CN";
 
 export const deDE: DeepStringRecord<typeof zhCN> = {
+    studio: { generate: "Generieren", tools: "Empfohlene Werkzeuge", video: "Video erstellen" },
     historySync: {
         manage: "Verlaufskopien ansehen ({{count}})",
         backupsTitle: "Konfliktkopien des Verlaufs",
@@ -105,6 +106,27 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         image: "Bild",
         video: "Video",
     },
+    landing: {
+        tools: "Kreativwerkzeuge",
+        allTools: "Alle Tools",
+        searchTools: "Tools, Prompts oder Seiten suchen…",
+        usePrompt: "Prompt für „{{title}}“ verwenden ({{mode}})",
+        switchMode: "Zu {{mode}} wechseln",
+        replace: "Ersetzen",
+        append: "Anhängen",
+        referenceWarning: "Beim Wechsel zu {{mode}} werden nicht unterstützte Referenzen aus der Eingabe entfernt.",
+        waitForComposer: "Warte vor dem Wechsel, bis die aktuelle Aktion abgeschlossen ist.",
+        reference: "Vorlage",
+        placeholder: {
+            text: "Beschreibe Produkt und Zielgruppe. Zum Beispiel drei Kurzvideoskripte für einen wasserdichten Rucksack.",
+            image: "Beschreibe die Szene. Zum Beispiel weiße Kopfhörer auf hellblauem Acryl mit weichem Seitenlicht.",
+            video: "Beschreibe Motiv und Kamera. Zum Beispiel eine langsame Fahrt auf das metallisch glänzende Zifferblatt einer Uhr.",
+        },
+        submit: { text: "Senden", image: "Bild erstellen", video: "Video erstellen" },
+        searchFilters: "Suche & Filter",
+        hideFilters: "Filter ausblenden",
+        filtered: "Gefiltert",
+    },
     shotScript: {
         text: "Kreative Notizen",
         image: "Bildanweisung",
@@ -178,6 +200,8 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         videoGeneration: "Videogenerierung",
     },
     page: {
+        commerceHeading: "{{brand}}, deine KI für den Onlinehandel",
+        commerceSubheading: "Erstelle Produktbilder, Varianten, Detailseiten und Verkaufsvideos.",
         taskSyncFailed: "Der Aufgabenstatus kann gerade nicht synchronisiert werden. Aktualisiere später.",
         taskStillRunning: "Wird noch generiert. Das Ergebnis erscheint automatisch, sobald es fertig ist.",
         resultNotLoaded: "Das Ergebnis wurde generiert, kann aber gerade nicht geladen werden. Versuche es später erneut.",

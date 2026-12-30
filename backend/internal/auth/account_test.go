@@ -14,7 +14,7 @@ import (
 	"yingce/backend/internal/model"
 )
 
-type profileTestHost struct{ nopHost }
+type profileTestHost struct{ permissiveTestHost }
 
 func (profileTestHost) SettingsEncryptionKey() ([]byte, error) {
 	return []byte("profile-test-key-32-bytes-long!!!"), nil

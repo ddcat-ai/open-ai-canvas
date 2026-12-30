@@ -4,7 +4,6 @@
 > 日期：2026-11-12。
 > 产品原则：影策 Web 仍是工作区、Agent、任务、资产与权限的主产品；yingce-bridge 是用户安装的本地执行代理，只补足浏览器不能安全访问的本机能力。
 
-配套专题：[断连、恢复与分布式执行可靠性](yingce-bridge-reliability.md)。该文记录论文与成熟系统的证据、启动协议、异常处理矩阵和故障注入验收；本文与专题共同构成提案，尚无运行验证。
 
 ## 1. 设计结论
 
@@ -34,7 +33,7 @@ Web 与 Bridge 的控制通道走设备发起的 WSS。大文件不塞进 WSS；
 | MCP 支持远程 Streamable HTTP / SSE，工具 schema、用户归属、配置 revision、审批和外部调用回执均受校验 | `backend/internal/integrations/mcp/`、`backend/internal/app/cloud_agent_tools_mcp.go`、`docs/content/docs/backend/agent-mcp.mdx` | 本地 stdio MCP 是新的执行信任边界。审批、revision/hash、回执和“不确定时不重试”可借鉴，不能让服务器执行用户提供的 `npx`/shell。 |
 | 通用任务使用 DB lease、续期和失租写入保护；仓库已说明 lease 不等于上游副作用幂等 | `backend/internal/repository/repository_tasks.go`、`docs/content/docs/backend/task-runtime-stability.mdx` | Bridge 任务需要 attempt、设备 epoch 和回执；不能声称 exactly-once，尤其是进程启动、MCP 写操作和模型提交。 |
 | realtime 中的 device 是房间内临时浏览器窗口编号；不是用户设备登记 | `backend/internal/canvas/realtime_devices.go` | 新建持久设备域、密钥、授权撤销和能力注册。 |
-| 云端 Agent MCP 没有本地进程或任意本机文件访问；仓库中的旧 Canvas Agent 规划采用 localhost token 模式 | `docs/content/docs/progress/local-agent-integration-plan.mdx`（当前工作区存在但被 `.gitignore` 忽略）、`web/src/services/local-runtime-session.ts` | 旧文档不能作为新安全合同；本设计取代其 URL token、任意 CLI/MCP 服务器和“网页直接控制本机”的实施方向。 |
+| 云端 Agent MCP 没有本地进程或任意本机文件访问；早期 localhost token 模式已废弃 | `web/src/services/local-runtime-session.ts` | 本设计取代早期 URL token、任意 CLI/MCP 服务器和“网页直接控制本机”的实施方向。 |
 
 需要保持的产品事实：ComfyUI 工作流在本机运行，不意味着工作流的推理、文件或费用都在本机。ComfyUI 的 MiniMax H3 Partner/API 节点在 MiniMax 服务器运行并通过 Comfy 账号计费；不得标为本地推理。MiniMax H3 真正本地运行涉及商业许可。凡工作流可能访问远程节点，都必须展示算力位置、外发数据和费用来源。
 
@@ -423,7 +422,7 @@ Agent 注册 `bridge.*` 工具、操作审批与结构化任务。后端 schedul
 
 ## 17. 外部事实来源
 
-故障处理的论文、原文位置和成熟系统对照见 [可靠性专题第 2 节与参考资料](yingce-bridge-reliability.md)。以下保留产品与接口事实来源；实际实现须锁定目标版本测试。
+以下保留产品与接口事实来源；实际实现须锁定目标版本测试。
 
 - Tauri 2 Sidecar 与 capability 参数限制：[Sidecar](https://v2.tauri.app/develop/sidecar/)。此配置限制 WebView 可启动哪些 sidecar 命令，不隔离该进程可访问的操作系统资源。
 - OAuth 2.0 Device Authorization Grant：[RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)。本设计采用一次性用户码交互形态，不代表当前影策已有 OAuth device endpoint。
@@ -432,4 +431,3 @@ Agent 注册 `bridge.*` 工具、操作审批与结构化任务。后端 schedul
 - Ollama 本地 API、认证、流和运行模型：[API introduction](https://docs.ollama.com/api/introduction)、[Authentication](https://docs.ollama.com/api/authentication)、[Streaming](https://docs.ollama.com/api/streaming)、[Tags](https://docs.ollama.com/api/tags)、[Running models](https://docs.ollama.com/api/ps)。默认本机 API 无认证，Bridge 不应将其开放转发。
 - MCP 传输与 Roots 注意事项：[stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)、[Streamable HTTP security](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)、[Roots security](https://modelcontextprotocol.io/specification/2026-07-28/client/roots)。Roots 和 transport 本身都不等同 OS sandbox。
 - Premiere UXP：[Premiere Pro UXP API](https://developer.adobe.com/premiere-pro/uxp/)。实际支持范围以目标版本测试为准。
-- Concat/WolfCut 历史决策：[ADR-0001](../adr/0001-editor-integration-boundary.md)。

@@ -5,7 +5,7 @@ import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 /** 浮层与视口边缘的最小间距；AntD 的 shift 只会贴边，因此用外层透明内边距留出。 */
 const TOOL_POPOVER_VIEWPORT_GAP = 12;
 
-/** 搜索、筛选和预览卡片持续跟随锚点，定位、翻转与边缘避让由 AntD 完成。 */
+/** 节点面板内的工具菜单：固定向下展开跟随锚点，不翻转/移位，可超出屏幕。 */
 export function CanvasToolPopover({ open, onOpenChange, content, label, ...props }: Pick<PopoverProps, "children" | "open" | "onOpenChange" | "trigger" | "autoAdjustOverflow"> & { content: ReactNode; label: string }) {
     const [internalOpen, setInternalOpen] = useState(false);
     const actualOpen = open ?? internalOpen;
@@ -24,8 +24,9 @@ export function CanvasToolPopover({ open, onOpenChange, content, label, ...props
             onOpenChange={change}
             arrow={false}
             getPopupContainer={() => document.body}
-            // align.overflow 会整体替换内置档位，必须同时写 adjust（空间不足时翻转）与 shift（贴边平移）。
-            align={{ offset: [0, 0], overflow: { adjustX: true, adjustY: true, shiftX: true, shiftY: true } }}
+            autoAdjustOverflow={false}
+            // 放大编辑器里锚点靠右时菜单会伸出视口被切掉：允许贴边平移进视口（不翻转方向）。
+            align={{ offset: [0, 0], overflow: { adjustX: false, adjustY: false, shiftX: true, shiftY: true } }}
             // 外层内边距不接收指针，点击它等同点击浮层外部。
             styles={{ root: { padding: TOOL_POPOVER_VIEWPORT_GAP, pointerEvents: "none" }, container: { padding: 0, background: "transparent", boxShadow: "none", pointerEvents: "auto" } }}
             content={

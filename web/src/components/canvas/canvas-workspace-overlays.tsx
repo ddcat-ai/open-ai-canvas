@@ -141,16 +141,16 @@ export function CanvasNodePanelOverlay({
         const update = (nextViewport: ViewportTransform) => {
             liveViewport = nextViewport;
             const visualNode = resizeMotion?.resolveNode(node) || node;
-            const nextWidth = Math.min(resolveNodePanelWidth(visualNode, nextViewport, panelWidth), Math.max(0, availableBounds.right - availableBounds.left));
-            const availableHeight = Math.max(0, availableBounds.bottom - availableBounds.top);
+            // 面板固定在节点下方：宽度/高度不按视口钳制，靠边时允许超出屏幕。
+            const nextWidth = resolveNodePanelWidth(visualNode, nextViewport, panelWidth);
             panel.style.width = `${nextWidth}px`;
-            panel.style.maxHeight = `${availableHeight}px`;
-            panel.style.overflowY = measuredHeight > availableHeight || !allowOverflow ? "auto" : "visible";
+            panel.style.maxHeight = "none";
+            panel.style.overflowY = allowOverflow ? "visible" : "auto";
             // 视口预览期间世界层刚写入 transform，读取节点布局会强制浏览器同步
             // layout。节点位置和拖拽偏移已经在这里可用，直接用世界坐标计算浮层位置。
             const position = placeCanvasNodePanel(visualNode, nextViewport, availableBounds, { width: nextWidth, height: measuredHeight }, liveDragOffset);
             panel.style.transform = `translate3d(${position.left}px, ${position.top}px, 0)`;
-            updateCanvasNodePanelBounds(container, panel, { left: position.left, top: position.top, right: position.left + nextWidth, bottom: position.top + Math.min(measuredHeight, availableHeight) });
+            updateCanvasNodePanelBounds(container, panel, { left: position.left, top: position.top, right: position.left + nextWidth, bottom: position.top + measuredHeight });
         };
         update(viewport);
         const resizeObserver = new ResizeObserver(() => {
@@ -186,8 +186,8 @@ export function CanvasNodePanelOverlay({
             data-canvas-node-panel
             data-popover-anchor-container
             data-canvas-wheel-scroll
-            className={`thin-scrollbar absolute max-w-[calc(100%_-_24px)] ${allowOverflow ? "overflow-visible" : "overflow-y-auto"}`}
-            style={{ left: 0, top: 0, transform: `translate3d(${initialPosition.left}px, ${initialPosition.top}px, 0)`, width: initialWidth, maxHeight: allowOverflow ? "none" : "calc(100% - 84px)", zIndex }}
+            className={`thin-scrollbar absolute ${allowOverflow ? "overflow-visible" : "overflow-y-auto"}`}
+            style={{ left: 0, top: 0, transform: `translate3d(${initialPosition.left}px, ${initialPosition.top}px, 0)`, width: initialWidth, maxHeight: "none", zIndex }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDownCapture={bringToFront}
             onFocusCapture={bringToFront}

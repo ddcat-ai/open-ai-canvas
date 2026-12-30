@@ -28,13 +28,20 @@ type CapabilityImageSize struct {
 }
 
 type CapabilitySpec struct {
-	ImageParameters []protocol.ImageParameter   `json:"imageParameters"`
-	Version         int                         `json:"version"`
-	Capability      string                      `json:"capability"`
-	Operations      []string                    `json:"operations,omitempty"`
-	Inputs          map[string]InputConstraint  `json:"inputs,omitempty"`
-	Options         map[string]OptionConstraint `json:"options,omitempty"`
-	ImageSize       *CapabilityImageSize        `json:"imageSize,omitempty"`
+	Combinations           []VideoCombination          `json:"combinations,omitempty"`
+	DefaultVideoResolution string                      `json:"defaultVideoResolution,omitempty"`
+	PromptMaxChars         int                         `json:"promptMaxChars,omitempty"`
+	PromptLengthUnit       string                      `json:"promptLengthUnit,omitempty"`
+	RequiredOptions        []string                    `json:"requiredOptions,omitempty"`
+	InstructionsMaxChars   int                         `json:"instructionsMaxChars,omitempty"`
+	LyricsMaxChars         int                         `json:"lyricsMaxChars,omitempty"`
+	ImageParameters        []protocol.ImageParameter   `json:"imageParameters"`
+	Version                int                         `json:"version"`
+	Capability             string                      `json:"capability"`
+	Operations             []string                    `json:"operations,omitempty"`
+	Inputs                 map[string]InputConstraint  `json:"inputs,omitempty"`
+	Options                map[string]OptionConstraint `json:"options,omitempty"`
+	ImageSize              *CapabilityImageSize        `json:"imageSize,omitempty"`
 }
 
 type InputConstraint struct {
@@ -50,10 +57,11 @@ type OptionConstraint struct {
 }
 
 type ModelRequestIntent struct {
-	Capability string         `json:"capability"`
-	Operation  string         `json:"operation,omitempty"`
-	Inputs     map[string]int `json:"inputs,omitempty"`
-	Options    map[string]any `json:"options,omitempty"`
+	voiceProfileID string
+	Capability     string         `json:"capability"`
+	Operation      string         `json:"operation,omitempty"`
+	Inputs         map[string]int `json:"inputs,omitempty"`
+	Options        map[string]any `json:"options,omitempty"`
 	// ReferenceVideoDurationsMs 仅用于报价：按顺序给出参考视频时长，长度须等于 inputs.video。
 	// 真实任务不读取它，按秒计费的参考视频时长始终由后端实测。
 	ReferenceVideoDurationsMs []int64 `json:"referenceVideoDurationsMs,omitempty"`
@@ -112,6 +120,13 @@ func ModelRequestIntentFromTaskInput(input map[string]any, taskType string, oper
 					intent.Options[canonical] = normalizeModelRequestOption(canonical, value)
 				}
 			}
+		}
+	}
+	if capability == "audio" {
+		config, _ := input["config"].(map[string]any)
+		intent.voiceProfileID = voiceReference(config)
+		if intent.voiceProfileID != "" {
+			delete(intent.Options, "audioVoice")
 		}
 	}
 	return intent
@@ -282,6 +297,17 @@ func NormalizeCapabilitySpec(spec CapabilitySpec) (CapabilitySpec, error) {
 			return spec, BadAuthRequest(err.Error())
 		}
 	}
+	if spec.Combinations != nil {
+		if spec.Capability != "video" {
+			return spec, BadAuthRequest("只有视频模型可以配置视频供货组合")
+		}
+		if err := validateVideoCombinations(spec.Combinations); err != nil {
+			return spec, err
+		}
+	}
+	if err := validateAudioOptionRules(spec); err != nil {
+		return spec, err
+	}
 	return spec, nil
 }
 
@@ -391,6 +417,14 @@ func MatchCapability(spec CapabilitySpec, intent ModelRequestIntent) CapabilityM
 		}
 		if !matchOptionConstraint(name, constraint, value) {
 			addIssue("option", canonical, "参数 "+capabilityOptionLabel(name)+"超出支持范围", optionConstraintAllowed(constraint))
+		}
+	}
+	if len(spec.Combinations) > 0 && !matchesVideoIntent(spec, intent) {
+		addIssue("combination", "combinations", unavailableVideoCombination)
+	}
+	if spec.Capability == "audio" {
+		if reason := audioOptionIssue(spec, intent.Options); reason != "" {
+			addIssue("option", "audio", reason)
 		}
 	}
 	return CapabilityMatch{Matched: len(reasons) == 0, Reasons: reasons, Issues: issues}

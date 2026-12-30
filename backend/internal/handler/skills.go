@@ -74,12 +74,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"skill": skill})
 	})
 
-	r.GET("/skills", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/skills", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, pageSize, err := parsePaginationQuery(c, 20)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -102,28 +97,18 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
+	}))
 
-	r.GET("/skills/library-categories", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/skills/library-categories", withUser(svc, func(c *gin.Context, user *model.User) {
 		result, err := svc.SkillLibraryCategories(user.ID, c.DefaultQuery("scope", "mine"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, result)
-	})
+	}))
 
-	r.POST("/skills/library-categories", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/skills/library-categories", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.SkillLibraryCategoryMutationRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			failService(c, service.BadAuthRequest("技能库分类数据格式无效"))
@@ -135,20 +120,15 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"category": category})
-	})
+	}))
 
-	r.DELETE("/skills/library-categories/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.DELETE("/skills/library-categories/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.DeleteSkillLibraryCategory(user, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"deleted": true})
-	})
+	}))
 
 	r.GET("/skills/presets", func(c *gin.Context) {
 		// 场景预设是登录用户可读的市场元数据，不包含用户技能正文。
@@ -160,29 +140,19 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"presets": presets})
 	})
 
-	r.GET("/skills/recommendations", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/skills/recommendations", withUser(svc, func(c *gin.Context, user *model.User) {
 		list, err := svc.SkillRecommendations(user.ID)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, list)
-	})
+	}))
 
-	r.POST("/skills/recommendations/:industryId/install", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/skills/recommendations/:industryId/install", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.SkillRecommendationInstallRequest
-		if err := decodeAgentJSON(c, &req, 8<<10); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		if err := decodeStrictJSON(c, &req, 8<<10); err != nil {
+			failBind(c, err)
 			return
 		}
 		result, err := svc.InstallSkillRecommendations(user.ID, c.Param("industryId"), req)
@@ -191,42 +161,27 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
+	}))
 
-	r.GET("/skills/added", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/skills/added", withUser(svc, func(c *gin.Context, user *model.User) {
 		skills, err := svc.AddedSkills(user.ID)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"skills": skills})
-	})
+	}))
 
-	r.GET("/skills/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/skills/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		skill, err := svc.SkillDetail(user.ID, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"skill": skill})
-	})
+	}))
 
-	r.PATCH("/skills/:id/library-category", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.PATCH("/skills/:id/library-category", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.SkillLibraryCategoryAssignmentRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			failService(c, service.BadAuthRequest("技能库分类数据格式无效"))
@@ -238,21 +193,16 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"skill": skill})
-	})
+	}))
 
-	r.GET("/skills/:id/files", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/skills/:id/files", withUser(svc, func(c *gin.Context, user *model.User) {
 		files, err := svc.SkillPackageFiles(user.ID, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"files": files})
-	})
+	}))
 
 	admin.PUT("/skills/:id/files", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
@@ -274,26 +224,16 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, result)
 	})
 
-	r.GET("/skills/:id/file", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/skills/:id/file", withUser(svc, func(c *gin.Context, user *model.User) {
 		file, err := svc.SkillPackageFile(user.ID, c.Param("id"), c.Query("path"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"file": file})
-	})
+	}))
 
-	r.GET("/skills/:id/file/raw", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/skills/:id/file/raw", withUser(svc, func(c *gin.Context, user *model.User) {
 		data, mimeType, fileName, err := svc.SkillPackageRawFile(user.ID, c.Param("id"), c.Query("path"))
 		if err != nil {
 			failService(c, err)
@@ -304,14 +244,9 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
 		c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": fileName}))
 		c.Data(http.StatusOK, mimeType, data)
-	})
+	}))
 
-	r.GET("/skills/:id/bundle", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/skills/:id/bundle", withUser(svc, func(c *gin.Context, user *model.User) {
 		bundle, err := svc.SkillPackageBundle(user.ID, c.Param("id"))
 		if err != nil {
 			failService(c, err)
@@ -319,21 +254,16 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		c.Header("Cache-Control", "private, no-store")
 		ok(c, gin.H{"bundle": bundle})
-	})
+	}))
 
-	r.GET("/skills/:id/search", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/skills/:id/search", withUser(svc, func(c *gin.Context, user *model.User) {
 		results, err := svc.SearchSkillPackage(user.ID, c.Param("id"), c.Query("q"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"results": results})
-	})
+	}))
 
 	admin.POST("/skills/:id/sync", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
@@ -413,17 +343,12 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 	r.DELETE("/skills/:id/add", setSkillAdded(svc, false))
 	r.POST("/skills/:id/like", setSkillLiked(svc, true))
 	r.DELETE("/skills/:id/like", setSkillLiked(svc, false))
-	r.PATCH("/skills/:id/agent-mode", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.PATCH("/skills/:id/agent-mode", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req struct {
 			Mode string `json:"mode"`
 		}
-		if err := decodeAgentJSON(c, &req, 4<<10); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		if err := decodeStrictJSON(c, &req, 4<<10); err != nil {
+			failBind(c, err)
 			return
 		}
 		skill, err := svc.SetSkillAgentMode(user.ID, c.Param("id"), req.Mode)
@@ -432,7 +357,7 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"skill": skill})
-	})
+	}))
 }
 
 func parseOptionalBool(value string) (bool, error) {

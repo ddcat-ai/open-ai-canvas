@@ -109,7 +109,7 @@ export type VideoResponseTools = {
 
 function unwrapEnvelopeRecord(value: ApiEnvelope<Record<string, unknown>>): Record<string, unknown> {
     const state = unwrapEnvelope<Record<string, unknown>>(value, "接口没有返回任务状态");
-    if (typeof value.code !== "number" && state.data && typeof state.data === "object") return state.data as Record<string, unknown>;
+    if (typeof value.code !== "number" && state.data && typeof state.data === "object" && !Array.isArray(state.data)) return Object.fromEntries(Object.entries(state.data));
     return state;
 }
 

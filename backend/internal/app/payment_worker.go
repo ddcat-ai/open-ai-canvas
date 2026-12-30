@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"regexp"
+	"strings"
 	"time"
 
 	"yingce/backend/internal/payment"
@@ -68,10 +70,17 @@ func (s *Service) drainPaymentNotifications() {
 		item := &items[index]
 		if err := s.processPaymentNotification(item); err != nil {
 			delay := time.Duration(math.Pow(2, math.Min(float64(item.Attempts), 8))) * 5 * time.Second
-			_ = s.repo.RetryPaymentNotification(item.ID, safePaymentError(err), time.Now().Add(delay))
+			if retryErr := s.repo.RetryPaymentNotification(item.ID, safePaymentError(err), time.Now().Add(delay)); retryErr != nil {
+				log.Printf("payment notification retry write failed: notification_id=%s provider=%s error_type=%T", item.ID, item.ProviderID, retryErr)
+			}
+			if item.Attempts+1 >= maxPaymentNotificationAttempts {
+				log.Printf("payment notification retry limit reached: notification_id=%s provider=%s order_id=%s attempts=%d reason=%s", item.ID, item.ProviderID, item.PaymentOrderID, item.Attempts+1, paymentSafeDiagnostic(err))
+			}
 		}
 	}
 }
+
+const maxPaymentNotificationAttempts = 20
 
 func (s *Service) reconcileExpiredPaymentOrders(ctx context.Context) {
 	orders, err := s.repo.ClaimExpiredPaymentOrders(32)
@@ -85,7 +94,9 @@ func (s *Service) reconcileExpiredPaymentOrders(ctx context.Context) {
 		err := s.closePaymentOrder(operationContext, order)
 		cancel()
 		if err != nil {
-			_ = s.repo.RestoreClosingPaymentOrder(order.ID, safePaymentError(err))
+			if restoreErr := s.repo.RestoreClosingPaymentOrder(order.ID, safePaymentError(err)); restoreErr != nil {
+				log.Printf("payment order restore closing failed: order_id=%s provider=%s error_type=%T", order.ID, order.ProviderID, restoreErr)
+			}
 		}
 	}
 }
@@ -101,9 +112,38 @@ func (s *Service) queryPendingPaymentOrders(ctx context.Context) {
 		err := s.queryPaymentOrder(operationContext, &orders[index])
 		cancel()
 		if err != nil {
-			log.Printf("payment order compensation query failed: order=%s error_type=%T", orders[index].ID, err)
+			log.Printf("payment order compensation query failed: order=%s error_type=%T reason=%s", orders[index].ID, err, paymentSafeDiagnostic(err))
 		}
 	}
+}
+
+var paymentLogSensitiveParam = regexp.MustCompile(`(?i)([?&](?:key|sign|secret|token|appsecret)=)[^&\s]+`)
+
+// paymentSafeDiagnostic returns a concise, secret-safe reason for logs and alerts.
+// It never unwraps ProviderError.Cause (which can contain URLs with merchant keys).
+func paymentSafeDiagnostic(err error) string {
+	if err == nil {
+		return ""
+	}
+	text := ""
+	var providerErr *payment.ProviderError
+	if errors.As(err, &providerErr) {
+		code := strings.TrimSpace(providerErr.Code)
+		msg := strings.TrimSpace(providerErr.Message)
+		switch {
+		case code != "" && msg != "" && code != msg:
+			text = code + ": " + msg
+		case msg != "":
+			text = msg
+		default:
+			text = code
+		}
+	} else {
+		text = err.Error()
+	}
+	text = paymentLogSensitiveParam.ReplaceAllString(text, "$1[redacted]")
+	text = strings.Join(strings.Fields(text), " ")
+	return truncateRunes(text, 400)
 }
 
 func safePaymentError(err error) string {

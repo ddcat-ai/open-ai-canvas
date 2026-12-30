@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"time"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -22,29 +23,19 @@ func RegisterInspirationFeedRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, feed)
 	})
-	r.GET("/admin/settings/inspiration-feed", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/settings/inspiration-feed", withUser(svc, func(c *gin.Context, user *model.User) {
 		status, err := svc.AdminInspirationFeed(user)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"status": status})
-	})
-	r.PATCH("/admin/settings/inspiration-feed", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.PATCH("/admin/settings/inspiration-feed", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10)
 		var input service.InspirationFeedSettingsUpdate
 		if err := c.ShouldBindJSON(&input); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		status, err := svc.UpdateInspirationFeedSettings(user, input)
@@ -53,18 +44,13 @@ func RegisterInspirationFeedRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"status": status})
-	})
-	r.POST("/admin/settings/inspiration-feed/sync", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/settings/inspiration-feed/sync", withUser(svc, func(c *gin.Context, user *model.User) {
 		status, err := svc.SyncInspirationFeed(c.Request.Context(), user)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"status": status})
-	})
+	}))
 }

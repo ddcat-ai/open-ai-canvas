@@ -20,6 +20,7 @@ type LoginLogFilter struct {
 }
 
 var ErrAuthSessionUserMismatch = errors.New("auth session user changed")
+var ErrAuthSessionNotRevoked = errors.New("auth session was not revoked")
 
 func (r *Repository) AppendLoginLog(event *model.LoginLog) error { return r.db.Create(event).Error }
 
@@ -101,12 +102,12 @@ func (r *Repository) RevokeAuthSessionWithLog(sessionID, tokenHash string, event
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		deleted := tx.Where("id = ? AND token_hash = ? AND expires_at = ?", session.ID, tokenHash, session.ExpiresAt).Delete(&model.AuthSession{})
+		deleted := tx.Where("id = ? AND token_hash = ?", session.ID, tokenHash).Delete(&model.AuthSession{})
 		if deleted.Error != nil {
 			return deleted.Error
 		}
 		if deleted.RowsAffected == 0 {
-			return nil
+			return ErrAuthSessionNotRevoked
 		}
 		return tx.Create(event).Error
 	})

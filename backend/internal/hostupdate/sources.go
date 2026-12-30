@@ -11,6 +11,10 @@ import (
 
 var ErrBusy = errors.New("更新、版本检查或来源检测正在进行，请稍后重试")
 
+// ErrManualIntervention 表示上一次更新或回滚留下了需要人工处理的状态；版本检查和
+// 来源保存此时不能覆盖它，否则人工处理提示会在无人察觉时消失。
+var ErrManualIntervention = errors.New("更新器处于人工介入状态，请先按失败日志处理后重试")
+
 func (s Sources) Validate() error {
 	if s.GitHubSource != "direct" && s.GitHubSource != "gh_proxy" {
 		return errors.New("GitHub 来源必须为 direct 或 gh_proxy")
@@ -43,7 +47,9 @@ func (s Sources) images(repository, version string) deploymentImages {
 }
 
 func (m *Manager) busyLocked() bool {
-	return m.state.Operation.Phase.Active() || (m.state.SourceProbe != nil && m.state.SourceProbe.Status == "running")
+	// restartPending：自更新已安排好重启，但进程还在运行，此时发起的新操作会被
+	// systemd 的重启打断。
+	return m.restartPending || m.state.Operation.Phase.Active() || (m.state.SourceProbe != nil && m.state.SourceProbe.Status == "running")
 }
 
 func (m *Manager) SaveSources(sources Sources) (Status, error) {

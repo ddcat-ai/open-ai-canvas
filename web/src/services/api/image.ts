@@ -69,7 +69,8 @@ function extractThinkingLevel(config: AiConfig): string | undefined {
         if (typeof parsed.thinkingLevel === "string") return parsed.thinkingLevel;
         if (typeof parsed.thinking_level === "string") return parsed.thinking_level;
     } catch {}
-    return (config as { thinkingLevel?: string }).thinkingLevel;
+    const record: Record<string, unknown> = { ...config };
+    return typeof record.thinkingLevel === "string" ? record.thinkingLevel : undefined;
 }
 
 export async function requestGeneration(config: AiConfig, prompt: string, options?: RequestOptions) {

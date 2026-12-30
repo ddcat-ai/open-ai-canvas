@@ -3,7 +3,8 @@ package model
 import "time"
 
 const (
-	// AgentMemoryDocumentModeAuto 让 Agent 直接改写记忆文件，每次修改留修订并可撤销。
+	// AgentMemoryDocumentModeAuto 让 Agent 新增的条目直接生效（留修订、可撤销）；改写或删除
+	// 已有条目会先暂存为待确认修订，用户采纳后才生效。
 	AgentMemoryDocumentModeAuto = "auto"
 	// AgentMemoryDocumentModeReview 把 Agent 的修改暂存为待确认修订，用户采纳后才生效。
 	AgentMemoryDocumentModeReview = "review"

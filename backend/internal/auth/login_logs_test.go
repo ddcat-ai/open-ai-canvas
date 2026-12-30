@@ -85,7 +85,7 @@ func TestLoginLogVerificationMethodsAndInvalidCode(t *testing.T) {
 				if !valid {
 					code = "000000"
 				}
-				_, err := s.LoginVerification(VerificationConfirm{Ticket: v.ID + "." + secret, EmailCode: code, SMSCode: code, LoginContext: LoginContext{IP: "192.0.2.3"}})
+				_, err := s.LoginVerification(VerificationConfirm{Ticket: v.ID + "." + secret, EmailCode: code, SMSCode: code, AcceptedTerms: true, LoginContext: LoginContext{IP: "192.0.2.3"}})
 				if (err == nil) != valid {
 					t.Fatalf("verification error: %v", err)
 				}

@@ -15,6 +15,7 @@ import (
 const haryaiPackage = "haryai.yingce-plugin"
 const haryaiProvider = "haryai-video"
 const haryaiHappyWan = "haryai-happywan"
+const haryaiWan = "haryai-wan"
 const haryaiKling = "haryai-kling-preview"
 
 func TestHaryAIPackageIdentity(t *testing.T) {
@@ -26,10 +27,10 @@ func TestHaryAIPackageIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pkg.Manifest.Metadata.ID != "haryai" || len(pkg.Manifest.Contributes.Providers) != 3 {
+	if pkg.Manifest.Metadata.ID != "haryai" || len(pkg.Manifest.Contributes.Providers) != 4 {
 		t.Fatalf("manifest = %#v", pkg.Manifest.Metadata)
 	}
-	for i, id := range []string{haryaiProvider, haryaiHappyWan, haryaiKling} {
+	for i, id := range []string{haryaiProvider, haryaiHappyWan, haryaiWan, haryaiKling} {
 		provider := pkg.Manifest.Contributes.Providers[i]
 		if provider.ID != id || provider.BaseURL != "https://api.haryai.com" || provider.Auth.Type != "bearer" || provider.Auth.Field != "apiKey" {
 			t.Fatalf("provider = %#v", provider)
@@ -331,6 +332,75 @@ func TestHaryAIHappyWanEditAndExtend(t *testing.T) {
 	parameters := body["parameters"].(map[string]any)
 	if _, ok := parameters["reference_task_type"]; ok || parameters["ratio"] != "9:16" {
 		t.Fatalf("parameters = %#v", parameters)
+	}
+}
+
+// Wan 3.0: the same DashScope request, only with the fields the gateway takes for it.
+func TestHaryAIWan(t *testing.T) {
+	adapter := officialPackageAdapter(t, haryaiPackage, haryaiWan)
+	video := MediaReference{Kind: "video", Role: "reference_video", URL: "https://cdn.example/v.mp4", DataURL: "data:video/mp4;base64,AAAAIGZ0eXBpc29t", Metadata: map[string]any{"durationMs": 5000}}
+	create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "wan3.0-video", Prompt: "x", Operation: "reference_to_video", AspectRatio: "9:16", Duration: 30, Resolution: "720p", Inputs: []MediaReference{video},
+		ProviderOptions: map[string]map[string]any{haryaiWan: {"seed": 7, "prompt_extend": false, "reference_task_type": "edit"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, create)
+	parameters := body["parameters"].(map[string]any)
+	media := body["input"].(map[string]any)["media"].([]any)
+	if body["model"] != "wan3.0-video" || parameters["ratio"] != "9:16" || parameters["duration"] != float64(30) || parameters["resolution"] != "720P" ||
+		parameters["seed"] != float64(7) || parameters["prompt_extend"] != false || len(media) != 1 || media[0].(map[string]any)["url"] != video.DataURL {
+		t.Fatalf("body = %#v", body)
+	}
+	plain, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Model: "wan3.0-video", Prompt: "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := map[string]bool{"resolution": true, "ratio": true, "duration": true, "audio": true, "watermark": true, "seed": true, "prompt_extend": true}
+	for _, parameters := range []map[string]any{parameters, manifestTestBody(t, plain)["parameters"].(map[string]any)} {
+		for key, value := range parameters {
+			if !allowed[key] || value == nil {
+				t.Fatalf("parameters.%s = %#v", key, value)
+			}
+		}
+	}
+	// Edit and extend: the reference video and the prompt, no task type.
+	for _, operation := range []string{"extend", "inpaint", "style_transfer"} {
+		create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Model: "wan3.0-video", Prompt: "x", Operation: operation, Duration: 5, Inputs: []MediaReference{video}}})
+		if err != nil {
+			t.Fatalf("%s: %v", operation, err)
+		}
+		body := manifestTestBody(t, create)
+		media := body["input"].(map[string]any)["media"].([]any)
+		if len(media) != 1 || media[0].(map[string]any)["type"] != "reference_video" {
+			t.Fatalf("%s: media = %#v", operation, media)
+		}
+		for key := range body["parameters"].(map[string]any) {
+			if !allowed[key] {
+				t.Fatalf("%s: parameters.%s", operation, key)
+			}
+		}
+	}
+	images := make([]MediaReference, 11)
+	for i := range images {
+		images[i] = MediaReference{Kind: "image", Role: "reference_image", URL: "https://cdn.example/i.png", Order: i}
+	}
+	for _, tc := range []struct {
+		name    string
+		request GenerationRequest
+		want    string
+	}{
+		{"happywan", GenerationRequest{Model: "happywan", Prompt: "x"}, "模型名应为 wan3.0-video"},
+		{"no prompt", GenerationRequest{Model: "wan3.0-video", Inputs: []MediaReference{video}}, "需要提示词"},
+		{"31 seconds", GenerationRequest{Model: "wan3.0-video", Prompt: "x", Duration: 31}, "2～30"},
+		{"11 images", GenerationRequest{Model: "wan3.0-video", Prompt: "x", Inputs: images}, "上限为 10 张"},
+		{"extend without a video", GenerationRequest{Model: "wan3.0-video", Prompt: "x", Operation: "extend"}, "必须包含参考视频"},
+		{"inpaint without a video", GenerationRequest{Model: "wan3.0-video", Prompt: "x", Operation: "inpaint", Inputs: images[:1]}, "必须包含参考视频"},
+	} {
+		if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: tc.request}); err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "Wan 3.0") {
+			t.Fatalf("%s: err = %v, want %q", tc.name, err, tc.want)
+		}
 	}
 }
 

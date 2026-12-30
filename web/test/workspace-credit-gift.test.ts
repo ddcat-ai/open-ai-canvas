@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 describe("workspace credit gift mark", () => {
-    test("workspace balances use the theme mark and the compact canvas entry retains its gift fallback", () => {
+    test("workspace balances use the theme mark and the canvas has a compact monochrome wallet entry", () => {
         const topBar = readFileSync(resolve(import.meta.dir, "../src/components/layout/workspace-top-bar.tsx"), "utf8");
         const canvas = readFileSync(resolve(import.meta.dir, "../src/pages/canvas/canvas-project-top-bar.tsx"), "utf8");
         const mark = readFileSync(resolve(import.meta.dir, "../src/components/layout/workspace-credit-gift-mark.tsx"), "utf8");
@@ -11,7 +11,9 @@ describe("workspace credit gift mark", () => {
 
         expect(topBar).toContain("useThemePack()?.creditMark ?? Coins");
         expect(topBar.match(/<BalanceMark aria-hidden/g)).toHaveLength(2);
-        expect(canvas).toContain('<WorkspaceCreditGiftMark className="is-compact" />');
+        expect(canvas).toContain('<Zap aria-hidden className="size-3.5" fill="currentColor" />');
+        expect(canvas).toContain('aria-label="打开积分中心"');
+        expect(canvas).toContain("openWorkspaceWallet()");
         expect(canvas).not.toContain("Coins");
         expect(mark).toContain("#FFB34A");
         expect(mark).toContain("#12B8A8");

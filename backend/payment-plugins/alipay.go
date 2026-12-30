@@ -23,7 +23,7 @@ type AlipayProvider struct {
 
 func NewAlipayProvider(client *http.Client) *AlipayProvider {
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultPluginHTTPClient()
 	}
 	return &AlipayProvider{client: client, now: time.Now}
 }
@@ -106,7 +106,7 @@ func (p *AlipayProvider) QueryOrder(ctx context.Context, config Config, request 
 	if err != nil {
 		return Result{}, err
 	}
-	return alipayResult(response), nil
+	return alipayResult(response)
 }
 
 func (p *AlipayProvider) CloseOrder(ctx context.Context, config Config, request CloseRequest) (Result, error) {
@@ -117,7 +117,10 @@ func (p *AlipayProvider) CloseOrder(ctx context.Context, config Config, request 
 	if err != nil {
 		return Result{}, err
 	}
-	result := alipayResult(response)
+	result, err := alipayResult(response)
+	if err != nil {
+		return Result{}, err
+	}
 	result.MerchantOrderNo = request.MerchantOrderNo
 	result.ProviderStatus = "CLOSED"
 	result.Closed = true
@@ -178,8 +181,8 @@ func (p *AlipayProvider) DownloadTradeBill(ctx context.Context, config Config, b
 	}, &bill); err != nil {
 		return nil, err
 	}
-	alipayHTTPBillHosts := []string{"dwbillcenter.alipay.com", "dwbillcenter.alipaydev.com"}
-	target, err := trustedDownloadURLWithPolicy(bill.BillDownloadURL, alipayGateway(config), alipayHTTPBillHosts, "alipay.com", "alipayobjects.com", "alipaydev.com")
+	// 支付宝账单没有 SHA1 摘要校验，明文 HTTP 可被篡改；仅允许 HTTPS 下载地址。
+	target, err := trustedDownloadURLWithPolicy(bill.BillDownloadURL, alipayGateway(config), nil, "alipay.com", "alipayobjects.com", "alipaydev.com")
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +190,7 @@ func (p *AlipayProvider) DownloadTradeBill(ctx context.Context, config Config, b
 	if err != nil {
 		return nil, err
 	}
-	response, err := clientWithTrustedRedirectPolicy(p.client, alipayGateway(config), alipayHTTPBillHosts, "alipay.com", "alipayobjects.com", "alipaydev.com").Do(request)
+	response, err := clientWithTrustedRedirectPolicy(p.client, alipayGateway(config), nil, "alipay.com", "alipayobjects.com", "alipaydev.com").Do(request)
 	if err != nil {
 		return nil, &ProviderError{Code: "alipay_bill_download_error", Message: "下载支付宝交易账单失败", Temporary: true, Cause: err}
 	}
@@ -195,7 +198,7 @@ func (p *AlipayProvider) DownloadTradeBill(ctx context.Context, config Config, b
 	if response.Request == nil {
 		return nil, errors.New("支付宝交易账单下载响应无效")
 	}
-	if _, err := trustedDownloadURLWithPolicy(response.Request.URL.String(), alipayGateway(config), alipayHTTPBillHosts, "alipay.com", "alipayobjects.com", "alipaydev.com"); err != nil {
+	if _, err := trustedDownloadURLWithPolicy(response.Request.URL.String(), alipayGateway(config), nil, "alipay.com", "alipayobjects.com", "alipaydev.com"); err != nil {
 		return nil, err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
@@ -224,14 +227,22 @@ type alipayTradeResponse struct {
 	ReceiptAmount string `json:"receipt_amount"`
 }
 
-func alipayResult(response alipayTradeResponse) Result {
-	amount, _ := parseYuanToFen(response.TotalAmount)
-	paidAt, _ := time.ParseInLocation("2006-01-02 15:04:05", response.SendPayDate, time.FixedZone("CST", 8*60*60))
+func alipayResult(response alipayTradeResponse) (Result, error) {
+	amount, amountErr := parseYuanToFen(response.TotalAmount)
 	paid := response.TradeStatus == "TRADE_SUCCESS" || response.TradeStatus == "TRADE_FINISHED"
+	closed := response.TradeStatus == "TRADE_CLOSED"
+	if paid || closed {
+		if amountErr != nil || amount <= 0 {
+			return Result{}, &ProviderError{Code: "alipay_amount_invalid", Message: "支付宝查单金额无效或缺失"}
+		}
+	} else if amountErr != nil {
+		amount = 0
+	}
+	paidAt, _ := time.ParseInLocation("2006-01-02 15:04:05", response.SendPayDate, time.FixedZone("CST", 8*60*60))
 	return Result{
 		MerchantOrderNo: response.OutTradeNo, ProviderTradeNo: response.TradeNo, ProviderStatus: response.TradeStatus,
-		AmountFen: amount, Currency: "CNY", Paid: paid, Closed: response.TradeStatus == "TRADE_CLOSED", PaidAt: paidAt,
-	}
+		AmountFen: amount, Currency: "CNY", Paid: paid, Closed: closed, PaidAt: paidAt,
+	}, nil
 }
 
 func (p *AlipayProvider) call(ctx context.Context, config Config, method string, biz any) (alipayTradeResponse, error) {

@@ -1,7 +1,8 @@
 import { App } from "antd";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { getAdminReferences, type AdminReferenceData, type LocalUser } from "@/services/api/auth";
+import { type LocalUser } from "@/services/api/auth";
+import { getAdminReferences, type AdminReferenceData } from "@/services/api/admin-users";
 
 type AdminContextValue = {
     references: AdminReferenceData;

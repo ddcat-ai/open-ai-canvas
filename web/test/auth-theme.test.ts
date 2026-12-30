@@ -39,11 +39,22 @@ describe("authentication follows the application theme", () => {
         expect(provider).toContain("getAntThemeConfig(dark, skin)");
     });
 
+    test("the centered login modal and both skins share an isolated shell selector", () => {
+        const modal = source("components/auth/auth-dialog.tsx").match(/<AppModal\b[^>]*?className="([^"]+)"/);
+        expect(modal?.[0]).toContain("centered");
+        // 同名的全屏 .auth-dialog 样式会把弹窗拉到视口顶部，并在面板下方多画一层遮罩。
+        expect(modal?.[1].split(/\s+/)).not.toContain("auth-dialog");
+        for (const file of ["components/auth/auth-dialog.css", "themes/longying-ink/theme.css", "themes/longying-ink/overlays.css", "themes/yunhe-xianguan/theme.css"]) {
+            expect(source(file)).toContain(`.${modal?.[1]} `);
+        }
+    });
+
     test("form links, tabs and notices do not assume white text", () => {
-        for (const form of ["auth-login-form", "auth-recovery-form", "auth-form-parts", "auth-panel", "auth-dialog", "verification-fields"]) {
+        for (const form of ["auth-login-form", "auth-recovery-form", "wechat-registration-form", "auth-form-parts", "auth-panel", "auth-dialog", "verification-fields"]) {
             const code = source(`components/auth/${form}.tsx`);
             expect(code).not.toMatch(/(?:text|border|bg)-white/);
             expect(code).not.toMatch(/text-(?:blue|amber)-[123]00/);
+            expect(code).not.toMatch(/<AuthNotice\b[^>]*tone="(?:blue|amber)"/);
         }
         // 提示条统一走主题感知的 auth-scene-notice，注册与找回密码都经 AuthNotice 渲染。
         expect(source("components/auth/auth-form-parts.tsx")).toContain("auth-scene-notice");

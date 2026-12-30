@@ -135,7 +135,13 @@ export function CanvasAgentSkillLibraryModal({
         return [...unique.values()];
     }, [categories]);
 
-    const marketplaceCategoryTotal = useMemo(() => categoryItems.reduce((total, item) => total + (item.count || 0), 0), [categoryItems]);
+    const marketplaceCategoryTotal = useMemo(() => {
+        const sum = categoryItems.reduce((total, item) => total + (item.count || 0), 0);
+        if (sum > 0) return sum;
+        const allCat = categories.find((item) => item.value === "all");
+        if (allCat?.count) return allCat.count;
+        return marketSkills.length;
+    }, [categories, categoryItems, marketSkills.length]);
 
     const emptyText = tab === "enabled" ? (selectedCount === 0 ? t("canvasA.skillLibrary.emptyPinned") : t("canvasA.skillLibrary.noPinnedMatch")) : tab === "installed" ? t("canvasA.skillLibrary.noInstalledMatch") : t("canvasA.skillLibrary.noMarketMatch");
 

@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference = "Stop"
 
-$Version = if ($env:YINGCE_BRIDGE_VERSION) { $env:YINGCE_BRIDGE_VERSION } else { "2.0.0-alpha.1" }
+$Version = if ($env:YINGCE_BRIDGE_VERSION) { $env:YINGCE_BRIDGE_VERSION } else { "2.1.0" }
 $BaseUrl = if ($env:YINGCE_BRIDGE_BASE_URL) { $env:YINGCE_BRIDGE_BASE_URL.TrimEnd("/") } else { "https://github.com/ddcat-ai/open-ai-canvas/releases/download/bridge-v$Version" }
 $InstallDir = if ($env:YINGCE_BRIDGE_INSTALL_DIR) { $env:YINGCE_BRIDGE_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "YingceBridge\bin" }
 
@@ -24,7 +24,9 @@ try {
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     $Target = Join-Path $InstallDir "yingce-bridge.exe"
     Move-Item -Force -Path $BinPath -Destination $Target
-    Write-Host "安装完成: $Target"
+    $ShimPath = Join-Path $InstallDir "yc.cmd"
+    Set-Content -Path $ShimPath -Value "@echo off`r`n`"$Target`" %*`r`n" -Encoding Ascii
+    Write-Host "安装完成: $Target (短别名: $ShimPath)"
     Write-Host "下一步: & `"$Target`" login --server <你的影策域名>"
 } finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TmpDir

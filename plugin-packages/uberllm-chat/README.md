@@ -1,4 +1,4 @@
-# UberLLM Chat
+# MartLLM Chat
 
 该目录是独立官方协议插件源码。后端从生成的 `uberllm-chat.yingce-plugin` 包加载，不依赖系统内置 `host:` 适配器。
 

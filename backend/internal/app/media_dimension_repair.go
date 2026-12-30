@@ -43,7 +43,15 @@ func (s *Service) repairResourceDimensions(ctx context.Context, resource *model.
 		slog.Warn("resource dimension repair failed", "resource", resource.ID, "error", err)
 		return false
 	}
-	resource.Width, resource.Height = info.Width, info.Height
+	// 已绑定对象以权威快照为准；读取失败或对象仍在迁移／回收时保持未知，不向素材文档写猜测值。
+	repaired, err := s.repo.ResourceForUser(resource.UserID, resource.ID)
+	if err != nil || repaired.Width <= 0 || repaired.Height <= 0 {
+		if err != nil {
+			slog.Warn("resource dimension repair read failed", "resource", resource.ID, "error", err)
+		}
+		return false
+	}
+	*resource = *repaired
 	return true
 }
 
@@ -139,6 +147,10 @@ func (s *Service) BackfillVideoResourceDimensions(ctx context.Context) int {
 			resource := &resources[index]
 			after = resource.ID
 			scanned++
+			if err := s.repo.ResolveResourceObject(resource); err != nil {
+				slog.Warn("video dimension backfill object read failed", "resource", resource.ID, "error", err)
+				continue
+			}
 			if !s.repairResourceDimensions(ctx, resource) {
 				continue
 			}

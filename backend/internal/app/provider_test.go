@@ -896,6 +896,37 @@ data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text
 	}
 }
 
+func TestStreamingAgentParserRejectsGatewayErrorAfterText(t *testing.T) {
+	parser := newStreamingAgentParser("chat-completion", nil)
+	parser.consume("text/event-stream", []byte(`data: {"choices":[{"delta":{"content":"partial"}}]}
+
+data: {"error":"invalid api key sk-test-only"}
+
+data: [DONE]
+
+`))
+	parser.flush()
+	result, err := parser.result()
+	var failure providerPayloadError
+	if result != nil || !errors.As(err, &failure) {
+		t.Fatalf("expected an upstream failure instead of partial success, got %#v, %v", result, err)
+	}
+	if strings.Contains(err.Error(), "sk-test-only") {
+		t.Fatal("upstream credentials reached the user-facing error")
+	}
+}
+
+func TestAgentChatAcceptsGatewaySuccessCode(t *testing.T) {
+	payload := map[string]any{
+		"code":    float64(200),
+		"choices": []any{map[string]any{"message": map[string]any{"content": "hello"}}},
+	}
+	result, err := parseAgentToolPayload(payload, "chat-completion")
+	if err != nil || result["text"] != "hello" {
+		t.Fatalf("chat response = %#v, err = %v", result, err)
+	}
+}
+
 func TestStreamingAgentParserAcceptsProtocolTerminalMarkers(t *testing.T) {
 	cases := []struct {
 		name     string

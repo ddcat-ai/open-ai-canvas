@@ -11,11 +11,11 @@ function isProbeable(file: File): boolean {
  * 返回可确认的媒体时长；非音视频、浏览器不支持解码、元数据错误或超时都返回 undefined。
  * 这是上传附加信息而不是写入前置条件，调用方必须允许缺少时长，但不能编造默认时长。
  */
-export async function probeMediaDurationMs(file: File): Promise<number | undefined> {
+export async function probeMediaDurationMs(file: File, signal?: AbortSignal): Promise<number | undefined> {
     if (!isProbeable(file)) return undefined;
     const url = URL.createObjectURL(file);
     try {
-        return await probeMediaUrlDurationMs(url, /^video\//.test(file.type) ? "video" : "audio");
+        return await probeMediaUrlDurationMs(url, /^video\//.test(file.type) ? "video" : "audio", signal);
     } finally {
         URL.revokeObjectURL(url);
     }

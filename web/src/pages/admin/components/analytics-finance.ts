@@ -1,5 +1,5 @@
 import type { ColumnsType } from "antd/es/table";
-import type { AdminAnalytics, AnalyticsFinance } from "@/services/api/auth";
+import { AdminAnalytics, AnalyticsFinance } from "@/services/api/admin-analytics";
 
 export function formatCredits(value: number | null | undefined) {
     return value == null ? "--" : new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 }).format(value / 1_000_000);

@@ -18,8 +18,8 @@ describe("canvas node title interaction", () => {
         expect(nodeSource).toContain("editable={!onPickReference && !readOnly && !data.metadata?.locked && Boolean(onTitleChange)}");
         expect(nodeSource).toContain("onMouseDown={(event) => onMouseDown(event, data.id)}");
         const selection = readFileSync(resolve(import.meta.dir, "../src/pages/canvas/use-canvas-selection-controller.ts"), "utf8");
-        expect(selection).toContain("if (clickedNode?.metadata?.locked)");
-        expect(selection).toContain("!node.metadata?.locked");
+        expect(selection).toContain("clickedNode?.metadata?.locked");
+        expect(selection).toContain("if (!node || node.metadata?.locked || moving.has(id)) continue;");
         expect(nodeSource).toContain("onClick={onEdit}");
     });
     test("keeps the toolbar hover bridge from intercepting the external title", () => {

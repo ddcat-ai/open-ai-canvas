@@ -76,7 +76,6 @@ export function CanvasChooseMotionPicker({
             open={actualOpen}
             onOpenChange={setOpen}
             trigger={["click"]}
-            autoAdjustOverflow
             content={
                 <div
                     className="canvas-node-toolbar-menu canvas-node-toolbar-menu-style"

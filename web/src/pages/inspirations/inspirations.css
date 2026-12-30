@@ -1,4 +1,4 @@
-/* 创作首页中的灵感大厅：单行胶囊头部 + 五列贴边媒体卡，保留完整筛选与管理。 */
+/* 创作首页中的灵感大厅 */
 .inspiration-hall {
     min-width: 0;
     width: min(1180px, 100%);
@@ -420,6 +420,201 @@
     background: rgba(255, 255, 255, 0.14);
     backdrop-filter: blur(6px);
     font-size: var(--fs-tiny);
+}
+
+/* 个人创作页将常用分类留在首屏，展开后可搜索、管理和组合筛选。 */
+.app-user-workspace .creation-landing {
+    & .inspiration-hall {
+        width: min(100%, 1640px);
+        max-width: none;
+        margin: var(--space-8) auto 0;
+        container-type: inline-size;
+        --showcase-columns: 6;
+    }
+
+    & .inspiration-hall-showcase {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        width: 100%;
+        gap: var(--space-2) var(--space-4);
+    }
+
+    & .inspiration-hall-title-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+        margin-inline-end: auto;
+    }
+
+    & .inspiration-hall-title-row button,
+    & .inspiration-hall-more {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+        font-size: var(--fs-heading);
+        font-weight: 600;
+        min-height: var(--user-control-height);
+        color: var(--user-ink-muted);
+        cursor: pointer;
+    }
+
+    & .inspiration-hall-title-row button[aria-pressed] {
+        margin-inline-end: var(--space-2);
+    }
+
+    & .inspiration-hall-more {
+        border-radius: var(--r-full);
+        padding-inline: var(--space-3);
+        background: color-mix(in srgb, var(--user-ink) 7%, transparent);
+        font-size: var(--fs-caption);
+        font-weight: 500;
+    }
+
+    & .inspiration-hall-title-row button:is(:hover, [aria-pressed="true"]) {
+        color: var(--user-ink);
+    }
+
+    & .inspiration-hall-title-row button[aria-pressed="true"] {
+        text-decoration: underline;
+        text-underline-offset: var(--space-1);
+    }
+
+    & .inspiration-hall-more:is(:hover, [aria-expanded="true"]) {
+        background: var(--control-selected-bg);
+        color: var(--user-ink);
+    }
+
+    & .inspiration-hall[data-filters-open="false"] :is(.inspiration-hall-lead, .inspiration-hall-actions, .inspiration-hall-subline),
+    & .inspiration-hall-actions .inspiration-hall-filter-toggle,
+    & .inspiration-hall-sort-field {
+        display: none;
+    }
+
+    & .inspiration-hall-actions {
+        flex: 1 1 auto;
+        min-width: 0;
+        justify-content: flex-end;
+    }
+
+    & .inspiration-hall-actions .ant-btn:not(:disabled),
+    & .inspiration-hall-field .ant-select,
+    & .inspiration-hall-reset {
+        color: var(--user-ink);
+    }
+
+    & .inspiration-hall-toolbar .inspiration-hall-sorts {
+        height: var(--user-control-height);
+        padding: 0 !important;
+        background: transparent !important;
+    }
+
+    & .inspiration-hall-sorts .app-segmented-thumb {
+        inset-block: var(--space-half) !important;
+        background: var(--control-selected-bg);
+    }
+
+    & .inspiration-hall-sorts .app-segmented-item {
+        font-size: var(--fs-caption);
+    }
+
+    @container (max-width: 760px) {
+        & .inspiration-hall-showcase .inspiration-hall-sorts {
+            order: 1;
+            flex-basis: 100%;
+            justify-content: flex-start;
+        }
+    }
+    @container (max-width: 1180px) {
+        & .inspiration-gallery {
+            --showcase-columns: 5;
+        }
+    }
+    @container (max-width: 960px) {
+        & .inspiration-gallery {
+            --showcase-columns: 4;
+        }
+    }
+    @container (max-width: 740px) {
+        & .inspiration-gallery {
+            --showcase-columns: 3;
+        }
+    }
+    @container (max-width: 530px) {
+        & .inspiration-gallery {
+            --showcase-columns: 2;
+        }
+    }
+    @media (max-width: 420px) {
+        & .inspiration-hall-title-row > svg {
+            display: none;
+        }
+        & .inspiration-hall-title-row button {
+            font-size: var(--fs-body);
+        }
+    }
+
+    & .inspiration-gallery {
+        grid-template-columns: repeat(var(--showcase-columns), minmax(0, 1fr));
+        gap: clamp(10px, 1.1vw, 16px);
+    }
+
+    & .inspiration-card {
+        aspect-ratio: auto;
+        border-radius: var(--r-lg);
+        background: var(--library-surface);
+        box-shadow: none;
+    }
+
+    & .inspiration-card:is(:hover, :focus-within) {
+        background: var(--library-surface-hover);
+    }
+
+    & .inspiration-card-action:is(:hover, [aria-expanded="true"], [aria-pressed="true"]) {
+        background: var(--user-surface-raised);
+        color: var(--user-ink);
+    }
+
+    & .inspiration-card-open {
+        display: flex;
+        flex-direction: column;
+    }
+
+    & .inspiration-card-cover {
+        height: auto;
+        aspect-ratio: 13 / 14;
+        border-radius: 0;
+    }
+
+    & .inspiration-card-source {
+        top: auto;
+        bottom: var(--space-2);
+        border-radius: var(--r-xs);
+        opacity: 1;
+    }
+
+    & .inspiration-card-body {
+        position: static;
+        padding: var(--space-2) var(--space-3);
+        background: none;
+        opacity: 1;
+    }
+
+    & .inspiration-card-title {
+        font-size: var(--fs-ui);
+        color: var(--user-ink);
+    }
+
+    & .inspiration-card-desc {
+        -webkit-line-clamp: 1;
+        font-size: var(--fs-caption);
+        color: var(--user-ink-muted);
+    }
+
+    & .inspiration-card-tags {
+        display: none;
+    }
 }
 
 /* 详情图标按钮使用 span 与 data-icon-only，避开共享按钮的装饰 hover。 */

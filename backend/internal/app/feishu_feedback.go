@@ -313,7 +313,7 @@ func (s *Service) HandleFeishuCallback(body []byte, headers http.Header) (challe
 		"messageId": incoming.MessageID, "chatId": incoming.ChatID, "senderOpenId": incoming.SenderOpenID,
 	})
 	feedback = &model.UserFeedback{
-		ID: feedbackID, UserID: userID, UserName: firstNonEmptyString(incoming.SenderName, incoming.SenderOpenID),
+		ID: feedbackID, UserID: userID, UserName: firstNonEmpty(incoming.SenderName, incoming.SenderOpenID),
 		Contact: incoming.SenderOpenID, Type: mapFeishuFeedbackType(incoming.FeedbackType), Title: feedbackTitle(content),
 		Content: content, Attachments: "[]", Environment: string(environment), Status: model.FeedbackStatusPending,
 		CreatedAt: createdAt, UpdatedAt: time.Now().UTC(),
@@ -411,7 +411,7 @@ func (s *Service) runFeishuFeedbackDigest(ctx context.Context, now time.Time) {
 	state.Status = "sent"
 	if err != nil {
 		state.Status = "uncertain"
-		state.Error = clipText(err.Error(), feishuFeedbackMaxErrorRunes)
+		state.Error = truncateRunes(err.Error(), feishuFeedbackMaxErrorRunes)
 		slog.Warn("飞书反馈日报发送失败，今日不自动重试", "date", date, "error", err)
 	} else {
 		sentAt := time.Now().UTC()
@@ -476,7 +476,7 @@ func formatFeishuDigest(date string, rows []model.UserFeedback) string {
 			if row.Type != category {
 				continue
 			}
-			fmt.Fprintf(&builder, "- %s · %s\n  %s\n", feedbackTitle(row.Title), firstNonEmptyString(row.UserName, row.Contact, "匿名"), clipText(strings.ReplaceAll(row.Content, "\n", " "), 500))
+			fmt.Fprintf(&builder, "- %s · %s\n  %s\n", feedbackTitle(row.Title), firstNonEmpty(row.UserName, row.Contact, "匿名"), truncateRunes(strings.ReplaceAll(row.Content, "\n", " "), 500))
 			if builder.Len() > feishuFeedbackMaxDigestRunes {
 				builder.WriteString("\n（日报内容已截断，请在管理后台查看完整反馈。）")
 				return builder.String()
@@ -552,7 +552,7 @@ func (s *Service) RunFeishuFeedbackDigestNow(ctx context.Context, actor *model.U
 	}
 	client := feishuintegration.NewClient(feishuintegration.Config{AppID: config.AppID, AppSecret: config.AppSecret, BaseURL: config.BaseURL}, nil)
 	if err := client.SendText(ctx, config.AdminChatID, formatFeishuDigest(date, rows)); err != nil {
-		state.Status, state.Error = "uncertain", clipText(err.Error(), feishuFeedbackMaxErrorRunes)
+		state.Status, state.Error = "uncertain", truncateRunes(err.Error(), feishuFeedbackMaxErrorRunes)
 	} else {
 		state.Status = "sent"
 		sentAt := time.Now().UTC()

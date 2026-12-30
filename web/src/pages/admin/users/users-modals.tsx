@@ -3,7 +3,8 @@ import { AdminModal } from "@/pages/admin/ui/overlays";
 import { Select, Switch } from "@/pages/admin/ui/controls";
 import { useEffect, useState } from "react";
 
-import { createAdminUser, updateAdminUser, type AdminUser, type LocalUser } from "@/services/api/auth";
+import { type LocalUser } from "@/services/api/auth";
+import { createAdminUser, updateAdminUser, type AdminUser } from "@/services/api/admin-users";
 import { DEFAULT_USER_GROUP_CODE, formatRatioBasisPoints, userGroupCode, type UserGroup } from "@/services/api/user-groups";
 
 type UserFormValues = Pick<LocalUser, "displayName" | "email" | "role" | "status"> & { password?: string; isPromoter: boolean; userGroup: string };

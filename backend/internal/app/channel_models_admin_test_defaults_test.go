@@ -52,6 +52,71 @@ func TestAdminChannelModelSendsDeclaredVideoDefaults(t *testing.T) {
 	}
 }
 
+func TestAdminChannelModelAcceptsDetachedVideoSubmission(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	t.Setenv("REDIS_URL", "")
+	service, db := newMediaRecoveryTestService(t)
+	var err error
+	service.coordinator, err = platform.NewCoordinator("sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requests []map[string]any
+	status := http.StatusOK
+	upstream := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost {
+			t.Errorf("unexpected request %s %s", request.Method, request.URL.Path)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		requests = append(requests, body)
+		response.Header().Set("Content-Type", "application/json")
+		response.WriteHeader(status)
+		_, _ = response.Write([]byte(`{"id":"task-1","status":"queued"}`))
+	}))
+	defer upstream.Close()
+	channel := model.ModelChannel{ID: "detached-test", Scope: model.ChannelScopeSystem, Enabled: true, BaseURL: upstream.URL, APIKey: "fixture"}
+	if err := db.Create(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	req := ChannelModelRequest{ModelKey: "kling-4.5-preview", Capability: "video", Protocol: "haryai-kling-preview"}
+	req.CapabilityConfig = DefaultModelCapabilityConfigForModel(req.Protocol, req.ModelKey)
+	req.CapabilityConfig.Video.References.PromptMaxChars = DefaultVideoPromptMaxChars
+	if req.CapabilityConfig.Video.DefaultResolution != "1080p" {
+		t.Fatalf("fixture no longer defaults above its lowest resolution: %v", req.CapabilityConfig.Video)
+	}
+	if _, err := service.TestAdminChannelModel(t.Context(), admin, channel.ID, req); err != nil {
+		t.Fatalf("accepted submission reported as a failure: %v", err)
+	}
+	if len(requests) != 1 || requests[0]["resolution"] != "480p" {
+		t.Fatalf("upstream requests: %v", requests)
+	}
+	// 上游拒绝时仍须报告失败。
+	status = http.StatusUnauthorized
+	if _, err := service.TestAdminChannelModel(t.Context(), admin, channel.ID, req); err == nil {
+		t.Fatal("rejected submission reported as a pass")
+	}
+}
+
+func TestVideoTestResolutionPicksLowestTier(t *testing.T) {
+	for _, scenario := range []struct {
+		resolutions    []string
+		fallback, want string
+	}{
+		{[]string{"1080p", "480p", "720p"}, "1080p", "480p"},
+		{[]string{"4k", "2K", "768P"}, "2K", "768P"},
+		{[]string{"768p竖", "480p"}, "768p竖", "768p竖"},
+		{nil, "", ""},
+	} {
+		if got := videoTestResolution(&VideoCapabilityConfig{Resolutions: scenario.resolutions, DefaultResolution: scenario.fallback}); got != scenario.want {
+			t.Errorf("%v: got %q, want %q", scenario.resolutions, got, scenario.want)
+		}
+	}
+}
+
 func TestAdminManchuangUpgradeAndManualModelRequests(t *testing.T) {
 	const provider = "manchuang-seedance"
 	const previousDigest = "f80c5a9f27564048b4a1e2b57959e76316d69687dc57bfa5d5024d2216726ffd"

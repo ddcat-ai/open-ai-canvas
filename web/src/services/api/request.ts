@@ -116,8 +116,9 @@ function isRetryableStatus(status?: number) {
 
 function retryAfterMilliseconds(headers: unknown) {
     if (!headers || typeof headers !== "object") return undefined;
-    const headerBag = headers as { get?: (name: string) => unknown; [key: string]: unknown };
-    const rawValue = headerBag.get?.("retry-after") ?? headerBag["retry-after"] ?? headerBag["Retry-After"];
+    const getter = Reflect.get(headers, "get");
+    const getterValue = typeof getter === "function" ? getter.call(headers, "retry-after") : undefined;
+    const rawValue = getterValue ?? Reflect.get(headers, "retry-after") ?? Reflect.get(headers, "Retry-After");
     const value = Array.isArray(rawValue) ? rawValue[0] : rawValue;
     if (value === undefined || value === null) return undefined;
     const text = String(value).trim();
@@ -130,17 +131,19 @@ function retryAfterMilliseconds(headers: unknown) {
 }
 
 export type HttpRequestConfig = Omit<AxiosRequestConfig, "method" | "url" | "data" | "baseURL"> & {
+    /** 账号级资源始终进入个人空间，即使当前页面位于团队内。 */
+    personal?: boolean;
     allowNotModified?: boolean;
     /** 仅登录、注册和会话恢复等公开认证接口使用；账户业务接口始终绑定当前身份。 */
     session?: "public";
 };
 
 async function send<T>(method: string, url: string, data?: unknown, config?: HttpRequestConfig) {
-    const { allowNotModified, session, ...axiosConfig } = config || {};
-    return request<T>(sendWithSession<BackendEnvelope<T>>({ method, url, data, ...axiosConfig }, session), { allowNotModified });
+    const { allowNotModified, session, personal, ...axiosConfig } = config || {};
+    return request<T>(sendWithSession<BackendEnvelope<T>>({ method, url, data, ...axiosConfig }, session, personal), { allowNotModified });
 }
 
-async function sendWithSession<T>(config: AxiosRequestConfig, mode?: "public"): Promise<AxiosResponse<T>> {
+async function sendWithSession<T>(config: AxiosRequestConfig, mode?: "public", personal = false): Promise<AxiosResponse<T>> {
     const snapshot = captureUserSession(mode === "public");
     const headers = new AxiosHeaders();
     const methodHeaderNames = new Set(["common", "delete", "get", "head", "post", "put", "patch", "options"]);
@@ -161,7 +164,7 @@ async function sendWithSession<T>(config: AxiosRequestConfig, mode?: "public"): 
     config.signal?.addEventListener?.("abort", abort, { once: true });
     if (snapshot.signal.aborted || config.signal?.aborted) abort();
     try {
-        const response = await apiClient.request<T>({ ...config, url: config.url && workspaceApiPath(config.url, undefined, config.method), headers, signal: controller.signal });
+        const response = await apiClient.request<T>({ ...config, url: config.url && workspaceApiPath(config.url, personal ? "" : undefined, config.method), headers, signal: controller.signal });
         assertCurrentUserSession(snapshot, mode === "public");
         return response;
     } catch (error) {
@@ -193,6 +196,40 @@ export const http = {
         }
     },
 };
+
+/**
+ * 二进制附件下载的唯一调用入口：复用会话绑定和 aborted 掩码，失败时优先读取 JSON 信封里的 msg。
+ */
+export async function rawBlobRequest(url: string, options: { signal?: AbortSignal; fallbackMessage?: string } = {}): Promise<Blob> {
+    try {
+        const response = await sendWithSession<Blob>({ method: "get", url, responseType: "blob", signal: options.signal });
+        return response.data;
+    } catch (error) {
+        const response = errorResponse(error);
+        const data = response?.data;
+        if (data instanceof Blob) {
+            let message = options.fallbackMessage;
+            try {
+                const body: unknown = JSON.parse(await data.text());
+                if (body && typeof body === "object" && "msg" in body && typeof body.msg === "string" && body.msg) message = body.msg;
+            } catch {
+                // 二进制失败响应不保证是 JSON，保留兜底文案。
+            }
+            throw new ApiError(message || translate("errors.requestFailed"), { status: response?.status, cause: error });
+        }
+        throw unwrapTransportError(error);
+    }
+}
+
+function errorResponse(error: unknown): { status?: number; data?: unknown } | undefined {
+    if (!error || typeof error !== "object" || !("response" in error)) return undefined;
+    const response = error.response;
+    if (!response || typeof response !== "object") return undefined;
+    return {
+        status: "status" in response && typeof response.status === "number" ? response.status : undefined,
+        data: "data" in response ? response.data : undefined,
+    };
+}
 
 export function compactApiParams(params: ApiParams) {
     return Object.fromEntries(Object.entries(params).filter(([, value]) => value !== "" && value !== undefined && (!Array.isArray(value) || value.length > 0))) as ApiParams;

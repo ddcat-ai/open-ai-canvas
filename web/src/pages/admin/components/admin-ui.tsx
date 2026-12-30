@@ -1,7 +1,7 @@
-import { App, Button, Dropdown, Table } from "antd";
+import { App, Button, Dropdown, Popover, Table } from "antd";
 import type { ButtonProps, MenuProps, TableProps } from "antd";
 import { saveAs } from "file-saver";
-import { CheckSquare2, ChevronDown, Download, Inbox, ListFilter, RotateCcw, SearchX, X } from "lucide-react";
+import { CheckSquare2, ChevronDown, Download, Inbox, ListFilter, RotateCcw, SearchX, SlidersHorizontal, X } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -31,6 +31,82 @@ export function AdminStatTile({ label, value, detail, trend }: { label: string; 
                     {detail ? <span>{detail}</span> : null}
                 </div>
             ) : null}
+        </div>
+    );
+}
+
+export type AdminViewTabItem<T extends string> = {
+    value: T;
+    label: ReactNode;
+    icon?: ReactNode;
+    count?: number;
+};
+
+export function AdminViewTabs<T extends string>({
+    value,
+    options,
+    onChange,
+    ariaLabel,
+    variant = "segmented",
+    className,
+}: {
+    value: T;
+    options: readonly AdminViewTabItem<T>[];
+    onChange: (next: T) => void;
+    ariaLabel: string;
+    variant?: "segmented" | "underline";
+    className?: string;
+}) {
+    const isUnderline = variant === "underline";
+    return (
+        <div className={cn(isUnderline ? "admin-underline-tabs" : "admin-sub-tabs", className)} role="tablist" aria-label={ariaLabel}>
+            {options.map((item) => {
+                const active = item.value === value;
+                return (
+                    <button key={item.value} type="button" role="tab" aria-selected={active} className={cn(isUnderline ? "admin-underline-tab" : "admin-sub-tab", active && "is-active")} onClick={() => onChange(item.value)}>
+                        {item.icon}
+                        <span>{item.label}</span>
+                        {typeof item.count === "number" ? <span className="admin-sub-tab-count">{item.count}</span> : null}
+                    </button>
+                );
+            })}
+        </div>
+    );
+}
+
+export function AdminFilterPopover({ label = "更多筛选", activeCount = 0, onReset, children }: { label?: string; activeCount?: number; onReset?: () => void; children: ReactNode }) {
+    return (
+        <Popover
+            trigger="click"
+            placement="bottomLeft"
+            rootClassName="admin-filter-popover-root"
+            content={
+                <div className="admin-filter-popover-panel">
+                    <div className="admin-filter-popover-header">
+                        <span>筛选条件</span>
+                        {activeCount > 0 && onReset ? (
+                            <button type="button" className="admin-filter-popover-reset" onClick={onReset}>
+                                清空已选
+                            </button>
+                        ) : null}
+                    </div>
+                    <div className="admin-filter-popover-body">{children}</div>
+                </div>
+            }
+        >
+            <Button type="default" className={cn("admin-filter-popover-trigger", activeCount > 0 && "is-active")} icon={<SlidersHorizontal className="size-3.5" aria-hidden="true" />}>
+                <span>{label}</span>
+                {activeCount > 0 ? <span className="admin-filter-count-badge">{activeCount}</span> : null}
+            </Button>
+        </Popover>
+    );
+}
+
+export function AdminFilterField({ label, children }: { label: ReactNode; children: ReactNode }) {
+    return (
+        <div className="admin-filter-popover-field">
+            <span className="admin-filter-popover-label">{label}</span>
+            <div className="admin-filter-popover-control">{children}</div>
         </div>
     );
 }

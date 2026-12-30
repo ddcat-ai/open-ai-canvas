@@ -82,6 +82,21 @@ func registerTeamRoutes(r *gin.RouterGroup, svc *service.Service) {
 		return svc.CreateTeamGroup(userID, c.Param("teamId"), req.Name)
 	}))
 	t.GET("", teamEndpoint(svc, func(c *gin.Context, userID string) (any, error) { return svc.GetTeam(userID, c.Param("teamId")) }))
+	t.DELETE("", teamEndpoint(svc, func(c *gin.Context, userID string) (any, error) {
+		return svc.DisbandTeam(userID, c.Param("teamId"))
+	}))
+	t.POST("/transfer-ownership", teamEndpoint(svc, func(c *gin.Context, userID string) (any, error) {
+		if !enforceRateLimit(c, "team-transfer-owner:"+userID, 20, time.Hour) {
+			return nil, nil
+		}
+		var req struct {
+			MembershipID string `json:"membershipId"`
+		}
+		if err := teamBody(c, &req, 4<<10); err != nil {
+			return nil, err
+		}
+		return svc.TransferTeamOwnership(userID, c.Param("teamId"), req.MembershipID)
+	}))
 	t.GET("/members", teamEndpoint(svc, func(c *gin.Context, userID string) (any, error) { return svc.TeamMembers(userID, c.Param("teamId")) }))
 	t.GET("/invite-candidates", teamEndpoint(svc, func(c *gin.Context, userID string) (any, error) {
 		if !enforceRateLimit(c, "team-search:"+userID, 60, time.Minute) {

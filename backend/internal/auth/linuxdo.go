@@ -17,6 +17,7 @@ import (
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/outbound"
+	"yingce/backend/internal/repository"
 
 	"gorm.io/gorm"
 )
@@ -118,9 +119,13 @@ func (s *Service) UpdateLinuxDOSetting(actor *model.User, req LinuxDOSettingRequ
 		return nil, err
 	}
 	stored := next
-	stored.ClientSecret, err = s.host.EncryptSecret(next.ClientSecret)
-	if err != nil {
-		return nil, err
+	if next.ClientSecret != "" {
+		stored.ClientSecret, err = s.host.EncryptSecret(next.ClientSecret)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		stored.ClientSecret = ""
 	}
 	encoded, err := json.Marshal(stored)
 	if err != nil {
@@ -296,6 +301,11 @@ type oauthProfile struct {
 }
 
 func (s *Service) finishOAuthLogin(state *model.OAuthState, event *model.LoginLog, profile oauthProfile, allowPrivateSignup bool) (*OAuthCallbackResult, error) {
+	// 新账号和已绑定账号的主动登录都必须带回发起授权时记录的一次性同意状态；
+	// 该状态由服务端保存，不从回调 query 重新取值。绑定与重新验证不会走到这里。
+	if err := s.requireAcceptedAgreement(state.AcceptedTerms); err != nil {
+		return nil, err
+	}
 	identity, err := s.repo.UserIdentity(profile.provider, profile.subject)
 	var user *model.User
 	if err == nil {
@@ -328,17 +338,16 @@ func (s *Service) finishOAuthLogin(state *model.OAuthState, event *model.LoginLo
 		if !registrationEnabled && !allowPrivateSignup {
 			return nil, kernel.Forbidden("管理员未开放新用户注册")
 		}
-		if !state.AcceptedTerms {
-			return nil, kernel.BadAuthRequest("请先同意" + s.AgreementTitleForMessage())
-		}
 		user, identity, err = s.newOAuthUser(profile)
 		if err != nil {
 			return nil, err
 		}
-		if err := s.repo.CreateOAuthUser(user, identity); err != nil {
-			return nil, err
-		}
-		if err := s.host.EnsureSignupBonus(user.ID); err != nil {
+		if err := s.repo.Transaction(func(txRepo *repository.Repository) error {
+			if err := txRepo.CreateOAuthUser(user, identity); err != nil {
+				return err
+			}
+			return s.host.EnsureSignupBonus(txRepo, user.ID)
+		}); err != nil {
 			return nil, err
 		}
 	} else {
@@ -519,7 +528,9 @@ func exchangeLinuxDOCode(setting linuxDOSettingValue, code string, verifier stri
 	if setting.ClientAuthMethod == "client_secret_basic" {
 		req.SetBasicAuth(setting.ClientID, setting.ClientSecret)
 	}
-	resp, err := outbound.OutboundHTTPClient(20 * time.Second).Do(req)
+	client := outbound.OutboundHTTPClient(20 * time.Second)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("Linux.do Token 请求失败：%w", err)
 	}
@@ -550,7 +561,9 @@ func fetchLinuxDOProfile(setting linuxDOSettingValue, accessToken string) (map[s
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Accept", "application/json")
-	resp, err := outbound.OutboundHTTPClient(20 * time.Second).Do(req)
+	client := outbound.OutboundHTTPClient(20 * time.Second)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("Linux.do 用户信息请求失败：%w", err)
 	}

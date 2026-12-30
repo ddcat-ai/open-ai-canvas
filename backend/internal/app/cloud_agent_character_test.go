@@ -46,7 +46,7 @@ func TestCloudAgentAudioCharacterUsesTextWithoutImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	node := seedCloudAgentCharacter(t, db, "audio-canvas")
-	ref, field, err := cloudAgentMediaReference(service.repo, "user", "character-project", node, "audio")
+	ref, field, err := cloudAgentMediaReference(service.repo, "user", node, "audio")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestCloudAgentCharacterReadUsesAuthorizedAssetNotEmptyTextContent(t *testin
 	}
 	meta := node["metadata"].(map[string]any)
 	meta["characterVersionPolicy"], meta["characterVersionId"] = "pinned", "character-v1"
-	pinned, err := cloudAgentResolveCharacter(service.repo, "user", "character-project", node)
+	pinned, err := cloudAgentResolveCharacter(service.repo, "user", node)
 	if err != nil || pinned.Card.VersionID != "character-v1" || pinned.Card.Definition["appearance"] != "第一版红衣" {
 		t.Fatalf("pinned read = %#v, %v", pinned, err)
 	}
@@ -107,11 +107,11 @@ func TestCloudAgentCharacterReadUsesAuthorizedAssetNotEmptyTextContent(t *testin
 	if err := db.Create(&model.AssetVersion{ID: "foreign-v1", AssetID: "other-asset", Version: 1, DefinitionJSON: `{}`}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cloudAgentResolveCharacter(service.repo, "user", "character-project", node); err == nil {
+	if _, err := cloudAgentResolveCharacter(service.repo, "user", node); err == nil {
 		t.Fatal("cross-asset pinned version accepted")
 	}
 	meta["characterVersionPolicy"] = "current"
-	if _, err := cloudAgentResolveCharacter(service.repo, "other-user", "character-project", node); err == nil {
+	if _, err := cloudAgentResolveCharacter(service.repo, "other-user", node); err == nil {
 		t.Fatal("cross-user read accepted")
 	}
 }

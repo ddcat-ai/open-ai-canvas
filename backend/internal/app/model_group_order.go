@@ -2,6 +2,10 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
 	"strings"
 	"unicode/utf8"
 
@@ -18,6 +22,8 @@ type ModelGroupOrderRequest struct {
 type modelGroupOrderValue struct {
 	Order []string `json:"order"`
 }
+
+var errModelGroupOrderCorrupt = errors.New("model group order setting is corrupted")
 
 func normalizeModelGroupOrder(order []string) ([]string, error) {
 	if len(order) > 200 {
@@ -46,19 +52,40 @@ func (s *Service) ModelGroupOrder(actor *model.User) ([]string, error) {
 	if err := s.RequireAdmin(actor); err != nil {
 		return nil, err
 	}
-	return s.publicModelGroupOrder()
+	order, err := s.readModelGroupOrder()
+	if errors.Is(err, errModelGroupOrderCorrupt) {
+		return nil, WrapAppError(http.StatusInternalServerError, "模型一级目录排序配置已损坏", err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return order, nil
 }
 
-func (s *Service) publicModelGroupOrder() ([]string, error) {
+// readModelGroupOrder 严格解析已保存的排序配置，供管理端读取和写入前比对使用。
+func (s *Service) readModelGroupOrder() ([]string, error) {
 	setting, err := s.repo.SystemSettingOptional(ModelGroupOrderKey)
 	if err != nil || setting == nil || strings.TrimSpace(setting.ValueJSON) == "" {
 		return []string{}, err
 	}
 	var value modelGroupOrderValue
 	if err := json.Unmarshal([]byte(setting.ValueJSON), &value); err != nil {
+		return nil, fmt.Errorf("%w: %v", errModelGroupOrderCorrupt, err)
+	}
+	if value.Order == nil {
 		return []string{}, nil
 	}
 	return value.Order, nil
+}
+
+// publicModelGroupOrder 用于公开目录排序，配置损坏时降级为空顺序并留下可追溯告警。
+func (s *Service) publicModelGroupOrder() ([]string, error) {
+	order, err := s.readModelGroupOrder()
+	if errors.Is(err, errModelGroupOrderCorrupt) {
+		slog.Warn("model group order setting corrupted; falling back to default order", "key", ModelGroupOrderKey, "error", err)
+		return []string{}, nil
+	}
+	return order, err
 }
 
 func (s *Service) SaveModelGroupOrder(actor *model.User, request ModelGroupOrderRequest) ([]string, error) {
@@ -73,7 +100,13 @@ func (s *Service) SaveModelGroupOrder(actor *model.User, request ModelGroupOrder
 	if err != nil {
 		return nil, err
 	}
-	previous, _ := s.publicModelGroupOrder()
+	previous, err := s.readModelGroupOrder()
+	if errors.Is(err, errModelGroupOrderCorrupt) {
+		return nil, WrapAppError(http.StatusConflict, "模型一级目录排序配置已损坏，请先修复后再保存", err)
+	}
+	if err != nil {
+		return nil, err
+	}
 	audit, err := newAdminAuditEvent(actor, "model_group_order.update", "system_setting", ModelGroupOrderKey, "调整模型一级目录顺序", map[string]any{"before": previous, "after": order})
 	if err != nil {
 		return nil, err

@@ -1,5 +1,5 @@
 import type { ModelProtocolDefinition, ProtocolCapability } from "@/lib/model-protocols";
-import type { BatchChannelModelChanges, BatchChannelModelUpdate, ChannelModel } from "@/services/api/wallet";
+import { BatchChannelModelChanges, BatchChannelModelUpdate, ChannelModel } from "@/services/api/admin-channels";
 import { initialChannelModelValues, updateChannelModelUpstreamCapabilities, validateChannelModelPrices, validateChannelModelProtocol } from "./channel-model-editor-form";
 import { priceTierAmountsComplete, priceTierPayloadFromForm } from "./channel-model-price-tier-form";
 import { applyCapabilityTemplate } from "./channel-model-templates";

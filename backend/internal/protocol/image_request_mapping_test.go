@@ -81,6 +81,59 @@ func TestCommonImageStandardMappingRejectsUnconvertedSize(t *testing.T) {
 	}
 }
 
+func TestCommonImageHonorsExplicitNativeRatioOnGenerationsEndpoint(t *testing.T) {
+	a := mappingTestAdapter(ManifestOperation{
+		Method:      "POST",
+		Path:        "/v1/images/generations",
+		ContentType: "application/json",
+		Body: map[string]any{
+			"model":       map[string]any{"$ref": "request.model"},
+			"ratio":       map[string]any{"$ref": "request.aspectRatio"},
+			"resolution":  map[string]any{"$ref": "request.resolution"},
+			"image_count": map[string]any{"$ref": "request.imageCount"},
+		},
+	}, CapabilityImage)
+	a.manifest.Metadata.ImageParameters = []ImageParameter{
+		{Name: "size", Label: "画幅比例", Type: "string", Binding: "aspectRatio", Encoding: "ratio", Values: []any{"1:1", "16:9"}, Default: "1:1"},
+		{Name: "imageResolution", Label: "分辨率", Type: "string", Binding: "resolution", Values: []any{"1k", "2k"}, Default: "1k"},
+		{Name: "count", Label: "生成数量", Type: "integer", Binding: "imageCount", Default: 1},
+	}
+
+	spec, err := a.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Capability: CapabilityImage,
+		Model:      "fixture",
+		ImageParameters: map[string]any{
+			"size":            "1:1",
+			"imageResolution": "2k",
+			"count":           2,
+		},
+	}})
+	if err != nil {
+		t.Fatalf("native ratio contract rejected: %v", err)
+	}
+	body := manifestTestBody(t, spec)
+	if body["ratio"] != "1:1" || body["resolution"] != "2k" || body["image_count"] != float64(2) {
+		t.Fatalf("unexpected native ratio body: %#v", body)
+	}
+	for _, leaked := range []string{"size", "n", "background"} {
+		if _, exists := body[leaked]; exists {
+			t.Fatalf("native ratio body leaked OpenAI field %q: %#v", leaked, body)
+		}
+	}
+
+	// Unsupported transparentBackground=true must still be rejected rather than injecting OpenAI background.
+	if _, err := a.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Capability: CapabilityImage,
+		Model:      "fixture",
+		ImageParameters: map[string]any{
+			"size":                  "1:1",
+			"transparentBackground": true,
+		},
+	}}); err == nil || !strings.Contains(err.Error(), "transparentBackground") {
+		t.Fatalf("unmapped transparentBackground should fail: %v", err)
+	}
+}
+
 func TestCommonImageConfigurationOwnsRangesButCannotChangeBindings(t *testing.T) {
 	max := 3.0
 	definitions := []ImageParameter{{Name: "quality", Label: "Quality", Type: "string", Values: []any{"standard"}, Binding: "quality", Models: []string{"other"}}, {Name: "count", Label: "Count", Type: "integer", Max: &max, Binding: "imageCount"}}

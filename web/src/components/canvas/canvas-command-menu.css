@@ -1,0 +1,203 @@
+/* The overlay is always in the screen plane; its anchor is transformed from the live camera. */
+.canvas-command-menu-layer {
+    position: fixed;
+    z-index: var(--z-dropdown);
+    width: min(220px, calc(100vw - 16px));
+    visibility: hidden;
+    pointer-events: none;
+    color: var(--text-primary);
+}
+
+.canvas-command-menu-layer.is-positioned {
+    visibility: visible;
+}
+
+.canvas-command-menu-layer--create {
+    width: auto;
+    max-width: calc(100vw - 16px);
+}
+
+.canvas-command-menu {
+    box-sizing: border-box;
+    display: flex;
+    width: min(var(--canvas-menu-preferred-width, 220px), var(--canvas-menu-available-width, calc(100vw - 16px)));
+    max-height: var(--canvas-menu-available-height, calc(100dvh - 16px));
+    flex-direction: column;
+    gap: 2px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 4px;
+    border: 1px solid var(--canvas-menu-border, var(--border));
+    border-radius: 12px;
+    background: var(--canvas-menu-surface, var(--surface-overlay, var(--background)));
+    box-shadow: var(--elevation-overlay, var(--elevation-300, 0 10px 28px -12px rgb(0 0 0 / 24%), 0 2px 5px rgb(0 0 0 / 8%)));
+    color: var(--canvas-menu-text, var(--text-primary));
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 20px;
+    outline: none;
+    pointer-events: auto;
+    transform-origin: var(--canvas-menu-transform-origin, top left);
+    animation: canvas-command-menu-enter 100ms ease-out both;
+}
+
+.canvas-command-menu:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+}
+
+.canvas-command-menu__item {
+    box-sizing: border-box;
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: 20px;
+    text-align: left;
+    cursor: pointer;
+    transition:
+        background-color 150ms ease-out,
+        color 150ms ease-out;
+}
+
+.canvas-command-menu__item:hover:not(:disabled),
+.canvas-command-menu__item:focus-visible {
+    background: var(--canvas-menu-hover, var(--control-hover, color-mix(in srgb, currentColor 7%, transparent)));
+    outline: none;
+}
+
+.canvas-command-menu__item.is-active {
+    background: var(--canvas-menu-hover, var(--control-hover, color-mix(in srgb, currentColor 7%, transparent)));
+}
+
+.canvas-command-menu__item:focus-visible {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring) 60%, transparent);
+}
+
+.canvas-command-menu__item[data-menu-danger] {
+    color: var(--status-danger, var(--canvas-menu-danger, #d14343));
+}
+
+.canvas-command-menu__item[data-menu-danger]:hover:not(:disabled),
+.canvas-command-menu__item[data-menu-danger]:focus-visible {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.canvas-command-menu__item:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+.canvas-command-menu__icon {
+    display: grid;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    place-items: center;
+}
+
+.canvas-command-menu__icon > svg {
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.75;
+}
+
+.canvas-command-menu__body {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.canvas-command-menu__label,
+.canvas-command-menu__detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.canvas-command-menu__badge {
+    margin-left: 6px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--canvas-menu-hover, color-mix(in srgb, currentColor 8%, transparent));
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.canvas-command-menu__detail {
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 16px;
+}
+
+.canvas-command-menu__shortcut {
+    flex: 0 0 auto;
+    color: var(--text-tertiary);
+    font: inherit;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.canvas-command-menu__check {
+    width: 16px;
+    flex: 0 0 auto;
+    text-align: center;
+    color: var(--text-primary);
+}
+
+.canvas-command-menu__chevron {
+    display: grid;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    place-items: center;
+    color: var(--text-tertiary);
+}
+
+.canvas-command-menu__chevron > svg {
+    width: 14px;
+    height: 14px;
+}
+
+.canvas-command-menu__separator {
+    flex: 0 0 auto;
+    height: 1px;
+    margin: 2px 8px;
+    background: var(--border);
+}
+
+@keyframes canvas-command-menu-enter {
+    from {
+        opacity: 0;
+        transform: scale(0.98);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .canvas-command-menu {
+        animation: none;
+        transform: none;
+        transition: none;
+    }
+    .canvas-command-menu__item {
+        transition: none;
+    }
+}

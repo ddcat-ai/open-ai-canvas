@@ -192,17 +192,37 @@ func (r *Repository) TransferTeamCredits(actorID, teamID, membershipID, operatio
 func (r *Repository) transferTeamCredits(transfer model.CreditTransfer) (*TeamCreditTransferResult, error) {
 	ids := []string{transfer.SourceAccountID, transfer.TargetAccountID}
 	sort.Strings(ids)
+	accounts := make(map[string]*model.CreditAccount, len(ids))
 	for _, id := range ids {
-		var account model.CreditAccount
-		if err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).First(&account, "id = ?", id).Error; err != nil {
+		account := &model.CreditAccount{}
+		if err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).First(account, "id = ?", id).Error; err != nil {
 			return nil, err
 		}
+		accounts[id] = account
 	}
 	if err := r.db.Create(&transfer).Error; err != nil {
 		return nil, err
 	}
+	// 转出个人余额时按先赠后充扣减；团队余额无法证明来源，统一记入 legacy，转入个人时同样保留为 legacy。
+	sourceAccount := accounts[transfer.SourceAccountID]
+	taken, rem := allocateGeneral(generalAvailableSplit(*sourceAccount), generalReservedSplit(*sourceAccount), transfer.AmountMicrocredits)
+	if rem > 0 {
+		return nil, ErrInsufficientCredits
+	}
+	sourceUpdates := map[string]any{
+		"available_microcredits":        gorm.Expr("available_microcredits - ?", transfer.AmountMicrocredits),
+		"legacy_available_microcredits": gorm.Expr("legacy_available_microcredits + ?", -taken.Legacy),
+		"version":                       gorm.Expr("version + 1"),
+		"updated_at":                    time.Now(),
+	}
+	if taken.Gift != 0 {
+		sourceUpdates["gift_available_microcredits"] = gorm.Expr("gift_available_microcredits - ?", taken.Gift)
+	}
+	if taken.Topup != 0 {
+		sourceUpdates["topup_available_microcredits"] = gorm.Expr("topup_available_microcredits - ?", taken.Topup)
+	}
 	updated := r.db.Model(&model.CreditAccount{}).Where("id = ? AND available_microcredits >= ?", transfer.SourceAccountID, transfer.AmountMicrocredits).
-		Updates(map[string]any{"available_microcredits": gorm.Expr("available_microcredits - ?", transfer.AmountMicrocredits), "version": gorm.Expr("version + 1"), "updated_at": time.Now()})
+		Updates(sourceUpdates)
 	if updated.Error != nil {
 		return nil, updated.Error
 	}
@@ -210,7 +230,7 @@ func (r *Repository) transferTeamCredits(transfer model.CreditTransfer) (*TeamCr
 		return nil, ErrInsufficientCredits
 	}
 	updated = r.db.Model(&model.CreditAccount{}).Where("id = ? AND available_microcredits <= ?", transfer.TargetAccountID, int64(math.MaxInt64)-transfer.AmountMicrocredits).
-		Updates(map[string]any{"available_microcredits": gorm.Expr("available_microcredits + ?", transfer.AmountMicrocredits), "version": gorm.Expr("version + 1"), "updated_at": time.Now()})
+		Updates(map[string]any{"available_microcredits": gorm.Expr("available_microcredits + ?", transfer.AmountMicrocredits), "legacy_available_microcredits": gorm.Expr("legacy_available_microcredits + ?", transfer.AmountMicrocredits), "version": gorm.Expr("version + 1"), "updated_at": time.Now()})
 	if updated.Error != nil {
 		return nil, updated.Error
 	}
@@ -253,6 +273,57 @@ func (r *Repository) teamTransferResult(transfer model.CreditTransfer) (*TeamCre
 // Called inside the membership-change transaction while the team row is locked.
 func (r *Repository) ReclaimDepartingTeamMember(teamID, membershipID, actorID string) error {
 	return r.reclaimTeamMemberAvailable(teamID, membershipID, actorID, "member_leave", "")
+}
+
+// Reclaims every member account with available balance back into the team pool inside a disband transaction.
+func (r *Repository) ReclaimTeamCreditsForDisband(teamID, actorID string) error {
+	var accounts []model.CreditAccount
+	if err := r.db.Where("team_id = ? AND kind = ? AND available_microcredits > 0", teamID, model.CreditAccountTeamMember).Order("id").Find(&accounts).Error; err != nil {
+		return err
+	}
+	poolID := model.TeamPoolCreditAccountID(teamID)
+	for _, account := range accounts {
+		id := newRepositoryID()
+		if _, err := r.transferTeamCredits(model.CreditTransfer{
+			ID: id, TeamID: teamID, ActorUserID: actorID, Operation: "team_disband_reclaim",
+			SourceAccountID: account.ID, TargetAccountID: poolID,
+			AmountMicrocredits: account.AvailableMicrocredits, IdempotencyKey: "system:" + id, RequestHash: id,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Returns a team's remaining pool balance to its parent company pool or the owner's personal wallet.
+func (r *Repository) WithdrawTeamPoolForDisband(teamID, parentID, ownerUserID, actorID string) (int64, error) {
+	poolID := model.TeamPoolCreditAccountID(teamID)
+	pool, err := r.CreditAccountByID(poolID)
+	if err != nil {
+		return 0, err
+	}
+	if pool.AvailableMicrocredits <= 0 {
+		return 0, nil
+	}
+	targetID := model.TeamPoolCreditAccountID(parentID)
+	operation := "group_disband_withdraw"
+	if parentID == "" {
+		if _, err := r.CreditAccount(ownerUserID); err != nil {
+			return 0, err
+		}
+		targetID = model.PersonalCreditAccountID(ownerUserID)
+		operation = "team_disband_withdraw"
+	}
+	amount := pool.AvailableMicrocredits
+	id := newRepositoryID()
+	if _, err := r.transferTeamCredits(model.CreditTransfer{
+		ID: id, TeamID: teamID, ActorUserID: actorID, Operation: operation,
+		SourceAccountID: poolID, TargetAccountID: targetID,
+		AmountMicrocredits: amount, IdempotencyKey: "system:" + id, RequestHash: id,
+	}); err != nil {
+		return 0, err
+	}
+	return amount, nil
 }
 
 func (r *Repository) reclaimTeamMemberAvailable(teamID, membershipID, actorID, operation, billingOrderID string) error {

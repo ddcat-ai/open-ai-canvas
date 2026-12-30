@@ -3,48 +3,15 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
-	"fmt"
-	"os"
-	"path/filepath"
 	"testing"
-	"time"
 
-	"yingce/backend/internal/database"
 	"yingce/backend/internal/model"
 )
 
 func TestColdHistoryArchiveMigration(t *testing.T) {
 	for _, driver := range []string{"sqlite", "postgres"} {
 		t.Run(driver, func(t *testing.T) {
-			targetCfg := database.Config{Driver: driver, DSN: filepath.Join(t.TempDir(), "target.db")}
-			if driver == "postgres" {
-				targetCfg.DSN = os.Getenv("CANVAS_TEST_POSTGRES_DSN")
-				if targetCfg.DSN == "" {
-					t.Skip("set CANVAS_TEST_POSTGRES_DSN to test PostgreSQL import")
-				}
-			}
-			source, err := database.Open(database.Config{Driver: "sqlite", DSN: filepath.Join(t.TempDir(), "source.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			target, err := database.Open(targetCfg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			tx := target.Begin()
-			if tx.Error != nil {
-				t.Fatal(tx.Error)
-			}
-			defer tx.Rollback()
-			if driver == "postgres" {
-				schema := fmt.Sprintf("archive_migration_%d", time.Now().UnixNano())
-				if err := tx.Exec("CREATE SCHEMA " + schema).Error; err != nil {
-					t.Fatal(err)
-				}
-				if err := tx.Exec("SET LOCAL search_path TO " + schema).Error; err != nil {
-					t.Fatal(err)
-				}
-			}
+			source, tx := migrationTestDatabases(t, driver)
 			if err := source.Migrator().CreateTable(&model.CloudAgentHistoryArchive{}); err != nil {
 				t.Fatal(err)
 			}

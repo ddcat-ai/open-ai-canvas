@@ -161,7 +161,7 @@ func (r *Repository) RenameVoiceProfile(userID, id, name string) error {
 
 func (r *Repository) VoiceProfileBySampleResource(userID string, resourceID string) (*model.VoiceProfile, error) {
 	var profile model.VoiceProfile
-	if err := r.db.First(&profile, "user_id = ? AND sample_resource_id = ? AND status = ?", userID, resourceID, "active").Error; err != nil {
+	if err := r.db.First(&profile, "user_id = ? AND sample_resource_id = ? AND status = ? AND provider <> ?", userID, resourceID, "active", "managed").Error; err != nil {
 		return nil, err
 	}
 	return &profile, nil

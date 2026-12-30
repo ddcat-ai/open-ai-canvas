@@ -15,6 +15,17 @@ description: MiniMax 六个语音模型在影策中的渠道与画布配置
 
 管理员在「渠道与模型」新增 MiniMax 网站和 Key 分组，Base URL 可使用 MiniMax 国内同步语音接口的 `https://api.minimax.cn`；华北地区也可使用 `https://api-bj.minimaxi.com`。插件会在请求时追加 `/v1/t2a_v2`。将上述模型按「音频」能力逐个加入，协议选择 `minimax-speech`。API Key 保存在渠道密钥配置中，不写入模型 ID 或前端 URL。价格须按实际使用的 MiniMax 账号报价单单独填写；模型 ID 本身不能推断计费价格。
 
-画布音频节点可输入系统音色或账户已有的复刻音色 ID；默认使用 `male-qn-qingse`。格式支持 MP3、WAV、FLAC 和 PCM，语速范围为 0.5–2。此协议把节点提示词当作要说出的文本，不解释额外的声音指令。HTTP 接口单次文本须小于 10000 字符，非流式响应返回临时音频 URL，由影策后端立即下载并保存。
+画布音频节点默认使用 `male-qn-qingse`。格式支持 MP3、WAV、FLAC 和 PCM，语速范围为 0.5–2。此协议把节点提示词当作要说出的文本，不解释额外的声音指令。HTTP 接口单次文本须小于 10000 字符，非流式响应返回临时音频 URL，由影策后端立即下载并保存。
+
+## 设计和克隆
+
+1. 使用已开通对应能力的 MiniMax 国内站账号。系统渠道选择 `minimax-speech` 1.1.0 的发行版，后端需要可用的 `ffprobe` 检查样本。个人自定义渠道仍可填写自己的音色 ID。
+2. 打开个人画布的音频节点，进入「音频设置 → 文本朗读 → 管理音色」。启用积分时，管理员先在抽屉底部设置当前渠道模型的设计和克隆单价。按创建成功次数扣分，正式朗读单独计费。定价时应考虑供应商的试听与首次使用费用。
+3. 选择「文字设计」描述声线，或选择「上传克隆」并确认录音授权。克隆支持 MP3、WAV、M4A，10 秒到 5 分钟，最大 20 MB。上传样本会存入个人资源并发送给渠道服务商。填写名称和试听文本后提交。
+4. 在「我的音色」试听并选用，回到画布输入台词并合成。创建后须在 168 小时内首次正式合成，试听不计入激活。首次使用前上游列表可能没有此音色，核对状态不会移除本地记录，也不会导入同一账号的其他音色。
+
+启用此版本后，系统渠道仅接受插件声明的系统音色和本人已保存的档案。之前手填的私有 ID 需要重新选择。参考音频配音仍沿用原来的连线方式。
+
+上游接口见 [快速复刻](https://platform.minimax.cn/docs/api-reference/voice-cloning-clone)、[音色设计](https://platform.minimax.cn/docs/api-reference/voice-design-design) 和 [音色管理](https://platform.minimax.cn/docs/guides/speech-voice-management)。
 
 接口依据：[MiniMax 同步语音合成 API](https://platform.minimax.cn/docs/api-reference/speech-t2a-http)。插件字段与响应映射见 `plugin-packages/minimax-speech/docs/interface.md`。

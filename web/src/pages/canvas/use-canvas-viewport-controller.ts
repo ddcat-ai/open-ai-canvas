@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useRef, type Dispatch, type MouseEvent, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MouseEvent, type SetStateAction } from "react";
 
 import { isNodeHiddenByCollapsedFrame } from "@/lib/canvas/canvas-frame";
 import { isHiddenBatchChild } from "@/lib/canvas/canvas-project-domain";
-import { applyCanvasLiveViewport, setCanvasGestureActive } from "@/lib/canvas/canvas-live-viewport";
-import { getCanvasNodesBounds, viewportAtScale, viewportForBounds, type CanvasViewportSize } from "@/lib/canvas/canvas-viewport";
+import { applyCanvasLiveViewport, CANVAS_NAVIGATION_START_EVENT, setCanvasGestureActive } from "@/lib/canvas/canvas-live-viewport";
+import { canvasContentFit, canvasNavigableNodes, type CanvasFitRegions } from "@/lib/canvas/canvas-content-fit";
+import { CANVAS_WHEEL_GESTURE_IDLE_MS } from "@/lib/canvas/canvas-wheel-intent";
+import { CANVAS_ZOOM_STEP, type CanvasZoomScaleMode } from "@/lib/canvas/canvas-view-controls";
+import { getCanvasNodesBounds, viewportAtScale, viewportForBounds, viewportForCanvasImage, type CanvasViewportSize } from "@/lib/canvas/canvas-viewport";
 import { CanvasNodeType, type CanvasNodeData, type ContextMenuState, type Position, type ViewportTransform } from "@/types/canvas";
 import { useCanvasViewportTransition } from "./use-canvas-viewport-transition";
 import { unobscuredCanvasArea, viewportForAgentNodes } from "@/lib/canvas/canvas-viewport";
@@ -24,6 +27,8 @@ function agentFocusEditingInside(container: HTMLElement) {
 }
 
 type UseCanvasViewportControllerOptions = {
+    projectId?: string;
+    navigableNodes?: CanvasNodeData[];
     agentFocus: AgentCanvasFocus | null;
     /** false 时 Agent 改动只轻闪节点，不移动镜头（HUD 上的"镜头跟随 Agent"开关）。 */
     agentFollowCamera?: boolean;
@@ -40,6 +45,8 @@ type UseCanvasViewportControllerOptions = {
 };
 
 export function useCanvasViewportController({
+    projectId,
+    navigableNodes,
     agentFocus,
     agentFollowCamera = true,
     containerRef,
@@ -54,6 +61,13 @@ export function useCanvasViewportController({
     setDialogNodeId,
 }: UseCanvasViewportControllerOptions) {
     const commitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const [fitRegions, setFitRegions] = useState<CanvasFitRegions | null>(null);
+    const dismissFitRegions = useCallback(() => setFitRegions(null), []);
+    useEffect(dismissFitRegions, [projectId, navigableNodes, size, dismissFitRegions]);
+    const cancelPendingCommit = useCallback(() => {
+        if (commitTimerRef.current !== null) clearTimeout(commitTimerRef.current);
+        commitTimerRef.current = null;
+    }, []);
 
     const previewViewport = useCallback(
         (next: ViewportTransform) => {
@@ -66,30 +80,68 @@ export function useCanvasViewportController({
 
     const commitViewport = useCallback(
         (next: ViewportTransform) => {
-            if (commitTimerRef.current) {
-                clearTimeout(commitTimerRef.current);
-                commitTimerRef.current = null;
-            }
+            cancelPendingCommit();
             viewportRef.current = next;
             setCanvasGestureActive(containerRef.current, "canvasViewportInteracting", false);
             setViewport((current) => (current.x === next.x && current.y === next.y && current.k === next.k ? current : next));
         },
-        [containerRef, setViewport, viewportRef],
-    );
-
-    useEffect(
-        () => () => {
-            if (commitTimerRef.current) clearTimeout(commitTimerRef.current);
-            setCanvasGestureActive(containerRef.current, "canvasViewportInteracting", false);
-        },
-        [containerRef],
+        [cancelPendingCommit, containerRef, setViewport, viewportRef],
     );
 
     const { cancelViewportTransition, transitionViewportTo } = useCanvasViewportTransition(viewportRef, previewViewport, commitViewport);
 
     // Agent 镜头跟随：Agent 新建或操作节点后，平滑飞到这些节点并轻闪提示。
     // 同一批 SSE 增量会连续到达，先短暂合并再移动一次；用户刚操作过视口或正在拖拽/输入时不抢镜头。
-    const lastUserViewportInputRef = useRef(0);
+    const lastUserViewportInputRef = useRef(-Infinity);
+    useLayoutEffect(() => {
+        const container = containerRef.current;
+        return () => {
+            cancelViewportTransition();
+            cancelPendingCommit();
+            setCanvasGestureActive(container, "canvasViewportInteracting", false);
+        };
+    }, [cancelPendingCommit, cancelViewportTransition, containerRef, projectId]);
+
+    const interruptNavigation = useCallback(() => {
+        lastUserViewportInputRef.current = performance.now();
+        if (cancelViewportTransition() || commitTimerRef.current !== null) commitViewport(viewportRef.current);
+    }, [cancelViewportTransition, commitViewport, viewportRef]);
+
+    const beginNavigation = useCallback(() => {
+        lastUserViewportInputRef.current = performance.now();
+        cancelPendingCommit();
+        cancelViewportTransition();
+        containerRef.current?.dispatchEvent(new Event(CANVAS_NAVIGATION_START_EVENT));
+    }, [cancelPendingCommit, cancelViewportTransition, containerRef]);
+
+    const navigateViewport = useCallback(
+        (next: ViewportTransform, duration = 300) => {
+            beginNavigation();
+            dismissFitRegions();
+            transitionViewportTo(next, { duration });
+        },
+        [beginNavigation, dismissFitRegions, transitionViewportTo],
+    );
+
+    const previewUserViewport = useCallback(
+        (next: ViewportTransform) => {
+            beginNavigation();
+            dismissFitRegions();
+            previewViewport(next);
+        },
+        [beginNavigation, dismissFitRegions, previewViewport],
+    );
+
+    const showRegion = useCallback(
+        (fit: CanvasFitRegions, index: number) => {
+            if (!fit.regions[index]) return;
+            beginNavigation();
+            setFitRegions(fit.regions.length > 1 ? { ...fit, active: index } : null);
+            setContextMenu(null);
+            transitionViewportTo(fit.regions[index].viewport);
+        },
+        [beginNavigation, setContextMenu, transitionViewportTo],
+    );
     const handledAgentFocusRef = useRef<AgentCanvasFocus | null>(null);
     const pendingAgentFocusRef = useRef<{ nodeIds: Set<string>; created: boolean } | null>(null);
     const agentFollowCameraRef = useRef(agentFollowCamera);
@@ -132,7 +184,8 @@ export function useCanvasViewportController({
         const nodes = nodesRef.current;
         const targets = nodes.filter((node) => pending.nodeIds.has(node.id) && !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes));
         if (!targets.length) return;
-        const userBusy = container.dataset.canvasNodeDragging === "true" || performance.now() - lastUserViewportInputRef.current < AGENT_FOCUS_USER_IDLE_MS || agentFocusEditingInside(container);
+        const userBusy =
+            container.dataset.canvasNodeDragging === "true" || container.dataset.canvasViewportInteracting === "true" || fitRegions || performance.now() - lastUserViewportInputRef.current < AGENT_FOCUS_USER_IDLE_MS || agentFocusEditingInside(container);
         if (userBusy || !agentFollowCameraRef.current) {
             pulseAgentNodes(targets);
             return;
@@ -185,8 +238,10 @@ export function useCanvasViewportController({
                 delete element.dataset.agentFocusPulse;
             }
             pulseTimers.clear();
+            pendingAgentFocusRef.current = null;
+            handledAgentFocusRef.current = null;
         };
-    }, []);
+    }, [projectId]);
 
     const screenToCanvas = useCallback(
         (clientX: number, clientY: number): Position => {
@@ -208,25 +263,41 @@ export function useCanvasViewportController({
         (targetNodes: CanvasNodeData[], maxScale = 1) => {
             const bounds = getCanvasNodesBounds(targetNodes);
             if (!bounds) return false;
-            transitionViewportTo(viewportForBounds(bounds, size, { padding: 88, maxScale }));
+            navigateViewport(viewportForBounds(bounds, size, { padding: 88, maxScale }));
             setContextMenu(null);
             return true;
         },
-        [setContextMenu, size, transitionViewportTo],
+        [navigateViewport, setContextMenu, size],
     );
 
     const fitCanvasContent = useCallback(() => {
-        const nodes = nodesRef.current;
-        return focusNodesInView(nodes.filter((node) => !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes)));
-    }, [focusNodesInView, nodesRef]);
+        const fit = canvasContentFit(navigableNodes ?? canvasNavigableNodes(nodesRef.current), size, selectedNodeIdsRef.current.size > 0);
+        if (!fit) return false;
+        showRegion(fit, fit.active);
+        return true;
+    }, [navigableNodes, nodesRef, selectedNodeIdsRef, showRegion, size]);
 
     const fitCanvasSelection = useCallback(() => {
-        const nodes = nodesRef.current;
+        const nodes = navigableNodes ?? canvasNavigableNodes(nodesRef.current);
         return focusNodesInView(
-            nodes.filter((node) => selectedNodeIdsRef.current.has(node.id) && !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes)),
+            nodes.filter((node) => selectedNodeIdsRef.current.has(node.id)),
             1.25,
         );
-    }, [focusNodesInView, nodesRef, selectedNodeIdsRef]);
+    }, [focusNodesInView, navigableNodes, nodesRef, selectedNodeIdsRef]);
+
+    // 空视图返回最近节点：与适应选中一致的取景（padding 88、最大缩放 1.25），并选中该节点。
+    const returnToCanvasNode = useCallback(
+        (nodeId: string) => {
+            const nodes = nodesRef.current;
+            const node = nodes.find((item) => item.id === nodeId && !isHiddenBatchChild(item, nodes) && !isNodeHiddenByCollapsedFrame(item, nodes));
+            if (!node) return;
+            setSelectedNodeIds(new Set([node.id]));
+            setSelectedConnectionId(null);
+            setDialogNodeId(null);
+            focusNodesInView([node], 1.25);
+        },
+        [focusNodesInView, nodesRef, setDialogNodeId, setSelectedConnectionId, setSelectedNodeIds],
+    );
 
     const handleCanvasDoubleClick = useCallback(
         (event: MouseEvent<HTMLDivElement>) => {
@@ -255,12 +326,21 @@ export function useCanvasViewportController({
         (nodeId: string) => {
             const node = nodesRef.current.find((item) => item.id === nodeId && item.type === CanvasNodeType.Image);
             if (!node) return;
-            const scale = Math.min(1.25, Math.max(viewportRef.current.k, 0.78));
-            transitionViewportTo({ x: size.width / 2 - (node.position.x + node.width / 2) * scale, y: size.height / 2 - (node.position.y + node.height / 2) * scale, k: scale });
+            const container = containerRef.current;
+            const body = container?.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(node.id)}"] .canvas-node-shell`)?.getBoundingClientRect();
+            const toolbar = container?.querySelector<HTMLElement>("[data-image-toolbar] .canvas-node-toolbar-dock");
+            const scale = viewportRef.current.k;
+            navigateViewport(
+                viewportForCanvasImage(node, size, {
+                    width: body && body.width / scale,
+                    height: body && body.height / scale,
+                    toolbarHeight: toolbar?.offsetHeight,
+                }),
+            );
             selectFocusedNode(node.id);
             setDialogNodeId(null);
         },
-        [nodesRef, selectFocusedNode, setDialogNodeId, size.height, size.width, transitionViewportTo, viewportRef],
+        [containerRef, navigateViewport, nodesRef, selectFocusedNode, setDialogNodeId, size, viewportRef],
     );
 
     const focusCanvasNode = useCallback(
@@ -269,31 +349,37 @@ export function useCanvasViewportController({
             if (!node) return;
             const currentScale = viewportRef.current.k;
             const scale = preserveScale ? currentScale : Math.min(1.18, Math.max(currentScale, 0.72));
-            transitionViewportTo({ x: size.width / 2 - (node.position.x + node.width / 2) * scale, y: size.height / 2 - (node.position.y + node.height / 2) * scale, k: scale });
+            navigateViewport({ x: size.width / 2 - (node.position.x + node.width / 2) * scale, y: size.height / 2 - (node.position.y + node.height / 2) * scale, k: scale });
             selectFocusedNode(node.id);
             setDialogNodeId(node.type === CanvasNodeType.Drawing || node.type === CanvasNodeType.Script ? null : node.id);
         },
-        [nodesRef, selectFocusedNode, setDialogNodeId, size.height, size.width, transitionViewportTo, viewportRef],
+        [navigateViewport, nodesRef, selectFocusedNode, setDialogNodeId, size.height, size.width, viewportRef],
     );
+
+    const closeUnanchoredMenu = useCallback(() => {
+        // 空白处右键和双击都记录了世界坐标，子菜单跟随父菜单一起移动。
+        setContextMenu((menu) => (menu?.type === "canvas" ? menu : null));
+    }, [setContextMenu]);
 
     const setZoomScale = useCallback(
-        (scale: number) => {
-            cancelViewportTransition();
+        (scale: number, mode?: CanvasZoomScaleMode) => {
+            if (!Number.isFinite(scale)) return;
             const next = viewportAtScale(viewportRef.current, size, scale);
-            previewViewport(next);
-            if (commitTimerRef.current) clearTimeout(commitTimerRef.current);
-            commitTimerRef.current = setTimeout(() => commitViewport(viewportRef.current), 120);
-            setContextMenu(null);
+            if (mode === "live") {
+                previewUserViewport(next);
+                commitTimerRef.current = setTimeout(() => commitViewport(viewportRef.current), CANVAS_WHEEL_GESTURE_IDLE_MS);
+            } else navigateViewport(next, mode === "step" ? 200 : 300);
+            closeUnanchoredMenu();
         },
-        [cancelViewportTransition, commitViewport, previewViewport, setContextMenu, size, viewportRef],
+        [closeUnanchoredMenu, commitViewport, navigateViewport, previewUserViewport, size, viewportRef],
     );
 
-    const zoomCanvasIn = useCallback(() => setZoomScale(viewportRef.current.k + 0.1), [setZoomScale, viewportRef]);
-    const zoomCanvasOut = useCallback(() => setZoomScale(viewportRef.current.k - 0.1), [setZoomScale, viewportRef]);
+    const zoomCanvasIn = useCallback(() => setZoomScale(viewportRef.current.k * CANVAS_ZOOM_STEP, "step"), [setZoomScale, viewportRef]);
+    const zoomCanvasOut = useCallback(() => setZoomScale(viewportRef.current.k / CANVAS_ZOOM_STEP, "step"), [setZoomScale, viewportRef]);
 
     const zoomToActualSize = useCallback(() => {
-        transitionViewportTo(viewportAtScale(viewportRef.current, size, 1));
-    }, [size, transitionViewportTo, viewportRef]);
+        setZoomScale(1);
+    }, [setZoomScale]);
 
     // 这两个入口只由用户的滚轮、拖拽和小地图触发；记录时间供 Agent 镜头跟随避让。
     const handleViewportChange = useCallback(
@@ -301,18 +387,21 @@ export function useCanvasViewportController({
             lastUserViewportInputRef.current = performance.now();
             cancelViewportTransition();
             commitViewport(next);
-            setContextMenu(null);
+            dismissFitRegions();
+            closeUnanchoredMenu();
         },
-        [cancelViewportTransition, commitViewport, setContextMenu],
+        [cancelViewportTransition, closeUnanchoredMenu, commitViewport, dismissFitRegions],
     );
 
     const handleViewportPreviewChange = useCallback(
         (next: ViewportTransform) => {
             lastUserViewportInputRef.current = performance.now();
             cancelViewportTransition();
+            cancelPendingCommit();
+            if (fitRegions) dismissFitRegions();
             viewportRef.current = next;
         },
-        [cancelViewportTransition, viewportRef],
+        [cancelPendingCommit, cancelViewportTransition, dismissFitRegions, fitRegions, viewportRef],
     );
 
     return {
@@ -324,7 +413,13 @@ export function useCanvasViewportController({
         handleCanvasDoubleClick,
         handleViewportChange,
         handleViewportPreviewChange,
-        previewViewport,
+        dismissFitRegions,
+        fitRegions,
+        interruptNavigation,
+        navigateViewport,
+        previewViewport: previewUserViewport,
+        showRegion,
+        returnToCanvasNode,
         screenToCanvas,
         setZoomScale,
         zoomCanvasIn,

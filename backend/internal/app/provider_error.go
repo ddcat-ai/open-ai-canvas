@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -106,11 +107,19 @@ func providerBusinessFailure(payload map[string]any) (string, string, bool) {
 			return code, message, true
 		}
 	}
+	if errorValue, ok := payload["error"].(string); ok && strings.TrimSpace(errorValue) != "" {
+		// {"error":"rate limited"} 也是失败；providerFailureDetails 会从字符串 error 取消息。
+		code, message := providerFailureDetails(payload)
+		if message == "" {
+			message = strings.TrimSpace(errorValue)
+		}
+		return code, message, true
+	}
 
-	code := strings.ToLower(strings.TrimSpace(fmt.Sprint(payload["code"])))
+	code := providerBusinessFailureCode(payload["code"])
 	if code != "" && code != "0" &&
 		code != "success" && code != "succeeded" &&
-		code != "ok" && code != "<nil>" && !httpStyleSuccessCode(code) && !volcengineVisualSuccessEnvelope(code, payload) {
+		code != "ok" && !httpStyleSuccessCode(code) && !volcengineVisualSuccessEnvelope(code, payload) {
 		code, message := providerFailureDetails(payload)
 		return code, message, true
 	}
@@ -126,6 +135,28 @@ func providerBusinessFailure(payload map[string]any) (string, string, bool) {
 	}
 
 	return "", "", false
+}
+
+// providerBusinessFailureCode 只接受字符串或数字 code；布尔、对象等类型不是业务错误码，
+// 不能经 fmt.Sprint 变成 "false"/"map[...]" 后把成功响应误判为失败。
+func providerBusinessFailureCode(value any) string {
+	switch current := value.(type) {
+	case string:
+		return strings.ToLower(strings.TrimSpace(current))
+	case json.Number:
+		return strings.ToLower(strings.TrimSpace(current.String()))
+	case float64:
+		if current != 0 {
+			return strconv.FormatFloat(current, 'f', -1, 64)
+		}
+		return "0"
+	case int:
+		return strconv.Itoa(current)
+	case int64:
+		return strconv.FormatInt(current, 10)
+	default:
+		return ""
+	}
 }
 
 // httpStyleSuccessCode 识别 APIMart、WaveSpeed 等把 HTTP 状态码写进信封的成功响应（code=200 等 2xx）。

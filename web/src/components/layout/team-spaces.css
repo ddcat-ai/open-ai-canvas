@@ -1,5 +1,6 @@
 .space-directory {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
 }
 .space-directory-caption,
@@ -15,7 +16,10 @@
     max-height: min(48dvh, 28rem);
 }
 .space-directory-rows {
+    container: space-rows / inline-size;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
     list-style: none;
     margin: 0;
     padding: 0;
@@ -30,15 +34,16 @@
     border-radius: var(--r-md);
     text-align: left;
     color: var(--foreground);
+    transition: background-color var(--motion-dur-fast) var(--motion-ease-out);
 }
 .space-directory-row:hover {
     background: var(--surface-hover);
 }
 .space-directory-row[aria-current] {
-    background: var(--workspace-nav-active-bg);
+    background: var(--control-selected-bg);
 }
 .space-directory-row:focus-visible {
-    outline: 2px solid var(--foreground);
+    outline: 2px solid var(--ring);
     outline-offset: -2px;
 }
 .space-directory-icon {
@@ -82,7 +87,8 @@
     font-size: var(--fs-ui);
 }
 .space-directory-amount {
-    flex: none;
+    flex: 0 1 auto;
+    overflow-wrap: anywhere;
     text-align: right;
     font-variant-numeric: tabular-nums;
 }
@@ -98,11 +104,14 @@
 }
 .space-directory-footer {
     display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
     justify-content: space-between;
     padding-top: var(--space-2);
     border-top: 1px solid var(--workspace-border);
 }
 .space-credit-home {
+    container: credit-home / inline-size;
     margin-block: var(--space-6);
     padding: var(--space-4);
     border: 1px solid var(--workspace-border);
@@ -135,6 +144,33 @@
 .space-credit-home-list {
     max-height: 19rem;
     margin-top: var(--space-2);
+}
+@container credit-home (max-width: 300px) {
+    .space-credit-home header {
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+}
+@container space-rows (max-width: 420px) {
+    .space-directory-row:has(.space-directory-amount) {
+        display: grid;
+        grid-template-columns: 2rem minmax(0, 1fr);
+        row-gap: var(--space-1);
+        padding-inline: var(--space-2);
+    }
+    .space-directory-amount {
+        grid-column: 2;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0 var(--space-2);
+        text-align: left;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .space-directory-row {
+        transition: none;
+    }
 }
 .app-workspace-topbar-credit-pill.space-credit-pill {
     max-width: min(42vw, 28rem);

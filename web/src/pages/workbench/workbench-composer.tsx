@@ -3,6 +3,7 @@ import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronUp, Clapperboard, Folde
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
+import { toolCoverPosition } from "@/constant/creation-presets";
 import { promptHasPhrase } from "@/lib/prompt-phrases";
 import { cn } from "@/lib/utils";
 import type { WorkbenchKind, WorkbenchPromptPreset, WorkbenchReferenceSlot, WorkbenchTool } from "@/services/api/workbench";
@@ -33,13 +34,22 @@ const TONE_ICONS: Record<SceneTone, typeof ShoppingBag> = {
     creative: Palette,
 };
 
+const SCENE_COVERS: Record<SceneTone, number> = { product: 4, people: 5, scene: 6, detail: 11, marketing: 9, video: 14, creative: 8 };
+
 export function SceneGlyph({ tool, kind, size = "md" }: { tool: WorkbenchTool | null; kind: WorkbenchKind; size?: "sm" | "md" | "lg" }) {
     const tone = workbenchSceneTone(tool, kind);
     const Icon = tool ? TONE_ICONS[tone] : PenLine;
-    const image = tool?.coverUrl || tool?.iconUrl;
+    const image = tool?.coverUrl || tool?.iconUrl || tool?.resultExample?.imageUrls?.[0];
+    let artwork = <Icon />;
+    if (image) {
+        artwork = <img src={image} alt="" loading="lazy" />;
+    } else if (size === "lg") {
+        const cover = tool ? SCENE_COVERS[tone] : kind === "video" ? 14 : 9;
+        artwork = tool?.name.includes("白底") ? <span className="wb-scene-art is-white" /> : <span className="wb-scene-art" style={{ backgroundPosition: toolCoverPosition(tool?.name.includes("柔影") ? 8 : cover) }} />;
+    }
     return (
         <span className={cn("wb-scene-glyph", `is-${size}`)} data-tone={tool ? tone : "free"} aria-hidden>
-            {image ? <img src={image} alt="" loading="lazy" /> : <Icon />}
+            {artwork}
         </span>
     );
 }
@@ -115,7 +125,7 @@ export function SceneSection({
                 <div className="wb-scene-chips" role="group" aria-label="常用场景">
                     {quickTools.map((item) => (
                         <button key={item.id} type="button" className="wb-chip" aria-pressed={item.id === tool?.id} title={workbenchToolSubtitle(item) || item.name} onClick={() => onChoose(item.id === tool?.id ? null : item)}>
-                            {item.name}
+                            <span className="truncate">{item.name}</span>
                         </button>
                     ))}
                 </div>

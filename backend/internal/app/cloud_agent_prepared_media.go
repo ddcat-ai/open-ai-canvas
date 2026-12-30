@@ -48,15 +48,6 @@ func (p *cloudAgentPreparedMedia) publicView() *cloudAgentPreparedMedia {
 	return &copy
 }
 
-func cloudAgentApprovalOutput(approval *cloudAgentApproval) *cloudAgentApproval {
-	if approval == nil {
-		return nil
-	}
-	copy := *approval
-	copy.Prepared = approval.Prepared.publicView()
-	return &copy
-}
-
 func cloudAgentMediaDependencyHash(doc map[string]any, args cloudAgentMediaArgs) (string, error) {
 	nodes, err := creationObjects(doc["nodes"])
 	if err != nil {
@@ -274,8 +265,7 @@ func validateCloudAgentPreparedAdmission(repo *repository.Repository, userID str
 		return cloudAgentStaleApprovalError("画布生成依赖已变化，请重新读取画布后再申请审批；未提交任务", "reread_canvas")
 	}
 	if len(prepared.CharacterVersions) > 0 {
-		canvas, err := repo.CanvasProjectForUser(userID, task.ProjectID)
-		if err != nil {
+		if _, err := repo.CanvasProjectForUser(userID, task.ProjectID); err != nil {
 			return err
 		}
 		nodes, err := creationObjects(doc["nodes"])
@@ -287,7 +277,7 @@ func validateCloudAgentPreparedAdmission(repo *repository.Repository, userID str
 			if node == nil || !cloudAgentCharacterNode(node) {
 				return cloudAgentStaleApprovalError("角色卡已变化，请重新读取画布后再申请审批；未提交任务", "reread_canvas")
 			}
-			character, err := cloudAgentResolveCharacter(repo, userID, canvas.ProjectID, node)
+			character, err := cloudAgentResolveCharacter(repo, userID, node)
 			if err != nil || character.Card.VersionID != versionID {
 				return cloudAgentStaleApprovalError("角色卡版本已变化，请重新读取画布后再申请审批；未提交任务", "reread_canvas")
 			}

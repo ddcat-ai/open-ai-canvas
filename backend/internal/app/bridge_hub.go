@@ -320,31 +320,33 @@ func (s *Service) runBridgeSweep(now time.Time) {
 		}
 	}
 	// 3. Mark stale in-flight attempts as reconciling (NEVER auto-retry or re-dispatch).
-	if stale, err := s.repo.StaleBridgeJobsForReconcile(now, now.Add(-bridge.OfflineAfter), 50); err == nil {
-		for _, job := range stale {
-			if s.bridgeHub().IsConnected(job.DeviceID) {
-				continue
-			}
-			_ = s.repo.WithBridgeTx(func(tx *gorm.DB) error {
-				res := tx.Model(&model.BridgeJob{}).
-					Where("id = ? AND reconcile_state = ?", job.ID, bridge.ReconcileObserved).
-					Updates(map[string]any{
-						"reconcile_state": bridge.ReconcileReconciling,
-						"updated_at":      now,
-					})
-				if res.Error != nil || res.RowsAffected == 0 {
-					return res.Error
-				}
-				_ = tx.Model(&model.BridgeJobAttempt{}).
-					Where("id = ?", job.ActiveAttemptID).
-					Updates(map[string]any{
-						"reconcile_state": bridge.ReconcileReconciling,
-						"updated_at":      now,
-					}).Error
-				return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, job.ActiveAttemptID, "device_lost_reconciling", map[string]any{
-					"message": "设备失联，任务结果待重连核对（不会自动重跑）",
-				}, now)
-			})
+	stale, err := s.repo.StaleBridgeJobsForReconcile(now.Add(-bridge.OfflineAfter), 50)
+	if err != nil {
+		slog.Warn("stale bridge job reconcile load failed", "error", err)
+	}
+	for _, job := range stale {
+		if s.bridgeHub().IsConnected(job.DeviceID) {
+			continue
 		}
+		_ = s.repo.WithBridgeTx(func(tx *gorm.DB) error {
+			res := tx.Model(&model.BridgeJob{}).
+				Where("id = ? AND reconcile_state = ?", job.ID, bridge.ReconcileObserved).
+				Updates(map[string]any{
+					"reconcile_state": bridge.ReconcileReconciling,
+					"updated_at":      now,
+				})
+			if res.Error != nil || res.RowsAffected == 0 {
+				return res.Error
+			}
+			_ = tx.Model(&model.BridgeJobAttempt{}).
+				Where("id = ?", job.ActiveAttemptID).
+				Updates(map[string]any{
+					"reconcile_state": bridge.ReconcileReconciling,
+					"updated_at":      now,
+				}).Error
+			return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, job.ActiveAttemptID, "device_lost_reconciling", map[string]any{
+				"message": "设备失联，任务结果待重连核对（不会自动重跑）",
+			}, now)
+		})
 	}
 }

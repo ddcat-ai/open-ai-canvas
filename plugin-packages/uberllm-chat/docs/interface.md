@@ -1,11 +1,11 @@
-# UberLLM Chat 接口字段
+# MartLLM Chat 接口字段
 
 ## 协议身份
 
 - 插件 ID：`uberllm-chat`。
 - Provider ID：`uberllm-chat`。
 - 能力：`text`。
-- 默认 Base URL：`https://api.uberllm.dev`。
+- 默认 Base URL：`https://api.martllm.com`。
 - 鉴权驱动：`bearer`。
 - 创建：`POST /v1/chat/completions`。
 - Agent：`POST /v1/chat/completions`。
@@ -109,10 +109,10 @@
 {
   "apiVersion": "yingce.plugin/v2",
   "id": "uberllm-chat",
-  "name": "UberLLM Chat",
-  "version": "2.0.0",
-  "author": "UberLLM / 影策",
-  "description": "UberLLM Chat 独立请求协议插件。",
+  "name": "MartLLM Chat",
+  "version": "2.0.1",
+  "author": "MartLLM / 影策",
+  "description": "MartLLM Chat 独立请求协议插件。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
   "permissions": [
     "generation.run",
@@ -132,7 +132,7 @@
     "providers": [
       {
         "id": "uberllm-chat",
-        "label": "UberLLM Chat",
+        "label": "MartLLM Chat",
         "capabilities": [
           "text"
         ],
@@ -143,7 +143,7 @@
           "creation",
           "agent"
         ],
-        "baseUrl": "https://api.uberllm.dev",
+        "baseUrl": "https://api.martllm.com",
         "requiresPublicMediaUrls": false,
         "auth": {
           "type": "bearer",

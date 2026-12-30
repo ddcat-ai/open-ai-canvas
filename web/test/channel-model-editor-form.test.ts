@@ -12,7 +12,8 @@ import {
     validateChannelModelProtocol,
 } from "../src/pages/admin/components/channel-model-editor-form";
 import { defaultPriceTier, skuSelectorFromForm } from "../src/pages/admin/components/channel-model-price-tier-form";
-import type { ChannelModel, ChannelModelPriceTier } from "../src/services/api/wallet";
+import { ChannelModel } from "../src/services/api/admin-channels";
+import { ChannelModelPriceTier } from "../src/services/api/admin-pricing";
 import { projectImageParameters, resolveImageParameters, type ImageParameter } from "../src/lib/image-parameters";
 
 const definition = (value: string, capability: ModelProtocolDefinition["capability"], enabled = true): ModelProtocolDefinition => ({ value, capability, enabled, label: value, create: "POST /test", contentType: "application/json", media: "url" });

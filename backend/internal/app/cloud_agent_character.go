@@ -22,13 +22,12 @@ func cloudAgentCharacterNode(node map[string]any) bool {
 	return stringValue(node["type"]) == "text" && stringValue(meta["workflowKind"]) == "character"
 }
 
-func cloudAgentResolveCharacter(repo *repository.Repository, userID, projectID string, node map[string]any) (*cloudAgentCharacter, error) {
+func cloudAgentResolveCharacter(repo *repository.Repository, userID string, node map[string]any) (*cloudAgentCharacter, error) {
 	meta, _ := node["metadata"].(map[string]any)
 	assetID := stringValue(meta["characterAssetId"])
 	if assetID == "" {
 		return nil, BadAuthRequest("角色卡未关联角色资产")
 	}
-	_ = projectID
 	asset, err := repo.UserCharacterAsset(userID, assetID)
 	if err != nil {
 		return nil, BadAuthRequest("角色卡不存在或不可访问")
@@ -251,11 +250,11 @@ func cloudAgentCharacterAudioReference(repo *repository.Repository, userID, node
 	}, nil
 }
 
-func cloudAgentMediaReference(repo *repository.Repository, userID, projectID string, node map[string]any, modes ...string) (map[string]any, string, error) {
+func cloudAgentMediaReference(repo *repository.Repository, userID string, node map[string]any, modes ...string) (map[string]any, string, error) {
 	if !cloudAgentCharacterNode(node) {
 		return cloudAgentReference(repo, userID, node)
 	}
-	character, err := cloudAgentResolveCharacter(repo, userID, projectID, node)
+	character, err := cloudAgentResolveCharacter(repo, userID, node)
 	if err != nil {
 		return nil, "", err
 	}
@@ -266,7 +265,7 @@ func cloudAgentMediaReference(repo *repository.Repository, userID, projectID str
 	return ref, "referenceImages", err
 }
 
-func cloudAgentMediaCharacters(repo *repository.Repository, userID, projectID string, doc map[string]any, args cloudAgentMediaArgs) (map[string]*cloudAgentCharacter, error) {
+func cloudAgentMediaCharacters(repo *repository.Repository, userID string, doc map[string]any, args cloudAgentMediaArgs) (map[string]*cloudAgentCharacter, error) {
 	nodes, err := creationObjects(doc["nodes"])
 	if err != nil {
 		return nil, err
@@ -277,7 +276,7 @@ func cloudAgentMediaCharacters(repo *repository.Repository, userID, projectID st
 		if node == nil || !cloudAgentCharacterNode(node) {
 			continue
 		}
-		character, err := cloudAgentResolveCharacter(repo, userID, projectID, node)
+		character, err := cloudAgentResolveCharacter(repo, userID, node)
 		if err != nil {
 			return nil, err
 		}

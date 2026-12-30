@@ -33,7 +33,7 @@ type cloudAgentReferenceAnchor struct {
 
 // cloudAgentCreativeAnchorForCanvas 按当前画布重建候选素材锚点。
 // 不继承旧视觉标记：工具成功和下一段正文都不是识别成功的可靠证据，节点也可能换图。
-func cloudAgentCreativeAnchorForCanvas(repo *repository.Repository, userID string, canvas *model.CanvasProject, prompt string, _ *cloudAgentCreativeAnchor) (cloudAgentCreativeAnchor, error) {
+func cloudAgentCreativeAnchorForCanvas(repo *repository.Repository, userID string, canvas *model.CanvasProject, prompt string) (cloudAgentCreativeAnchor, error) {
 	anchor := cloudAgentCreativeAnchor{Version: 2, UserPrompt: prompt}
 
 	doc, err := creationDocument(canvas.PayloadJSON)
@@ -84,7 +84,7 @@ func cloudAgentCreativeAnchorForCanvas(repo *repository.Repository, userID strin
 		}
 		if repo != nil {
 			// 角色卡按三视图判定是否可作参考；普通媒体按节点资源判定。
-			ref, _, refErr := cloudAgentMediaReference(repo, userID, "", node)
+			ref, _, refErr := cloudAgentMediaReference(repo, userID, node)
 			if refErr == nil {
 				item.ReferenceReady = true
 				item.Width, item.Height = ref["width"], ref["height"]

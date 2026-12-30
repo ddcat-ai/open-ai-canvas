@@ -9,7 +9,7 @@ const popoverBlock = (component: string) => panel.split(`<${component}`)[1]?.spl
 test("放大编辑时图像与视频设置浮层挂进弹窗，并与未放大保持同一位置", () => {
     // 放大编辑弹窗位于提示词优化 Popover 的层级上下文里（z-index 1200），
     // 固定在 --z-dialog-popover 的设置浮层挂到 body 会被弹窗盖住。
-    for (const component of ["CanvasImageSettingsPopover", "CanvasVideoSettingsPopover"]) {
+    for (const component of ["CanvasImageSettingsPopover", "CanvasVideoSettingsPopover", "CanvasAudioSettingsPopover"]) {
         const block = popoverBlock(component);
         expect(block).toContain("getPopupContainer={expanded ? expandedPromptPopupContainer : undefined}");
         expect(block).not.toMatch(/placement=\{expanded/);

@@ -1,14 +1,15 @@
 import { useDeferredValue, useEffect, useRef, useState, type DragEvent } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Dropdown } from "antd";
-import { ArrowUpRight, BookOpenText, ClipboardPaste, Clapperboard, ExternalLink, FileUp, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { ArrowUpRight, ClipboardPaste, Clapperboard, ExternalLink, FileUp, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { ListSearchInput } from "@/components/ui/base/list-search-input";
+import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { agentCommandRef } from "@/lib/agent-page-controls";
 import { Link, useNavigate } from "react-router";
 
 import { CollectionToolbar } from "@/components/layout/collection-toolbar";
 import { PageHeader, PaginationBar, WorkspacePage } from "@/components/layout/workspace-page";
-import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceNoResultsState } from "@/components/layout/workspace-state";
+import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceNoResultsState, WorkspaceState } from "@/components/layout/workspace-state";
 import { deleteDrama, listDramas, type DramaListItem, type DramaStatus } from "@/services/api/drama";
 
 import { formatCredits, MediaThumb, STATUS_LABEL } from "./drama-shared";
@@ -18,7 +19,11 @@ import { RelativeTime } from "@/components/ui/product/relative-time";
 import "./drama.css";
 
 const PAGE_SIZES = [24, 48, 96];
-const PIPELINE = ["解析章节", "建立角色、道具与场景", "分集改编与段提示词", "按剧情段生成视频", "合成成片"];
+const PRODUCTION_EXAMPLES = [
+    { value: "scene-adaptation", label: "原文改编" },
+    { value: "shot-breakdown", label: "镜头拆解" },
+    { value: "edit-points", label: "剪辑节奏" },
+];
 const STATUS_FILTERS: Array<{ value: DramaStatus | "all"; label: string }> = [
     { value: "all", label: "全部" },
     { value: "running", label: "制作中" },
@@ -118,7 +123,7 @@ export default function DramaListPage() {
         <WorkspacePage className="studio-collection-page drama-library">
             <div className="drama-root" {...dragProps}>
                 <div className="studio-band">
-                    <PageHeader title="短剧" description="上传一本小说，流水线自动改编、拆集、建角色、出分镜并合成成片。" meta={<span className="app-projects-header-meta">{total} 部</span>} actions={total ? actions : undefined} />
+                    <PageHeader title="短剧制作" description="把小说或剧本拆成分集，设定角色与场景，制作分镜并合成成片。" meta={<span className="app-projects-header-meta">{total} 部</span>} actions={total ? actions : undefined} />
                     {total ? (
                         <CollectionToolbar
                             label="短剧浏览工具"
@@ -129,18 +134,22 @@ export default function DramaListPage() {
                             }}
                         >
                             <ListSearchInput value={keyword} placeholder="搜索作品名" aria-label="搜索作品名" onValueChange={setKeyword} />
-                            <div className="drama-library-status" role="radiogroup" aria-label="按状态筛选">
-                                {STATUS_FILTERS.map((item) => {
-                                    const count = item.value === "all" ? total : counts[item.value] || 0;
-                                    if (item.value !== "all" && !count && status !== item.value) return null;
-                                    return (
-                                        <button key={item.value} type="button" role="radio" aria-checked={status === item.value} className={`drama-library-status-item is-${item.value}`} onClick={() => setStatus(item.value)}>
-                                            {item.value !== "all" ? <span className="drama-dot" /> : null}
-                                            {item.label}
-                                            <b>{count}</b>
-                                        </button>
-                                    );
-                                })}
+                            <div className="drama-library-status thin-scrollbar">
+                                <SegmentedControl<DramaStatus | "all">
+                                    ariaLabel="按状态筛选"
+                                    value={status}
+                                    onChange={setStatus}
+                                    options={STATUS_FILTERS.filter(({ value }) => value === "all" || counts[value] || status === value).map(({ value, label }) => ({
+                                        value,
+                                        icon: value === "all" ? undefined : <span className={`drama-dot is-${value}`} />,
+                                        label: (
+                                            <>
+                                                {label}
+                                                <span className="app-segmented-count">{value === "all" ? total : counts[value] || 0}</span>
+                                            </>
+                                        ),
+                                    }))}
+                                />
                             </div>
                         </CollectionToolbar>
                     ) : null}
@@ -206,29 +215,31 @@ export default function DramaListPage() {
 
 /** 还没有作品时的上传引导；有作品后整页都可拖入，不再常驻占位。 */
 function UploadHero({ onPick, onPaste }: { onPick: () => void; onPaste: () => void }) {
+    const [example, setExample] = useState("shot-breakdown");
     return (
-        <div className="drama-drop drama-library-hero">
-            <span className="drama-drop-icon">
-                <BookOpenText className="size-7" />
-            </span>
-            <h2>拖入一本小说，开始做短剧</h2>
-            <p>支持 TXT / Markdown，最多 600 万字。确认风格、参考图方案和审阅方式后，系统自动改编、拆集、建角色、出分镜并合成成片。</p>
-            <div className="flex flex-wrap justify-center gap-2">
-                <Button type="primary" size="large" icon={<FileUp className="size-4" />} onClick={onPick}>
-                    选择小说文件
-                </Button>
-                <Button size="large" icon={<ClipboardPaste className="size-4" />} onClick={onPaste}>
-                    粘贴正文
-                </Button>
-            </div>
-            <div className="drama-drop-steps">
-                {PIPELINE.map((step, index) => (
-                    <span key={step}>
-                        <b>{index + 1}</b>
-                        {step}
-                    </span>
-                ))}
-            </div>
+        <div className="collection-first-use">
+            <WorkspaceState
+                compact
+                icon="projects"
+                title="拖入一本小说，开始做短剧"
+                description="支持 TXT 和 Markdown，最多 600 万字。导入后可选择章节、画面风格和审阅方式。"
+                action={
+                    <Button type="primary" icon={<FileUp />} onClick={onPick}>
+                        选择小说文件
+                    </Button>
+                }
+                secondaryAction={
+                    <Button ref={agentCommandRef("pasteScript")} icon={<ClipboardPaste />} onClick={onPaste}>
+                        粘贴正文
+                    </Button>
+                }
+            />
+            <figure className="collection-first-use-media">
+                <img src={`/skill-covers/${example}.webp`} alt="短剧制作示例，选自 Blender Foundation 的《Spring》" width="640" height="360" decoding="async" />
+                <figcaption className="drama-library-examples">
+                    <SegmentedControl size="sm" options={PRODUCTION_EXAMPLES} value={example} onChange={setExample} ariaLabel="制作示例" />
+                </figcaption>
+            </figure>
         </div>
     );
 }
@@ -276,7 +287,11 @@ function DramaCard({ item, onDelete }: { item: DramaListItem; onDelete: () => vo
                 <div className="drama-library-body">
                     <h3 title={item.project.name}>{item.project.name}</h3>
                     <div className="drama-library-meta">
-                        {item.styleName ? <span>{item.styleName}</span> : null}
+                        {item.styleName ? (
+                            <span className="drama-library-style" title={item.styleName}>
+                                {item.styleName}
+                            </span>
+                        ) : null}
                         <span>{item.aspectRatio}</span>
                         <RelativeTime value={item.updatedAt || item.project.updatedAt} />
                     </div>

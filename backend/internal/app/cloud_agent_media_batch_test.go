@@ -307,6 +307,7 @@ func TestCloudAgentMediaBatchApprovalEditsRefreshQuoteAndSubmittedTasks(t *testi
 	for _, overrideDuration := range []bool{false, true} {
 		t.Run(map[bool]string{false: "preserve_item_durations", true: "replace_all_durations"}[overrideDuration], func(t *testing.T) {
 			s, db := agentMediaBatchFixture(t)
+			limitApprovalConnections(t, s, db)
 			var alternative model.ChannelModel
 			if err := db.First(&alternative, "id = ?", "video-cm").Error; err != nil {
 				t.Fatal(err)

@@ -64,13 +64,7 @@ func (r *Repository) ConsumeOAuthState(provider string, stateHash string) (*mode
 
 func (r *Repository) CreateOAuthUser(user *model.User, identity *model.UserIdentity) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockRegistrationEmail(tx, user.Email); err != nil {
-			return err
-		}
-		if err := New(tx).CheckEmailAvailable(user.Email, ""); err != nil {
-			return err
-		}
-		if err := tx.Create(user).Error; err != nil {
+		if err := createRegisteredUserTx(tx, user, false, nil); err != nil {
 			return err
 		}
 		if err := tx.Create(identity).Error; err != nil {

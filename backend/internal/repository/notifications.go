@@ -96,17 +96,14 @@ func consumeVerification(tx *gorm.DB, id string, now time.Time) error {
 	return nil
 }
 func (r *Repository) CreateUserWithVerification(user *model.User, id string) error {
+	return r.CreateUserWithVerificationWithRole(user, id, false)
+}
+
+func (r *Repository) CreateUserWithVerificationWithRole(user *model.User, id string, allowInitialAdmin bool) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockRegistrationEmail(tx, user.Email); err != nil {
-			return err
-		}
-		if err := New(tx).CheckEmailAvailable(user.Email, ""); err != nil {
-			return err
-		}
-		if err := consumeVerification(tx, id, time.Now()); err != nil {
-			return err
-		}
-		return tx.Create(user).Error
+		return createRegisteredUserTx(tx, user, allowInitialAdmin, func(tx *gorm.DB) error {
+			return consumeVerification(tx, id, time.Now())
+		})
 	})
 }
 func (r *Repository) CompleteAuthVerification(v *model.AuthVerification, bind bool) (*model.User, error) {

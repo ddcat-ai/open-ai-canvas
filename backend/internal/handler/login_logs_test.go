@@ -15,7 +15,7 @@ import (
 
 func TestLoginLogsPasswordAndLogoutLifecycle(t *testing.T) {
 	router, db, _ := profileHandlerFixture(t)
-	rec := profileRequest(router, "POST", "/api/auth/login", `{"username":"profile-user","password":"old-password"}`, "")
+	rec := profileRequest(router, "POST", "/api/auth/login", `{"username":"profile-user","password":"old-password","acceptedTerms":true}`, "")
 	if rec.Code != 200 {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body.String())
 	}
@@ -130,7 +130,7 @@ func TestLoginLogsWriteFailureRollsBackSessionChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, req := range []struct{ path, body, cookie string }{
-		{"/api/auth/login", `{"username":"profile-user","password":"old-password"}`, ""},
+		{"/api/auth/login", `{"username":"profile-user","password":"old-password","acceptedTerms":true}`, ""},
 		{"/api/auth/logout", "", cookie},
 	} {
 		rec := profileRequest(router, "POST", req.path, req.body, req.cookie)
@@ -181,7 +181,7 @@ func TestLoginLogsAdminAccessAndFailedLogin(t *testing.T) {
 			t.Fatalf("member %s: %d", path, rec.Code)
 		}
 	}
-	rec := profileRequest(router, "POST", "/api/auth/login", `{"username":"unknown@example.com","password":"never-store-this"}`, "")
+	rec := profileRequest(router, "POST", "/api/auth/login", `{"username":"unknown@example.com","password":"never-store-this","acceptedTerms":true}`, "")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("failed login: %d", rec.Code)
 	}

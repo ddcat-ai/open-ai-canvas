@@ -161,7 +161,17 @@ export function normalizeAudioFormatForConfig(config: AiConfig, value: string) {
     return options.some((item) => item.value === value) ? value : "mp3";
 }
 
+export function audioVoiceRequest(config: AiConfig) {
+    const value = config.audioVoice?.trim();
+    if (value?.startsWith("profile:")) {
+        if (config.audioMode === "unified_edit") return {};
+        return { voiceProfileId: value.slice("profile:".length) };
+    }
+    return { audioVoice: normalizeAudioVoiceForConfig(config, value) };
+}
+
 export function audioVoiceLabelForConfig(config: AiConfig, value: string) {
+    if (value?.startsWith("profile:")) return "已保存音色";
     if (isEvoLinkSeedAudioConfig(config)) return "参考音频 / 提示词";
     const normalized = normalizeAudioVoiceForConfig(config, value);
     const options = audioVoiceOptionsForConfig(config);

@@ -32,7 +32,7 @@ func registerRequestProtocolRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 3*protocol.PluginManifestMaxBytes)
 		var request service.RequestProtocolCheck
 		if err := c.ShouldBindJSON(&request); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.AdminCheckRequestProtocol(c.Request.Context(), user, request)
@@ -51,7 +51,7 @@ func registerRequestProtocolRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 3*protocol.PluginManifestMaxBytes)
 		var request service.PublishRequestProtocolRequest
 		if err := c.ShouldBindJSON(&request); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.AdminPublishRequestProtocol(c.Request.Context(), user, request)

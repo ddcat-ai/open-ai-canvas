@@ -125,16 +125,20 @@ func authorizeCustomRelay(method string, target *url.URL, apiFormat string, cont
 }
 
 func normalizedCustomRelayPath(value string) (string, error) {
-	if len(value) > 2048 {
-		return "", errors.New("自定义渠道请求路径过长")
+	return cleanRelayPath(value, 2048, "自定义渠道请求路径无效", "自定义渠道请求路径过长")
+}
+
+func cleanRelayPath(value string, maxLen int, invalidMsg, tooLongMsg string) (string, error) {
+	if maxLen > 0 && len(value) > maxLen {
+		return "", errors.New(tooLongMsg)
 	}
 	decoded, err := url.PathUnescape(value)
 	if err != nil || strings.Contains(decoded, "\\") || strings.Contains(decoded, "\x00") {
-		return "", errors.New("自定义渠道请求路径无效")
+		return "", errors.New(invalidMsg)
 	}
 	cleaned := path.Clean("/" + strings.TrimPrefix(decoded, "/"))
 	if cleaned != decoded && cleaned != "/"+strings.TrimPrefix(decoded, "/") {
-		return "", errors.New("自定义渠道请求路径无效")
+		return "", errors.New(invalidMsg)
 	}
 	return cleaned, nil
 }
@@ -264,15 +268,7 @@ func interfaceAllowsProxyPath(interfaceType model.ChannelInterfaceType, requestP
 }
 
 func normalizedProxyPath(value string) (string, error) {
-	decoded, err := url.PathUnescape(value)
-	if err != nil || strings.Contains(decoded, "\\") || strings.Contains(decoded, "\x00") {
-		return "", errors.New("系统渠道请求路径无效")
-	}
-	cleaned := path.Clean("/" + strings.TrimPrefix(decoded, "/"))
-	if cleaned != decoded && cleaned != "/"+strings.TrimPrefix(decoded, "/") {
-		return "", errors.New("系统渠道请求路径无效")
-	}
-	return cleaned, nil
+	return cleanRelayPath(value, 0, "系统渠道请求路径无效", "系统渠道请求路径过长")
 }
 
 func channelAllowsModel(channel *model.ModelChannel, requested string) bool {

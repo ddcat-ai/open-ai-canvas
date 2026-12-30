@@ -6,15 +6,17 @@
     --agent-surface-hover: color-mix(in srgb, var(--agent-ink) 7%, transparent);
     --agent-surface-raised: color-mix(in srgb, var(--agent-ink) 6%, var(--agent-material-solid));
     --agent-caption: color-mix(in srgb, var(--agent-ink) 62%, var(--agent-surface-base));
-    --agent-radius-shell: calc(var(--radius) * 3.5);
+    --agent-radius-shell: 20px;
     --agent-radius-surface: calc(var(--radius) * 2.5);
     --agent-material-shadow: 0 24px 80px var(--agent-shadow-color);
     --agent-focus-ring: color-mix(in srgb, var(--agent-accent) 65%, var(--agent-ink));
+    --agent-panel-radius-float: 29px;
 }
 
 /* 面板用实色、不做毛玻璃：backdrop-filter 要在画布内容变化时反复重新模糊面板下方整块区域，
    交互起止切换实色/毛玻璃又会让整个面板重绘，是打开 Agent 后画布变卡的主要原因之一。 */
 .canvas-agent-panel {
+    position: fixed;
     container-type: inline-size;
     overscroll-behavior: contain;
     isolation: isolate;
@@ -23,13 +25,197 @@
     background: var(--agent-material-solid);
     color: var(--agent-ink);
     box-shadow: var(--agent-material-shadow);
+    transition:
+        right 280ms cubic-bezier(0.2, 0, 0, 1),
+        bottom 280ms cubic-bezier(0.2, 0, 0, 1),
+        border-radius 280ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* 停靠在画布右侧：与画布并排，不压在画布上，只留一条 1px 栏间分隔线。 */
+/* 停靠在顶栏下方，画布编辑区为面板和右边距留出空间。 */
 .canvas-agent-panel.is-docked {
-    border-left: 1px solid color-mix(in srgb, var(--agent-ink) 9%, transparent);
-    border-radius: 0;
+    border: 0;
+    border-radius: 20px;
     box-shadow: none;
+    inset: 48px 4px 4px auto;
+    width: min(var(--agent-dock-width, 400px), calc(100vw - 64px));
+    height: calc(100% - 52px);
+}
+
+.canvas-agent-panel[data-agent-placement="floating"] {
+    border-radius: var(--agent-panel-radius-float);
+    background: color-mix(in srgb, var(--agent-material-solid) 94%, transparent);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+}
+
+.canvas-agent-panel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 31;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--agent-ink) 13%, transparent);
+    pointer-events: none;
+}
+
+.canvas-agent-frame-head {
+    min-height: 40px;
+    padding: 4px 8px 2px 12px;
+    color: var(--agent-ink);
+    font-weight: 400;
+}
+.canvas-agent-frame-title {
+    display: inline-flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    height: 28px;
+    align-items: center;
+    gap: 4px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 22px;
+}
+.canvas-agent-frame-title:hover {
+    background: var(--agent-surface-hover);
+}
+.canvas-agent-frame-status {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--agent-caption);
+}
+.canvas-agent-frame-status > span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+}
+.canvas-agent-frame-actions {
+    display: flex;
+    margin-left: auto;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+}
+.canvas-agent-frame-actions > * {
+    display: inline-flex;
+}
+.canvas-agent-frame-actions button {
+    display: inline-grid;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--agent-caption);
+    cursor: pointer;
+}
+.canvas-agent-frame-actions button:hover {
+    background: var(--agent-surface-hover);
+    color: var(--agent-ink);
+}
+.canvas-agent-frame-actions button:focus-visible,
+.canvas-agent-frame-title:focus-visible {
+    outline: 2px solid var(--agent-focus-ring);
+    outline-offset: 2px;
+}
+.canvas-agent-panel .canvas-agent-frame-head + div {
+    padding-inline: 16px;
+}
+.canvas-agent-panel .agent-conversation-messages {
+    gap: 12px;
+}
+.canvas-agent-panel .agent-conversation-messages > .agent-message-row[data-agent-role="user"]:not([data-agent-interjection]):not(:first-child) {
+    padding-top: 24px;
+}
+.canvas-agent-panel .agent-conversation-messages > .agent-message-row[data-agent-role="user"]:not([data-agent-interjection]):first-child {
+    padding-top: 12px;
+}
+.canvas-agent-panel .agent-message-user {
+    width: fit-content;
+    max-width: min(336px, 100%);
+    border-radius: 12px;
+    padding: 12px 16px;
+    font-size: 14px;
+    line-height: 1.6;
+    background: var(--agent-surface-raised);
+}
+.canvas-agent-panel .agent-composer-wrap {
+    padding: 4px 16px 8px;
+}
+.canvas-agent-panel .agent-composer-surface {
+    border-radius: 21px;
+}
+.canvas-agent-panel.is-docked .agent-panel-dock-resizer {
+    width: 12px;
+}
+.canvas-agent-empty-entry {
+    position: absolute;
+    z-index: 32;
+    display: inline-flex;
+    border: 0;
+    color: var(--agent-ink);
+    user-select: none;
+    pointer-events: auto;
+    width: min(332px, calc(100vw - 24px));
+    height: 48px;
+    align-items: center;
+    gap: 4px;
+    padding: 8px;
+    border-radius: 24px;
+    background: color-mix(in srgb, var(--agent-surface-base) 80%, transparent);
+    box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--agent-ink) 8%, transparent),
+        0 8px 24px color-mix(in srgb, var(--agent-ink) 12%, transparent);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.canvas-agent-empty-entry:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+}
+.canvas-agent-empty-orb {
+    display: grid;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+}
+.canvas-agent-empty-orb > * {
+    transform: scale(0.857143);
+}
+.canvas-agent-empty-copy {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+    line-height: 22px;
+}
+.canvas-agent-empty-arrow {
+    display: grid;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--agent-surface-raised);
+}
+@media (prefers-reduced-motion: reduce) {
+    .canvas-agent-panel {
+        transition: none;
+    }
 }
 
 .canvas-agent-panel.is-docked [data-agent-drag-handle] {

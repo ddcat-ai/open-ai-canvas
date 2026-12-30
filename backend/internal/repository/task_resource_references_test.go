@@ -51,20 +51,20 @@ func testTaskResourceReferenceLifecycle(t *testing.T, db *gorm.DB) {
 	if err := db.Create(&task).Error; err != nil {
 		t.Fatal(err)
 	}
-	check := func(want map[string]string) {
+	check := func(want map[string]string, wantBlocked bool) {
 		t.Helper()
 		refs, err := repo.taskResourceReferences(task.UserID, []string{input.ID, output.ID, "unrelated-noise"})
 		if err != nil || len(refs) != len(want) {
 			t.Fatalf("references = %+v, err = %v, want %v", refs, err, want)
 		}
 		for _, ref := range refs {
-			if want[ref.ResourceID] != ref.TaskResourceRole || ref.BlocksAssetDelete() != (ref.TaskResourceRole == model.TaskResourceInput) {
+			if want[ref.ResourceID] != ref.TaskResourceRole || ref.BlocksAssetDelete() != wantBlocked {
 				t.Fatalf("unexpected reference or delete policy: %+v", ref)
 			}
 		}
 	}
 	both := map[string]string{input.ID: model.TaskResourceInput, output.ID: model.TaskResourceResult}
-	check(both)
+	check(both, false)
 	if err := repo.BackfillTaskResourceReferences(50); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func testTaskResourceReferenceLifecycle(t *testing.T, db *gorm.DB) {
 	if err != nil || !stored.ResourceReferencesIndexed {
 		t.Fatalf("task was not indexed: %v", err)
 	}
-	check(both)
+	check(both, false)
 	if err := repo.DeleteDetachedResources([]model.Resource{output}, nil); !errors.Is(err, ErrResourceCleanupStillReferenced) {
 		t.Fatalf("cleanup recheck = %v", err)
 	}
@@ -83,11 +83,11 @@ func testTaskResourceReferenceLifecycle(t *testing.T, db *gorm.DB) {
 	if err != nil || stored.ResourceReferencesIndexed {
 		t.Fatalf("legacy write did not invalidate index: %v", err)
 	}
-	check(map[string]string{input.ID: model.TaskResourceInput})
+	check(map[string]string{input.ID: model.TaskResourceInput}, false)
 	if err := repo.BackfillTaskResourceReferences(50); err != nil {
 		t.Fatal(err)
 	}
-	check(map[string]string{input.ID: model.TaskResourceInput})
+	check(map[string]string{input.ID: model.TaskResourceInput}, false)
 	if err := db.Delete(&task).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,18 @@ func testTaskResourceReferenceLifecycle(t *testing.T, db *gorm.DB) {
 	if _, err := repo.RetryTaskWithBilling(task.UserID, retry, nil, 5); err != nil {
 		t.Fatal(err)
 	}
-	check(map[string]string{output.ID: model.TaskResourceInput})
+	check(map[string]string{output.ID: model.TaskResourceInput}, true)
+	// 模拟用户发起删除后任务被重试，事务复查必须重新保护这份输入。
+	asset := model.Asset{ID: "retry-input", UserID: task.UserID, PayloadJSON: `{"resourceId":"result-resource"}`}
+	if err := db.Create(&asset).Error; err != nil {
+		t.Fatal(err)
+	}
+	purge := func() error {
+		return repo.DeleteAssetsAndResources(task.UserID, []string{asset.ID}, []string{output.ID}, nil, true)
+	}
+	if err := purge(); !errors.Is(err, ErrResourceCleanupStillReferenced) {
+		t.Fatalf("purge during retry = %v, want active task rejection", err)
+	}
 	if err := db.Model(&task).Update("status", model.TaskStatusRunning).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -119,10 +130,14 @@ func testTaskResourceReferenceLifecycle(t *testing.T, db *gorm.DB) {
 	if err := repo.SaveTaskCompletion(completed, model.TaskStatusRunning, nil); err != nil {
 		t.Fatal(err)
 	}
-	check(map[string]string{input.ID: model.TaskResourceResult, output.ID: model.TaskResourceInput})
+	check(map[string]string{input.ID: model.TaskResourceResult, output.ID: model.TaskResourceInput}, false)
 	if err := repo.DeleteDetachedResources([]model.Resource{input}, nil); !errors.Is(err, ErrResourceCleanupStillReferenced) {
 		t.Fatalf("cleanup recheck after completion = %v", err)
 	}
+	if err := purge(); err != nil {
+		t.Fatalf("purge input after retry completed: %v", err)
+	}
+	check(map[string]string{input.ID: model.TaskResourceResult, output.ID: model.TaskResourceInput}, false)
 	late := &model.Task{
 		ID: "render", UserID: task.UserID, Type: model.TaskTypeTimelineRender, Status: model.TaskStatusQueued,
 		InputJSON: `{"storageKey":"resource:unavailable-render-input"}`,
@@ -164,25 +179,7 @@ func testConcurrentTaskResourceDeletion(t *testing.T, db *gorm.DB) {
 	writer := make(chan error, 1)
 	go func() { writer <- New(db.WithContext(ctx)).CreateTaskWithActiveLimit(task, 5) }()
 
-	ticker := time.NewTicker(20 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		var blocked bool
-		err := db.WithContext(ctx).Raw("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid)))", deletionPID).Scan(&blocked).Error
-		if err != nil {
-			t.Fatal(err)
-		}
-		if blocked {
-			break
-		}
-		select {
-		case err := <-writer:
-			t.Fatalf("task writer did not wait for deletion: %v", err)
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-ticker.C:
-		}
-	}
+	waitForPostgresLock(t, ctx, db, deletionPID, writer)
 	if err := deletion.Commit().Error; err != nil {
 		t.Fatal(err)
 	}
@@ -191,5 +188,28 @@ func testConcurrentTaskResourceDeletion(t *testing.T, db *gorm.DB) {
 	}
 	if _, err := New(db).Task(task.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("task write was not rolled back: %v", err)
+	}
+}
+
+func waitForPostgresLock(t *testing.T, ctx context.Context, db *gorm.DB, blockerPID int, writer <-chan error) {
+	t.Helper()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var blocked bool
+		err := db.WithContext(ctx).Raw("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid)))", blockerPID).Scan(&blocked).Error
+		if err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		select {
+		case err := <-writer:
+			t.Fatalf("writer did not wait for transaction %d: %v", blockerPID, err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-ticker.C:
+		}
 	}
 }

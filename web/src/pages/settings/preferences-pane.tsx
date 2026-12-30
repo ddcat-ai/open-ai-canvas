@@ -1,5 +1,5 @@
 import { Button, InputNumber, Select } from "antd";
-import { lazy, Suspense, useState } from "react";
+import { PersonalAssistantControl } from "@/components/settings/personal-assistant-control";
 import { Moon, Sun, Volume2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -15,9 +15,7 @@ import { useAppearancePreferencesStore, usePersonalAppearancePreferences, type P
 import { useUserStore } from "@/stores/use-user-store";
 import { registeredThemePacks } from "@/themes/registry";
 
-const PersonalAvatarDialog = lazy(() => import("./personal-avatar-dialog").then((module) => ({ default: module.PersonalAvatarDialog })));
-
-/** 偏好设置：外观与语言、通知、画布生成默认值。前两组只保存在本设备，生成默认值随账号保存。 */
+/** 偏好设置：外观与语言、通知与画布生成默认值。个人助手形象随账号保存。 */
 export function PreferencesPane() {
     const { t } = useTranslation();
     const config = useConfigStore((state) => state.config);
@@ -30,7 +28,6 @@ export function PreferencesPane() {
     const setGenerationSound = useNotificationPreferencesStore((state) => state.setGenerationSound);
     const userId = useUserStore((state) => state.user?.id);
     const preferences = usePersonalAppearancePreferences();
-    const [avatarDialogOpen, setAvatarDialogOpen] = useState(false);
     const updateAppearance = (patch: Partial<PersonalAppearancePreferences>) => {
         if (userId) useAppearancePreferencesStore.getState().update(userId, patch);
     };
@@ -50,6 +47,7 @@ export function PreferencesPane() {
                         <p>{t("settings.preferences.interfaceDescription")}</p>
                     </div>
                     <SettingsRow
+                        className="settings-option-row"
                         label={t("settings.preferences.theme")}
                         control={
                             <SegmentedControl<ThemeName>
@@ -65,6 +63,7 @@ export function PreferencesPane() {
                         }
                     />
                     <SettingsRow
+                        className="settings-option-row"
                         label={t("personalAppearance.skin")}
                         control={
                             <Select
@@ -76,37 +75,9 @@ export function PreferencesPane() {
                                 options={[{ value: "", label: t("personalAppearance.site") }, { value: "classic", label: t("personalAppearance.classic") }, ...registeredThemePacks().map((pack) => ({ value: pack.id, label: pack.name }))]}
                             />
                         }
-                        controlClassName="w-[200px]"
+                        controlClassName="settings-option-input"
                     />
-                    <SettingsRow
-                        label={t("personalAppearance.avatar")}
-                        control={
-                            <div className="flex flex-wrap items-center gap-2">
-                                <Select
-                                    aria-label={t("personalAppearance.avatar")}
-                                    className="min-w-[160px] flex-1"
-                                    disabled={!userId}
-                                    value={preferences.avatar}
-                                    onChange={(avatar: PersonalAppearancePreferences["avatar"]) => updateAppearance({ avatar })}
-                                    options={[
-                                        { value: "site", label: t("personalAppearance.site") },
-                                        { value: "classic", label: t("personalAppearance.whale") },
-                                        { value: "orb", label: t("personalAppearance.orb") },
-                                        ...(preferences.customAvatar ? [{ value: "custom", label: t("personalAvatar.custom") }] : []),
-                                    ]}
-                                />
-                                <Button disabled={!userId} onClick={() => setAvatarDialogOpen(true)}>
-                                    {t("personalAvatar.upload")}
-                                </Button>
-                            </div>
-                        }
-                        controlClassName="w-full sm:w-[340px]"
-                    />
-                    {avatarDialogOpen && userId ? (
-                        <Suspense fallback={null}>
-                            <PersonalAvatarDialog key={userId} userId={userId} onClose={() => setAvatarDialogOpen(false)} />
-                        </Suspense>
-                    ) : null}
+                    <SettingsRow className="settings-option-row" label={t("personalAppearance.avatar")} control={<PersonalAssistantControl userId={userId} />} controlClassName="settings-option-input is-avatar" />
                     <SettingsRow label={t("language.label")} description={t("language.description")} align="top" control={null} className="border-b-0 pb-3" />
                     <LanguageOptionGrid />
                 </section>
@@ -121,6 +92,7 @@ export function PreferencesPane() {
                         control={<Switch checked={generationNotice} onChange={setGenerationNotice} aria-label={t("settings.preferences.generationNotice")} />}
                     />
                     <SettingsRow
+                        className="settings-option-row"
                         label={t("settings.preferences.generationSound")}
                         description={t("settings.preferences.generationSoundDescription")}
                         control={
@@ -139,6 +111,7 @@ export function PreferencesPane() {
                         <p>{t("settings.preferences.canvasDescription")}</p>
                     </div>
                     <SettingsRow
+                        className="settings-option-row"
                         label={t("settings.preferences.imageCount")}
                         control={
                             <InputNumber
@@ -150,7 +123,7 @@ export function PreferencesPane() {
                                 onChange={(value) => updateConfig("canvasImageCount", normalizeImageCount(String(value ?? defaultConfig.canvasImageCount)))}
                             />
                         }
-                        controlClassName="w-[200px]"
+                        controlClassName="settings-option-input"
                     />
                 </section>
             </div>

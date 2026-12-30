@@ -327,19 +327,19 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 			width, height = probed.Width, probed.Height
 		}
 	}
-	day, err := s.reserveGeneratedResourceQuota(task.UserID, info.Size())
+	reservationID, err := s.reserveGeneratedResourceQuota(task.UserID, info.Size())
 	if err != nil {
 		return nil, nil, err
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			s.releaseUserUploadQuota(task.UserID, day, info.Size())
+			s.releaseUserUploadQuota(task.UserID, reservationID, info.Size())
 		}
 	}()
 	writeObject := s.taskMediaObjectWriter(task, path, &fallbackCause)
 	if existing == nil {
-		resource, _, err = s.storeResourceWithWriter(task.UserID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, info.Size(), width, height, durationMs, file, mediaUploadKey(task.ID, index), false, writeObject)
+		resource, _, err = s.storeResourceWithWriter(task.UserID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, info.Size(), width, height, durationMs, file, mediaUploadKey(task.ID, index), false, writeObject, reservationID)
 	} else {
 		// Reuse the same object key after a failed upload; no orphan per retry.
 		resource = existing
@@ -355,7 +355,7 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 		resource.ETag, err = writeObject(resource, "generated."+extensionFromMimeType(mimeType), file)
 		if err == nil {
 			resource.Status, resource.Error, resource.UpdatedAt = model.ResourceStatusReady, "", time.Now()
-			err = s.saveResourceWithinStorageLimit(resource, "")
+			err = s.saveResourceWithinStorageLimit(resource, reservationID)
 		} else {
 			// 保留最近一次的存储错误，管理员排查时不必只看首次失败原因。
 			resource.Status, resource.Error, resource.UpdatedAt = model.ResourceStatusFailed, err.Error(), time.Now()
@@ -367,11 +367,13 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 	if err != nil {
 		return nil, nil, err
 	}
-	s.commitUserUploadQuota(task.UserID, info.Size())
+	s.commitUserUploadQuota(task.UserID, info.Size(), reservationID)
 	committed = true
 	if existing != nil {
 		s.recordActivity(task.UserID, "resource", 1)
-		s.maybeStartPlaybackTranscode(resource)
+		if transcodeErr := s.maybeStartPlaybackTranscode(resource); transcodeErr != nil {
+			slog.Warn("start playback transcode failed", "resource_id", resource.ID, "error", transcodeErr)
+		}
 	}
 	// AI 生成的大图落库后立即异步预切缩略图，避免画布首次打开回落拉取几十 MB 原图。
 	s.enqueueResourceThumbnail(resource)
@@ -402,6 +404,13 @@ func (s *Service) cleanupMediaCheckpointFiles(task *model.Task) {
 			}
 		}
 	}
+	for _, source := range checkpoint.SourceImages {
+		if path := s.mediaTempPath(source.TempName); path != "" {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				_ = s.log(task.UserID, task.ID, "warn", "清理作品暂存文件失败", "")
+			}
+		}
+	}
 }
 
 // referencedMediaStagingNames 判断暂存文件是否仍被未完成的作品检查点引用。查询失败时
@@ -421,6 +430,11 @@ func (s *Service) referencedMediaStagingNames() func(string) bool {
 				for _, item := range checkpoint.Items {
 					if item.TempName != "" {
 						names[item.TempName] = true
+					}
+				}
+				for _, source := range checkpoint.SourceImages {
+					if source.TempName != "" {
+						names[source.TempName] = true
 					}
 				}
 			}

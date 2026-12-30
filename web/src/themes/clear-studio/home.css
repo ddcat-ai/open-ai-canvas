@@ -1,0 +1,144 @@
+html[data-skin="clear-studio"] {
+    --studio-switch: color-mix(in srgb, var(--studio-ink) 9%, transparent);
+    --studio-selected: #111;
+    --studio-selected-ink: white;
+    --studio-editor: rgb(255 255 255 / 85%);
+    --studio-glow: #e0eff9;
+    --studio-glow-edge: #f2f9fc;
+
+    &.dark {
+        --studio-switch: rgb(0 0 0 / 55%);
+        --studio-selected: radial-gradient(ellipse at 18% 30%, #ffede4, transparent 60%), radial-gradient(ellipse at 85% 75%, #c9f4ff, transparent 65%), white;
+        --studio-selected-ink: #25343b;
+        --studio-editor: rgb(19 19 19 / 64%);
+        --studio-glow: #393939;
+        --studio-glow-edge: #101010;
+    }
+    .creation-aurora-backdrop {
+        display: none;
+    }
+    .app-workspace-shell.is-creation-workspace .app-workspace-main-row {
+        background: var(--studio-page);
+    }
+    .creation-home-scroll {
+        container-type: inline-size;
+        padding: 44px clamp(16px, 2.4vw, 40px) 48px;
+        scroll-padding-top: 24px;
+    }
+    .creation-home-scroll > :is(.creation-launchpad, .studio-tools) {
+        width: min(1200px, 100%);
+        max-width: 1200px;
+        margin-inline: auto;
+    }
+    .creation-home-scroll > .creation-launchpad {
+        margin-bottom: 24px;
+    }
+    .creation-start-heading {
+        margin-bottom: 12px;
+        align-items: center;
+        text-align: center;
+    }
+    .creation-start-heading h1 {
+        margin-inline: auto;
+        font-size: clamp(24px, 2.5vw, 34px);
+        line-height: 42px;
+        letter-spacing: 0;
+        color: var(--studio-ink);
+    }
+    .creation-start-heading p {
+        margin-top: 6px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: color-mix(in srgb, var(--studio-ink) 88%, transparent);
+    }
+    .studio-home-switch {
+        display: flex;
+        margin: 0 auto 19px;
+        width: min(320px, 100%);
+        height: 40px;
+        padding: 2px;
+        border-radius: 999px;
+        background: var(--studio-switch);
+    }
+    .studio-home-switch .app-segmented-item {
+        flex: 1;
+        border-radius: 999px;
+        font-size: 14px;
+        color: var(--studio-ink);
+    }
+    .studio-home-switch .app-segmented-item[aria-checked="true"] {
+        color: var(--studio-selected-ink);
+    }
+    .studio-home-switch .app-segmented-thumb {
+        border-radius: 999px;
+        background: var(--studio-selected);
+        box-shadow: none;
+    }
+    .creation-composer-stage[hidden] {
+        display: none;
+    }
+    .creation-launchpad .creation-composer-stage.is-home-mode {
+        width: 100%;
+        max-width: none;
+        margin-bottom: 0;
+    }
+    .creation-home-scroll > :is(.inspiration-hall, .discover-hall) {
+        width: 100%;
+        max-width: 2040px;
+        margin-top: 56px;
+    }
+    .inspiration-gallery .inspiration-card {
+        box-shadow: none;
+        border: 1px solid var(--studio-line);
+        border-radius: 14px;
+    }
+    @container (min-width:1500px) {
+        .creation-home-scroll .inspiration-gallery {
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+        }
+    }
+    @media (max-width: 767px) {
+        .creation-home-scroll .inspiration-hall-actions {
+            max-width: 100%;
+            min-width: 0;
+        }
+        .creation-home-scroll {
+            padding-block-start: 16px;
+        }
+        .creation-home-scroll > .creation-launchpad {
+            margin-bottom: 16px;
+        }
+        .creation-start-heading h1 {
+            line-height: 1.3;
+        }
+        .creation-start-heading p {
+            font-size: 12px;
+        }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        @supports (background-clip: text) {
+            .creation-start-heading h1,
+            .inspiration-hall-header h2 {
+                --studio-shine: color-mix(in srgb, var(--studio-ink) 65%, #2594ba);
+                width: fit-content;
+                background-image: linear-gradient(110deg, var(--studio-ink) 38%, var(--studio-shine) 46%, var(--studio-ink) 50%, var(--studio-shine) 54%, var(--studio-ink) 62%);
+                background-size: 240% 100%;
+                background-clip: text;
+                color: transparent;
+                animation: studio-heading-shine 4.5s linear infinite;
+            }
+            .inspiration-hall-header h2 {
+                animation-delay: -2.25s;
+            }
+        }
+    }
+}
+@keyframes studio-heading-shine {
+    0% {
+        background-position: 100% 0;
+    }
+    60%,
+    100% {
+        background-position: 0% 0;
+    }
+}

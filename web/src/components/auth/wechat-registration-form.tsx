@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Checkbox, Input, Skeleton } from "antd";
-import { Info, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { authPageURL, clearReferralCode, readReferralCode, safeAuthNext } from "@/lib/auth-entry";
+import { REFERRAL_CODE_LENGTH, authPageURL, clearReferralCode, formatReferralCodeInput, isValidReferralCode, readReferralCode, safeAuthNext } from "@/lib/auth-entry";
 import { applyUserSession } from "@/lib/user-session";
 import { getAuthSession, invalidateAuthSessionCache, type AuthSettings } from "@/services/api/auth";
 import { cancelWechatRegistration, completeWechatRegistration, getWechatRegistration, type WechatRegistrationInfo } from "@/services/api/wechat";
@@ -26,6 +25,9 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
     const [verification, setVerification] = useState({ ...emptyVerification });
     const [chosenMethod, setChosenMethod] = useState<VerificationMethod | null>(null);
     const [email, setEmail] = useState("");
+    const [referralCode, setReferralCode] = useState(() => readReferralCode());
+    const normalizedReferralCode = formatReferralCodeInput(referralCode);
+    const referralCodeInvalid = Boolean(normalizedReferralCode && !isValidReferralCode(normalizedReferralCode));
     const [accepted, setAccepted] = useState(false);
     const [agreementOpen, setAgreementOpen] = useState(false);
     const required = settings ? registrationVerificationRequired(settings) : true;
@@ -42,7 +44,6 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
             .then((value) => {
                 if (!controller.signal.aborted) {
                     setInfo(value);
-                    setAccepted(value.acceptedTerms);
                 }
             })
             .catch((cause) => {
@@ -88,7 +89,9 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
         try {
             if (!account) {
                 const contactEmail = method === "email" || method === "sms_email" ? verification.email : email.trim();
-                const result = await captcha.run((proof) => completeWechatRegistration({ ...(required ? verification : {}), email: contactEmail, acceptedTerms: accepted, referralCode: readReferralCode() || undefined, ...proof }));
+                const result = await captcha.run((proof) =>
+                    completeWechatRegistration({ ...(required ? verification : {}), email: contactEmail, acceptedTerms: accepted, ...(normalizedReferralCode ? { referralCode: normalizedReferralCode } : {}), ...proof }),
+                );
                 // The registration ticket and captcha proof are consumed; only restore this confirmed account.
                 account = { userId: result.user?.id || "", next: safeAuthNext(result.next) };
                 setCreatedAccount(account);
@@ -107,13 +110,13 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
     if (createdAccount) {
         return (
             <form className="auth-form" onSubmit={submit}>
-                <AuthNotice icon={<Info className="size-3.5" />} tone="blue">
+                <AuthNotice>
                     <span ref={recoveryNoticeRef} role="status" tabIndex={-1}>
                         {t("auth.login.registrationSessionPending")}
                     </span>
                 </AuthNotice>
                 {error ? (
-                    <AuthNotice icon={<TriangleAlert className="size-3.5" />}>
+                    <AuthNotice tone="warning">
                         <span role="alert">{error}</span>
                     </AuthNotice>
                 ) : null}
@@ -128,18 +131,16 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
     }
     return (
         <form className="auth-form" onSubmit={submit}>
-            <AuthNotice icon={<Info className="size-3.5" />} tone="blue">
-                {t("auth.wechat.newAccount", { defaultValue: "首次使用微信登录，请完成本站注册。已有账号请先登录，再在个人设置中绑定微信。" })}
-            </AuthNotice>
+            <AuthNotice>{t("auth.wechat.newAccount", { defaultValue: "首次使用微信登录，请完成本站注册。已有账号请先登录，再在个人设置中绑定微信。" })}</AuthNotice>
             {info ? <p className="auth-form-switch">{info.displayName}</p> : null}
             {error ? (
-                <AuthNotice icon={<TriangleAlert className="size-3.5" />}>
+                <AuthNotice tone="warning">
                     <span role="alert">{error}</span>
                 </AuthNotice>
             ) : null}
             {settingsFailed ? <Button onClick={onReloadSettings}>{t("auth.register.reload")}</Button> : null}
-            {settings && !settings.registrationEnabled ? <AuthNotice icon={<TriangleAlert className="size-3.5" />}>{t("auth.wechat.registrationClosed", { defaultValue: "管理员已关闭新用户注册，请使用已有账号登录后绑定微信。" })}</AuthNotice> : null}
-            {settings && required && !method ? <AuthNotice icon={<TriangleAlert className="size-3.5" />}>{t("auth.register.noMethod")}</AuthNotice> : null}
+            {settings && !settings.registrationEnabled ? <AuthNotice tone="warning">{t("auth.wechat.registrationClosed", { defaultValue: "管理员已关闭新用户注册，请使用已有账号登录后绑定微信。" })}</AuthNotice> : null}
+            {settings && required && !method ? <AuthNotice tone="warning">{t("auth.register.noMethod")}</AuthNotice> : null}
             {required && methods.length > 1 ? (
                 <AuthTabs
                     id="wechat-registration-method"
@@ -150,6 +151,7 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
                     onChange={(value) => {
                         setChosenMethod(value);
                         setVerification({ ...emptyVerification });
+                        setAccepted(false);
                     }}
                 />
             ) : null}
@@ -166,6 +168,25 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
                     disabled={submitting}
                 />
             ) : null}
+            <div className="flex flex-col gap-1">
+                <Input
+                    size="large"
+                    allowClear
+                    value={referralCode}
+                    maxLength={REFERRAL_CODE_LENGTH}
+                    onChange={(event) => setReferralCode(formatReferralCodeInput(event.target.value))}
+                    aria-label={t("auth.register.referralCode")}
+                    placeholder={t("auth.register.referralCodePlaceholder")}
+                    autoComplete="off"
+                    disabled={submitting}
+                    status={referralCodeInvalid ? "warning" : undefined}
+                />
+                {referralCodeInvalid ? (
+                    <span className="auth-turnstile-status" role="note">
+                        {t("auth.register.referralCodeInvalidHint")}
+                    </span>
+                ) : null}
+            </div>
             {captcha.widget}
             {settings && !settingsFailed ? (
                 <div className="auth-agreement-row" data-accepted={accepted ? "true" : "false"}>

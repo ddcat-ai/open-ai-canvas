@@ -69,19 +69,21 @@ func prepareCloudAgentCanvasMutation(repo *repository.Repository, userID, canvas
 	}
 	beforeHash := cloudAgentCanvasHash(doc)
 	if beforeHash != args.SnapshotHash {
-		// The tool call describes concrete node/connection operations. Rebase that
-		// operation list onto the current document instead of rejecting it because
-		// an unrelated browser save advanced the canvas revision.
-		latest, latestErr := repo.CanvasProjectForUser(userID, canvasID)
-		if latestErr != nil {
-			return nil, latestErr
+		// Pure node additions can be rebased onto the current document, but edits
+		// or connections to existing nodes must not silently overwrite intervening edits.
+		for _, op := range args.Ops {
+			switch op.Type {
+			case "update_node":
+				if !cloudAgentNodeSnapshotMatches(doc, op.ID, args.SnapshotHash) {
+					return nil, cloudAgentFieldError("snapshotHash", "stale_snapshot", "目标节点在你读取之后被修改过，本次未写入；请重新读取画布后再改")
+				}
+			case "connect_nodes":
+				if !cloudAgentNodeSnapshotMatches(doc, op.FromNodeID, args.SnapshotHash) ||
+					!cloudAgentNodeSnapshotMatches(doc, op.ToNodeID, args.SnapshotHash) {
+					return nil, cloudAgentFieldError("snapshotHash", "stale_snapshot", "连线引用的节点在你读取之后被修改过，本次未写入；请重新读取画布后再连")
+				}
+			}
 		}
-		canvas = latest
-		doc, err = creationDocument(canvas.PayloadJSON)
-		if err != nil {
-			return nil, err
-		}
-		beforeHash = cloudAgentCanvasHash(doc)
 	}
 	items, err := applyCloudAgentCanvasPlan(doc, args.Ops)
 	if err != nil {
@@ -424,10 +426,9 @@ func containsStoryboardString(values []string, target string) bool {
 	return false
 }
 
-func cloudAgentCanvasAppliedPreview(preview cloudAgentApprovalPreview) cloudAgentApprovalPreview {
-	applied := preview
+func cloudAgentCanvasOperationSummaryParts(items []cloudAgentApprovalPreviewItem) []string {
 	counts := map[string]int{}
-	for _, item := range preview.Items {
+	for _, item := range items {
 		counts[item.Operation]++
 	}
 	parts := make([]string, 0, 3)
@@ -440,6 +441,12 @@ func cloudAgentCanvasAppliedPreview(preview cloudAgentApprovalPreview) cloudAgen
 	if counts["connect_nodes"] > 0 {
 		parts = append(parts, fmt.Sprintf("建立 %d 条引用连线", counts["connect_nodes"]))
 	}
+	return parts
+}
+
+func cloudAgentCanvasAppliedPreview(preview cloudAgentApprovalPreview) cloudAgentApprovalPreview {
+	applied := preview
+	parts := cloudAgentCanvasOperationSummaryParts(preview.Items)
 	if len(parts) == 0 {
 		for _, item := range preview.Items {
 			if summary := strings.TrimSpace(item.Summary); summary != "" {
@@ -468,20 +475,7 @@ func cloudAgentMediaSubmittedPreview(preview cloudAgentApprovalPreview) cloudAge
 }
 
 func cloudAgentCanvasApprovalPreview(items []cloudAgentApprovalPreviewItem) cloudAgentApprovalPreview {
-	counts := map[string]int{}
-	for _, item := range items {
-		counts[item.Operation]++
-	}
-	parts := make([]string, 0, 3)
-	if counts["add_node"] > 0 {
-		parts = append(parts, fmt.Sprintf("新增 %d 个节点", counts["add_node"]))
-	}
-	if counts["update_node"] > 0 {
-		parts = append(parts, fmt.Sprintf("修改 %d 个节点", counts["update_node"]))
-	}
-	if counts["connect_nodes"] > 0 {
-		parts = append(parts, fmt.Sprintf("建立 %d 条引用连线", counts["connect_nodes"]))
-	}
+	parts := cloudAgentCanvasOperationSummaryParts(items)
 	return cloudAgentApprovalPreview{
 		Kind: "canvas_mutation", Title: "确认画布修改",
 		Description: fmt.Sprintf("Agent 准备%s。请确认目标节点和修改字段；批准后才会写入画布。", strings.Join(parts, "，")),

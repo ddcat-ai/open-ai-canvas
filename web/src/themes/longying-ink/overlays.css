@@ -347,7 +347,7 @@
     font-weight: 600;
 }
 :root[data-skin="longying-ink"] body.app-user-overlays .app-modal.is-flush .ant-modal-container,
-:root[data-skin="longying-ink"] body.app-user-overlays .auth-dialog .ant-modal-container {
+:root[data-skin="longying-ink"] body.app-user-overlays .yingce-auth-modal .ant-modal-container {
     border-radius: var(--ly-ov-l3-radius);
     box-shadow:
         0 0 0 1px var(--ly-ov-l3-border),

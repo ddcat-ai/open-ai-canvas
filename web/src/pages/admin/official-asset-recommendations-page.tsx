@@ -1,8 +1,9 @@
 import { Alert, App, Button, Form, Image, Input, Select, Skeleton, Space, Typography } from "antd";
+import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminPageFrame } from "./components/admin-shell";
-import { AdminDataTable, AdminStatusBadge, type AdminStatusTone } from "./components/admin-ui";
+import { AdminDataTable, AdminStatusBadge, AdminTableEmpty, AdminViewTabs, type AdminStatusTone } from "./components/admin-ui";
 import { AdminDrawer, AdminModal } from "./ui/overlays";
 import { AdminRecordCell, AdminRecordFacts, AdminRecordTime } from "./ui/record";
 import { fetchAdminOfficialAssetRecommendation, fetchAdminOfficialAssetRecommendations, reviewOfficialAssetRecommendation, type OfficialAssetRecommendation, type OfficialAssetRecommendationStatus } from "@/services/api/official-asset-recommendations";
@@ -168,23 +169,34 @@ export default function OfficialAssetRecommendationsPage() {
         await client.invalidateQueries({ queryKey: ["admin-official-asset-recommendations"] });
     };
     return (
-        <AdminPageFrame title="素材推荐审核" description="审核用户推荐的图片、视频、音频和角色卡；通过后复用原资源，不复制文件。">
-            <div className="mb-4 flex items-center justify-between gap-3">
-                <Typography.Text type="secondary">待审核推荐会保留原素材，审核结果可追溯。</Typography.Text>
-                <Select
-                    value={status}
-                    onChange={setStatus}
-                    options={[
-                        { value: "pending", label: "待审核" },
-                        { value: "changes_requested", label: "需补充" },
-                        { value: "approved", label: "已通过" },
-                        { value: "rejected", label: "已拒绝" },
-                        { value: "all", label: "全部" },
-                    ]}
-                />
-            </div>
+        <AdminPageFrame
+            title="素材推荐审核"
+            description="审核用户推荐的图片、视频、音频和角色卡；通过后复用原资源，不复制文件。"
+            actions={
+                <Button icon={<RefreshCw className="size-4" />} loading={query.isFetching} onClick={() => void query.refetch()}>
+                    刷新
+                </Button>
+            }
+        >
             <AdminDataTable<OfficialAssetRecommendation>
+                toolbar={
+                    <AdminViewTabs<OfficialAssetRecommendationStatus | "all">
+                        ariaLabel="推荐审核状态"
+                        value={status}
+                        onChange={setStatus}
+                        options={[
+                            { value: "pending", label: "待审核" },
+                            { value: "changes_requested", label: "需补充" },
+                            { value: "approved", label: "已通过" },
+                            { value: "rejected", label: "已拒绝" },
+                            { value: "all", label: "全部" },
+                        ]}
+                    />
+                }
+                empty={<AdminTableEmpty filtered={status !== "all"} title={status === "pending" ? "暂无待审核的推荐素材" : "暂无该状态下的推荐记录"} />}
                 table={{
+                    className: "app-data-table",
+                    size: "small",
                     rowKey: "id",
                     loading: query.isLoading,
                     dataSource: rows,

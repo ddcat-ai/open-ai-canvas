@@ -5,7 +5,6 @@ import { configuredModelMatchesCapability, defaultConfig, isRunningHubConfigRead
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { resolveMediaUrl, resolveVideoMediaUrl } from "@/services/file-storage";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
-import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { normalizeVideoDuration, normalizeVideoResolution } from "@/lib/video-generation-options";
 import {
     modelCapabilityConfigFor,
@@ -20,6 +19,7 @@ import {
 } from "@/lib/model-capabilities";
 import { modelRequestOptions, resolveCompatibleModel, resolveModelGenerationDefaults, resolveVideoOperation, type ModelGenerationDefaults, type ModelRequirements } from "@/lib/model-selection";
 import { currentGenerationBatchLimit } from "@/lib/generation-batch-limit";
+import { sha256Hex } from "@/lib/sha256";
 import { imageMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { producedModelCandidateForGeneration } from "@/lib/canvas/produced-model";
 import { ensureMediaNodeMinimumSize } from "@/lib/canvas/canvas-node-size";
@@ -176,10 +176,8 @@ export type GenerationRetryContext = {
 };
 
 export async function createGenerationRetryContext(retryOf: string, attemptGroupId = retryOf): Promise<GenerationRetryContext> {
-    const bytes = new TextEncoder().encode(`generation-retry\0${attemptGroupId}\0${retryOf}`);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    return { retryOf, attemptGroupId, clientOperationId: `retry:${hex}` };
+    const digest = await sha256Hex(`generation-retry\0${attemptGroupId}\0${retryOf}`);
+    return { retryOf, attemptGroupId, clientOperationId: `retry:${digest}` };
 }
 
 export function createGenerationBatchRetryContexts(taskIds: readonly string[], attemptGroupId: string) {
@@ -629,18 +627,11 @@ export function supportsVideoReferenceAudio(config: AiConfig) {
 }
 
 export function resetInterruptedGeneration(nodes: CanvasNodeData[]) {
-    const configWidth = NODE_DEFAULT_SIZE[CanvasNodeType.Config].width;
-    const configHeight = NODE_DEFAULT_SIZE[CanvasNodeType.Config].height;
     let changed = false;
     const reset = nodes.map((node) => {
+        // 加载已有画布不重算任何节点尺寸（含配置/脚本的最小尺寸撑大），保持用户排版。
         const mediaNode = ensureMediaNodeMinimumSize(interruptFileUpload(node));
-        const resizedNode =
-            mediaNode.type === CanvasNodeType.Config && (mediaNode.width < configWidth || mediaNode.height < configHeight)
-                ? { ...mediaNode, width: Math.max(mediaNode.width, configWidth), height: Math.max(mediaNode.height, configHeight) }
-                : mediaNode.type === CanvasNodeType.Script && mediaNode.height < NODE_DEFAULT_SIZE[CanvasNodeType.Script].height
-                  ? { ...mediaNode, height: NODE_DEFAULT_SIZE[CanvasNodeType.Script].height }
-                  : mediaNode;
-        const restoredNode = resizedNode.metadata?.status === "loading" ? { ...resizedNode, metadata: { ...resizedNode.metadata, errorDetails: "正在从任务中心恢复生成状态..." } } : resizedNode;
+        const restoredNode = mediaNode.metadata?.status === "loading" ? { ...mediaNode, metadata: { ...mediaNode.metadata, errorDetails: "正在从任务中心恢复生成状态..." } } : mediaNode;
         if (restoredNode !== node) changed = true;
         return restoredNode;
     });

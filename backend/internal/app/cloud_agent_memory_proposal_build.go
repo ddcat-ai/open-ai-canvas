@@ -4,9 +4,45 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"yingce/backend/internal/model"
 )
+
+func agentMemoryProposalTextSafe(text string) bool {
+	if !utf8.ValidString(text) {
+		return false
+	}
+	for _, r := range text {
+		if agentMemoryInvisibleRune(r) {
+			return false
+		}
+	}
+	for _, entry := range agentMemoryBlockedPatterns {
+		if entry.pattern.MatchString(text) {
+			return false
+		}
+	}
+	return true
+}
+
+func agentMemoryProposalFieldsSafe(next *model.AgentLesson) bool {
+	if !agentMemoryProposalTextSafe(next.Topic) || !agentMemoryProposalTextSafe(next.Situation) || !agentMemoryProposalTextSafe(next.Lesson) {
+		return false
+	}
+	var steps []model.AgentLessonStep
+	if strings.TrimSpace(next.StepsJSON) != "" {
+		if err := json.Unmarshal([]byte(next.StepsJSON), &steps); err != nil {
+			return false
+		}
+	}
+	for _, step := range steps {
+		if !agentMemoryProposalTextSafe(step.Tool) || !agentMemoryProposalTextSafe(step.Action) || !agentMemoryProposalTextSafe(step.Note) {
+			return false
+		}
+	}
+	return true
+}
 
 // Turn model output into a frozen proposal, restricted to the exact input batch.
 // Ownership and content versions are checked again inside the approval transaction.
@@ -33,7 +69,7 @@ func (s *Service) buildAgentMemoryProposalChanges(userID string, input []model.A
 			sources = append(sources, current)
 		}
 		next, err := s.buildUserAgentMemory(userID, req, model.AgentLessonStatusApproved)
-		if err != nil {
+		if err != nil || !agentMemoryProposalFieldsSafe(next) {
 			return false
 		}
 		after := sources[0]

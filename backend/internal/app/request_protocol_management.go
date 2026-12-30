@@ -176,18 +176,57 @@ func sensitiveProtocolField(name string) bool {
 		value == "accesskey" || value == "secretkey" || value == "token" || value == "accesstoken"
 }
 
+const (
+	declarativeProtocolCheckBaseURL         = "https://example.com"
+	declarativeProtocolSampleTaskID         = "example-task"
+	declarativeProtocolSampleIdempotencyKey = "00000000-0000-4000-8000-000000000001"
+)
+
 func checkDeclarativeRequestProtocol(ctx context.Context, check RequestProtocolCheck) (*RequestProtocolCheckResult, error) {
 	manifest, adapter, err := managedRequestProtocol(check.Manifest)
 	if err != nil {
 		return nil, err
 	}
-	// Build and parse through the production adapter. Never execute the request,
-	// resolve a channel credential, or download a URL during sample validation.
-	sampleExtra := make(map[string]any, len(check.Request.Extra)+1)
-	maps.Copy(sampleExtra, check.Request.Extra)
-	sampleExtra["idempotencyKey"] = "00000000-0000-4000-8000-000000000001"
-	check.Request.Extra = sampleExtra
-	create, err := adapter.BuildCreate(ctx, protocol.RequestContext{BaseURL: "https://example.com", Request: check.Request})
+	check.Request = withDeclarativeProtocolSampleRequest(check.Request)
+	pollContext := declarativeProtocolPollContext(check.Request, check.TaskID)
+	provider := manifest.Contributes.Providers[0]
+	result, err := buildDeclarativeProtocolCheckRequests(ctx, adapter, provider, check.Request, pollContext)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateDeclarativeProtocolSampleResponse(check.Response); err != nil {
+		return nil, err
+	}
+	parsed, status, output, err := parseDeclarativeProtocolSampleResponse(ctx, adapter, provider, check, pollContext)
+	if err != nil {
+		return nil, err
+	}
+	result.Parsed = parsed
+	if err := finalizeDeclarativeProtocolCheckResult(result, provider, status, output); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func withDeclarativeProtocolSampleRequest(request protocol.GenerationRequest) protocol.GenerationRequest {
+	extra := make(map[string]any, len(request.Extra)+1)
+	maps.Copy(extra, request.Extra)
+	extra["idempotencyKey"] = declarativeProtocolSampleIdempotencyKey
+	request.Extra = extra
+	return request
+}
+
+func declarativeProtocolPollContext(request protocol.GenerationRequest, taskID string) protocol.PollContext {
+	return protocol.PollContext{
+		BaseURL: declarativeProtocolCheckBaseURL,
+		Model:   request.Model,
+		Request: request,
+		TaskID:  defaultString(taskID, declarativeProtocolSampleTaskID),
+	}
+}
+
+func buildDeclarativeProtocolCheckRequests(ctx context.Context, adapter protocol.Adapter, provider protocol.ManifestProvider, request protocol.GenerationRequest, pollContext protocol.PollContext) (*RequestProtocolCheckResult, error) {
+	create, err := adapter.BuildCreate(ctx, protocol.RequestContext{BaseURL: declarativeProtocolCheckBaseURL, Request: request})
 	if err != nil {
 		return nil, BadAuthRequest("请求参数映射失败：" + err.Error())
 	}
@@ -195,66 +234,97 @@ func checkDeclarativeRequestProtocol(ctx context.Context, check RequestProtocolC
 		return nil, BadAuthRequest("创建请求无效：" + err.Error())
 	}
 	result := &RequestProtocolCheckResult{Create: create, Warnings: []string{}}
-	pollContext := protocol.PollContext{BaseURL: "https://example.com", Model: check.Request.Model, Request: check.Request, TaskID: defaultString(check.TaskID, "example-task")}
-	provider := manifest.Contributes.Providers[0]
-	if provider.Poll != nil {
-		poll, err := adapter.BuildPoll(ctx, pollContext)
-		if err != nil {
-			return nil, BadAuthRequest("查询接口映射失败：" + err.Error())
-		}
-		if err := poll.Validate(); err != nil {
-			return nil, BadAuthRequest("查询请求无效：" + err.Error())
-		}
-		result.Poll = &poll
+	if err := appendDeclarativeProtocolPoll(ctx, result, adapter, provider, pollContext); err != nil {
+		return nil, err
 	}
-	if provider.Result != nil {
-		download, err := adapter.(protocol.ResultAdapter).BuildResult(ctx, pollContext)
-		if err != nil {
-			return nil, BadAuthRequest("下载接口映射失败：" + err.Error())
-		}
-		if err := download.Validate(); err != nil {
-			return nil, BadAuthRequest("下载请求无效：" + err.Error())
-		}
-		result.Download = &download
-		result.Warnings = append(result.Warnings, "独立下载接口仅校验请求映射，文件下载仍需用已有任务联调")
+	if err := appendDeclarativeProtocolDownload(ctx, result, adapter, provider, pollContext); err != nil {
+		return nil, err
 	}
-	if len(check.Response) == 0 {
-		return nil, BadAuthRequest("请提供示例响应，验证任务状态和结果解析")
+	return result, nil
+}
+
+func appendDeclarativeProtocolPoll(ctx context.Context, result *RequestProtocolCheckResult, adapter protocol.Adapter, provider protocol.ManifestProvider, pollContext protocol.PollContext) error {
+	if provider.Poll == nil {
+		return nil
 	}
-	if !json.Valid(check.Response) || len(check.Response) > protocol.PluginManifestMaxBytes {
-		return nil, BadAuthRequest("示例响应不是有效 JSON，或超出大小限制")
+	poll, err := adapter.BuildPoll(ctx, pollContext)
+	if err != nil {
+		return BadAuthRequest("查询接口映射失败：" + err.Error())
 	}
-	var status protocol.Status
-	var output *protocol.Result
+	if err := poll.Validate(); err != nil {
+		return BadAuthRequest("查询请求无效：" + err.Error())
+	}
+	result.Poll = &poll
+	return nil
+}
+
+func appendDeclarativeProtocolDownload(ctx context.Context, result *RequestProtocolCheckResult, adapter protocol.Adapter, provider protocol.ManifestProvider, pollContext protocol.PollContext) error {
+	if provider.Result == nil {
+		return nil
+	}
+	download, err := adapter.(protocol.ResultAdapter).BuildResult(ctx, pollContext)
+	if err != nil {
+		return BadAuthRequest("下载接口映射失败：" + err.Error())
+	}
+	if err := download.Validate(); err != nil {
+		return BadAuthRequest("下载请求无效：" + err.Error())
+	}
+	result.Download = &download
+	result.Warnings = append(result.Warnings, "独立下载接口仅校验请求映射，文件下载仍需用已有任务联调")
+	return nil
+}
+
+func validateDeclarativeProtocolSampleResponse(response json.RawMessage) error {
+	if len(response) == 0 {
+		return BadAuthRequest("请提供示例响应，验证任务状态和结果解析")
+	}
+	if !json.Valid(response) || len(response) > protocol.PluginManifestMaxBytes {
+		return BadAuthRequest("示例响应不是有效 JSON，或超出大小限制")
+	}
+	return nil
+}
+
+func parseDeclarativeProtocolSampleResponse(ctx context.Context, adapter protocol.Adapter, provider protocol.ManifestProvider, check RequestProtocolCheck, pollContext protocol.PollContext) (any, protocol.Status, *protocol.Result, error) {
 	switch check.Phase {
 	case "create":
-		parsed, err := adapter.ParseCreate(ctx, check.Response)
-		if err != nil {
-			return nil, BadAuthRequest("创建响应解析失败：" + err.Error())
-		}
-		result.Parsed, status, output = parsed, parsed.Status, parsed.Result
-		if (status == protocol.StatusPending || status == protocol.StatusProcessing) && (parsed.TaskID == "" || provider.Poll == nil) {
-			return nil, BadAuthRequest("异步创建响应缺少任务 ID，或尚未配置查询接口")
-		}
+		return parseDeclarativeProtocolCreateResponse(ctx, adapter, provider, check.Response)
 	case "poll":
-		if provider.Poll == nil {
-			return nil, BadAuthRequest("当前协议没有查询接口，请校验创建响应")
-		}
-		parsed, err := adapter.ParsePoll(ctx, pollContext, check.Response)
-		if err != nil {
-			return nil, BadAuthRequest("查询响应解析失败：" + err.Error())
-		}
-		result.Parsed, status, output = parsed, parsed.Status, parsed.Result
+		return parseDeclarativeProtocolPollResponse(ctx, adapter, provider, pollContext, check.Response)
 	default:
-		return nil, BadAuthRequest("响应阶段只支持 create 或 poll")
+		return nil, "", nil, BadAuthRequest("响应阶段只支持 create 或 poll")
 	}
+}
+
+func parseDeclarativeProtocolCreateResponse(ctx context.Context, adapter protocol.Adapter, provider protocol.ManifestProvider, response json.RawMessage) (any, protocol.Status, *protocol.Result, error) {
+	parsed, err := adapter.ParseCreate(ctx, response)
+	if err != nil {
+		return nil, "", nil, BadAuthRequest("创建响应解析失败：" + err.Error())
+	}
+	if (parsed.Status == protocol.StatusPending || parsed.Status == protocol.StatusProcessing) && (parsed.TaskID == "" || provider.Poll == nil) {
+		return nil, "", nil, BadAuthRequest("异步创建响应缺少任务 ID，或尚未配置查询接口")
+	}
+	return parsed, parsed.Status, parsed.Result, nil
+}
+
+func parseDeclarativeProtocolPollResponse(ctx context.Context, adapter protocol.Adapter, provider protocol.ManifestProvider, pollContext protocol.PollContext, response json.RawMessage) (any, protocol.Status, *protocol.Result, error) {
+	if provider.Poll == nil {
+		return nil, "", nil, BadAuthRequest("当前协议没有查询接口，请校验创建响应")
+	}
+	parsed, err := adapter.ParsePoll(ctx, pollContext, response)
+	if err != nil {
+		return nil, "", nil, BadAuthRequest("查询响应解析失败：" + err.Error())
+	}
+	return parsed, parsed.Status, parsed.Result, nil
+}
+
+func finalizeDeclarativeProtocolCheckResult(result *RequestProtocolCheckResult, provider protocol.ManifestProvider, status protocol.Status, output *protocol.Result) error {
 	if status == protocol.StatusSucceeded && !protocolResultHasOutput(string(provider.Capabilities[0]), output) && provider.Result == nil {
-		return nil, BadAuthRequest("示例响应表示成功，但没有解析出作品内容或地址，请检查结果映射")
+		return BadAuthRequest("示例响应表示成功，但没有解析出作品内容或地址，请检查结果映射")
 	}
 	if status == protocol.StatusFailed || status == protocol.StatusCancelled {
 		result.Warnings = append(result.Warnings, "示例响应被识别为失败或取消，请确认这是预期结果")
 	}
-	return result, nil
+	return nil
 }
 
 func (s *Service) AdminCheckRequestProtocol(ctx context.Context, actor *model.User, check RequestProtocolCheck) (*RequestProtocolCheckResult, error) {

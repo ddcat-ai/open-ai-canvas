@@ -2,10 +2,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"yingce/backend/internal/auth"
+	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 const SessionCookieName = auth.SessionCookieName
@@ -68,21 +71,27 @@ type authHost struct {
 
 func (h authHost) RequireAdmin(user *model.User) error {
 	if h.svc == nil {
-		return nil
+		return kernel.Unauthorized("请先登录")
 	}
 	return h.svc.RequireAdmin(user)
 }
 
 func (h authHost) EncryptSecret(value string) (string, error) {
 	if h.svc == nil {
-		return value, nil
+		if value == "" {
+			return "", nil
+		}
+		return "", errors.New("认证服务未初始化，无法加密密钥")
 	}
 	return h.svc.encryptSettingSecret(value)
 }
 
 func (h authHost) DecryptSecret(value string) (string, error) {
 	if h.svc == nil {
-		return value, nil
+		if value == "" {
+			return "", nil
+		}
+		return "", errors.New("认证服务未初始化，无法解密密钥")
 	}
 	return h.svc.decryptSettingSecret(value)
 }
@@ -101,11 +110,11 @@ func (h authHost) BrandName() string {
 	return h.svc.appearanceBrandName()
 }
 
-func (h authHost) EnsureSignupBonus(userID string) error {
+func (h authHost) EnsureSignupBonus(repo *repository.Repository, userID string) error {
 	if h.svc == nil {
 		return nil
 	}
-	return h.svc.ensureSignupBonus(userID)
+	return h.svc.ensureSignupBonusWithRepo(repo, userID)
 }
 
 func (h authHost) BindReferral(inviteeID string, code string) {
@@ -133,6 +142,21 @@ func (h authHost) RequestRetryAfter(ctx context.Context, key string, window time
 		return 0
 	}
 	return h.svc.RequestRetryAfter(ctx, key, window)
+}
+
+func (h authHost) EnqueueEmail(task func()) error {
+	if h.svc == nil {
+		go task()
+		return nil
+	}
+	if h.svc.runWorkerTask(task) {
+		return nil
+	}
+	if h.svc.IsDraining() {
+		return errors.New("后台 worker 正在停止，无法接收邮件任务")
+	}
+	go task()
+	return nil
 }
 
 func (s *Service) authDomain() *auth.Service {

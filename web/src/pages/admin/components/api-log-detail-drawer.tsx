@@ -5,7 +5,7 @@ import { AdminDrawer } from "@/pages/admin/ui/overlays";
 import { Check, ChevronRight, Copy, Link2, RefreshCw, Save } from "lucide-react";
 import { formatCredits } from "@/constant/credits";
 import { mediaDeliverySummary, statusLabel } from "@/lib/generation-task-display";
-import { getAdminApiLog, queryAdminApiLogTask, recoverAdminApiLogTaskMedia, recoverAdminApiLogVideoByURL, type ApiCallLog } from "@/services/api/auth";
+import { getAdminApiLog, queryAdminApiLogTask, recoverAdminApiLogTaskMedia, recoverAdminApiLogVideoByURL, type ApiCallLog } from "@/services/api/admin-api-logs";
 import { capabilityText, logBillingLabel, logStatus, requestKindText, videoRecoveryAvailable } from "../logs/log-view";
 import { ApiLogGenerationContent } from "./api-log-generation-content";
 

@@ -1770,13 +1770,13 @@
     background: var(--admin-layer-2) !important;
 }
 
-.admin-page-root > div {
+.admin-page-root > .admin-page-frame {
     height: 100%;
 }
 
-.admin-page-root.admin-page-root-scrollable > div {
+.admin-page-root.admin-page-root-scrollable > .admin-page-frame {
     height: auto;
-    min-height: 100%;
+    min-height: 0;
 }
 
 .admin-page-frame {

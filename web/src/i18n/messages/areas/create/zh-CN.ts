@@ -1,5 +1,6 @@
 /** 创作首页、灵感、图片/视频工作台的界面文案（源语言）。键结构是其他语言文件的约束。 */
 export const zhCN = {
+    studio: { generate: "生成", tools: "推荐工具", video: "做视频" },
     historySync: {
         manage: "查看历史副本（{{count}}）",
         backupsTitle: "历史冲突副本",
@@ -102,6 +103,23 @@ export const zhCN = {
         image: "图片",
         video: "视频",
     },
+    landing: {
+        tools: "创作工具",
+        allTools: "全部工具",
+        searchTools: "搜索工具、提示词或页面…",
+        usePrompt: "套用「{{title}}」的{{mode}}提示词",
+        switchMode: "切换到{{mode}}模式",
+        replace: "替换原文",
+        append: "追加到末尾",
+        referenceWarning: "切换到{{mode}}模式后，模型不支持的参考素材会从输入框中移除。",
+        waitForComposer: "请等当前操作完成后再切换。",
+        reference: "参考素材",
+        placeholder: { text: "描述商品和目标人群，比如为一款防水背包写三条短视频脚本。", image: "描述想要的画面，比如白色耳机放在浅蓝亚克力台面上，柔和侧光。", video: "描述主体和镜头运动，比如镜头缓慢推近，展示腕表表盘的金属光泽。" },
+        submit: { text: "发送", image: "生成图片", video: "生成视频" },
+        searchFilters: "搜索与筛选",
+        hideFilters: "收起筛选",
+        filtered: "已筛选",
+    },
     shotScript: {
         text: "创作思路",
         image: "画面指令",
@@ -175,6 +193,8 @@ export const zhCN = {
         videoGeneration: "视频生成",
     },
     page: {
+        commerceHeading: "{{brand}}，你的创作 AI 助手",
+        commerceSubheading: "从短剧制作、商品主图、详情页到带货视频，一站完成。",
         taskSyncFailed: "任务状态暂时无法同步，请稍后刷新",
         taskStillRunning: "任务仍在生成，完成后会自动显示",
         resultNotLoaded: "作品已生成，但暂时无法载入，请稍后再试",

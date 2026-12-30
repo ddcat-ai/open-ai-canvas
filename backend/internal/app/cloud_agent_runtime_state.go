@@ -18,6 +18,7 @@ import (
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/prompts"
+	"yingce/backend/internal/repository"
 )
 
 const cloudAgentEventPayloadLimit = 128 << 10
@@ -121,6 +122,46 @@ func validateCloudAgentRuntime(run *model.CloudAgentExecution, state *cloudAgent
 		// execution identity. Durable rows are always validated below.
 		return nil
 	}
+	if err := validateCloudAgentRuntimeRequest(state); err != nil {
+		return err
+	}
+	if err := validateCloudAgentRuntimeCounters(state); err != nil {
+		return err
+	}
+	if err := validateCloudAgentRuntimeConfirmations(state); err != nil {
+		return err
+	}
+	if err := validateCloudAgentRuntimeReadBudgets(state); err != nil {
+		return err
+	}
+	if err := validateCloudAgentRuntimeToolRepairs(state); err != nil {
+		return err
+	}
+	if err := validateCloudAgentRuntimeTasks(state); err != nil {
+		return err
+	}
+	if err := validateCloudAgentMediaBatch(state); err != nil {
+		return err
+	}
+	if err := validateCloudAgentRuntimeAutoPreparedMedia(state); err != nil {
+		return err
+	}
+	if err := validateCloudAgentRuntimeEvents(run, state); err != nil {
+		return err
+	}
+	if err := validateCloudAgentRuntimeCalls(state); err != nil {
+		return err
+	}
+	if err := validateCloudAgentRuntimeApproval(state); err != nil {
+		return err
+	}
+	if state.CallIndex == len(state.Calls) && state.Approval != nil {
+		return errors.New("Agent runtime has approval without a pending call")
+	}
+	return nil
+}
+
+func validateCloudAgentRuntimeRequest(state *cloudAgentRuntime) error {
 	// CanvasID 可为空（平台级对话），由 validateCloudAgentRequest 保证无画布时不带画布上下文。
 	if state.Request.Prompt == "" || state.Request.PermissionMode == "" {
 		return errors.New("Agent runtime request is incomplete")
@@ -143,6 +184,10 @@ func validateCloudAgentRuntime(run *model.CloudAgentExecution, state *cloudAgent
 			return errors.New("Agent runtime profile read history is invalid")
 		}
 	}
+	return nil
+}
+
+func validateCloudAgentRuntimeCounters(state *cloudAgentRuntime) error {
 	if state.Step < 0 || state.Generations < 0 || state.VideoSeconds < 0 {
 		return errors.New("Agent runtime budget or step is invalid")
 	}
@@ -160,6 +205,10 @@ func validateCloudAgentRuntime(run *model.CloudAgentExecution, state *cloudAgent
 	default:
 		return errors.New("Agent runtime memory mode is invalid")
 	}
+	return nil
+}
+
+func validateCloudAgentRuntimeConfirmations(state *cloudAgentRuntime) error {
 	if state.ConfirmationRounds < 0 || state.ConfirmationRounds > cloudAgentMaxConfirmationRounds {
 		return errors.New("Agent runtime confirmation round is invalid")
 	}
@@ -184,6 +233,10 @@ func validateCloudAgentRuntime(run *model.CloudAgentExecution, state *cloudAgent
 			return errors.New("Agent runtime pending confirmation fingerprint is not recorded")
 		}
 	}
+	return nil
+}
+
+func validateCloudAgentRuntimeReadBudgets(state *cloudAgentRuntime) error {
 	if state.ImageInspectCalls < 0 {
 		return errors.New("Agent runtime image inspection budget is invalid")
 	}
@@ -211,6 +264,10 @@ func validateCloudAgentRuntime(run *model.CloudAgentExecution, state *cloudAgent
 	if state.CallIndex < 0 || state.CallIndex > len(state.Calls) || len(state.Calls) > cloudAgentMaxToolCalls {
 		return errors.New("Agent runtime call cursor is invalid")
 	}
+	return nil
+}
+
+func validateCloudAgentRuntimeToolRepairs(state *cloudAgentRuntime) error {
 	for toolName, repair := range state.ToolRepairs {
 		if toolName == "" || utf8.RuneCountInString(toolName) > 80 || repair.Attempt < 1 || repair.Attempt > cloudAgentToolAttemptLimit || repair.GroupID == "" {
 			return errors.New("Agent runtime tool repair state is invalid")
@@ -219,6 +276,10 @@ func validateCloudAgentRuntime(run *model.CloudAgentExecution, state *cloudAgent
 			return err
 		}
 	}
+	return nil
+}
+
+func validateCloudAgentRuntimeTasks(state *cloudAgentRuntime) error {
 	if state.ActiveTaskID != "" && state.MediaTaskID != "" {
 		return errors.New("Agent runtime has multiple active tasks")
 	}
@@ -246,21 +307,27 @@ func validateCloudAgentRuntime(run *model.CloudAgentExecution, state *cloudAgent
 			return errors.New("Agent runtime media task is not attached to current call")
 		}
 	}
-	if err := validateCloudAgentMediaBatch(state); err != nil {
-		return err
+	return nil
+}
+
+func validateCloudAgentRuntimeAutoPreparedMedia(state *cloudAgentRuntime) error {
+	if state.AutoPreparedMedia == nil {
+		return nil
 	}
-	if state.AutoPreparedMedia != nil {
-		if state.AutoPreparedCallHash == "" || state.CallIndex < 0 || state.CallIndex >= len(state.Calls) {
-			return errors.New("Agent runtime auto media preparation is invalid")
-		}
-		current := state.Calls[state.CallIndex]
-		if current.Function.Name != "generate_media" && current.Function.Name != "image_layer_split" {
-			return errors.New("Agent runtime auto media preparation is not attached to a media call")
-		}
-		if state.AutoPreparedCallHash != cloudAgentApprovalCallHash(current) {
-			return errors.New("Agent runtime auto media preparation does not match current call")
-		}
+	if state.AutoPreparedCallHash == "" || state.CallIndex < 0 || state.CallIndex >= len(state.Calls) {
+		return errors.New("Agent runtime auto media preparation is invalid")
 	}
+	current := state.Calls[state.CallIndex]
+	if current.Function.Name != "generate_media" && current.Function.Name != "image_layer_split" {
+		return errors.New("Agent runtime auto media preparation is not attached to a media call")
+	}
+	if state.AutoPreparedCallHash != cloudAgentApprovalCallHash(current) {
+		return errors.New("Agent runtime auto media preparation does not match current call")
+	}
+	return nil
+}
+
+func validateCloudAgentRuntimeEvents(run *model.CloudAgentExecution, state *cloudAgentRuntime) error {
 	if state.Decisions == nil || state.Events == nil {
 		return errors.New("Agent runtime maps are missing")
 	}
@@ -284,6 +351,10 @@ func validateCloudAgentRuntime(run *model.CloudAgentExecution, state *cloudAgent
 			return errors.New("Agent runtime event payload is too large")
 		}
 	}
+	return nil
+}
+
+func validateCloudAgentRuntimeCalls(state *cloudAgentRuntime) error {
 	for _, call := range state.Calls {
 		if err := validateCloudAgentID(call.ID, "工具调用 ID", 160); err != nil || call.Function.Name == "" || utf8.RuneCountInString(call.Function.Name) > 80 || !utf8.ValidString(call.Function.Name) {
 			return errors.New("Agent runtime tool call is invalid")
@@ -295,20 +366,22 @@ func validateCloudAgentRuntime(run *model.CloudAgentExecution, state *cloudAgent
 			return errors.New("Agent runtime tool arguments are invalid")
 		}
 	}
-	if state.Approval != nil {
-		if err := validateCloudAgentID(state.Approval.ID, "审批 ID", 200); err != nil || state.CallIndex >= len(state.Calls) {
-			return errors.New("Agent runtime approval is invalid")
-		}
-		current := state.Calls[state.CallIndex]
-		if state.Approval.Call.ID != current.ID || state.Approval.Call.Function.Name != current.Function.Name || state.Approval.Call.Function.Arguments != current.Function.Arguments {
-			return errors.New("Agent runtime approval does not match current call")
-		}
-		if state.Approval.Decision != "" && state.Approval.Decision != "approve" && state.Approval.Decision != "reject" {
-			return errors.New("Agent runtime approval decision is invalid")
-		}
+	return nil
+}
+
+func validateCloudAgentRuntimeApproval(state *cloudAgentRuntime) error {
+	if state.Approval == nil {
+		return nil
 	}
-	if state.CallIndex == len(state.Calls) && state.Approval != nil {
-		return errors.New("Agent runtime has approval without a pending call")
+	if err := validateCloudAgentID(state.Approval.ID, "审批 ID", 200); err != nil || state.CallIndex >= len(state.Calls) {
+		return errors.New("Agent runtime approval is invalid")
+	}
+	current := state.Calls[state.CallIndex]
+	if state.Approval.Call.ID != current.ID || state.Approval.Call.Function.Name != current.Function.Name || state.Approval.Call.Function.Arguments != current.Function.Arguments {
+		return errors.New("Agent runtime approval does not match current call")
+	}
+	if state.Approval.Decision != "" && state.Approval.Decision != "approve" && state.Approval.Decision != "reject" {
+		return errors.New("Agent runtime approval decision is invalid")
 	}
 	return nil
 }
@@ -473,6 +546,14 @@ func cloudAgentPruneReadCacheForCheckpoint(state *cloudAgentRuntime, limit int) 
 		state.ToolReadReplays = nil
 	}
 	return removed
+}
+
+// 涉及任务、资源或画布配额的检查点只在写事务内持有 storageMu。
+// 回调内使用事务仓库，模型预演和后续调度都要留在锁外。
+func (s *Service) mutateCloudAgentWithStorageLock(run *model.CloudAgentExecution, mutate func(*model.CloudAgentExecution, *repository.Repository) error) error {
+	s.storageMu.Lock()
+	defer s.storageMu.Unlock()
+	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, mutate)
 }
 
 func cloudAgentSave(run *model.CloudAgentExecution, state *cloudAgentRuntime) error {

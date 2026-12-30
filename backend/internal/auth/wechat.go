@@ -103,9 +103,13 @@ func (s *Service) UpdateWechatSetting(actor *model.User, value WechatSettingRequ
 		return nil, err
 	}
 	stored := value
-	stored.AppSecret, err = s.host.EncryptSecret(value.AppSecret)
-	if err != nil {
-		return nil, err
+	if value.AppSecret != "" {
+		stored.AppSecret, err = s.host.EncryptSecret(value.AppSecret)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		stored.AppSecret = ""
 	}
 	encoded, err := json.Marshal(stored)
 	if err != nil {

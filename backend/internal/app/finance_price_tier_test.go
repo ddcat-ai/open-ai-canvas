@@ -50,7 +50,10 @@ func TestImageSpecificationQuoteAgreesWithTaskBilling(t *testing.T) {
 	}
 	svc := &Service{repo: repository.New(db), routeCatalogTTL: time.Hour, routeCatalog: &routeCatalogSnapshot{LoadedAt: time.Now(), Models: map[string]cachedLogicalModel{"logical-image": cached}}}
 	for _, tier := range channelModel.PriceTiers {
-		selector := model.DecodeSKUSelector(tier.SelectorJSON)
+		selector, err := model.DecodeSKUSelector(tier.SelectorJSON)
+		if err != nil {
+			t.Fatalf("decode tier %s selector: %v", tier.ID, err)
+		}
 		imageCount := 0
 		if selector["operation"] == "image_to_image" {
 			imageCount = 1

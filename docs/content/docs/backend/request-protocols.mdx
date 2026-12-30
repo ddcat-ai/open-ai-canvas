@@ -25,6 +25,17 @@ description: 基于声明式 .yingce-plugin 发行模型在后台配置、校验
 
 媒体引用的 `metadata.durationMs` 表示毫秒时长。没有测得时长的静态图片省略该键，图片的尺寸与存储标识仍可用于模板；有正时长的图片以及音视频引用沿用原有取值。
 
+## 系统渠道音色管理
+
+音频 provider 可在 `contributes.providers[]` 声明 `voices`。完整示例见 `plugin-packages/minimax-speech/manifest.json`。宿主只向个人画布返回可用操作、参数限制、系统音色与本地档案。
+
+- `system` 映射可选的系统音色 ID 和显示名。`successPath` 与 `successValue` 用于判断业务成功。`activationHours` 指定首次正式使用期限。
+- `design`、`clone` 的 `create` 复用请求模板。`response.voiceId` 可取自响应或 `request.allocatedVoiceId`，试听由 `response.preview` 与 `encoding` 指定，支持 URL、十六进制和 Base64。
+- 克隆在 `sample` 声明格式、大小和时长。需要先上传时声明 `upload`，通过 `uploadIdType` 指定数字或字符串，创建请求从 `media.uploadId` 引用结果。单次提交的协议可直接使用样本媒体。
+- `list.collections` 映射创建来源与列表字段，`itemIdPath` 提取记录标识。分页协议同时声明 `hasMorePath` 和 `nextCursorPath`。
+
+此版本支持同步创建结果和先上传再创建。候选确认、Remix、异步训练、删除与异步长文本没有宿主入口。
+
 ## 发布、并发保护与模型绑定
 
 - 发布前必须对当前配置和示例完成校验。请求携带当前发行包的 `expectedSha256`（首次发布为空）；并发修改返回 HTTP 409，避免覆盖其他管理员的新版本。

@@ -23,6 +23,46 @@ const { CanvasReferencePickerBar } = await import("../../src/components/canvas/c
 const { useCanvasViewportController } = await import("../../src/pages/canvas/use-canvas-viewport-controller");
 afterAll(() => dom.happyDOM.abort());
 
+test("连接素材从首帧使用缩略图，大图与视频海报分开，保留本地预览和输入原件", async () => {
+    const { useResolvedCanvasResourceReferences, canvasReferenceOriginalUrl } = await import("../../src/components/canvas/use-resolved-canvas-resource-references");
+    const { ReferenceThumbnail } = await import("../../src/components/canvas/canvas-node-prompt-references");
+    const rootElement = document.createElement("div");
+    const root = createRoot(rootElement);
+    const image: CanvasResourceReference = { id: "i", nodeId: "i", label: "图片1", title: "参考图", kind: "image", active: true, storageKey: "resource:photo", previewUrl: "blob:original" };
+    const references: CanvasResourceReference[] = [
+        image,
+        { ...image, id: "v", kind: "video", storageKey: "resource:movie", previewStorageKey: "resource:poster" },
+        { ...image, id: "person", kind: "character" },
+        { ...image, id: "local", storageKey: undefined, previewUrl: "blob:local" },
+        { ...image, id: "drawing", drawingId: "sketch", previewUrl: "blob:drawing" },
+        { ...image, id: "pending", pendingGeneration: true },
+    ];
+    const renders: CanvasResourceReference[][] = [];
+    function Shelf({ enabled }: { enabled: boolean }) {
+        const previews = useResolvedCanvasResourceReferences(references, { resolvePreviews: enabled });
+        renders.push(previews);
+        return <ReferenceThumbnail reference={previews[0]} />;
+    }
+    try {
+        await act(async () => root.render(<Shelf enabled />));
+        for (const preview of renders) {
+            expect(preview[0].previewUrl).toEndWith("/resources/photo/file?variant=thumbnail");
+            expect(canvasReferenceOriginalUrl(preview[0])).toEndWith("/resources/photo/file");
+            expect(preview[1].previewUrl).toEndWith("/resources/poster/file?variant=thumbnail");
+            expect(canvasReferenceOriginalUrl(preview[1])).toEndWith("/resources/poster/file");
+            expect(preview[1].storageKey).toBe("resource:movie");
+            expect(preview[2].previewUrl).toBe(preview[0].previewUrl);
+            expect(preview.slice(3)).toEqual(references.slice(3));
+        }
+        expect(image.previewUrl).toBe("blob:original");
+        expect(rootElement.querySelector("img")?.getAttribute("loading")).toBe("lazy");
+        await act(async () => root.render(<Shelf enabled={false} />));
+        expect(renders.at(-1)).toBe(references);
+    } finally {
+        await act(async () => root.unmount());
+    }
+});
+
 test("image reference search filters incompatible canvas and asset media and still inserts allowed assets", async () => {
     const host = document.createElement("div");
     document.body.append(host);
@@ -323,6 +363,41 @@ test("关闭旧菜单后可重新异步选择素材，旧请求返回不影响�
         expect(document.querySelector("[data-canvas-resource-mention-menu]")).toBeNull();
     } finally {
         await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
+test("节点工具条预设按按钮上下更宽的一侧限制高度，窗口变矮时重新计算", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const page = document.documentElement;
+    const originalHeight = Object.getOwnPropertyDescriptor(page, "clientHeight");
+    let height = 700;
+    Object.defineProperty(page, "clientHeight", { configurable: true, get: () => height });
+    try {
+        await act(async () =>
+            root.render(
+                <ConfigProvider theme={{ token: { motion: false } }}>
+                    <CanvasNineGridPicker toolbar onSelect={() => {}} />
+                </ConfigProvider>,
+            ),
+        );
+        const trigger = host.querySelector("button")!;
+        trigger.getBoundingClientRect = () => new dom.DOMRect(400, 220, 100, 32) as unknown as DOMRect;
+        await act(async () => trigger.click());
+        const menu = document.querySelector<HTMLElement>(".canvas-node-toolbar-menu")!.closest<HTMLElement>(".ant-dropdown")!;
+        const available = () => menu.style.getPropertyValue("--canvas-toolbar-menu-height");
+        expect(available()).toBe(`${700 - 252 - 24}px`);
+        height = 420;
+        await act(async () => {
+            dom.dispatchEvent(new dom.Event("resize"));
+        });
+        expect(available()).toBe(`${220 - 24}px`);
+    } finally {
+        await act(async () => root.unmount());
+        if (originalHeight) Object.defineProperty(page, "clientHeight", originalHeight);
+        else Reflect.deleteProperty(page, "clientHeight");
         host.remove();
     }
 });

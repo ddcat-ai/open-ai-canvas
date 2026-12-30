@@ -458,7 +458,8 @@ export const nodeHoverToolbarTools: ToolDefinition[] = [
         icon: <History className="size-3.5" />,
         defaultVisible: true,
         defaultOrder: 147,
-        nodeToolbar: { group: "workspace", order: 10, section: "版本", description: "预览、对比并切换历史版本" },
+        // 成图右上已有版本快捷入口，工具条的「更多」保留键盘和缩略图入口。
+        nodeToolbar: { group: (ctx) => (hasImage(ctx) ? "more" : "workspace"), order: 10, section: "版本", description: "预览、对比并切换历史版本" },
         // 只有一个版本时没有可回看的内容，不占工具条位置。
         applicable: (ctx) => Boolean(ctx.handlers.onNodeVersions) && hasMediaVersionHistory(ctx.node),
         run: (ctx) => ctx.handlers.onNodeVersions?.(ctx.node!),

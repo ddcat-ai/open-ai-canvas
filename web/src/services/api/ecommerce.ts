@@ -223,12 +223,19 @@ export function normalizeEcommerceReferenceGroups(draft: EcommerceDraft): Ecomme
     return { ...draft, skillIds: hasSkillLibraryAccess() ? draft.skillIds : [], references: references.filter((reference) => !isLayout(reference)), layoutReferences: layoutReferences.filter(isLayout) };
 }
 
+export class EcommerceDraftParseError extends Error {
+    constructor(projectId: string, cause: unknown) {
+        super(`草稿无法读取（项目 ${projectId}）：${cause instanceof Error ? cause.message : String(cause)}`);
+        this.name = "EcommerceDraftParseError";
+    }
+}
+
 export function projectDraft(project: EcommerceProject): EcommerceDraft {
     try {
         const saved = JSON.parse(project.draftJson);
         return { ...emptyEcommerceDraft(), ...normalizeEcommerceReferenceGroups(saved), creativeOptions: { ...defaultEcommerceCreativeOptions, ...saved.creativeOptions } };
-    } catch {
-        return emptyEcommerceDraft();
+    } catch (cause) {
+        throw new EcommerceDraftParseError(project.id, cause);
     }
 }
 export function projectPlan(project: EcommerceProject): EcommercePlan | null {

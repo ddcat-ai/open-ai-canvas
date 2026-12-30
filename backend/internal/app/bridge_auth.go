@@ -78,14 +78,25 @@ type BridgeTokenResponse struct {
 	ServerOrigin    string `json:"serverOrigin,omitempty"`
 }
 
+type BridgeWalletBalance struct {
+	BalanceMicrocredits int64   `json:"balanceMicrocredits"`
+	FrozenMicrocredits  int64   `json:"frozenMicrocredits"`
+	BalanceCredits      float64 `json:"balanceCredits"`
+	FrozenCredits       float64 `json:"frozenCredits"`
+	CreditsEnabled      bool    `json:"creditsEnabled"`
+}
+
 type BridgeWhoAmIResponse struct {
-	UserID          string `json:"userId"`
-	Username        string `json:"username,omitempty"`
-	UserDisplayName string `json:"userDisplayName,omitempty"`
-	UserEmail       string `json:"userEmail,omitempty"`
-	DeviceID        string `json:"deviceId"`
-	DeviceName      string `json:"deviceName,omitempty"`
-	GrantRevision   int64  `json:"grantRevision"`
+	UserID          string               `json:"userId"`
+	Username        string               `json:"username,omitempty"`
+	UserDisplayName string               `json:"userDisplayName,omitempty"`
+	UserEmail       string               `json:"userEmail,omitempty"`
+	Role            string               `json:"role,omitempty"`
+	DeviceID        string               `json:"deviceId"`
+	DeviceName      string               `json:"deviceName,omitempty"`
+	GrantRevision   int64                `json:"grantRevision"`
+	Wallet          *BridgeWalletBalance `json:"wallet,omitempty"`
+	Features        map[string]bool      `json:"features,omitempty"`
 }
 
 func (s *Service) GetBridgeDeviceWhoAmI(dev *model.BridgeDevice) (*BridgeWhoAmIResponse, error) {
@@ -98,12 +109,60 @@ func (s *Service) GetBridgeDeviceWhoAmI(dev *model.BridgeDevice) (*BridgeWhoAmIR
 		DeviceName:    dev.Name,
 		GrantRevision: dev.GrantRevision,
 	}
-	if user, err := s.repo.User(dev.UserID); err == nil && user != nil {
-		res.Username = user.Username
-		res.UserDisplayName = user.DisplayName
-		res.UserEmail = user.Email
+	var user *model.User
+	if u, err := s.repo.User(dev.UserID); err == nil && u != nil {
+		user = u
+		res.Username = u.Username
+		res.UserDisplayName = u.DisplayName
+		res.UserEmail = u.Email
+		res.Role = string(u.Role)
+	}
+	if wallet, err := s.bridgeWalletForUser(user, dev.UserID); err == nil {
+		res.Wallet = wallet
+	}
+	res.Features = map[string]bool{
+		"localBridge": s.RequireFeature(platform.FeatureLocalBridge) == nil,
+		"shortDrama":  s.RequireFeature(platform.FeatureShortDrama) == nil,
 	}
 	return res, nil
+}
+
+func (s *Service) GetBridgeWalletBalance(dev *model.BridgeDevice) (*BridgeWalletBalance, error) {
+	if err := s.requireLocalBridgeEnabled(); err != nil {
+		return nil, err
+	}
+	if dev == nil || dev.Status != "active" {
+		return nil, kernel.Unauthorized("设备未授权")
+	}
+	user, err := s.repo.User(dev.UserID)
+	if err != nil {
+		return nil, err
+	}
+	return s.bridgeWalletForUser(user, dev.UserID)
+}
+
+func (s *Service) bridgeWalletForUser(user *model.User, userID string) (*BridgeWalletBalance, error) {
+	if s.RequireFeature(FeatureCredits) != nil {
+		return &BridgeWalletBalance{CreditsEnabled: false}, nil
+	}
+	if user == nil {
+		u, err := s.repo.User(userID)
+		if err != nil {
+			return nil, err
+		}
+		user = u
+	}
+	account, err := s.repo.CreditAccount(user.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &BridgeWalletBalance{
+		BalanceMicrocredits: account.AvailableMicrocredits,
+		FrozenMicrocredits:  account.ReservedMicrocredits,
+		BalanceCredits:      float64(account.AvailableMicrocredits) / float64(CreditScale),
+		FrozenCredits:       float64(account.ReservedMicrocredits) / float64(CreditScale),
+		CreditsEnabled:      true,
+	}, nil
 }
 
 type BridgeReleaseArtifact struct {

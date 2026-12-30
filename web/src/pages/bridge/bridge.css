@@ -4,17 +4,17 @@
    ========================================================================== */
 
 .bridge-page {
+    container: bridge-page / inline-size;
     color: var(--user-ink, var(--foreground));
-    background: var(--user-page-bg, var(--background));
     scroll-behavior: smooth;
 }
 
 .bridge-layout {
     display: grid;
-    grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-columns: 220px minmax(0, 1fr);
     align-items: start;
-    gap: 28px;
-    width: min(var(--product-content-max, 1480px), calc(100% - 48px));
+    gap: var(--space-5);
+    width: min(var(--product-content-max), calc(100% - 64px));
     margin: 0 auto;
     padding: 24px 0 88px;
 }
@@ -25,10 +25,14 @@
     top: 20px;
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: var(--space-4);
     min-width: 0;
-    max-height: calc(100dvh - 88px);
+    padding: var(--space-4) var(--space-3);
+    border-radius: var(--user-radius-card);
+    background: var(--workspace-panel-bg);
+    max-height: calc(100dvh - 100px);
     overflow-y: auto;
+    overscroll-behavior: contain;
     scrollbar-width: thin;
 }
 
@@ -94,7 +98,7 @@
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.05em;
-    color: color-mix(in srgb, var(--user-ink, var(--foreground)) 46%, transparent);
+    color: var(--user-ink-muted);
 }
 
 .bridge-toc-link {
@@ -124,7 +128,7 @@
 }
 
 .bridge-toc-link.is-active {
-    background: var(--user-surface-muted, var(--muted));
+    background: var(--control-selected-bg);
     color: var(--user-ink, var(--foreground));
     font-weight: 600;
 }
@@ -232,6 +236,7 @@
 
 /* ---------------- 主内容区 ---------------- */
 .bridge-content {
+    container: bridge-content / inline-size;
     display: flex;
     flex-direction: column;
     gap: 20px;
@@ -239,20 +244,28 @@
 }
 
 .bridge-anchor {
-    scroll-margin-top: 20px;
+    scroll-margin-top: var(--space-5);
+    min-width: 0;
+}
+
+.bridge-overview,
+.bridge-section {
+    padding: var(--space-5);
+    border-radius: var(--user-radius-card);
+    background: var(--workspace-panel-bg);
 }
 
 .bridge-hero {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 20px;
-    padding-bottom: 18px;
-    border-bottom: 1px solid var(--user-border, var(--border));
+    gap: var(--space-4);
+    flex-wrap: wrap;
 }
 
 .bridge-hero-main {
     display: flex;
+    flex: 1 1 380px;
     align-items: flex-start;
     gap: 14px;
     min-width: 0;
@@ -263,10 +276,9 @@
     place-items: center;
     width: 40px;
     height: 40px;
-    border-radius: var(--r-md, 10px);
-    border: 1px solid var(--user-border, var(--border));
-    background: var(--user-surface, var(--card));
-    color: var(--user-ink, var(--foreground));
+    border-radius: var(--user-radius-media);
+    background: color-mix(in srgb, var(--user-accent) 12%, var(--user-surface));
+    color: var(--user-accent);
     flex-shrink: 0;
 }
 
@@ -299,7 +311,7 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-    flex-shrink: 0;
+    max-width: 100%;
 }
 
 /* 统一语义徽章（规避 AntD 6 default Tag 在特定主题下的黑底黑字） */
@@ -375,10 +387,10 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 14px 16px;
-    border-radius: var(--user-radius-card, var(--r-lg, 12px));
-    border: 1px solid var(--user-border, var(--border));
-    background: var(--user-surface, var(--card));
+    min-width: 0;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--user-radius-media);
+    background: var(--user-surface-muted);
 }
 
 .bridge-stat-label {
@@ -395,8 +407,8 @@
 }
 
 .bridge-stat-hint {
-    font-size: 11.5px;
-    color: color-mix(in srgb, var(--user-ink, var(--foreground)) 48%, transparent);
+    font-size: var(--fs-caption);
+    color: var(--user-ink-muted);
 }
 
 /* 轻量签名提示条 */
@@ -441,6 +453,7 @@
 
 .bridge-section-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -459,10 +472,9 @@
     display: flex;
     flex-direction: column;
     gap: 18px;
-    padding: 22px 24px;
-    border-radius: var(--user-radius-card, var(--r-lg, 12px));
-    border: 1px solid var(--user-border, var(--border));
-    background: var(--user-surface, var(--card));
+    padding: var(--space-5);
+    border-radius: var(--user-radius-card);
+    background: var(--workspace-panel-bg);
 }
 
 .bridge-guide-card.is-embedded {
@@ -503,6 +515,8 @@
 .bridge-guide-header-actions {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
+    max-width: 100%;
     gap: 8px;
     flex-shrink: 0;
 }
@@ -532,6 +546,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    min-width: 0;
+    max-width: 100%;
     gap: 8px;
     padding: 8px 14px;
     border: 1px solid transparent;
@@ -827,6 +843,8 @@
 }
 
 .bridge-table-wrap {
+    min-width: 0;
+    max-width: 100%;
     overflow-x: auto;
     border-radius: var(--user-radius-card, var(--r-lg, 12px));
     border: 1px solid var(--user-border, var(--border));
@@ -1871,17 +1889,301 @@
     }
 }
 
+/* ---------------- Agent 对接文档 & CLI 全量参考手册 ---------------- */
+.bridge-inline-code {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface-muted, var(--muted));
+    color: var(--user-ink, var(--foreground));
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 11.5px;
+    line-height: 1.45;
+    word-break: break-all;
+}
+
+.bridge-inline-code.is-muted {
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-type-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, #2563eb 28%, var(--user-border, var(--border)));
+    background: color-mix(in srgb, #2563eb 9%, transparent);
+    color: #1d4ed8;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.dark .bridge-type-pill {
+    color: #93c5fd;
+}
+
+.bridge-agent-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.bridge-agent-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.bridge-agent-meta-cell {
+    display: flex;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--user-border, var(--border));
+    background: color-mix(in srgb, var(--user-ink, var(--foreground)) 2%, var(--user-surface, var(--card)));
+}
+
+.bridge-agent-meta-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-agent-summary {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-agent-code-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+}
+
+.bridge-agent-verify-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--user-border, var(--border));
+    background: color-mix(in srgb, var(--palette-status-success, #16a34a) 5%, var(--user-surface, var(--card)));
+}
+
+.bridge-agent-verify-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+}
+
+.bridge-agent-verify-text {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 7px;
+    border: 1px dashed var(--user-border, var(--border));
+    background: var(--user-surface, var(--card));
+    font-size: 12.5px;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-agent-tips {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-mcp-accordion {
+    border-radius: 10px;
+    border: 1px solid var(--user-border, var(--border));
+    overflow: hidden;
+}
+
+.bridge-mcp-accordion-btn {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 11px 14px;
+    border: 0;
+    background: color-mix(in srgb, var(--user-ink, var(--foreground)) 2.5%, var(--user-surface, var(--card)));
+    color: var(--user-ink, var(--foreground));
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.bridge-mcp-accordion-btn:hover {
+    background: var(--user-surface-hover, var(--muted));
+}
+
+.bridge-mcp-table-wrap {
+    border: 0;
+    border-top: 1px solid var(--user-border, var(--border));
+    border-radius: 0;
+}
+
+.bridge-cli-meta-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 12px;
+}
+
+.bridge-cli-meta-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.bridge-cli-meta-title {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-cli-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.bridge-cli-search {
+    width: min(340px, 100%);
+    flex: 1 1 240px;
+    max-width: 380px;
+}
+
+.bridge-cli-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.bridge-cli-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 18px;
+    border-radius: 10px;
+    border: 1px solid var(--user-border, var(--border));
+    background: color-mix(in srgb, var(--user-ink, var(--foreground)) 1.5%, var(--user-surface, var(--card)));
+}
+
+.bridge-cli-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.bridge-cli-syntax {
+    margin: 8px 0 0;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: var(--user-ink, var(--foreground));
+    word-break: break-word;
+}
+
+.bridge-cli-summary {
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-cli-note {
+    margin: 6px 0 0;
+    padding: 6px 10px;
+    border: 1px solid color-mix(in srgb, #2563eb 24%, var(--user-border, var(--border)));
+    background: color-mix(in srgb, #2563eb 5%, transparent);
+    border-radius: 7px;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-cli-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.bridge-cli-block-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.bridge-cli-examples {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.bridge-cli-sample-json {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--user-border, var(--border));
+    background: var(--user-surface-muted, var(--muted));
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 11.5px;
+    line-height: 1.5;
+    overflow-x: auto;
+    color: var(--user-ink, var(--foreground));
+}
+
+.bridge-table.is-compact th,
+.bridge-table.is-compact td {
+    padding: 7px 10px;
+    font-size: 12px;
+}
+
+@container bridge-content (max-width: 840px) {
+    .bridge-agent-meta-grid,
+    .bridge-agent-code-grid,
+    .bridge-cli-meta-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .bridge-guide-header {
+        flex-direction: column;
+    }
+}
+
 /* ---------------- 响应式断点 ---------------- */
-@media (max-width: 1200px) {
+@container bridge-content (max-width: 870px) {
     .bridge-stats-row,
     .bridge-scenarios {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
-@media (max-width: 1024px) {
+@container bridge-page (max-width: 980px) {
     .bridge-layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         gap: 16px;
         width: calc(100% - 32px);
         padding-top: 16px;
@@ -1890,14 +2192,16 @@
     .bridge-sidebar {
         position: static;
         max-height: none;
-        gap: 10px;
+        padding: var(--space-1);
+        border-radius: var(--user-radius-control);
     }
 
     .bridge-toc {
         flex-direction: row;
         flex-wrap: nowrap;
         overflow-x: auto;
-        padding-bottom: 2px;
+        padding: var(--space-1);
+        scrollbar-width: thin;
     }
 
     .bridge-sidebar-head,
@@ -1911,29 +2215,44 @@
     .bridge-toc-link {
         width: auto;
         flex-shrink: 0;
-        border: 1px solid var(--user-border, var(--border));
-        background: var(--user-surface, var(--card));
-    }
-
-    .bridge-guide-header {
-        flex-direction: column;
     }
 }
 
-@media (max-width: 760px) {
-    .bridge-hero {
-        flex-direction: column;
+@container bridge-content (max-width: 620px) {
+    .bridge-hero-title {
+        font-size: 18px;
     }
-
-    .bridge-stats-row,
+    .bridge-hero-main {
+        gap: var(--space-3);
+    }
+    .bridge-stat-card {
+        padding: var(--space-3);
+    }
+    .bridge-stat-value {
+        font-size: var(--fs-heading);
+    }
     .bridge-scenarios,
     .bridge-device-grid,
     .bridge-segmented.is-wide {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 
+    .bridge-overview,
+    .bridge-section,
     .bridge-guide-card {
-        padding: 16px;
+        padding: var(--space-4);
+    }
+    .bridge-guide-step {
+        grid-template-columns: 24px minmax(0, 1fr);
+        gap: var(--space-2);
+    }
+    .bridge-guide-code-head,
+    .bridge-agent-verify-head,
+    .bridge-cli-card-head {
+        flex-wrap: wrap;
+    }
+    .bridge-cli-card {
+        padding: var(--space-3);
     }
 
     .bridge-empty-card {

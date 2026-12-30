@@ -200,158 +200,9 @@ func (e *cloudAgentPiOutputLimitError) Error() string {
 // runCloudAgentModelStep 调度并等待一次模型步骤；第二个返回值表示失败是否值得重试。
 func (s *Service) runCloudAgentModelStep(ctx context.Context, userID, runID string, messages []map[string]any, thinkingLevel string, correction ...map[string]any) (any, bool, error) {
 	compactionSummary := cloudAgentPiCompactionSummaryRequest(messages)
-	// 运行时发起 /model 的同时会并发推送事件（message_start、session_snapshot 等），
-	// 这些事件也会推进运行 revision。调度模型步骤是 CAS 写入：冲突时重新读取
-	// 最新状态再调度，而不是把整轮判失败。冲突时事务整体回滚，不会产生任务或扣费。
-	var state cloudAgentRuntime
-	// 本步送达的插话正文，随响应交给运行时 session.steer（见 cloud_agent_interjection_pi.go）。
-	var steeringMessages []string
-	for attempt := 0; attempt < 8; attempt++ {
-		run, err := s.repo.CloudAgent(userID, runID)
-		if err != nil {
-			return nil, false, err
-		}
-		state, err = cloudAgentDecode(run)
-		if err != nil {
-			return nil, false, err
-		}
-		if err := s.RequireSkillAccess(userID); err != nil {
-			return nil, false, err
-		}
-		if cloudAgentRunTerminal(run.Status) {
-			return nil, false, fmt.Errorf("run already terminated")
-		}
-		// 等审批期间不接受新的模型步骤。运行时在审批暂停后中止会话是异步的，
-		// 可能抢在中止生效前再请求一步；放它过去会多计一次费，返回的新工具调用
-		// 还会顶掉待审批的调用。这里不入队、不改状态，审批结论照常接管运行。
-		if run.Status == "waiting_approval" && state.Approval != nil {
-			return nil, false, errCloudAgentAwaitingApproval
-		}
-		// 批次在后台执行时同理：结束后由执行器写入回执并用恢复提示词续跑。
-		if cloudAgentMediaBatchActive(&state) {
-			return nil, false, errCloudAgentAwaitingApproval
-		}
-		if cloudAgentStepBudgetExhausted(&state) {
-			// 最终回答之后的插话续步会在这里撞上限；若确实停在最终回答边界，
-			// 按完成收尾；其余情况返回明确可读提示，不伪装成内部异常中断。
-			s.settleCloudAgentPiFinalAnswer(userID, runID)
-			return nil, false, errCloudAgentStepBudgetExhausted
-		}
-		if state.StepLimits, err = s.cloudAgentStepLimits(); err != nil {
-			return nil, false, err
-		}
-		// 一个运行同一时刻只能有一个活动任务。媒体任务还没回写时不能再入队模型步骤，
-		// 否则检查点校验会拒绝（"多个活动任务"）并让整轮失败。先等媒体结果落库。
-		if state.MediaTaskID != "" {
-			if _, waitErr := s.waitCloudAgentTask(ctx, state.MediaTaskID); waitErr != nil && ctx.Err() != nil {
-				return nil, false, ctx.Err()
-			}
-			if err := s.settleCloudAgentMedia(userID, runID); err != nil {
-				return nil, false, err
-			}
-			continue
-		}
-		// 重启恢复：上一个运行时进程已为这一步建好模型任务（可能已经出结果），
-		// 只是没来得及把结果交回就退出了。运行时对 /model 串行调用，此时仍挂着的
-		// 步骤任务只可能是这种遗留任务：接手等待它的结果，不再建新任务和订单。
-		adopt, err := s.adoptCloudAgentPiModelStep(userID, state.ActiveTaskID)
-		if err != nil {
-			return nil, false, err
-		}
-		if adopt {
-			break
-		}
-
-		canonical, historyErr := cloudAgentPiCanonicalForModelRequest(messages, state.Canonical)
-		if historyErr != nil {
-			return nil, false, historyErr
-		}
-		softReadGuard := state.ReadLoopNudge && !compactionSummary
-		softReadToolName, softReadCount := state.ReadLoopToolName, state.ReadLoopCount
-		if len(canonical.Messages) == 0 {
-			return nil, false, fmt.Errorf("no canonical messages")
-		}
-		// 运行时投影回写会洗掉插话来源标记，先补回再送达新插话；送达必须发生在
-		// 入队这次 CAS 写入里（出队、canonical 追加与 delivered 事件同批落库），
-		// 冲突重试时从最新状态重新出队，不会重复送达。压缩摘要请求不参与。
-		if !compactionSummary {
-			if err := s.refreshCloudAgentPiCanvasCatalog(userID, &canonical, &state); err != nil {
-				return nil, false, err
-			}
-			state.Canonical = canonical
-			cloudAgentRestoreInterjectionSources(&state)
-			steeringMessages = cloudAgentPiDeliverInterjections(runID, &state)
-			canonical = state.Canonical
-		}
-		if len(correction) > 0 {
-			// 纠偏上下文只用于这一次请求，不写回运行状态，避免下一步重复出现。
-			canonical.Messages = append(append([]map[string]any(nil), canonical.Messages...), correction...)
-		}
-		if softReadGuard {
-			// 只过滤本次请求，不回写长期工具目录；内部压缩不消耗纠偏机会。
-			cloudAgentApplyReadLoopNudge(&canonical, &state)
-		}
-		if !compactionSummary {
-			cloudAgentAttachRunContext(&canonical, &state)
-			// Pi owns history compaction. Trimming a second transcript here would
-			// discard tool evidence without updating its durable session or cache prefix.
-		}
-		// 看图后的历史里有 resource: 图片占位，必须随请求带上获准图片清单，
-		// 否则预检以「模型协议引用了未获准的图片」拒绝（见 cloud_agent_pi_image_references.go）。
-		references, refErr := s.cloudAgentPiStepImageReferences(userID, state.Request, &canonical)
-		if refErr != nil {
-			return nil, false, refErr
-		}
-		input := map[string]any{
-			"mode":          "text",
-			"prompt":        state.Request.Prompt,
-			"agentRequests": map[string]any{"canonical": canonical},
-			"config": map[string]any{
-				"channelId":       state.Request.ChannelID,
-				"channelModelKey": state.Request.ChannelModelKey,
-				"model":           firstNonEmpty(state.Request.ChannelModelKey, state.Request.Model),
-			},
-			"textOptions": map[string]any{
-				"stream":          true,
-				"thinkingLevel":   cloudAgentPiStepThinkingLevel(thinkingLevel, state.Policy.ReasoningMode, state.ForceThinkingOff),
-				"maxOutputTokens": cloudAgentStepOutputBudget(state.StepLimits, state.BoostStepOutputBudget),
-			},
-		}
-		if len(references) > 0 {
-			input["referenceImages"] = references
-		}
-		req := CreateTaskRequest{
-			ProjectID: state.Request.CanvasID,
-			Type:      "canvas_text",
-			// Operation: cloudAgentStepOperation
-			Operation:      cloudAgentStepOperation,
-			Prompt:         state.Request.Prompt,
-			Model:          firstNonEmpty(state.Request.ChannelModelKey, state.Request.Model),
-			LogicalModelID: state.Request.LogicalModelID,
-			Input:          input,
-		}
-		if softReadGuard {
-			state.ReadLoopNudge = false
-			state.ReadLoopToolName = ""
-			state.ReadLoopCount = 0
-		}
-		err = s.enqueueCloudAgentTask(run, &state, req, nil)
-		if errors.Is(err, repository.ErrCreationConflict) {
-			state.ActiveTaskID = ""
-			if softReadGuard {
-				// The CAS lost before the checkpoint was written. Preserve the
-				// one-shot guard for the retry so a conflict cannot reopen the loop.
-				state.ReadLoopNudge = true
-				state.ReadLoopToolName = firstNonEmpty(softReadToolName, "只读工具")
-				state.ReadLoopCount = max(1, softReadCount)
-			}
-			time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
-			continue
-		}
-		if err != nil {
-			return nil, false, err
-		}
-		break
+	state, steeringMessages, err := s.scheduleCloudAgentPiModelStep(ctx, userID, runID, messages, thinkingLevel, compactionSummary, correction)
+	if err != nil {
+		return nil, false, err
 	}
 	if state.ActiveTaskID == "" {
 		return nil, false, fmt.Errorf("Agent model step was not scheduled: %w", repository.ErrCreationConflict)
@@ -361,48 +212,12 @@ func (s *Service) runCloudAgentModelStep(ctx context.Context, userID, runID stri
 	taskID := state.ActiveTaskID
 	task, err := s.waitCloudAgentTask(ctx, taskID)
 	if err != nil {
-		if agentModelErrorReason(err) == agentModelFailureSubmission {
-			return nil, false, err
-		}
-		if ctx.Err() == nil {
-			call, lookupErr := s.repo.LatestAPICallForTask(taskID)
-			if lookupErr != nil {
-				return nil, false, lookupErr
-			}
-			if cloudAgentPiContextOverflow(call) {
-				if releaseErr := s.finishCloudAgentPiModelStep(userID, runID, taskID, "", cloudAgentStepReasoning{}); releaseErr != nil {
-					return nil, false, releaseErr
-				}
-				// Pi recognizes this marker and compacts before retrying. Do not
-				// expose provider bodies or retry the same oversized input in Go.
-				return nil, false, errors.New("Agent request exceeds the context window; compact the conversation before retrying")
-			}
-		}
-		failed, lookupErr := s.repo.Task(taskID)
-		truncated := lookupErr == nil && failed != nil && failed.Status != model.TaskStatusSucceeded && cloudAgentTruncatedToolArguments(failed)
-		if truncated {
-			err = &cloudAgentTruncatedArgumentsError{
-				error: fmt.Errorf("truncated tool arguments: %w", err), context: cloudAgentTruncatedArgumentsContext(failed),
-			}
-		}
-		retryable := ctx.Err() == nil && (truncated || s.cloudAgentModelTaskRetryable(taskID))
-		if retryable {
-			// 释放失败的步骤，下一次重试才能重新入队。
-			if releaseErr := s.finishCloudAgentPiModelStep(userID, runID, taskID, "", cloudAgentStepReasoning{}); releaseErr != nil {
-				return nil, false, releaseErr
-			}
-		}
-		return nil, retryable, err
+		retryable, outErr := s.cloudAgentPiTaskFailure(ctx, userID, runID, taskID, err)
+		return nil, retryable, outErr
 	}
-	var result struct {
-		Text            string           `json:"text"`
-		Reasoning       string           `json:"reasoning,omitempty"`
-		ReasoningWire   string           `json:"reasoningWire,omitempty"`
-		ReasoningBlocks []interface{}    `json:"reasoningBlocks,omitempty"`
-		ToolCalls       []cloudAgentCall `json:"toolCalls"`
-	}
-	if err := json.Unmarshal([]byte(task.ResultJSON), &result); err != nil {
-		return nil, false, fmt.Errorf("decode model result: %w", err)
+	result, err := decodeCloudAgentPiModelResult(task)
+	if err != nil {
+		return nil, false, err
 	}
 	if !compactionSummary {
 		if violation := cloudAgentOutputViolation(result.Text, len(result.ToolCalls)); violation != "" {
@@ -418,34 +233,268 @@ func (s *Service) runCloudAgentModelStep(ctx context.Context, userID, runID stri
 	finishReasoning := cloudAgentStepReasoning{Text: result.Reasoning, Wire: result.ReasoningWire, Blocks: result.ReasoningBlocks}
 	if compactionSummary {
 		finishText, finishReasoning = "", cloudAgentStepReasoning{}
-	}
-	if !compactionSummary {
-		invalid, structural := cloudAgentBatchInvalidCalls(result.ToolCalls)
-		if len(invalid) > 0 && (structural || state.InvalidArgumentSteps >= cloudAgentInvalidArgumentStepLimit) {
-			// 结构类问题（ID 无效/重复、工具名无效）按 ID 配对纠偏会产生歧义，连续多批
-			// 参数无效说明模型无法自我修正：两者都保持既有整步拒绝语义，
-			// 释放任务避免重启后的 run 卡在无效 active task 上。
-			if releaseErr := s.finishCloudAgentPiModelStep(userID, runID, task.ID, "", cloudAgentStepReasoning{}); releaseErr != nil {
-				return nil, false, releaseErr
-			}
-			if structural {
-				return nil, false, fmt.Errorf("invalid Pi tool calls: %w", validateCloudAgentCalls(result.ToolCalls))
-			}
-			return nil, false, fmt.Errorf("invalid Pi tool calls: 模型连续 %d 批工具调用未通过参数校验", cloudAgentInvalidArgumentStepLimit)
-		}
-		if len(invalid) > 0 {
-			if err := s.finishCloudAgentPiModelStepWithInvalidCalls(userID, runID, task.ID, finishText, finishReasoning, result.ToolCalls, invalid); err != nil {
-				return nil, false, err
-			}
-		} else if err := s.finishCloudAgentPiModelStep(userID, runID, task.ID, finishText, finishReasoning, result.ToolCalls); err != nil {
+		if err := s.finishCloudAgentPiModelStep(userID, runID, task.ID, "", cloudAgentStepReasoning{}); err != nil {
 			return nil, false, err
 		}
-	} else if err := s.finishCloudAgentPiModelStep(userID, runID, task.ID, "", cloudAgentStepReasoning{}); err != nil {
+	} else if err := s.finishCloudAgentPiStepWithResult(userID, runID, &state, task.ID, finishText, finishReasoning, result.ToolCalls); err != nil {
 		return nil, false, err
 	}
+	delivered := s.cloudAgentPiStepDelivered(userID, runID, task.ID, result, finishReasoning, steeringMessages)
+	return delivered, false, nil
+}
+
+type cloudAgentPiModelResult struct {
+	Text            string           `json:"text"`
+	Reasoning       string           `json:"reasoning,omitempty"`
+	ReasoningWire   string           `json:"reasoningWire,omitempty"`
+	ReasoningBlocks []interface{}    `json:"reasoningBlocks,omitempty"`
+	ToolCalls       []cloudAgentCall `json:"toolCalls"`
+}
+
+func decodeCloudAgentPiModelResult(task *model.Task) (cloudAgentPiModelResult, error) {
+	var result cloudAgentPiModelResult
+	if err := json.Unmarshal([]byte(task.ResultJSON), &result); err != nil {
+		return result, fmt.Errorf("decode model result: %w", err)
+	}
+	return result, nil
+}
+
+// scheduleCloudAgentPiModelStep 在 CAS 冲突时重新读取最新状态并重试调度。
+func (s *Service) scheduleCloudAgentPiModelStep(ctx context.Context, userID, runID string, messages []map[string]any, thinkingLevel string, compactionSummary bool, correction []map[string]any) (cloudAgentRuntime, []string, error) {
+	// 运行时发起 /model 的同时会并发推送事件（message_start、session_snapshot 等），
+	// 这些事件也会推进运行 revision。调度模型步骤是 CAS 写入：冲突时重新读取
+	// 最新状态再调度，而不是把整轮判失败。冲突时事务整体回滚，不会产生任务或扣费。
+	var state cloudAgentRuntime
+	// 本步送达的插话正文，随响应交给运行时 session.steer（见 cloud_agent_interjection_pi.go）。
+	var steeringMessages []string
+	for attempt := 0; attempt < 8; attempt++ {
+		run, err := s.loadCloudAgentPiStepState(userID, runID, &state)
+		if err != nil {
+			return state, nil, err
+		}
+		// 一个运行同一时刻只能有一个活动任务。媒体任务还没回写时不能再入队模型步骤，
+		// 否则检查点校验会拒绝（"多个活动任务"）并让整轮失败。先等媒体结果落库。
+		if state.MediaTaskID != "" {
+			if _, waitErr := s.waitCloudAgentTask(ctx, state.MediaTaskID); waitErr != nil && ctx.Err() != nil {
+				return state, nil, ctx.Err()
+			}
+			if err := s.settleCloudAgentMedia(userID, runID); err != nil {
+				return state, nil, err
+			}
+			continue
+		}
+		// 重启恢复：上一个运行时进程已为这一步建好模型任务（可能已经出结果），
+		// 只是没来得及把结果交回就退出了。运行时对 /model 串行调用，此时仍挂着的
+		// 步骤任务只可能是这种遗留任务：接手等待它的结果，不再建新任务和订单。
+		adopt, err := s.adoptCloudAgentPiModelStep(userID, state.ActiveTaskID)
+		if err != nil {
+			return state, nil, err
+		}
+		if adopt {
+			break
+		}
+
+		softReadGuard := state.ReadLoopNudge && !compactionSummary
+		softReadToolName, softReadCount := state.ReadLoopToolName, state.ReadLoopCount
+		req, steering, err := s.buildCloudAgentPiStepRequest(userID, runID, messages, thinkingLevel, compactionSummary, correction, &state, softReadGuard)
+		if err != nil {
+			return state, nil, err
+		}
+		steeringMessages = steering
+		err = s.enqueueCloudAgentTask(run, &state, req, nil)
+		if errors.Is(err, repository.ErrCreationConflict) {
+			state.ActiveTaskID = ""
+			if softReadGuard {
+				// The CAS lost before the checkpoint was written. Preserve the
+				// one-shot guard for the retry so a conflict cannot reopen the loop.
+				state.ReadLoopNudge = true
+				state.ReadLoopToolName = firstNonEmpty(softReadToolName, "只读工具")
+				state.ReadLoopCount = max(1, softReadCount)
+			}
+			time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
+			continue
+		}
+		if err != nil {
+			return state, nil, err
+		}
+		break
+	}
+	return state, steeringMessages, nil
+}
+
+func (s *Service) loadCloudAgentPiStepState(userID, runID string, state *cloudAgentRuntime) (*model.CloudAgentExecution, error) {
+	run, err := s.repo.CloudAgent(userID, runID)
+	if err != nil {
+		return nil, err
+	}
+	decoded, err := cloudAgentDecode(run)
+	if err != nil {
+		return nil, err
+	}
+	*state = decoded
+	if err := s.RequireSkillAccess(userID); err != nil {
+		return nil, err
+	}
+	if cloudAgentRunTerminal(run.Status) {
+		return nil, fmt.Errorf("run already terminated")
+	}
+	// 等审批期间不接受新的模型步骤。运行时在审批暂停后中止会话是异步的，
+	// 可能抢在中止生效前再请求一步；放它过去会多计一次费，返回的新工具调用
+	// 还会顶掉待审批的调用。这里不入队、不改状态，审批结论照常接管运行。
+	if run.Status == "waiting_approval" && state.Approval != nil {
+		return nil, errCloudAgentAwaitingApproval
+	}
+	// 批次在后台执行时同理：结束后由执行器写入回执并用恢复提示词续跑。
+	if cloudAgentMediaBatchActive(state) {
+		return nil, errCloudAgentAwaitingApproval
+	}
+	if cloudAgentStepBudgetExhausted(state) {
+		// 最终回答之后的插话续步会在这里撞上限；若确实停在最终回答边界，
+		// 按完成收尾；其余情况返回明确可读提示，不伪装成内部异常中断。
+		s.settleCloudAgentPiFinalAnswer(userID, runID)
+		return nil, errCloudAgentStepBudgetExhausted
+	}
+	if state.StepLimits, err = s.cloudAgentStepLimits(); err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+func (s *Service) buildCloudAgentPiStepRequest(userID, runID string, messages []map[string]any, thinkingLevel string, compactionSummary bool, correction []map[string]any, state *cloudAgentRuntime, softReadGuard bool) (CreateTaskRequest, []string, error) {
+	canonical, historyErr := cloudAgentPiCanonicalForModelRequest(messages, state.Canonical)
+	if historyErr != nil {
+		return CreateTaskRequest{}, nil, historyErr
+	}
+	if len(canonical.Messages) == 0 {
+		return CreateTaskRequest{}, nil, fmt.Errorf("no canonical messages")
+	}
+	var steeringMessages []string
+	// 运行时投影回写会洗掉插话来源标记，先补回再送达新插话；送达必须发生在
+	// 入队这次 CAS 写入里（出队、canonical 追加与 delivered 事件同批落库），
+	// 冲突重试时从最新状态重新出队，不会重复送达。压缩摘要请求不参与。
+	if !compactionSummary {
+		if err := s.refreshCloudAgentPiCanvasCatalog(userID, &canonical, state); err != nil {
+			return CreateTaskRequest{}, nil, err
+		}
+		state.Canonical = canonical
+		cloudAgentRestoreInterjectionSources(state)
+		steeringMessages = cloudAgentPiDeliverInterjections(runID, state)
+		canonical = state.Canonical
+	}
+	if len(correction) > 0 {
+		// 纠偏上下文只用于这一次请求，不写回运行状态，避免下一步重复出现。
+		canonical.Messages = append(append([]map[string]any(nil), canonical.Messages...), correction...)
+	}
+	if softReadGuard {
+		// 只过滤本次请求，不回写长期工具目录；内部压缩不消耗纠偏机会。
+		cloudAgentApplyReadLoopNudge(&canonical, state)
+	}
+	if !compactionSummary {
+		cloudAgentAttachRunContext(&canonical, state)
+		// Pi owns history compaction. Trimming a second transcript here would
+		// discard tool evidence without updating its durable session or cache prefix.
+	}
+	// 看图后的历史里有 resource: 图片占位，必须随请求带上获准图片清单，
+	// 否则预检以「模型协议引用了未获准的图片」拒绝（见 cloud_agent_pi_image_references.go）。
+	references, refErr := s.cloudAgentPiStepImageReferences(userID, state.Request, &canonical)
+	if refErr != nil {
+		return CreateTaskRequest{}, nil, refErr
+	}
+	input := map[string]any{
+		"mode":          "text",
+		"prompt":        state.Request.Prompt,
+		"agentRequests": map[string]any{"canonical": canonical},
+		"config": map[string]any{
+			"channelId":       state.Request.ChannelID,
+			"channelModelKey": state.Request.ChannelModelKey,
+			"model":           firstNonEmpty(state.Request.ChannelModelKey, state.Request.Model),
+		},
+		"textOptions": map[string]any{
+			"stream":          true,
+			"thinkingLevel":   cloudAgentPiStepThinkingLevel(thinkingLevel, state.Policy.ReasoningMode, state.ForceThinkingOff),
+			"maxOutputTokens": cloudAgentStepOutputBudget(state.StepLimits, state.BoostStepOutputBudget),
+		},
+	}
+	if len(references) > 0 {
+		input["referenceImages"] = references
+	}
+	req := CreateTaskRequest{
+		ProjectID: state.Request.CanvasID,
+		Type:      "canvas_text",
+		// Operation: cloudAgentStepOperation
+		Operation:      cloudAgentStepOperation,
+		Prompt:         state.Request.Prompt,
+		Model:          firstNonEmpty(state.Request.ChannelModelKey, state.Request.Model),
+		LogicalModelID: state.Request.LogicalModelID,
+		Input:          input,
+	}
+	if softReadGuard {
+		state.ReadLoopNudge = false
+		state.ReadLoopToolName = ""
+		state.ReadLoopCount = 0
+	}
+	return req, steeringMessages, nil
+}
+
+func (s *Service) cloudAgentPiTaskFailure(ctx context.Context, userID, runID, taskID string, err error) (bool, error) {
+	if agentModelErrorReason(err) == agentModelFailureSubmission {
+		return false, err
+	}
+	if ctx.Err() == nil {
+		call, lookupErr := s.repo.LatestAPICallForTask(taskID)
+		if lookupErr != nil {
+			return false, lookupErr
+		}
+		if cloudAgentPiContextOverflow(call) {
+			if releaseErr := s.finishCloudAgentPiModelStep(userID, runID, taskID, "", cloudAgentStepReasoning{}); releaseErr != nil {
+				return false, releaseErr
+			}
+			// Pi recognizes this marker and compacts before retrying. Do not
+			// expose provider bodies or retry the same oversized input in Go.
+			return false, errors.New("Agent request exceeds the context window; compact the conversation before retrying")
+		}
+	}
+	failed, lookupErr := s.repo.Task(taskID)
+	truncated := lookupErr == nil && failed != nil && failed.Status != model.TaskStatusSucceeded && cloudAgentTruncatedToolArguments(failed)
+	if truncated {
+		err = &cloudAgentTruncatedArgumentsError{
+			error: fmt.Errorf("truncated tool arguments: %w", err), context: cloudAgentTruncatedArgumentsContext(failed),
+		}
+	}
+	retryable := ctx.Err() == nil && (truncated || s.cloudAgentModelTaskRetryable(taskID))
+	if retryable {
+		// 释放失败的步骤，下一次重试才能重新入队。
+		if releaseErr := s.finishCloudAgentPiModelStep(userID, runID, taskID, "", cloudAgentStepReasoning{}); releaseErr != nil {
+			return false, releaseErr
+		}
+	}
+	return retryable, err
+}
+
+func (s *Service) finishCloudAgentPiStepWithResult(userID, runID string, state *cloudAgentRuntime, taskID, finishText string, finishReasoning cloudAgentStepReasoning, toolCalls []cloudAgentCall) error {
+	invalid, structural := cloudAgentBatchInvalidCalls(toolCalls)
+	if len(invalid) > 0 && (structural || state.InvalidArgumentSteps >= cloudAgentInvalidArgumentStepLimit) {
+		// 结构类问题（ID 无效/重复、工具名无效）按 ID 配对纠偏会产生歧义，连续多批
+		// 参数无效说明模型无法自我修正：两者都保持既有整步拒绝语义，
+		// 释放任务避免重启后的 run 卡在无效 active task 上。
+		if releaseErr := s.finishCloudAgentPiModelStep(userID, runID, taskID, "", cloudAgentStepReasoning{}); releaseErr != nil {
+			return releaseErr
+		}
+		if structural {
+			return fmt.Errorf("invalid Pi tool calls: %w", validateCloudAgentCalls(toolCalls))
+		}
+		return fmt.Errorf("invalid Pi tool calls: 模型连续 %d 批工具调用未通过参数校验", cloudAgentInvalidArgumentStepLimit)
+	}
+	if len(invalid) > 0 {
+		return s.finishCloudAgentPiModelStepWithInvalidCalls(userID, runID, taskID, finishText, finishReasoning, toolCalls, invalid)
+	}
+	return s.finishCloudAgentPiModelStep(userID, runID, taskID, finishText, finishReasoning, toolCalls)
+}
+
+func (s *Service) cloudAgentPiStepDelivered(userID, runID, taskID string, result cloudAgentPiModelResult, finishReasoning cloudAgentStepReasoning, steeringMessages []string) map[string]any {
 	delivered := map[string]any{"text": result.Text, "reasoning": result.Reasoning, "toolCalls": runtimeToolCalls(result.ToolCalls)}
-	if usage, available, usageErr := s.repo.APICallLogUsageForTask(userID, task.ID); usageErr != nil {
-		log.Printf("[Agent] Pi model usage unavailable run=%s task=%s: %v", runID, task.ID, usageErr)
+	if usage, available, usageErr := s.repo.APICallLogUsageForTask(userID, taskID); usageErr != nil {
+		log.Printf("[Agent] Pi model usage unavailable run=%s task=%s: %v", runID, taskID, usageErr)
 	} else if available {
 		if usage.InputTokens >= usage.CachedTokens+usage.CacheWriteTokens && usage.OutputTokens >= 0 && usage.CachedTokens >= 0 && usage.CacheWriteTokens >= 0 {
 			// Platform input includes cached tokens; Pi's buckets are disjoint.
@@ -455,7 +504,7 @@ func (s *Service) runCloudAgentModelStep(ctx context.Context, userID, runID stri
 				"totalTokens": usage.InputTokens + usage.OutputTokens,
 			}
 		} else {
-			log.Printf("[Agent] invalid upstream token usage run=%s task=%s", runID, task.ID)
+			log.Printf("[Agent] invalid upstream token usage run=%s task=%s", runID, taskID)
 		}
 	}
 	// 思考回传内容交给 Pi 存进 thinking 块的签名字段，下一步还原，见 canonicalFromRuntimeMessages。
@@ -465,7 +514,7 @@ func (s *Service) runCloudAgentModelStep(ctx context.Context, userID, runID stri
 	if len(steeringMessages) > 0 {
 		delivered["steeringMessages"] = steeringMessages
 	}
-	return delivered, false, nil
+	return delivered
 }
 
 func cloudAgentPiContextOverflow(call model.ApiCallLog) bool {

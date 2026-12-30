@@ -2,6 +2,7 @@ import type { DeepStringRecord } from "../../zh-CN";
 import type { zhCN } from "./zh-CN";
 
 export const koKR: DeepStringRecord<typeof zhCN> = {
+    studio: { generate: "생성", tools: "추천 도구", video: "동영상 만들기" },
     historySync: {
         manage: "기록 사본 보기 ({{count}})",
         backupsTitle: "기록 충돌 사본",
@@ -104,6 +105,27 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         image: "이미지",
         video: "영상",
     },
+    landing: {
+        tools: "창작 도구",
+        allTools: "전체 도구",
+        searchTools: "도구, 프롬프트 또는 페이지 검색…",
+        usePrompt: "‘{{title}}’ {{mode}} 프롬프트 사용",
+        switchMode: "{{mode}} 모드로 전환",
+        replace: "바꾸기",
+        append: "끝에 추가",
+        referenceWarning: "{{mode}} 모드로 전환하면 모델에서 지원하지 않는 참고 자료가 입력란에서 제거됩니다.",
+        waitForComposer: "현재 작업이 끝난 후에 전환하세요.",
+        reference: "참고 자료",
+        placeholder: {
+            text: "상품과 대상 고객을 설명하세요. 예를 들어 방수 배낭을 위한 짧은 영상 대본 세 편을 작성해 보세요.",
+            image: "원하는 장면을 설명하세요. 예를 들어 하늘색 아크릴 위에 놓인 흰색 이어폰에 부드러운 측면광이 비칩니다.",
+            video: "피사체와 카메라 움직임을 설명하세요. 예를 들어 손목시계의 금속 광택을 보여 주며 천천히 클로즈업합니다.",
+        },
+        submit: { text: "보내기", image: "이미지 생성", video: "동영상 생성" },
+        searchFilters: "검색 및 필터",
+        hideFilters: "필터 접기",
+        filtered: "필터 적용됨",
+    },
     shotScript: {
         text: "창작 메모",
         image: "화면 지시",
@@ -177,6 +199,8 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         videoGeneration: "영상 생성",
     },
     page: {
+        commerceHeading: "{{brand}}, 나만의 이커머스 AI 도우미",
+        commerceSubheading: "상품 사진, SKU별 이미지, 상세 페이지와 판매 영상을 한곳에서 만드세요.",
         taskSyncFailed: "작업 상태를 지금 동기화할 수 없습니다. 잠시 후 새로 고치세요",
         taskStillRunning: "아직 생성 중입니다. 완료되면 자동으로 표시됩니다",
         resultNotLoaded: "작품은 생성되었지만 지금 불러올 수 없습니다. 잠시 후 다시 시도하세요",

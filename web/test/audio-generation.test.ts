@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { doubaoAudioVoiceOptions, isDoubaoAudioConfig, normalizeAudioSpeedValue, normalizeAudioVoiceForConfig, normalizeAudioVoiceValue } from "../src/lib/audio-generation";
+import { audioVoiceLabelForConfig, audioVoiceRequest, doubaoAudioVoiceOptions, isDoubaoAudioConfig, normalizeAudioSpeedValue, normalizeAudioVoiceForConfig, normalizeAudioVoiceValue } from "../src/lib/audio-generation";
 
 const config = (protocol: string) =>
     ({
@@ -28,6 +28,13 @@ describe("audio speed normalization", () => {
 });
 
 describe("audio voice protocol handling", () => {
+    test("keeps local profile references separate from provider voice IDs and reference audio", () => {
+        const saved = { ...config("minimax-speech"), audioVoice: "profile:mine", audioMode: "tts" };
+        expect(audioVoiceLabelForConfig(saved, saved.audioVoice)).toBe("已保存音色");
+        expect(audioVoiceRequest(saved)).toEqual({ voiceProfileId: "mine" });
+        expect(audioVoiceRequest({ ...saved, audioMode: "unified_edit" })).toEqual({});
+        expect(audioVoiceRequest({ ...saved, audioVoice: "male-qn-qingse" })).toEqual({ audioVoice: "male-qn-qingse" });
+    });
     test("keeps custom voice identifiers for non-OpenAI channels", () => {
         expect(normalizeAudioVoiceValue("voice_001")).toBe("voice_001");
     });

@@ -425,3 +425,69 @@ func firstNonEmpty(values ...string) string {
 	}
 	return ""
 }
+
+// JSONRepairSystemPrompt 指导轻量级格式整理调用：忠实保留已创作内容，仅转为合法 JSON。
+func JSONRepairSystemPrompt() string {
+	return "你是严格的 JSON 格式化器。你只把输入文本整理为一个合法的 JSON 对象，忠实保留原有角色名、场景、剧情、台词、镜头和时间字段，不编造新剧情，不删改定稿台词。只输出一个合法 JSON 对象，不要代码块或任何解释。"
+}
+
+// JSONRepairPrompt 将模型返回但格式受损的输出转换为指定结构的合法 JSON。
+func JSONRepairPrompt(kindLabel, schemaExample, parseErr, rawOutput string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "下面是一段「%s」的模型输出，解析时遇到格式问题（%s）。\n", kindLabel, strings.TrimSpace(parseErr))
+	b.WriteString("请把其中的全部有效信息忠实整理为合法 JSON 对象，确保：\n")
+	b.WriteString("1. 严格符合目标字段结构；\n2. 所有键名与字符串值均用双引号包裹，内部引号与换行正确转义，无尾逗号、无注释；\n3. 不删改已有对白、镜头顺序或角色设定。\n\n")
+	if strings.TrimSpace(schemaExample) != "" {
+		b.WriteString("【目标 JSON 结构】\n" + strings.TrimSpace(schemaExample) + "\n\n")
+	}
+	b.WriteString("【待整理的原始输出】\n")
+	b.WriteString(truncateRunes(strings.TrimSpace(rawOutput), 24000))
+	return b.String()
+}
+
+// SafeRewriteSystemPrompt 指导在媒体模型触发内容安全审核时的合规润色。
+func SafeRewriteSystemPrompt() string {
+	return "你是影视分镜合规润色助手。你在完整保留剧情意图、人物关系、定稿台词、时间码、镜序和参考图编号（参考图N）的前提下，把容易触发画面/视频模型安全拦截的血腥、极端暴力、色情暴露或敏感措辞改写为克制的影视镜头表达（如以阴影、剪影、表情特写、光影暗示、动作结果替代直白冲击画面）。只输出改写后的提示词正文，不要解释或代码块。"
+}
+
+// SafeRewritePrompt 对触发内容安全拦截的图片或视频提示词做一次温和合规润色。
+func SafeRewritePrompt(mediaKind, originalPrompt, reason string) string {
+	label := "视频"
+	if mediaKind == "image" {
+		label = "图片"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "下面这段%s生成提示词触发了上游模型的内容安全规范（%s）。\n", label, truncateRunes(strings.TrimSpace(reason), 160))
+	b.WriteString("请保留所有剧情动作、人物与场景身份、段标题、参数行、镜头时间码、定稿台词以及全部「参考图N」编号，仅将可能触发安全拦截的直白描写改写为克制、安全的影视表达：\n\n")
+	b.WriteString(strings.TrimSpace(originalPrompt))
+	return b.String()
+}
+
+// KeyframeImagePrompt 为“关键帧先行（首帧图 → 图生视频）”模式编译单段起幅关键帧图片提示词。
+func KeyframeImagePrompt(stylePrompt, visualRules, worldDirection, scene, shotSize, action, imagePrompt string, refLines []string) string {
+	parts := []string{}
+	if style := firstNonEmpty(StripFrameDirectives(RenderStylePrompt(stylePrompt)), "写实电影感"); style != "" {
+		parts = append(parts, "画面风格："+style)
+	}
+	if rules := StripFrameDirectives(RenderStylePrompt(visualRules)); rules != "" {
+		parts = append(parts, "统一光影与色调："+rules)
+	}
+	if world := strings.TrimSpace(worldDirection); world != "" {
+		parts = append(parts, "世界观设定："+world)
+	}
+	if len(refLines) > 0 {
+		parts = append(parts, "角色与场景外观严格参考所附参考图：\n"+strings.Join(refLines, "\n"))
+	}
+	frameDesc := firstNonEmpty(strings.TrimSpace(imagePrompt), strings.TrimSpace(action))
+	if scene != "" {
+		parts = append(parts, "场景："+scene)
+	}
+	if shotSize != "" {
+		parts = append(parts, "景别构图："+shotSize)
+	}
+	if frameDesc != "" {
+		parts = append(parts, "起幅静态画面："+frameDesc)
+	}
+	parts = append(parts, "电影级单帧定格画面，构图稳定清晰，无文字、无水印、无分格边框。")
+	return strings.Join(parts, "\n")
+}

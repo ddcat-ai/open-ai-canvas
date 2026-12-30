@@ -191,12 +191,22 @@ func TestResourceThumbnailFallbackForInvalidAndSmallImages(t *testing.T) {
 }
 
 func TestResourceThumbnailOffloadRejectsStaleSignatureAndMetadata(t *testing.T) {
-	svc, _, _ := newResourceDeletionTestService(t)
+	svc, db, _ := newResourceDeletionTestService(t)
 	svc.startResourceThumbnailWorker()
 	original := thumbnailTestPNG(t, 900, 700)
 	resource, _, err := svc.storeResource("user-1", "image", "offloaded.png", "image/png", int64(len(original)), 900, 700, 0, bytes.NewReader(original), nil, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// 普通上传会绑定共享对象；这里恢复为尚未对象化、等待补传的本地资源。
+	if resource.ObjectID != "" {
+		if err := db.Delete(&model.ResourceObject{}, "id = ?", resource.ObjectID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Model(&model.Resource{}).Where("id = ?", resource.ID).UpdateColumn("object_id", "").Error; err != nil {
+			t.Fatal(err)
+		}
+		resource.ObjectID = ""
 	}
 	access := awaitResourceThumbnail(t, svc, resource)
 	if access.ActualVariant != assets.VariantThumbnail {

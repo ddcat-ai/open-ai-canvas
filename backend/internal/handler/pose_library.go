@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -15,12 +16,7 @@ import (
 
 // RegisterPoseLibraryRoutes 注册站点姿势库：登录用户浏览、预览和选用，管理员导入、同步和维护。
 func RegisterPoseLibraryRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.GET("/pose-library/poses", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/pose-library/poses", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, pageSize, err := parsePaginationQuery(c, 24)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -34,15 +30,10 @@ func RegisterPoseLibraryRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, catalog)
-	})
+	}))
 	r.GET("/pose-library/items/:id/thumb", func(c *gin.Context) { servePoseLibraryFile(c, svc, service.PoseLibraryFileThumb) })
 	r.GET("/pose-library/items/:id/image", func(c *gin.Context) { servePoseLibraryFile(c, svc, service.PoseLibraryFileImage) })
-	r.POST("/pose-library/use", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/pose-library/use", withUser(svc, func(c *gin.Context, user *model.User) {
 		policy, available := loadRuntimePolicy(c, svc)
 		if !available || !enforceRateLimit(c, "pose-library-use:"+user.ID, policy.Request.ResourceImportPerMinute, time.Minute) {
 			return
@@ -52,7 +43,7 @@ func RegisterPoseLibraryRoutes(r *gin.RouterGroup, svc *service.Service) {
 			IDs []string `json:"ids"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		items, err := svc.UsePoseLibraryItems(user, req.IDs)
@@ -61,14 +52,9 @@ func RegisterPoseLibraryRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"items": items})
-	})
+	}))
 
-	r.GET("/admin/pose-library/items", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/pose-library/items", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, pageSize, err := parsePaginationQuery(c, 50)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -82,13 +68,8 @@ func RegisterPoseLibraryRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.POST("/admin/pose-library/import", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/pose-library/import", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.PoseLibraryMaxImportBytes+(1<<20))
 		defer cleanupMultipartForm(c)
 		data, err := readMultipartFile(c, "file", service.PoseLibraryMaxImportBytes)
@@ -109,16 +90,11 @@ func RegisterPoseLibraryRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.POST("/admin/pose-library/sync", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/pose-library/sync", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.PoseLibrarySyncRequest
 		if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.SyncPoseLibraryImages(c.Request.Context(), user, req)
@@ -127,13 +103,8 @@ func RegisterPoseLibraryRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
-	r.POST("/admin/pose-library/items", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/pose-library/items", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.PoseLibraryMaxImageBytes+(1<<20))
 		defer cleanupMultipartForm(c)
 		data, err := readMultipartFile(c, "file", service.PoseLibraryMaxImageBytes)
@@ -149,16 +120,11 @@ func RegisterPoseLibraryRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"item": item})
-	})
-	r.PATCH("/admin/pose-library/items/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.PATCH("/admin/pose-library/items/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.PoseLibraryUpdateItemRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		item, err := svc.UpdatePoseLibraryItem(user, c.Param("id"), req)
@@ -167,28 +133,18 @@ func RegisterPoseLibraryRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"item": item})
-	})
-	r.DELETE("/admin/pose-library/items/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.DELETE("/admin/pose-library/items/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.DeletePoseLibraryItem(user, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"ok": true})
-	})
-	r.POST("/admin/pose-library/bulk", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/admin/pose-library/bulk", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req service.PoseLibraryBulkRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.BulkPoseLibraryItems(user, req)
@@ -197,7 +153,7 @@ func RegisterPoseLibraryRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
+	}))
 }
 
 // servePoseLibraryFile 直接输出本站数据目录里的姿势图。URL 带 ?v=同步时间，文件更新后地址随之变化，可以放心让浏览器缓存。

@@ -35,7 +35,7 @@ test("访问统计独立懒加载、导航紧接运行总览且旧index接线不
     expect(router).toContain('const TrafficPage = lazyAdminPage(() => import("@/pages/admin/traffic/traffic-page"))');
     expect(router).toContain('{ path: "traffic", element: <TrafficPage /> }');
     expect(router).toContain("{ index: true, element: <AnalyticsPage /> }");
-    expect(shell).toMatch(/path: "\/admin", [^\n]*label: "运行总览"[^\n]*\r?\n\s*\{ path: "\/admin\/traffic", [^\n]*label: "访问统计", shortLabel: "访问", icon: <MousePointerClick/);
+    expect(shell).toMatch(/path: "\/admin", label: "运行总览"[^\n]*\r?\n\s*\{ path: "\/admin\/traffic", label: "访问统计"/);
     const page = await Bun.file(new URL("../src/pages/admin/traffic/traffic-page.tsx", import.meta.url)).text();
     expect(page).toContain('<AdminPageFrame title="访问统计"');
     expect(page).toContain('queryKey: ["admin", "site-traffic", range.from, range.to]');

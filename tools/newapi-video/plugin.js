@@ -1,7 +1,7 @@
 const origins = ['https://yuxibox.xyz', 'https://newapi.bobby707.xyz', 'https://8ip8.com', 'https://sd25.app'];
 
 export const meta = {
-  apiVersion: 1, key: 'yingce-video', name: '影策视频渠道', version: '1.0.9',
+  apiVersion: 1, key: 'yingce-video', name: '影策视频渠道', version: '1.0.11',
   author: { name: 'Yingce' }, models: ['yingce-video-router'],
   protocols: ['openai_video'], fetchMode: 'per_task',
   channelConfig: { type: 'object', properties: {
@@ -103,7 +103,16 @@ export const protocols = { openai_video: {
   },
   render(ctx, task) {
     const result = {};
-    if (task.status === 'SUCCESS') result.video_url = 'https://api.yingce.tv/v1/videos/' + encodeURIComponent(task.task_id) + '/content';
+    if (task.status === 'SUCCESS') {
+      result.video_url = 'https://api.yingce.tv/v1/videos/' + encodeURIComponent(task.task_id) + '/content';
+      // 影策优先读取 url。只返回剪映的成片直链，渠道票据和其他上游地址留在网关。
+      const media = task.data && task.data.video_url;
+      if (typeof media === 'string' &&
+          /^https:\/\/v(?:5|26)-octo-download\.jianying\.com\/[^/?#\\\s]+\/[^/?#\\\s]+\/video\/[^?#\\\s]+\?[^#\\\s]+$/.test(media) &&
+          !/[?&](?:key|api_key|token|access_token|authorization|ticket)=/i.test(media)) {
+        result.url = media;
+      }
+    }
     if (task.status === 'FAILURE') result.error = { message: videoFailureMessage(task.data) };
     return result;
   },
@@ -219,11 +228,15 @@ export function listArtifacts(task) {
 
 export function buildContentRequest(ctx) {
   if (ctx.artifactKey !== 'video') throw new Error('artifact_not_found');
+  const base = origin(ctx);
   const url = ctx.data && (ctx.data.video_url || ctx.data.download_url);
-  if (typeof url === 'string' && url.startsWith('https://') && !url.startsWith(origin(ctx) + '/')) {
+  // 宇熙的 ticket 已授权下载，307 目标仅签发 GET。客户端 HEAD 由网关只返回响应头。
+  if (base === 'https://yuxibox.xyz' && typeof url === 'string' && url.startsWith(base + '/video/') && /[?&]ticket=[^&#]+/.test(url)) {
+    return { url, method: 'GET', credentialless: true };
+  }
+  if (typeof url === 'string' && url.startsWith('https://') && !url.startsWith(base + '/')) {
     return { url, method: ctx.clientRequest.method, credentialless: true };
   }
-  const base = origin(ctx);
   const local = typeof url === 'string' && url.startsWith(base + '/') ? url : base + '/v1/videos/' + encodeURIComponent(ctx.upstreamTaskId) + '/content';
   return { url: local, method: ctx.clientRequest.method, headers: { Authorization: 'Bearer ' + ctx.apiKey } };
 }

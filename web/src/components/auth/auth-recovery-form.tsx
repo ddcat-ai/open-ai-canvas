@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { VerificationFields } from "./verification-fields";
 import { emptyVerification } from "@/services/api/verification";
 import { App, Button, Input } from "antd";
-import { ArrowLeft, MailQuestion, TriangleAlert } from "lucide-react";
+import { ArrowLeft, MailQuestion } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { AuthView } from "@/lib/auth-entry";
@@ -170,7 +170,7 @@ function EmailRecoveryForm({ settings, onViewChange }: RecoveryProps) {
     if (stage === "request") {
         return (
             <form onSubmit={requestCode} className="auth-form">
-                {emailDisabled ? <AuthNotice icon={<TriangleAlert className="size-3.5" />}>{t("auth.recovery.disabled")}</AuthNotice> : null}
+                {emailDisabled ? <AuthNotice tone="warning">{t("auth.recovery.disabled")}</AuthNotice> : null}
                 <Input
                     size="large"
                     type="email"
@@ -194,9 +194,7 @@ function EmailRecoveryForm({ settings, onViewChange }: RecoveryProps) {
 
     return (
         <form onSubmit={submitReset} className="auth-form">
-            <AuthNotice tone="blue" icon={<MailQuestion className="size-3.5" />}>
-                {t("auth.recovery.notReceived")}
-            </AuthNotice>
+            <AuthNotice icon={MailQuestion}>{t("auth.recovery.notReceived")}</AuthNotice>
             <div className="auth-form-fields">
                 <div className="auth-code-row">
                     <Input size="large" value={email} readOnly autoComplete="email" aria-label={t("auth.recovery.email")} />

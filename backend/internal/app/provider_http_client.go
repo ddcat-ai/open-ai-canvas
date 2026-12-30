@@ -71,16 +71,6 @@ func getGeminiJSON(ctx context.Context, config providerConfig, path string, targ
 	return doJSON(req, target)
 }
 
-func getGeminiBinary(ctx context.Context, config providerConfig, rawURL string) ([]byte, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, "", err
-	}
-	req.Header.Set("x-goog-api-key", config.APIKey)
-	ApplyOutboundHeaders(req, config.Headers)
-	return doBinary(req)
-}
-
 func geminiVeoURL(baseURL string, path string) string {
 	return apiURLWithDefaultPrefix(baseURL, path, "/v1beta")
 }
@@ -207,17 +197,20 @@ func sameProviderOrigin(baseURL string, rawURL string) bool {
 func providerRequestClient(timeout time.Duration, proxyURL, requestKind string) *http.Client {
 	client := OutboundHTTPClientWithProxy(timeout, proxyURL)
 	validateRedirect := client.CheckRedirect
-	if requestKind == "download" && validateRedirect != nil {
-		client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
-			if next.URL.Scheme != "https" {
-				return errors.New("结果下载仅允许 HTTPS 重定向")
-			}
-			if !sameProviderOrigin(via[0].URL.String(), next.URL.String()) {
-				next.Header = make(http.Header)
-				ApplyDefaultOutboundHeaders(next)
-			}
-			return validateRedirect(next, via)
+	if validateRedirect == nil {
+		return client
+	}
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if requestKind == "download" && next.URL.Scheme != "https" {
+			return errors.New("结果下载仅允许 HTTPS 重定向")
 		}
+		// 跨源重定向不能携带鉴权头或渠道自定义 Header（x-goog-api-key、x-api-key
+		// 不在标准库自动剥离的名单里）。所有请求类型都按同一规则清空后只恢复默认头。
+		if len(via) > 0 && !sameProviderOrigin(via[0].URL.String(), next.URL.String()) {
+			next.Header = make(http.Header)
+			ApplyDefaultOutboundHeaders(next)
+		}
+		return validateRedirect(next, via)
 	}
 	return client
 }
@@ -440,6 +433,10 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 	if requestErr != nil || statusCode < 200 || statusCode >= 300 {
 		status = model.ApiCallStatusFailed
 		errorCode, errorText = providerRequestErrorDetails(requestErr)
+	} else if metadata.VoiceCreation != nil && (metadata.RequestKind == "create" || metadata.RequestKind == "upload") {
+		if _, err := metadata.VoiceCreation.DecodeResponse(responseBody); err != nil {
+			status, errorCode, errorText = model.ApiCallStatusFailed, "voice_response", err.Error()
+		}
 	} else if businessCode, businessMessage, failed := providerResponseBusinessFailure(responseBody); failed {
 		status = model.ApiCallStatusFailed
 		errorCode = businessCode
@@ -464,9 +461,13 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 		APIFormat: apiFormat, Method: req.Method, Path: req.URL.Path, Model: metadata.Model,
 		Status: status, StatusCode: statusCode, DurationMs: time.Since(startedAt).Milliseconds(),
 		ErrorCode: errorCode, Error: errorText, ConcurrencyLimit: metadata.ConcurrencyLimit, UpstreamURL: req.URL.Scheme + "://" + req.URL.Host + req.URL.Path,
-		ProviderRequestID: metadata.ProviderRequestID, RequestContentType: req.Header.Get("Content-Type"), RequestBody: requestPayloadForLog(req), ResponseBody: SanitizeAPICallPayload(responseBody, ""),
+		ProviderRequestID: metadata.ProviderRequestID, RequestContentType: req.Header.Get("Content-Type"),
 	}
-	if requestKind == "create" {
+	if !metadata.PrivateVoice {
+		callLog.RequestBody = requestPayloadForLog(req)
+		callLog.ResponseBody = SanitizeAPICallPayload(responseBody, "")
+	}
+	if requestKind == "create" && !metadata.PrivateVoice {
 		callLog.GenerationContentJSON = metadata.GenerationContentJSON
 	}
 	channelSlotFailure := false
@@ -500,6 +501,9 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 		}
 	}
 	callLog.Error = withUserVisibleLogError(requestErr, callLog.Error)
+	if metadata.PrivateVoice && status == model.ApiCallStatusFailed {
+		callLog.Error = "私有音色请求失败"
+	}
 	if err := metadata.Service.LogAPICall(callLog); err != nil {
 		if !channelSlotFailure && metadata.Billing != nil {
 			if uncertainErr := metadata.Billing.MarkBillingUncertain(metadata.BillingOrderID, "上游调用日志写入失败，费用状态待核对"); uncertainErr != nil {
@@ -741,5 +745,11 @@ func mediaBytes(media providerMedia) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	return raw, normalizedMediaMimeType(defaultString(mimeType, media.Type), raw), nil
+	normalized := normalizedMediaMimeType(defaultString(mimeType, media.Type), raw)
+	// MIME 会写入 multipart 的 Content-Type 头；含 CR/LF 的值可注入额外头部。
+	parsed, _, parseErr := mime.ParseMediaType(normalized)
+	if parseErr != nil || parsed == "" {
+		return nil, "", errors.New("参考素材的 MIME 类型无效")
+	}
+	return raw, parsed, nil
 }

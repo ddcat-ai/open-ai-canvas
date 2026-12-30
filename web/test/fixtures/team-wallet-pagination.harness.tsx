@@ -29,6 +29,7 @@ const { App } = await import("antd");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { createMemoryRouter, RouterProvider } = await import("react-router");
 const { TeamWorkspacePage } = await import("@/pages/teams/index");
+const { TeamMembersPane } = await import("@/pages/teams/members");
 const { TeamWalletPane } = await import("@/pages/teams/wallet");
 const { apiClient } = await import("@/services/api/request");
 const { useUserStore, defaultFeatureAvailability } = await import("@/stores/use-user-store");
@@ -45,6 +46,7 @@ test("team wallet sends ledger pagination and resets it when switching teams", a
         const [, teamId, endpoint] = config.url!.split("/").slice(1);
         let data: unknown = { id: teamId, name: teamId, role: "member", membershipId: "member", ownerUserId: "owner" };
         if (endpoint === "wallet") data = { poolAvailableMicrocredits: 0 };
+        if (endpoint === "members") data = [{ id: "viewer-membership", username: user.username, displayName: user.displayName, role: "member", userId: user.id }];
         if (config.url?.endsWith("/wallet/ledger")) {
             requests.push({ teamId, params: config.params });
             if (teamId === "team-b") await nextTeamLedger.promise;
@@ -59,9 +61,21 @@ test("team wallet sends ledger pagination and resets it when switching teams", a
         return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, data } };
     };
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const router = createMemoryRouter([{ path: "/teams/:teamId", element: <TeamWorkspacePage />, children: [{ path: "wallet", element: <TeamWalletPane /> }] }], {
-        initialEntries: ["/teams/team-a/wallet"],
-    });
+    const router = createMemoryRouter(
+        [
+            {
+                path: "/teams/:teamId",
+                element: <TeamWorkspacePage />,
+                children: [
+                    { path: "wallet", element: <TeamWalletPane /> },
+                    { path: "members", element: <TeamMembersPane /> },
+                ],
+            },
+        ],
+        {
+            initialEntries: ["/teams/team-a/wallet"],
+        },
+    );
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -111,6 +125,10 @@ test("team wallet sends ledger pagination and resets it when switching teams", a
         nextTeamLedger.resolve();
         await waitFor(() => Boolean(host.querySelector('[data-row-key="team-b-1-20"]')));
         expect(host.querySelector('[data-row-key="team-b-1-20"]')).not.toBeNull();
+
+        await act(async () => router.navigate("/teams/team-b/members"));
+        await waitFor(() => Boolean(host.querySelector('[data-row-key="viewer-membership"]')));
+        expect(host.querySelector('main.app-workspace-scroll [data-row-key="viewer-membership"]')).not.toBeNull();
     } finally {
         nextTeamLedger.resolve();
         await act(async () => root.unmount());

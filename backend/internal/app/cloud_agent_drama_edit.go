@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"yingce/backend/internal/model"
@@ -156,7 +157,7 @@ func cloudAgentHandleDramaChapterRead(repo *repository.Repository, userID string
 		}
 		result["chapter"] = map[string]any{
 			"id": chapter.ID, "title": chapter.Title, "position": chapter.Position, "sourceText": chapter.SourceText,
-			"wordCount": chapter.WordCount, "status": chapter.Status,
+			"wordCount": chapter.WordCount, "status": chapter.Status, "expectedUpdatedAt": chapter.UpdatedAt,
 		}
 		if target.Episode != nil {
 			result["episodeId"], result["episodeNumber"] = target.Episode.ID, target.Episode.Number
@@ -199,9 +200,10 @@ func cloudAgentHandleDramaChapterRead(repo *repository.Repository, userID string
 }
 
 type cloudAgentDramaChapterUpdateArgs struct {
-	ChapterID string  `json:"chapterId"`
-	Title     *string `json:"title"`
-	Text      *string `json:"text"`
+	ChapterID         string    `json:"chapterId"`
+	ExpectedUpdatedAt time.Time `json:"expectedUpdatedAt"`
+	Title             *string   `json:"title"`
+	Text              *string   `json:"text"`
 }
 
 type cloudAgentDramaChapterUpdatePlan struct {
@@ -219,6 +221,9 @@ func parseCloudAgentDramaChapterUpdate(call cloudAgentCall) (cloudAgentDramaChap
 	args.ChapterID = strings.TrimSpace(args.ChapterID)
 	if err := validateCloudAgentID(args.ChapterID, "章节 ID", 80); err != nil {
 		return args, err
+	}
+	if args.ExpectedUpdatedAt.IsZero() {
+		return args, cloudAgentFieldError("expectedUpdatedAt", "required", "先读取章节详情，并携带返回的 expectedUpdatedAt")
 	}
 	if args.Title == nil && args.Text == nil {
 		return args, cloudAgentFieldError("title,text", "required", "至少提供标题或正文的一项")
@@ -313,7 +318,8 @@ func applyCloudAgentDramaChapterUpdate(repo *repository.Repository, userID strin
 	if err != nil {
 		return nil, err
 	}
-	updated, err := cloudAgentDramaPageService(repo, source).UpdateDramaChapter(userID, plan.Target.Project.ID, plan.Chapter.ID, UpdateDramaChapterRequest{Title: plan.Args.Title, Text: plan.Args.Text})
+	expected := plan.Args.ExpectedUpdatedAt
+	updated, err := cloudAgentDramaPageService(repo, source).UpdateDramaChapter(userID, plan.Target.Project.ID, plan.Chapter.ID, UpdateDramaChapterRequest{Title: plan.Args.Title, Text: plan.Args.Text, ExpectedUpdatedAt: &expected})
 	if err != nil {
 		return nil, err
 	}

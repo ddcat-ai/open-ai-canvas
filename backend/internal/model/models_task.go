@@ -6,6 +6,10 @@ import (
 	"gorm.io/gorm"
 )
 
+func (status TaskStatus) IsTerminal() bool {
+	return status == TaskStatusSucceeded || status == TaskStatusFailed || status == TaskStatusCancelled
+}
+
 type Task struct {
 	// Only EnsureCloudAgent sets this after creating the execution in the same
 	// transaction. Ordinary task saves must not reset it from a stale snapshot.

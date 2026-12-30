@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -127,6 +129,9 @@ func TestVideoDepthAdmissionUsesOwnedSourceAndServerMeasurements(t *testing.T) {
 func TestVideoDepthStubPersistsTemporaryResultAndMeasuresDuration(t *testing.T) {
 	allowLoopbackProviderTest(t)
 	s, db := newMediaRecoveryTestService(t)
+	if err := os.WriteFile(filepath.Join(s.dataDir, ".settings-key"), make([]byte, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	s.coordinator = platform.NewCoordinatorWithRedis(nil, "video-depth-test")
 	s.platform = platform.New(s.repo, s.coordinator, platformHost{svc: s})
 	center, err := newPluginRuntime(s.dataDir)
@@ -199,11 +204,15 @@ func TestVideoDepthStubPersistsTemporaryResultAndMeasuresDuration(t *testing.T) 
 	if err != nil || !handled || duration != 18_600 {
 		t.Fatalf("provider duration=%d handled=%v err=%v", duration, handled, err)
 	}
-	if err := db.Model(resource).Update("duration_ms", 18_550).Error; err != nil {
-		t.Fatal(err)
+	if resource.ObjectID == "" {
+		t.Fatal("persisted video has no resource object")
 	}
-	if duration, _, err := s.VideoProcessingOutputDurationMs(*task); err != nil || duration != 18_550 {
-		t.Fatalf("measured duration=%d err=%v", duration, err)
+	measured := db.Model(&model.ResourceObject{}).Where("id = ?", resource.ObjectID).Update("duration_ms", 18_550)
+	if measured.Error != nil || measured.RowsAffected != 1 {
+		t.Fatalf("update measured duration: rows=%d err=%v", measured.RowsAffected, measured.Error)
+	}
+	if duration, handled, err := s.VideoProcessingOutputDurationMs(*task); err != nil || !handled || duration != 18_550 {
+		t.Fatalf("measured duration=%d handled=%v err=%v", duration, handled, err)
 	}
 	task.ResultJSON = `{"mode":"video"}`
 	if _, handled, err := s.VideoProcessingOutputDurationMs(*task); !handled || err == nil {

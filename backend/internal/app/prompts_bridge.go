@@ -120,22 +120,6 @@ func validateStyleProfileJSON(value string) (string, error) {
 	return prompts.ValidateStyleProfileJSON(value)
 }
 
-func extractJSONText(raw string) (string, error) {
-	return prompts.ExtractJSONText(raw)
-}
-
-func extractPreferredJSONText(raw string, preferKey string) (string, error) {
-	return prompts.ExtractPreferredJSONText(raw, preferKey)
-}
-
-func promptDefinition(operation string) (PromptOperationDefinition, bool) {
-	return prompts.PromptDefinition(operation)
-}
-
-func renderPromptTemplate(definition PromptOperationDefinition, content string, values map[string]string) (string, error) {
-	return prompts.RenderPromptTemplate(definition, content, values)
-}
-
 func validatePromptTemplateResult(operation string, result map[string]interface{}) error {
 	return prompts.ValidatePromptTemplateResult(operation, result)
 }
@@ -150,7 +134,3 @@ func nonEmptyStyleProfileStrings(values []string) []string {
 
 type styleProfileDocument = prompts.StyleProfileDocument
 type styleProfileAsset = prompts.StyleProfileAsset
-
-func storyboardExecutionContract(durationRule string, countRule string) string {
-	return prompts.StoryboardExecutionContract(durationRule, countRule)
-}

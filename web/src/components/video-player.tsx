@@ -58,7 +58,7 @@ const zhCNTranslations = {
     Playback: "播放",
     PiP: "画中画",
     Quality: "画质",
-    Replay: "重新播放",
+    Replay: "播放",
     Reset: "重置",
     Seek: "跳转",
     "Seek Backward": "快退",
@@ -80,6 +80,18 @@ export function VideoPlayer({ src, mimeType, title = "视频", className, brandC
     const autoPlayAttemptedRef = useRef(false);
     const audioProbeGenerationRef = useRef(0);
     const mediaPlayerRef = useRef<MediaPlayerInstance>(null);
+    const endedRef = useRef(false);
+    const endedSeekDragRef = useRef<{
+        pointerId: number;
+        slider: HTMLElement;
+        target: number;
+        released: boolean;
+        playSettled: boolean;
+        finishTimer: number | undefined;
+        syncTimer: number | undefined;
+        cleanup: () => void;
+        settle: () => void;
+    } | null>(null);
     // Match LibTV's conservative rule: only explicit/container-confirmed
     // silence mutes the player. Runtime probes are used to confirm audio and
     // correct stale persisted `false`, but a negative/unknown probe never
@@ -90,12 +102,14 @@ export function VideoPlayer({ src, mimeType, title = "视频", className, brandC
     const effectiveHasAudio = detectedHasAudio === false ? false : hasAudio === true || detectedHasAudio === true ? true : undefined;
     const noAudio = effectiveHasAudio === false;
     const layoutIcons = useMemo(() => {
-        if (!noAudio) return defaultLayoutIcons;
+        // 不出现重播：播到末尾就是暂停态，播放按钮保持播放图标。
+        const baseIcons = { ...defaultLayoutIcons, PlayButton: { ...defaultLayoutIcons.PlayButton, Replay: defaultLayoutIcons.PlayButton.Play } };
+        if (!noAudio) return baseIcons;
         // Vidstack chooses the volume icon from its internal media state. That
         // state can briefly lag behind an explicit `hasAudio: false` prop, so
         // keep all volume variants visually muted for known silent videos.
         return {
-            ...defaultLayoutIcons,
+            ...baseIcons,
             MuteButton: {
                 ...defaultLayoutIcons.MuteButton,
                 VolumeLow: defaultLayoutIcons.MuteButton.Mute,
@@ -108,7 +122,18 @@ export function VideoPlayer({ src, mimeType, title = "视频", className, brandC
         setDetectedHasAudio(undefined);
         autoPlayAttemptedRef.current = false;
         audioProbeGenerationRef.current += 1;
+        endedRef.current = false;
+        endedSeekDragRef.current?.cleanup();
+        endedSeekDragRef.current = null;
     }, [src]);
+
+    useEffect(
+        () => () => {
+            endedSeekDragRef.current?.cleanup();
+            endedSeekDragRef.current = null;
+        },
+        [],
+    );
 
     useEffect(() => {
         const player = mediaPlayerRef.current?.el;
@@ -134,6 +159,101 @@ export function VideoPlayer({ src, mimeType, title = "视频", className, brandC
         });
     };
 
+    const isEnded = (player: MediaPlayerInstance) => endedRef.current || Boolean(player.el?.hasAttribute("data-ended")) || Boolean(player.el?.querySelector("video")?.ended);
+
+    // 播到结尾后点/拖进度条：滑块立即跟随指针，松手停在目标位置保持暂停。
+    // Vidstack 在 ended 时 currentTime 恒为 duration，单纯 seek 不清 ended，
+    // 滑块会弹回结尾；必须 play() 清掉 ended。但不能拦截 pointerdown——
+    // 那会阻断 Vidstack 自身的拖拽，滑块就不跟手。这里只旁路启动 play，
+    // 让滑块照常拖拽，play 落定后暂停，松手再把位置定格到目标。
+    const seekFromEnded = (event: React.PointerEvent) => {
+        if (event.button !== 0) return;
+        const slider = event.target instanceof Element ? event.target.closest<HTMLElement>(".vds-time-slider") : null;
+        const player = mediaPlayerRef.current;
+        if (!slider || !player || !isEnded(player) || !Number.isFinite(player.duration) || player.duration <= 0) return;
+        const targetAt = (clientX: number) => {
+            const rect = slider.getBoundingClientRect();
+            if (!rect.width) return undefined;
+            return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * player.duration;
+        };
+        const initialTarget = targetAt(event.clientX);
+        if (initialTarget === undefined) return;
+
+        endedSeekDragRef.current?.cleanup();
+        const session: NonNullable<typeof endedSeekDragRef.current> = {
+            pointerId: event.pointerId,
+            slider,
+            target: initialTarget,
+            released: false,
+            playSettled: false,
+            finishTimer: undefined,
+            syncTimer: undefined,
+            cleanup: () => undefined,
+            settle: () => undefined,
+        };
+        // Vidstack 的 seeking 状态节流会吞掉目标时间的 seeked 同步，
+        // 时间显示停在 0:00；定格时偏移 1ms 强制触发一次 seeked。
+        const seekTarget = () => {
+            player.currentTime = session.target < player.duration - 0.01 ? session.target + 0.001 : session.target;
+        };
+        const finish = () => {
+            if (endedSeekDragRef.current !== session || !session.released || !session.playSettled) return;
+            endedSeekDragRef.current = null;
+            seekTarget();
+            player.pause();
+        };
+        const onPointerMove = (moveEvent: PointerEvent) => {
+            if (moveEvent.pointerId !== session.pointerId) return;
+            const target = targetAt(moveEvent.clientX);
+            if (target === undefined) return;
+            session.target = target;
+            // 拖动中同步画面与时间显示，不等松手才跳。
+            if (session.playSettled && Math.abs(player.currentTime - target) > 0.03) player.currentTime = target;
+        };
+        const onPointerEnd = (endEvent: PointerEvent) => {
+            if (endEvent.pointerId !== session.pointerId) return;
+            if (endEvent.type === "pointerup") {
+                const target = targetAt(endEvent.clientX);
+                if (target !== undefined) session.target = target;
+            }
+            session.released = true;
+            window.removeEventListener("pointermove", onPointerMove, true);
+            window.removeEventListener("pointerup", onPointerEnd, true);
+            window.removeEventListener("pointercancel", onPointerEnd, true);
+            // 等 Vidstack 的 drag-end seek 与 seeking 节流先落，再定格，
+            // 避免 seeked 被吞、时间显示停在 0:00。
+            session.finishTimer = window.setTimeout(finish, 250);
+        };
+        session.cleanup = () => {
+            window.removeEventListener("pointermove", onPointerMove, true);
+            window.removeEventListener("pointerup", onPointerEnd, true);
+            window.removeEventListener("pointercancel", onPointerEnd, true);
+            if (session.finishTimer !== undefined) window.clearTimeout(session.finishTimer);
+            if (session.syncTimer !== undefined) window.clearTimeout(session.syncTimer);
+        };
+        endedSeekDragRef.current = session;
+        window.addEventListener("pointermove", onPointerMove, true);
+        window.addEventListener("pointerup", onPointerEnd, true);
+        window.addEventListener("pointercancel", onPointerEnd, true);
+
+        const onPlaySettled = () => {
+            if (endedSeekDragRef.current !== session || session.playSettled) return;
+            session.playSettled = true;
+            endedRef.current = false;
+            if (session.released) finish();
+            else {
+                player.currentTime = session.target;
+                player.pause();
+                session.syncTimer = window.setTimeout(() => {
+                    if (endedSeekDragRef.current === session && !session.released) seekTarget();
+                }, 200);
+            }
+        };
+        session.settle = onPlaySettled;
+        // play 事件即代表 ended 已清除；play() 的 Promise 在快速点击+seek
+        // 时可能长期不落定，不能只等它。
+        void player.play().then(onPlaySettled).catch(onPlaySettled);
+    };
     const stopCanvasControlInteraction = (event: { target: EventTarget | null; nativeEvent?: Event; stopPropagation: () => void; preventDefault?: () => void }) => {
         if (!isPlayerControlEvent(event)) return;
         if (noAudio && isVolumeControlEvent(event)) {
@@ -188,7 +308,26 @@ export function VideoPlayer({ src, mimeType, title = "视频", className, brandC
             data-no-audio={noAudio ? "true" : undefined}
             style={{ "--video-brand": brandColor }}
             onCanPlay={handleCanPlay}
-            onPlay={onPlay}
+            onPlay={(event) => {
+                endedRef.current = false;
+                const session = endedSeekDragRef.current;
+                if (session?.released && session.playSettled) {
+                    // 松手后用户主动播放，取消待定格的暂停。
+                    session.cleanup();
+                    endedSeekDragRef.current = null;
+                } else session?.settle();
+                onPlay?.(event);
+            }}
+            onEnded={() => {
+                endedRef.current = true;
+            }}
+            onSeeked={(detail) => {
+                const player = mediaPlayerRef.current;
+                if (!player?.el?.hasAttribute("data-ended")) return;
+                if (!Number.isFinite(detail) || detail >= player.duration - 0.5) return;
+                // seek 后保持暂停；ended 标记在下次 play 时清除。
+                player.pause();
+            }}
             onError={onError}
             onLoadedMetadata={(event) => {
                 const provider = event.target.provider;
@@ -204,10 +343,24 @@ export function VideoPlayer({ src, mimeType, title = "视频", className, brandC
                 if (detected !== undefined) setDetectedHasAudio(detected);
                 else probeRemoteAudioTrack();
             }}
+            onPointerDownCapture={seekFromEnded}
             onPointerDown={stopCanvasControlInteraction}
             onMouseDown={stopCanvasControlInteraction}
             onClick={stopCanvasControlClick}
-            onKeyDown={stopCanvasControlInteraction}
+            onKeyDown={(event) => {
+                // 末尾暂停态按空格从头播放（不走重播按钮）。
+                const player = mediaPlayerRef.current;
+                if (player && isEnded(player) && (event.code === "Space" || event.key === " ")) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (player) {
+                        player.currentTime = 0;
+                        void player.play().catch(() => undefined);
+                    }
+                    return;
+                }
+                stopCanvasControlInteraction(event);
+            }}
         >
             <MediaProvider />
             <DefaultVideoLayout

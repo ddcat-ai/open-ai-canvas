@@ -13,7 +13,7 @@ func registerNotificationRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 		var req service.VerificationRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, 400, err)
+			failBind(c, err)
 			return
 		}
 		policy, available := loadRuntimePolicy(c, svc)
@@ -44,7 +44,7 @@ func registerNotificationRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 		var req service.VerificationConfirm
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, 400, err)
+			failBind(c, err)
 			return
 		}
 		if !enforceRateLimit(c, "verification-login:"+c.ClientIP(), 30, time.Hour) {
@@ -70,7 +70,7 @@ func registerNotificationRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 		var req service.VerificationConfirm
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, 400, err)
+			failBind(c, err)
 			return
 		}
 		if !enforceRateLimit(c, "verification-bind-confirm:"+actor.ID, 30, time.Hour) {
@@ -110,7 +110,7 @@ func registerNotificationRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 		var req service.VerificationPolicy
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, 400, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.UpdateVerificationPolicy(actor(c), req)
@@ -132,7 +132,7 @@ func registerNotificationRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
 		var req service.SMSChannelRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, 400, err)
+			failBind(c, err)
 			return
 		}
 		result, err := svc.SaveSMSChannel(actor(c), c.Param("id"), req)
@@ -158,7 +158,7 @@ func registerNotificationRoutes(r *gin.RouterGroup, svc *service.Service) {
 			Purpose string `json:"purpose"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, 400, err)
+			failBind(c, err)
 			return
 		}
 		if !enforceRateLimit(c, "sms-test:"+actor(c).ID, 5, time.Hour) {

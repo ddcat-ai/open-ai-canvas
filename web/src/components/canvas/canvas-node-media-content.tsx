@@ -74,19 +74,23 @@ export function ImageNodeContent(props: CanvasNodeContentProps) {
 export function EmptyImageContent({ node, theme, isBatchRoot, batchCount, batchPreviewNodes, batchExpanded, batchOpening, batchRecovering, onToggleBatch }: CanvasNodeContentProps) {
     const isCharacterReference = node.metadata?.workflowKind === "character" && node.metadata?.characterView === "multi";
     const content = (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.placeholder }}>
-            <div className="flex size-14 items-center justify-center rounded-[var(--r-lg)]" style={{ background: theme.toolbar.activeBg }}>
-                <ImageIcon className="size-6 opacity-30" />
-            </div>
+        <div className="canvas-node-empty-image flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center" data-state="empty" style={{ color: theme.node.muted }}>
+            {isCharacterReference ? (
+                <div className="flex size-14 items-center justify-center rounded-[var(--r-lg)]" style={{ background: theme.toolbar.activeBg }}>
+                    <ImageIcon className="size-6 opacity-30" />
+                </div>
+            ) : (
+                <ImageIcon className="canvas-node-empty-image-icon" strokeWidth={1} aria-hidden="true" />
+            )}
             {isCharacterReference ? (
                 <div className="max-w-[80%] text-center">
                     <div className="truncate text-xs font-medium" title={node.metadata?.characterName || node.title} style={{ color: theme.node.muted }}>
                         {node.metadata?.characterName || node.title}
                     </div>
-                    <div className="mt-1 text-[var(--fs-tiny)] tracking-[0.12em] opacity-50">多视角参考 · 待生成</div>
+                    <div className="mt-1 text-[var(--fs-tiny)] opacity-60">多视角参考 · 待生成</div>
                 </div>
             ) : (
-                <span className="text-[var(--fs-tiny)] tracking-[0.18em] opacity-50">空图片节点</span>
+                <span className="text-sm leading-5 opacity-70">空图片节点</span>
             )}
         </div>
     );
@@ -527,43 +531,37 @@ export function ImageContent({
     const imageContainerRef = useRef<HTMLDivElement>(null);
     const nearViewport = useNearViewport(imageContainerRef, renderLOD !== "shell");
     const resourceVariant = renderLOD === "full" && (node.metadata?.imageLayer || node.metadata?.imageLayerGroup) ? "original" : "thumbnail";
-    const { url, loading, failed: accessFailed, originalWidth, originalHeight } = useNodeResourceUrl(node, nearViewport, resourceVariant);
+    const { url, loading, failed: accessFailed, originalWidth, originalHeight, actualVariant } = useNodeResourceUrl(node, nearViewport, resourceVariant);
     const importedFromLibTV = node.metadata?.importSource?.provider === "libtv";
     const { updateMediaNode } = useCanvasNodeActions();
     const measuredSizeRef = useRef<{ width: number; height: number } | null>(null);
 
     /**
-     * 让节点跟随图片真实比例。
-     *
-     * 上传接口的 width/height 是可选的（services/api/resources.ts），拿不到时节点会落到
-     * 默认的横向比例，竖图就被放进一个宽盒子、两侧留黑。这里在图片解码后量真实尺寸并校正。
-     *
-     * 判据是「用户有没有手动定过尺寸」，**不是**「有没有量过尺寸」——后者会让所有已经
-     * 存过 naturalWidth 的旧节点永远得不到修正（第一版就是这么写的，所以没生效）。
-     * 手动拉过（manualSize）或自由比例（freeResize）的节点只补记尺寸、不动宽高。
+     * 图片解码后只补记原图真实尺寸，不重算节点显示大小：
+     * 节点尺寸以保存值为准，刷新/重开不能改变用户排好的布局（图在框内 object-contain）。
+     * 仅当节点尺寸缺失/异常时，才按原图比例给兜底尺寸。
      */
-    const fitToImage = (element: HTMLImageElement, sourceSize?: { width?: number; height?: number }) => {
+    const fitToImage = (element: HTMLImageElement, sourceSize?: { width?: number; height?: number; allowDecodedFallback?: boolean }) => {
         // LibTV 已提供原图尺寸和节点尺寸；960px 缩略图不能反向覆盖这些数据。
         if (importedFromLibTV) return;
-        const naturalWidth = sourceSize?.width || element.naturalWidth;
-        const naturalHeight = sourceSize?.height || element.naturalHeight;
-        if (!naturalWidth || !naturalHeight) return;
+        let { width: naturalWidth = 0, height: naturalHeight = 0 } = sourceSize ?? {};
+        if (!(naturalWidth > 0 && naturalHeight > 0) && sourceSize?.allowDecodedFallback) {
+            naturalWidth = element.naturalWidth;
+            naturalHeight = element.naturalHeight;
+        }
+        if (!(naturalWidth > 0 && naturalHeight > 0)) return;
         if (measuredSizeRef.current?.width === naturalWidth && measuredSizeRef.current.height === naturalHeight) return;
         measuredSizeRef.current = { width: naturalWidth, height: naturalHeight };
         updateMediaNode?.(node.id, (current) => {
             const metadata = current.metadata;
             const needsMetadata = metadata?.naturalWidth !== naturalWidth || metadata?.naturalHeight !== naturalHeight;
-            if (current.metadata?.freeResize || current.metadata?.manualSize || current.metadata?.locked) {
-                return needsMetadata ? { ...current, metadata: { ...metadata, naturalWidth, naturalHeight } } : current;
-            }
-            // 独立素材使用有界预览框；解码回调不能重新把细长文字放大成超宽节点。
+            const needsFallbackSize = !(current.width > 0 && current.height > 0);
+            if (!needsMetadata && !needsFallbackSize) return current;
             const materialPreview = metadata?.imageLayerMaterial || (metadata?.isBatchRoot && batchPreviewNodes?.some((child) => child.metadata?.imageLayerMaterial));
-            const size = materialPreview ? fitImageMaterialNodeSize(naturalWidth, naturalHeight) : fitImageNodeSize(naturalWidth, naturalHeight);
-            const needsResize = Math.abs(size.width - current.width) >= 1 || Math.abs(size.height - current.height) >= 1;
-            if (!needsMetadata && !needsResize) return current;
+            const size = needsFallbackSize ? (materialPreview ? fitImageMaterialNodeSize(naturalWidth, naturalHeight) : fitImageNodeSize(naturalWidth, naturalHeight)) : null;
             return {
                 ...current,
-                ...(needsResize ? size : {}),
+                ...(size || {}),
                 metadata: needsMetadata ? { ...metadata, naturalWidth, naturalHeight } : metadata,
             };
         });
@@ -579,7 +577,7 @@ export function ImageContent({
             theme={theme}
             onToggleBatch={onToggleBatch}
         >
-            <div ref={imageContainerRef} className="relative h-full w-full overflow-hidden rounded-[var(--node-radius)]">
+            <div ref={imageContainerRef} className="relative h-full w-full overflow-hidden rounded-[inherit]">
                 <RetainedCanvasImage
                     identity={`${getActiveUserScope()}:${node.id}:${node.metadata?.storageKey || node.metadata?.content || "empty"}`}
                     src={url}
@@ -587,6 +585,7 @@ export function ImageContent({
                     variant={resourceVariant}
                     fallbackSrc={node.metadata?.content || ""}
                     originalSize={{ width: originalWidth, height: originalHeight }}
+                    actualVariant={actualVariant ?? resourceVariant}
                     alt={node.title}
                     fitToImage={fitToImage}
                     className={`pointer-events-none block h-full w-full select-none ${node.metadata?.freeResize ? "object-fill" : "object-contain"}`}
@@ -597,6 +596,10 @@ export function ImageContent({
                 {node.metadata?.imageLayerGroup?.incomplete ? (
                     <div role="status" className="absolute bottom-2 left-2 right-2 rounded bg-black/75 px-2 py-1 text-xs text-amber-300">
                         部分合成：{node.metadata.imageLayerGroup.incomplete.completed}/{node.metadata.imageLayerGroup.incomplete.total} 层已通过{node.metadata.imageLayerGroup.incomplete.missingBackground ? "，缺少完整背景" : ""}，展开可查看并重试失败层
+                    </div>
+                ) : node.metadata?.imageGrid?.status === "not-detected" && node.metadata.imageGrid.notice ? (
+                    <div role="status" title={node.metadata.imageGrid.notice} className="pointer-events-none absolute bottom-2 left-2 right-2 rounded bg-black/75 px-2 py-1 text-xs text-amber-300">
+                        {node.metadata.imageGrid.notice}
                     </div>
                 ) : null}
                 {node.metadata?.imageLayerGroup?.compositeStatus === "updating" || node.metadata?.imageLayerGroup?.compositeStatus === "error" ? (
@@ -632,6 +635,7 @@ export function RetainedCanvasImage({
     variant = "original",
     fallbackSrc,
     originalSize,
+    actualVariant,
     alt,
     fitToImage,
     className,
@@ -645,8 +649,9 @@ export function RetainedCanvasImage({
     variant?: "original" | "thumbnail";
     fallbackSrc: string;
     originalSize: { width?: number; height?: number };
+    actualVariant?: "original" | "playback" | "thumbnail";
     alt?: string;
-    fitToImage: (image: HTMLImageElement, size?: { width?: number; height?: number }) => void;
+    fitToImage: (image: HTMLImageElement, size?: { width?: number; height?: number; allowDecodedFallback?: boolean }) => void;
     className: string;
     loading: boolean;
     /** 访问地址换取失败且没有回退地址。 */
@@ -666,8 +671,8 @@ export function RetainedCanvasImage({
     displayedRef.current = displayed;
     const originalWidth = originalSize.width;
     const originalHeight = originalSize.height;
-    const currentRef = useRef({ identity, src, storageKey, fallbackSrc, originalSize, fitToImage });
-    currentRef.current = { identity, src, storageKey, fallbackSrc, originalSize, fitToImage };
+    const currentRef = useRef({ identity, src, storageKey, fallbackSrc, originalSize, actualVariant, fitToImage });
+    currentRef.current = { identity, src, storageKey, fallbackSrc, originalSize, actualVariant, fitToImage };
     const currentDisplayedSrc = displayed?.identity === identity ? displayed.src : "";
     const retryCount = retry.identity === identity ? retry.count : 0;
 
@@ -687,7 +692,7 @@ export function RetainedCanvasImage({
         const slowTimer = window.setTimeout(() => setSlowIdentity(identity), IMAGE_SLOW_HINT_MS);
         const isCurrent = () => !controller.signal.aborted && currentRef.current.identity === identity && currentRef.current.src === target.src;
         const isAbort = (error: unknown) => controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError");
-        const show = (image: HTMLImageElement, url: string, size: { width?: number; height?: number }) => {
+        const show = (image: HTMLImageElement, url: string, size: { width?: number; height?: number; allowDecodedFallback?: boolean }) => {
             currentRef.current.fitToImage(image, size);
             setDisplayed({ identity, src: url });
         };
@@ -700,7 +705,7 @@ export function RetainedCanvasImage({
                 if (target.src && retryCount === 0) {
                     try {
                         const candidate = await attempt(target.src);
-                        if (isCurrent()) show(candidate, target.src, target.originalSize);
+                        if (isCurrent()) show(candidate, target.src, { ...target.originalSize, allowDecodedFallback: !resourceKey || target.actualVariant === "original" });
                         return;
                     } catch (error) {
                         if (isAbort(error)) return;
@@ -709,7 +714,7 @@ export function RetainedCanvasImage({
                 }
                 if (!resourceKey) {
                     const candidate = await attempt(target.src);
-                    if (isCurrent()) show(candidate, target.src, target.originalSize);
+                    if (isCurrent()) show(candidate, target.src, { ...target.originalSize, allowDecodedFallback: true });
                     return;
                 }
                 // 失败最常见的原因是缓存的签名地址过期、缩略图刚就绪或大图超时：
@@ -720,7 +725,7 @@ export function RetainedCanvasImage({
                         const thumbURL = resolveResourceAccessURL(thumbAccess.url);
                         if (thumbURL && thumbAccess.actualVariant === "thumbnail" && (retryCount > 0 || thumbURL !== target.src)) {
                             const thumb = await attempt(thumbURL);
-                            if (isCurrent()) show(thumb, thumbURL, { width: thumbAccess.originalWidth, height: thumbAccess.originalHeight });
+                            if (isCurrent()) show(thumb, thumbURL, { width: thumbAccess.originalWidth, height: thumbAccess.originalHeight, allowDecodedFallback: false });
                             return;
                         }
                     } catch (error) {
@@ -731,7 +736,7 @@ export function RetainedCanvasImage({
                 const originalURL = resolveResourceAccessURL(access.url);
                 if (!originalURL) throw new Error("资源访问地址为空");
                 const original = await attempt(originalURL);
-                if (isCurrent()) show(original, originalURL, { width: access.originalWidth, height: access.originalHeight });
+                if (isCurrent()) show(original, originalURL, { width: access.originalWidth, height: access.originalHeight, allowDecodedFallback: access.actualVariant === "original" });
             } catch (error) {
                 if (isAbort(error) || !isCurrent()) return;
                 // 已显示过同一资源时保留旧画面；首次加载失败才进入可重试的失败态。
@@ -749,7 +754,7 @@ export function RetainedCanvasImage({
             window.clearTimeout(slowTimer);
             controller.abort();
         };
-    }, [identity, originalHeight, originalWidth, retryCount, src, storageKey, variant]);
+    }, [actualVariant, identity, originalHeight, originalWidth, retryCount, src, storageKey, variant]);
 
     const failed = !currentDisplayedSrc && !preparing && (failedIdentity === identity || (accessFailed && !loading));
     const surfaceStyle = { "--canvas-gen-ink": theme.node.text, "--canvas-gen-surface": theme.node.fill, "--canvas-image-muted": theme.node.muted } as CSSProperties;
@@ -831,7 +836,11 @@ export function useNodeResourceUrl(node: CanvasNodeData, eager: boolean, variant
     const initialUrl = sessionBlobUrl || (eager && !isRemoteResource && isLazyVisual && isHttpUrl ? fallback : isRemoteResource || isLazyVisual ? "" : fallback);
     const scope = getActiveUserScope();
     const identity = `${scope}:${node.id}:${storageKey || fallback}`;
-    const [resolved, setResolved] = useState<{ identity: string; url: string; loading: boolean; failed?: boolean; originalWidth?: number; originalHeight?: number }>(() => ({ identity, url: initialUrl, loading: !initialUrl && isRemoteResource && eager }));
+    const [resolved, setResolved] = useState<{ identity: string; url: string; loading: boolean; failed?: boolean; originalWidth?: number; originalHeight?: number; actualVariant?: "original" | "playback" | "thumbnail" }>(() => ({
+        identity,
+        url: initialUrl,
+        loading: !initialUrl && isRemoteResource && eager,
+    }));
     const current = resolved.identity === identity ? resolved : { identity, url: initialUrl, loading: !initialUrl && isRemoteResource && eager };
 
     useEffect(() => {
@@ -845,7 +854,7 @@ export function useNodeResourceUrl(node: CanvasNodeData, eager: boolean, variant
         }
         const localUrl = sessionBlobUrl;
         if (localUrl) {
-            setResolved({ identity, url: localUrl, loading: false });
+            setResolved({ identity, url: localUrl, loading: false, actualVariant: "original" });
             return;
         }
         let cancelled = false;
@@ -863,7 +872,14 @@ export function useNodeResourceUrl(node: CanvasNodeData, eager: boolean, variant
                         }, thumbnailPollDelayMs(access.refreshAt));
                         return;
                     }
-                    setResolved({ identity, url: resolveResourceAccessURL(access.url), loading: false, originalWidth: access.originalWidth, originalHeight: access.originalHeight });
+                    setResolved({
+                        identity,
+                        url: resolveResourceAccessURL(access.url),
+                        loading: false,
+                        originalWidth: access.originalWidth,
+                        originalHeight: access.originalHeight,
+                        actualVariant: access.actualVariant,
+                    });
                 })
                 .catch(() => {
                     // 没有可用的回退地址时标记失败，节点显示「加载失败 + 重新加载」，而不是一块无提示的空白。
@@ -877,8 +893,7 @@ export function useNodeResourceUrl(node: CanvasNodeData, eager: boolean, variant
         };
     }, [eager, fallback, identity, isLazyVisual, isRemoteResource, storageKey, variant, sessionBlobUrl]);
 
-    const isThumbnail = variant === "thumbnail";
-    return { url: current.url, loading: current.loading, failed: Boolean(current.failed), originalWidth: isThumbnail ? current.originalWidth : undefined, originalHeight: isThumbnail ? current.originalHeight : undefined };
+    return { url: current.url, loading: current.loading, failed: Boolean(current.failed), originalWidth: current.originalWidth, originalHeight: current.originalHeight, actualVariant: current.actualVariant };
 }
 
 export function useNearViewport(ref: RefObject<Element | null>, enabled = true) {

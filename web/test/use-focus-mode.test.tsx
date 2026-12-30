@@ -43,12 +43,15 @@ function Probe({ action }: { action?: FocusAction }) {
 }
 
 describe("canvas focus mode preference", () => {
-    test("unsaved preference follows the unchanged 1024px default without persisting it", () => {
+    test("only phone-width screens default to focus mode without persisting it", () => {
         const storage = new Map<string, string>();
         for (const [width, expected] of [
-            [960, true],
+            [767, true],
+            [768, false],
+            [826, false],
+            [960, false],
             [1440, false],
-            [1023, true],
+            [1023, false],
             [1024, false],
         ] as const) {
             viewport(width, storage);
@@ -59,7 +62,7 @@ describe("canvas focus mode preference", () => {
 
     test("explicit exit and toggle override small-screen default immediately and after reload", () => {
         const storage = new Map<string, string>();
-        viewport(960, storage);
+        viewport(390, storage);
         expect(renderToStaticMarkup(<Probe action="exitFocusMode" />)).toBe("<output>false</output>");
         expect(storage.get(key)).toBe("false");
         expect(renderToStaticMarkup(<Probe />)).toBe("<output>false</output>");
@@ -67,7 +70,7 @@ describe("canvas focus mode preference", () => {
         expect(renderToStaticMarkup(<Probe />)).toBe("<output>false</output>");
         expect(renderToStaticMarkup(<Probe action="toggleFocusMode" />)).toBe("<output>true</output>");
         expect(storage.get(key)).toBe("true");
-        viewport(960, storage);
+        viewport(390, storage);
         expect(renderToStaticMarkup(<Probe action="toggleFocusMode" />)).toBe("<output>false</output>");
         expect(storage.get(key)).toBe("false");
     });
@@ -75,7 +78,7 @@ describe("canvas focus mode preference", () => {
     test("saved true and false both win across viewport sizes", () => {
         for (const preference of [true, false]) {
             const storage = new Map([[key, String(preference)]]);
-            for (const width of [960, 1440]) {
+            for (const width of [390, 826, 960, 1440]) {
                 viewport(width, storage);
                 expect(renderToStaticMarkup(<Probe />)).toBe(`<output>${preference}</output>`);
             }
@@ -83,7 +86,7 @@ describe("canvas focus mode preference", () => {
     });
 
     test("unavailable storage still allows the current session to exit", () => {
-        viewport(960, new Map(), true);
+        viewport(390, new Map(), true);
         expect(renderToStaticMarkup(<Probe />)).toBe("<output>true</output>");
         expect(renderToStaticMarkup(<Probe action="exitFocusMode" />)).toBe("<output>false</output>");
     });
