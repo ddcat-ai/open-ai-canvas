@@ -57,6 +57,7 @@ import {
     type CanvasResourceReference,
 } from "@/lib/canvas/canvas-resource-references";
 import { promptOptimizerPlugin, PROMPT_OPTIMIZER_PLUGIN_ID } from "@/lib/plugins/builtin/prompt-optimizer";
+import { buildOptimizerNegativePatch, buildOptimizerTargetSpec, resolveOptimizerNegativeField } from "@/lib/canvas/prompt-optimizer-context";
 import { createPluginHostContext } from "@/services/plugin-host";
 import { usePluginStore } from "@/stores/use-plugin-store";
 import { useResolvedCanvasResourceReferences } from "./use-resolved-canvas-resource-references";
@@ -333,7 +334,7 @@ export function CanvasNodePromptPanel({
     const hasDraftReferences = config.videoDraftMode && videoDraftCapabilityFor(config, config.model)?.referenceOnly && activeReferences.some((reference) => reference.kind !== "text");
     const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || pendingReferenceIssue || (!prompt.trim() && !hasDraftReferences) || isRunning || pickingCanvasReference);
     const canExpandPrompt = mode === "image" || mode === "video";
-    const canOptimizePrompt = Boolean(promptOptimizerProvider) && canExpandPrompt;
+    const canOptimizePrompt = Boolean(promptOptimizerProvider) && (mode === "image" || mode === "video" || mode === "audio");
     const isPortraitTexture = mode === "image" && Boolean(node.metadata?.portraitTexture);
     const autoMentionedPrompt = useMemo(() => autoMentionCanvasResourceReferences(prompt, resolvedMentionReferences), [prompt, resolvedMentionReferences]);
     const canAutoMention = autoMentionedPrompt !== prompt;
@@ -989,19 +990,45 @@ export function CanvasNodePromptPanel({
         );
     };
 
+    const optimizerFrameSlots =
+        mode === "video" && videoMode === "frames"
+            ? {
+                  startId: node.metadata?.videoStartFrameNodeId || undefined,
+                  endId: singleFrame ? undefined : node.metadata?.videoEndFrameNodeId || undefined,
+              }
+            : undefined;
+    const { field: optimizerNegativeField, current: currentOptimizerNegativePrompt } = resolveOptimizerNegativeField(mode, config);
+    const optimizerTargetSpec = buildOptimizerTargetSpec({
+        mode,
+        config,
+        videoMode: mode === "video" ? videoMode : undefined,
+        frameSlots: optimizerFrameSlots,
+        videoSupportsAudio: Boolean(videoProfile?.generateAudio.supported),
+    });
+    const optimizerReferences = mode === "video" && videoMode === "frames" ? usedReferences : activeReferences;
+
     return (
         <CanvasPromptOptimizerDrawer
             open={promptOptimizerOpen}
             prompt={prompt}
-            generationMode={mode === "image" || mode === "video" ? mode : "image"}
+            generationMode={mode === "image" || mode === "video" || mode === "audio" ? mode : "image"}
             targetModel={modelOptionName(config.model) || config.model}
             targetProtocol={priceChannel.modelCosts?.find((item) => item.model === modelOptionName(config.model))?.protocol || priceChannel.interfaceType}
+            targetSpec={optimizerTargetSpec}
+            frameSlots={optimizerFrameSlots}
+            canApplyNegativePrompt={Boolean(optimizerNegativeField)}
+            currentNegativePrompt={currentOptimizerNegativePrompt}
             config={globalConfig}
             optimizerModel={globalConfig.textModel}
-            references={activeReferences}
+            references={optimizerReferences}
             provider={promptOptimizerProvider}
             onClose={() => setPromptOptimizerOpen(false)}
-            onApply={(nextPrompt) => updatePrompt(nextPrompt)}
+            onApply={(nextPrompt, nextNegative) => {
+                updatePrompt(nextPrompt);
+                if (optimizerNegativeField && nextNegative !== undefined) {
+                    onConfigChange(node.id, buildOptimizerNegativePatch(config, optimizerNegativeField, nextPrompt, nextNegative));
+                }
+            }}
         >
             <div className="canvas-node-composer" data-composer-mode={mode} style={composerTokens} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
                 {renderComposerHeader(false)}
