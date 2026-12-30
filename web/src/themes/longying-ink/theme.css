@@ -340,7 +340,7 @@
 }
 
 /* =========================================================================
-   登录：独立登录页（.auth-scene）与登录弹窗（.auth-dialog）共用一张“宣纸信笺”。
+   登录：独立登录页（.auth-scene）与登录弹窗（.yingce-auth-modal）共用一张“宣纸信笺”。
    两处的表单都是同一个 .auth-panel，所以信笺、印章、笔触、输入框、按钮只写一遍。
    只改样式不改结构；关掉“龙影水墨”皮肤就回到上游样式。
    ========================================================================= */
@@ -355,7 +355,7 @@
 
 /* ---------- 信笺：宣纸底、淡墨细边、很轻的落纸阴影 ---------- */
 :root[data-skin="longying-ink"] .auth-panel.is-page,
-:root[data-skin="longying-ink"] .auth-dialog .auth-dialog-form {
+:root[data-skin="longying-ink"] .yingce-auth-modal .auth-dialog-form {
     background-color: var(--ink-sheet);
     background-image: var(--ink-grain), radial-gradient(120% 70% at 100% 0%, var(--ink-wash), transparent 60%);
 }
@@ -394,7 +394,7 @@
 }
 
 /* ---------- 标题：宋体 + 右侧一方小朱印 ---------- */
-:root[data-skin="longying-ink"] :is(.auth-scene, .auth-dialog) :is(h1, h2, .auth-dialog-stage-title) {
+:root[data-skin="longying-ink"] :is(.auth-scene, .yingce-auth-modal) :is(h1, h2, .auth-dialog-stage-title) {
     font-family: var(--ink-heading-font);
 }
 
@@ -755,12 +755,12 @@
 
 /* =========================== 登录弹窗 =========================== */
 
-:root[data-skin="longying-ink"] .auth-dialog {
+:root[data-skin="longying-ink"] .yingce-auth-modal {
     --auth-dialog-glow: transparent;
     --auth-dialog-orb: transparent;
 }
 
-:root[data-skin="longying-ink"] .auth-dialog :is(.ant-modal-content, .ant-modal-container) {
+:root[data-skin="longying-ink"] .yingce-auth-modal :is(.ant-modal-content, .ant-modal-container) {
     border: 1px solid var(--ink-auth-line);
     background: var(--ink-sheet);
 }

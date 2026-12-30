@@ -1,21 +1,25 @@
 /* 登录弹窗：左侧品牌舞台 + 右侧登录面板。品牌舞台属于设计规范允许装饰渐变的登录品牌区域；
    暖色光晕是组件级 token，底色仍来自 --auth-panel-bg，跟随皮肤与明暗主题。 */
 
-.auth-dialog {
+/* 外壳使用独立类名，避免同名全屏样式干扰 AppModal 的遮罩和居中。 */
+.yingce-auth-modal {
+    --auth-dialog-width: 1000px;
     --auth-dialog-glow: rgba(240, 206, 170, 0.62);
     --auth-dialog-orb: rgba(255, 255, 255, 0.5);
 }
 
-.dark .auth-dialog {
+.dark .yingce-auth-modal {
     --auth-dialog-glow: rgba(176, 128, 82, 0.16);
     --auth-dialog-orb: rgba(255, 255, 255, 0.025);
 }
 
 .auth-dialog-layout {
     display: grid;
-    min-height: min(600px, calc(100dvh - 48px));
-    max-height: calc(100dvh - 48px);
+    min-height: min(600px, calc(100dvh - var(--space-12)));
+    max-height: calc(100dvh - var(--space-12));
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* 限制网格行而不是裁切表单，短屏下由右侧面板滚动。 */
+    grid-template-rows: minmax(0, 1fr);
 }
 
 .auth-dialog-stage {
@@ -162,19 +166,26 @@
 .auth-dialog-form {
     display: flex;
     min-width: 0;
-    overflow-y: auto;
-    padding: var(--space-12) var(--space-12) var(--space-8);
+    flex-direction: column;
+    /* 关闭按钮留在滚动区之外，避免横屏滚动时遮住表单控件。 */
+    padding-block-start: var(--space-12);
     background: var(--auth-card-bg);
-    overscroll-behavior: contain;
 }
 
 /* 用 auto 外边距垂直居中：内容超过可视高度时仍从顶部开始滚动，不会被裁掉。 */
 .auth-dialog-form-inner {
     width: 100%;
     margin-block: auto;
+    overflow-y: auto;
+    padding: 0 var(--space-12) var(--space-8);
+    overscroll-behavior: contain;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (max-height: 600px) {
+    .yingce-auth-modal {
+        --auth-dialog-width: 480px;
+    }
+
     .auth-dialog-layout {
         min-height: 0;
         grid-template-columns: minmax(0, 1fr);
@@ -184,7 +195,17 @@
         display: none;
     }
 
-    .auth-dialog-form {
-        padding: var(--space-10) var(--space-6) var(--space-6);
+    .auth-dialog-form-inner {
+        padding: 0 var(--space-6) var(--space-6);
+    }
+}
+
+@media (max-height: 500px) {
+    .auth-dialog-form .auth-form {
+        gap: var(--space-4);
+    }
+
+    .auth-dialog-form .auth-form-fields {
+        gap: var(--space-3);
     }
 }

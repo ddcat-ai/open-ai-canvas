@@ -46,8 +46,8 @@ export default function AuthDialog({ navigate }: { navigate: (to: string) => voi
             open={open && !signedIn}
             onCancel={closeDialog}
             footer={null}
-            width="min(1000px, calc(100vw - 32px))"
-            className="auth-dialog"
+            width="min(var(--auth-dialog-width), calc(100vw - var(--space-8)))"
+            className="yingce-auth-modal"
             // 视觉标题在右侧面板内；这里只为对话框提供无障碍名称。
             title={<span className="sr-only">{t("auth.panel.dialogLabel")}</span>}
             styles={{ header: { margin: 0, padding: 0 } }}

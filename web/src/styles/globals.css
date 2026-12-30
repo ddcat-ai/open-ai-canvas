@@ -435,18 +435,29 @@
 }
 
 .auth-scene-notice {
-    --auth-notice-color: var(--palette-status-warning);
-    border-color: color-mix(in srgb, var(--auth-notice-color) 24%, transparent);
-    background: color-mix(in srgb, var(--auth-notice-color) 6%, transparent);
-    color: var(--foreground);
+    --bg-secondary: var(--auth-panel-bg);
+    --muted-foreground: color-mix(in srgb, var(--auth-muted) 80%, var(--foreground));
+    font-size: var(--fs-ui);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
 }
 
-.auth-scene-notice[data-tone="blue"] {
-    --auth-notice-color: var(--palette-status-loading);
+/* 首次建号是标题下的说明，不是警报或第三个输入框。 */
+.auth-scene-notice[role="note"] {
+    margin-block-start: calc(var(--space-3) * -1);
+    padding: 0;
+    border: 0;
+    background: none;
+    word-break: keep-all;
 }
 
-.auth-scene-notice > span:first-child {
-    color: var(--auth-notice-color);
+.auth-scene-notice > svg {
+    margin-block-start: var(--space-half);
+}
+
+.auth-scene-notice[data-tone="warning"] {
+    border-color: color-mix(in srgb, var(--status-warning) 24%, transparent);
+    background: color-mix(in srgb, var(--status-warning) 6%, transparent);
 }
 
 .auth-scene-return {

@@ -1,8 +1,9 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, type KeyboardEvent } from "react";
 import { FileText, LockKeyhole } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { AppModal } from "@/components/ui/product/app-modal";
+import { Callout, type CalloutProps } from "@/components/ui/product/callout";
 import type { AuthSettings } from "@/services/api/auth";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 
@@ -19,13 +20,8 @@ export function LinuxDOIcon() {
     );
 }
 
-export function AuthNotice({ icon, tone = "amber", children }: { icon: ReactNode; tone?: "blue" | "amber"; children: ReactNode }) {
-    return (
-        <div data-tone={tone} className="auth-scene-notice flex items-start gap-2 rounded-lg border px-3 py-2 text-xs leading-5">
-            <span className="mt-0.5 shrink-0">{icon}</span>
-            {children}
-        </div>
-    );
+export function AuthNotice(props: Pick<CalloutProps, "tone" | "icon" | "role" | "children">) {
+    return <Callout {...props} className="auth-scene-notice rounded-xl px-3 py-2.5" />;
 }
 
 /** 方式切换（手机号 / 邮箱 / 密码）。下划线标签，左右方向键在标签间移动。 */
