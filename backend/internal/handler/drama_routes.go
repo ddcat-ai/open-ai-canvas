@@ -1,10 +1,13 @@
 package handler
 
 import (
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
+	"os"
 	"strconv"
+	"strings"
 	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
@@ -385,6 +388,38 @@ func registerDramaRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return nil, err
 		}
 		return svc.ImportDramaCast(userID, c.Param("id"), req)
+	}))
+	r.POST("/dramas/:id/cast/spreadsheet-import", dramaRoute(svc, 52<<20, func(c *gin.Context, userID string) (any, error) {
+		header, err := c.FormFile("file")
+		if err != nil {
+			return nil, service.BadAuthRequest("请上传 .xlsx 资产表格文件")
+		}
+		if !strings.HasSuffix(strings.ToLower(strings.TrimSpace(header.Filename)), ".xlsx") {
+			return nil, service.BadAuthRequest("仅支持 .xlsx 格式的资产表格")
+		}
+		src, err := header.Open()
+		if err != nil {
+			return nil, service.BadAuthRequest("无法读取上传文件")
+		}
+		defer src.Close()
+		tmp, err := os.CreateTemp("", "drama-asset-sheet-*.xlsx")
+		if err != nil {
+			return nil, err
+		}
+		defer os.Remove(tmp.Name())
+		defer tmp.Close()
+		written, err := io.Copy(tmp, io.LimitReader(src, (50<<20)+1))
+		if err != nil {
+			return nil, err
+		}
+		if written == 0 || written > 50<<20 {
+			return nil, service.BadAuthRequest("资产表格大小须在 1 字节至 50 MB 之间")
+		}
+		opts := service.DramaSpreadsheetImportOptions{
+			DryRun:          c.PostForm("dryRun") == "true" || c.Query("dryRun") == "true",
+			ReplaceExisting: c.PostForm("replaceExisting") == "true" || c.Query("replaceExisting") == "true",
+		}
+		return svc.ImportDramaCastSpreadsheet(userID, c.Param("id"), tmp, written, opts)
 	}))
 	r.POST("/dramas/:id/cast/:castId/image-prompt", dramaRoute(svc, 64<<10, func(c *gin.Context, userID string) (any, error) {
 		var req service.DramaCastImagePromptRequest

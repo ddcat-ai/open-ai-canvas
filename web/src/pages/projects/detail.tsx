@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Dropdown } from "antd";
-import { ArrowLeft, Brush, CheckCheck, Clapperboard, FileDown, FileUp, Film, Inbox, LayoutDashboard, Package, Pause, Pencil, Play, RotateCcw, ScrollText, Settings, UsersRound } from "lucide-react";
+import { ArrowLeft, Brush, CheckCheck, Clapperboard, FileDown, FileSpreadsheet, FileUp, Film, Inbox, LayoutDashboard, Package, Pause, Pencil, Play, RotateCcw, ScrollText, Settings, UsersRound } from "lucide-react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { WorkspacePage } from "@/components/layout/workspace-page";
@@ -69,6 +69,7 @@ type Tab = "board" | "script" | "final";
 type StudioView = "production" | "cast" | "inbox" | "settings";
 
 const AssetImportModal = lazy(() => import("./studio/asset-transfer").then((module) => ({ default: module.AssetImportModal })));
+const AssetSpreadsheetImportModal = lazy(() => import("./studio/asset-spreadsheet-import-modal").then((module) => ({ default: module.AssetSpreadsheetImportModal })));
 const FinalView = lazy(() => import("./studio/final-view").then((module) => ({ default: module.FinalView })));
 const AssetPackageModal = lazy(() => import("./studio/asset-transfer").then((module) => ({ default: module.AssetPackageModal })));
 const ChapterPickerModal = lazy(() => import("./studio/chapter-picker").then((module) => ({ default: module.ChapterPickerModal })));
@@ -102,7 +103,7 @@ export default function DramaStudioPage() {
     const [placement, setPlacement] = useState<EpisodePlacement>();
     const [deleting, setDeleting] = useState<DramaEpisodeRow | null>(null);
     const [pickingChapters, setPickingChapters] = useState(false);
-    const [assetDialog, setAssetDialog] = useState<"export" | "import" | null>(null);
+    const [assetDialog, setAssetDialog] = useState<"export" | "import" | "import-spreadsheet" | null>(null);
     // 窄屏只显示一栏：集列表与制作区用分段切换（宽屏两栏并排，不受影响）。
     const [mobilePane, setMobilePane] = useState<"episodes" | "production">("production");
     const [finalRailCollapsed, setFinalRailCollapsed] = useState(false);
@@ -773,6 +774,7 @@ export default function DramaStudioPage() {
                                     items: [
                                         { key: "export", icon: <FileDown className="size-3.5" />, label: "一键打包全部资产", onClick: () => setAssetDialog("export") },
                                         { key: "import", icon: <FileUp className="size-3.5" />, label: "导入资产包", onClick: () => setAssetDialog("import") },
+                                        { key: "import-spreadsheet", icon: <FileSpreadsheet className="size-3.5" />, label: "导入资产表格 (.xlsx)", onClick: () => setAssetDialog("import-spreadsheet") },
                                     ],
                                 }}
                             >
@@ -1308,6 +1310,7 @@ export default function DramaStudioPage() {
                     ) : null}
                     {assetDialog === "export" ? <AssetPackageModal open projectId={projectId} episodes={episodes} onClose={() => setAssetDialog(null)} /> : null}
                     {assetDialog === "import" ? <AssetImportModal open projectId={projectId} onClose={() => setAssetDialog(null)} /> : null}
+                    {assetDialog === "import-spreadsheet" ? <AssetSpreadsheetImportModal open projectId={projectId} onClose={() => setAssetDialog(null)} /> : null}
                 </Suspense>
             </StudioSegmentFocus>
         </WorkspacePage>
