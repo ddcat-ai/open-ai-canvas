@@ -114,13 +114,13 @@ export function WorkspaceTopBar({ sidebarOpen, onToggleSidebar }: { sidebarOpen:
                 {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
             </button>
             <nav className="app-workspace-topbar-breadcrumb" aria-label={t("shell.breadcrumb")}>
-                <Link to="/" className="font-medium text-foreground/65 transition-colors hover:text-foreground">
+                <Link to="/?conversation=home" className="font-medium text-foreground/65 transition-colors hover:text-foreground">
                     {brandName}
                 </Link>
                 <ChevronRight aria-hidden />
-                <span className="truncate" aria-current="page">
+                <Link to={pathname === "/" ? "/?conversation=home" : pathname} className="truncate text-foreground/85 transition-colors hover:text-foreground" aria-current="page">
                     {pageTitle}
-                </span>
+                </Link>
             </nav>
             <WorkspaceTopBarExtensionSlot />
             <div className="app-workspace-topbar-actions">

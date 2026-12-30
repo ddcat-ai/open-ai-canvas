@@ -83,6 +83,8 @@ import { declaredInspirationSources } from "@/lib/inspirations/catalog";
 import { fillablePrompt } from "@/lib/inspirations/resolve";
 import { CreationRecentCanvases } from "./creation-recent-canvases";
 import { CreationAgentEntry } from "./creation-agent-entry";
+import { CreationModeDropdown, type ReferenceSlotTarget } from "./creation-jimeng-slots";
+import { CreationSkillModal } from "./creation-skill-picker";
 import { CreationHistoryConflicts } from "./creation-history-conflicts";
 import { createCreationSubmitGate } from "./creation-submit-gate";
 import { useCreationConversationRoute } from "./use-creation-conversation-route";
@@ -106,16 +108,20 @@ const TEXT_STREAMING_PREF_KEY = "creation.composer.text-streaming";
 // 思考档位按模型分别记住：{ [model]: level }。只存小型 UI 偏好。
 const TEXT_THINKING_LEVELS_PREF_KEY = "creation.composer.text-thinking-levels";
 
-function readThinkingLevelPrefs(): Record<string, ThinkingLevel> {
+function isStoredThinkingRequest(value: unknown): value is ThinkingRequest {
+    return isThinkingLevel(value) || value === "deep";
+}
+
+function readThinkingLevelPrefs(): Record<string, ThinkingRequest> {
     try {
         const parsed = JSON.parse(window.localStorage.getItem(TEXT_THINKING_LEVELS_PREF_KEY) || "{}") as Record<string, unknown>;
-        return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, ThinkingLevel] => isThinkingLevel(entry[1])));
+        return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, ThinkingRequest] => isStoredThinkingRequest(entry[1])));
     } catch {
         return {};
     }
 }
 
-function writeThinkingLevelPrefs(value: Record<string, ThinkingLevel>) {
+function writeThinkingLevelPrefs(value: Record<string, ThinkingRequest>) {
     try {
         window.localStorage.setItem(TEXT_THINKING_LEVELS_PREF_KEY, JSON.stringify(value));
     } catch {
@@ -232,6 +238,9 @@ export default function CreatePage() {
     const [mode, setMode] = useState<CreationMode>(() => (workspaceTeamId ? "text" : initialComposerPreferences.mode || defaultCreationMode));
     const [prompt, setPrompt] = useState(initialDraft?.prompt ?? "");
     const [attachments, setAttachments] = useState<CreationAttachment[]>(initialDraft?.attachments ?? []);
+    const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+    const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
+    const [skillsOpen, setSkillsOpen] = useState(false);
     const promptRef = useRef(prompt);
     const attachmentsRef = useRef(attachments);
     const [draftReferences, setDraftReferences] = useState<CreationReference[]>(initialDraft?.references ?? []);
@@ -254,14 +263,16 @@ export default function CreatePage() {
     const [historyOpen, setHistoryOpen] = useState(false);
     const { openAuth } = useAuthEntry();
     const [libraryOpen, setLibraryOpen] = useState(false);
+    const pendingFrameSlotRef = useRef<ReferenceSlotTarget | null>(null);
     const requireCreationLogin = useCallback(() => {
         if (useUserStore.getState().user) return true;
         setLibraryOpen(false);
         openAuth({ preferDialog: true });
         return false;
     }, [openAuth]);
-    const openReferenceLibrary = () => {
+    const openReferenceLibrary = (slot?: ReferenceSlotTarget) => {
         if (!requireCreationLogin()) return;
+        pendingFrameSlotRef.current = slot || "any";
         setLibraryOpen(true);
     };
     const externalAssetSources = useExternalAssetSources(libraryOpen && !workspaceTeamId);
@@ -341,7 +352,7 @@ export default function CreatePage() {
     const setTextThinkingLevel = (level: ThinkingRequest) => {
         setTextThinkingPrefs((current) => {
             const next = { ...current };
-            if (isThinkingLevel(level)) next[selectedModel] = level;
+            if (isStoredThinkingRequest(level)) next[selectedModel] = level;
             else delete next[selectedModel];
             writeThinkingLevelPrefs(next);
             return next;
@@ -351,6 +362,37 @@ export default function CreatePage() {
     // 入口需要展示整个模型组的引用能力，添加素材后再由兼容路由选择具体模型。
     const videoReferenceLimits = useMemo(() => (mode === "video" ? modelGroupReferenceLimits(config, preferredModel || selectedModel, "video") || { maxImages: 0, maxVideos: 0, maxAudios: 0 } : undefined), [config, mode, preferredModel, selectedModel]);
     const maxReferences = mode === "video" ? (videoReferenceLimits?.maxImages || 0) + (videoReferenceLimits?.maxVideos || 0) + (videoReferenceLimits?.maxAudios || 0) : mode === "image" ? imageProfile.references.maxImages : 6;
+    const referenceCompatibilityError = useMemo(() => {
+        if (!attachments.length || !selectedModel) return "";
+        const counts = attachments.reduce(
+            (acc, item) => {
+                acc[creationAttachmentKind(item)] += 1;
+                return acc;
+            },
+            { image: 0, video: 0, audio: 0, file: 0 },
+        );
+        const issues: string[] = [];
+        if (mode === "video" && videoReferenceLimits) {
+            if (counts.image > videoReferenceLimits.maxImages) {
+                issues.push(videoReferenceLimits.maxImages === 0 ? "当前视频模型不支持参考图片" : `当前视频模型最多支持 ${videoReferenceLimits.maxImages} 张参考图片`);
+            }
+            if (counts.video > videoReferenceLimits.maxVideos) {
+                issues.push(videoReferenceLimits.maxVideos === 0 ? "当前视频模型不支持参考视频" : `当前视频模型最多支持 ${videoReferenceLimits.maxVideos} 个参考视频`);
+            }
+            if (counts.audio > videoReferenceLimits.maxAudios) {
+                issues.push(videoReferenceLimits.maxAudios === 0 ? "当前视频模型不支持参考音频" : `当前视频模型最多支持 ${videoReferenceLimits.maxAudios} 个参考音频`);
+            }
+            if (counts.file > 0) issues.push("当前视频模型不支持文档类参考文件");
+        } else if (mode === "image") {
+            if (counts.video > 0 || counts.audio > 0 || counts.file > 0) issues.push("当前生图模型仅支持参考图片，请移除非图片素材");
+            if (counts.image > imageProfile.references.maxImages) {
+                issues.push(imageProfile.references.maxImages === 0 ? "当前生图模型不支持参考图" : `当前生图模型最多支持 ${imageProfile.references.maxImages} 张参考图`);
+            }
+        } else if (mode === "text" && attachments.length > maxReferences) {
+            issues.push(`当前对话模型最多支持 ${maxReferences} 个参考内容`);
+        }
+        return issues.length ? `${issues.join("；")}，请切换兼容模型或移除不支持的参考` : "";
+    }, [attachments, imageProfile.references.maxImages, maxReferences, mode, selectedModel, videoReferenceLimits]);
     const referenceImageSize = useMemo(() => {
         const imageAttachments = attachments.filter(isImageAttachment);
         if (imageAttachments.length !== 1) return undefined;
@@ -462,12 +504,7 @@ export default function CreatePage() {
         setVideoQuality(normalized.videoQuality);
     }, [composerPreferencesHydrated, composerPreferencesInitialized, mode, selectedModel, videoProfile]);
 
-    useEffect(() => {
-        const reconciled = mode === "video" && videoReferenceLimits ? reconcileCreationAttachmentLimits(attachments, mentionReferences, videoReferenceLimits) : reconcileCreationAttachmentLimit(attachments, mentionReferences, maxReferences);
-        if (reconciled.attachments === attachments) return;
-        setAttachments(reconciled.attachments);
-        if (reconciled.removedReferences.length) setPrompt((current) => removeCreationReferenceTokens(current, reconciled.removedReferences));
-    }, [attachments, maxReferences, mentionReferences, mode, videoReferenceLimits]);
+    // 允许用户先自由选择素材或切换模型，不静默清空已选素材；不兼容时通过 referenceCompatibilityError 提醒并阻止发送。
 
     useEffect(() => {
         if (!userSessionHydrated) return;
@@ -578,6 +615,8 @@ export default function CreatePage() {
 
     useEffect(() => {
         setAddedSkills([]);
+        setSelectedSkillIds([]);
+        setSkillsOpen(false);
         addedSkillsRequestedRef.current = false;
     }, [canUseSkills, userId]);
     const loadAddedSkills = useCallback(() => {
@@ -591,6 +630,32 @@ export default function CreatePage() {
             })
             .catch(() => setAddedSkills([]));
     }, []);
+    const selectedSkills = useMemo(
+        () =>
+            selectedSkillIds.flatMap((id) => {
+                const found = addedSkills.find((skill) => skill.skillId === id && skill.isAdded);
+                return found ? [found] : [];
+            }),
+        [addedSkills, selectedSkillIds],
+    );
+    const toggleCreationSkill = useCallback(
+        (skillId: string) => {
+            setSelectedSkillIds((current) => {
+                if (current.includes(skillId)) return current.filter((id) => id !== skillId);
+                if (current.length >= 4) {
+                    toast.warning("单次对话最多同时挂载 4 个技能");
+                    return current;
+                }
+                return [...current, skillId];
+            });
+        },
+        [toast],
+    );
+    const openCreationSkills = useCallback(() => {
+        if (!requireCreationLogin()) return;
+        loadAddedSkills();
+        setSkillsOpen(true);
+    }, [loadAddedSkills, requireCreationLogin]);
 
     useEffect(() => {
         if (isEmpty || !followLatestMessageRef.current) return;
@@ -857,7 +922,7 @@ export default function CreatePage() {
         () =>
             externalAssetSources.items.map((item) => ({
                 ...item,
-                disabledReason: creationLibraryDisabledReason(mode, item.external?.item.kind, videoReferenceLimits),
+                disabledReason: workspaceTeamId ? creationLibraryDisabledReason(mode, item.external?.item.kind, videoReferenceLimits, true) : undefined,
             })),
         [externalAssetSources.items, mode, videoReferenceLimits],
     );
@@ -873,7 +938,7 @@ export default function CreatePage() {
                     archived: asset.status === "archived",
                     asset,
                     searchText: (asset.tags || []).join(" "),
-                    disabledReason: creationLibraryDisabledReason(mode, asset.kind, videoReferenceLimits, Boolean(workspaceTeamId)),
+                    disabledReason: workspaceTeamId ? creationLibraryDisabledReason(mode, asset.kind, videoReferenceLimits, true) : undefined,
                 })),
             ...externalLibraryItems,
         ],
@@ -910,17 +975,25 @@ export default function CreatePage() {
             setLibraryOpen(false);
             return;
         }
-        const next = creationLibrarySelectionToAttachments(selectedIds, pickedItems, mode, videoReferenceLimits);
+        const next = creationLibrarySelectionToAttachments(selectedIds, pickedItems, mode, videoReferenceLimits, !workspaceTeamId);
         if (!next.length) return;
         const selected = new Set(selectedIds);
         const cachedIds = new Set(useAssetStore.getState().assets.map((asset) => asset.id));
         const uncachedAssetIds = pickedItems.filter((item) => item.asset && selected.has(item.id) && !cachedIds.has(item.id)).map((item) => item.id);
         if (uncachedAssetIds.length) await loadAssetsForUse(uncachedAssetIds);
+        const targetSlot = pendingFrameSlotRef.current;
+        pendingFrameSlotRef.current = null;
         setAttachments((current) => {
-            const candidates = [...current.filter((item) => !next.some((candidate) => candidate.id === item.id)), ...next];
-            const reconciled = mode === "video" && videoReferenceLimits ? reconcileCreationAttachmentLimits(candidates, [], videoReferenceLimits) : reconcileCreationAttachmentLimit(candidates, [], maxReferences);
-            if (reconciled.attachments.length < candidates.length) toast.warning(t("create.page.referenceLimitExceeded"));
-            return reconciled.attachments;
+            if (mode === "video" && (targetSlot === "first" || targetSlot === "last")) {
+                const pickedImage = next.find((item) => creationAttachmentKind(item) === "image");
+                if (pickedImage) {
+                    const images = current.filter((item) => creationAttachmentKind(item) === "image" && item.id !== pickedImage.id);
+                    const others = current.filter((item) => creationAttachmentKind(item) !== "image");
+                    const nextImages = targetSlot === "first" ? [pickedImage, ...images.slice(1)] : images.length >= 1 ? [images[0], pickedImage, ...images.slice(2)] : [pickedImage];
+                    return [...nextImages, ...others];
+                }
+            }
+            return [...current.filter((item) => !next.some((candidate) => candidate.id === item.id)), ...next];
         });
         setLibraryOpen(false);
     };
@@ -1001,7 +1074,39 @@ export default function CreatePage() {
         setPrompt("");
         setAttachments([]);
         setDraftReferences([]);
+        setSelectedSkillIds([]);
+        setEditingMessageId(null);
         window.requestAnimationFrame(() => composerFocusRef.current?.focus());
+    };
+
+    const handleDropSlotFiles = async (slot: ReferenceSlotTarget, files: File[]) => {
+        if (!requireCreationLogin() || busy || referenceReplacementBusy || referenceDropLock.current) return;
+        const imageFile = files.find((file) => file.type.startsWith("image/"));
+        if (!imageFile) {
+            toast.warning("这里只能拖入图片文件");
+            return;
+        }
+        if (slot === "any") {
+            await addComposerReferences({ kind: "files", files });
+            return;
+        }
+        setReferenceDropBusy(true);
+        try {
+            const { asset, attachment } = await uploadCreationAsset(imageFile);
+            if (asset) addAsset(asset);
+            setAttachments((current) => {
+                const images = current.filter((item) => creationAttachmentKind(item) === "image" && item.id !== attachment.id);
+                const others = current.filter((item) => creationAttachmentKind(item) !== "image");
+                const nextImages = slot === "first" ? [attachment, ...images.slice(1)] : images.length >= 1 ? [images[0], attachment, ...images.slice(2)] : [attachment];
+                const nextList = [...nextImages, ...others];
+                attachmentsRef.current = nextList;
+                return nextList;
+            });
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "参考图上传失败");
+        } finally {
+            setReferenceDropBusy(false);
+        }
     };
 
     const reorderAttachments = useCallback((next: CreationAttachment[]) => {
@@ -1105,9 +1210,15 @@ export default function CreatePage() {
             releaseSubmitGate();
             return;
         }
+        if (referenceCompatibilityError) {
+            toast.warning(referenceCompatibilityError);
+            releaseRetryLock();
+            releaseSubmitGate();
+            return;
+        }
         const reconciledAttachments = mode === "video" && videoReferenceLimits ? reconcileCreationAttachmentLimits(attachments, mentionReferences, videoReferenceLimits) : reconcileCreationAttachmentLimit(attachments, mentionReferences, maxReferences);
         if (reconciledAttachments.attachments !== attachments) {
-            toast.warning(t("create.page.referencesAdjusting"));
+            toast.warning(t("create.page.referenceLimitExceeded"));
             releaseRetryLock();
             releaseSubmitGate();
             return;
@@ -1123,7 +1234,24 @@ export default function CreatePage() {
             audioCount: referenceAudios.length,
             characterCount: 0,
         });
-        const skillReferences = hasSkillLibraryAccess() ? references.flatMap((reference) => (reference.skill ? [reference.skill] : [])) : [];
+        const mentionedSkills = hasSkillLibraryAccess() ? references.flatMap((reference) => (reference.skill ? [reference.skill] : [])) : [];
+        let availableSkills = addedSkills;
+        if (hasSkillLibraryAccess() && selectedSkillIds.length > 0 && selectedSkillIds.some((id) => !availableSkills.some((skill) => skill.skillId === id))) {
+            try {
+                const { listAddedSkills } = await import("@/services/api/skills");
+                const refreshed = await listAddedSkills();
+                availableSkills = refreshed.skills;
+                setAddedSkills(refreshed.skills);
+            } catch {
+                // Keep locally cached skills if refresh fails
+            }
+        }
+        const mergedSkillsMap = new Map<string, Skill>();
+        for (const skill of [...availableSkills, ...mentionedSkills]) {
+            if (skill.isAdded) mergedSkillsMap.set(skill.skillId, skill);
+        }
+        const combinedSkillIds = hasSkillLibraryAccess() ? Array.from(new Set([...selectedSkillIds.filter((id) => mergedSkillsMap.has(id)), ...mentionedSkills.map((skill) => skill.skillId)])) : [];
+        const skillReferences = combinedSkillIds.flatMap((id) => (mergedSkillsMap.has(id) ? [mergedSkillsMap.get(id)!] : []));
         let runtime: CreationRuntime;
         try {
             runtime = await loadCreationRuntime();
@@ -1139,7 +1267,7 @@ export default function CreatePage() {
                 profile: "creation",
                 prompt: expandCreationPrompt(text, references, attachments),
                 skills: skillReferences,
-                selectedSkillIds: skillReferences.map((skill) => skill.skillId),
+                selectedSkillIds: combinedSkillIds,
             });
         } catch (error) {
             toast.error(error instanceof Error ? error.message : t("create.page.skillContextFailed"));
@@ -1149,8 +1277,22 @@ export default function CreatePage() {
         }
         const expandedPrompt = skillExecution.prompt;
         const referenceMetadata = skillExecution.metadata;
+        const attachedSkillMentionRefs: CreationReference[] = skillReferences.map((skill) => ({
+            id: `skill:${skill.skillId}`,
+            nodeId: `skill:${skill.skillId}`,
+            kind: "skill",
+            label: skill.skillName,
+            title: skill.skillName,
+            text: skill.description,
+            active: true,
+            skill,
+        }));
+        const messageReferences = [...references, ...attachedSkillMentionRefs.filter((ref) => !references.some((existing) => existing.id === ref.id))];
+        const editTargetId = editingMessageId;
+        const editTargetIndex = editTargetId ? activeConversation.messages.findIndex((item) => item.id === editTargetId) : -1;
+        const baseMessages = editTargetIndex >= 0 ? activeConversation.messages.slice(0, editTargetIndex) : activeConversation.messages;
         followLatestMessageRef.current = true;
-        const userMessage = newMessage("user", text, { mode, model: selectedModel, attachments, references, settings });
+        const userMessage = newMessage("user", text, { mode, model: selectedModel, attachments, references: messageReferences, settings });
         const assistantMessage = newMessage("assistant", "", { mode, model: selectedModel, status: mode === "text" && textStreaming ? "streaming" : "pending", settings, ...retryContext });
         const originConversationId = activeConversation.id;
         const updateOriginAssistant = (updater: (item: CreationMessage) => CreationMessage) => updateConversationMessage(originConversationId, assistantMessage.id, updater);
@@ -1184,12 +1326,17 @@ export default function CreatePage() {
                 releaseSubmitGate();
             }
         };
-        updateActive((conversation) => ({
-            ...conversation,
-            title: conversation.messages.length ? conversation.title : text.slice(0, 24),
-            updatedAt: new Date().toISOString(),
-            messages: [...conversation.messages, userMessage, assistantMessage],
-        }));
+        updateActive((conversation) => {
+            const cutIndex = editTargetId ? conversation.messages.findIndex((item) => item.id === editTargetId) : -1;
+            const kept = cutIndex >= 0 ? conversation.messages.slice(0, cutIndex) : conversation.messages;
+            return {
+                ...conversation,
+                title: kept.length ? conversation.title : text.slice(0, 24),
+                updatedAt: new Date().toISOString(),
+                messages: [...kept, userMessage, assistantMessage],
+            };
+        });
+        setEditingMessageId(null);
         setPrompt("");
         setAttachments([]);
         setDraftReferences([]);
@@ -1224,7 +1371,7 @@ export default function CreatePage() {
                         referenceImages,
                         referenceVideos,
                         referenceAudios,
-                        textHistory: (activeConversation.messages || []).filter((item) => item.content.trim()).map((item) => ({ role: item.role, content: item.content })),
+                        textHistory: baseMessages.filter((item) => item.content.trim()).map((item) => ({ role: item.role, content: item.content })),
                         signal: requestLifecycle.signal,
                         metadata: { source: "create-page", conversationId: activeConversation.id, messageId: assistantMessage.id, ...referenceMetadata },
                         onTaskUpdate: bindTask,
@@ -1719,7 +1866,20 @@ export default function CreatePage() {
         onReplaceAttachment: replaceReferenceFromTrack,
         onReplaceReferenceFiles: replaceReferenceFromFiles,
         onOpenLibrary: openReferenceLibrary,
+        onDropSlotFiles: handleDropSlotFiles,
+        referenceError: referenceCompatibilityError,
+        editingMessageActive: Boolean(editingMessageId),
+        onCancelEdit: () => {
+            setEditingMessageId(null);
+            setPrompt("");
+        },
         onModeChange: selectMode,
+        onAgentSelect: !workspaceTeamId
+            ? () => {
+                  if (!isEmpty) startNewConversationFromHistory();
+                  setAgentMode(true);
+              }
+            : undefined,
         model: selectedModel,
         modelRequirements,
         imageProfile,
@@ -1751,6 +1911,11 @@ export default function CreatePage() {
         textThinkingRequest,
         setTextThinkingLevel,
         promptOptimizerProvider,
+        canUseSkills: canUseSkills && !workspaceTeamId,
+        selectedSkills,
+        selectedSkillIds,
+        onOpenSkills: openCreationSkills,
+        onRemoveSkill: toggleCreationSkill,
         composerFocusRef,
         onPromptFocus: loadAddedSkills,
         onSubmit: () => {
@@ -1869,42 +2034,35 @@ export default function CreatePage() {
                                 ) : null}
                                 {showCanvases ? <CreationRecentCanvases onRequireLogin={() => openAuth()} /> : null}
                                 <div hidden={showCanvases} className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
-                                    {useBottomControls ? (
-                                        <div className="creation-mode-card studio-composer">
-                                            {agentMode ? (
-                                                <>
-                                                    <CreationAgentEntry />
-                                                    <footer className="studio-agent-dock">
-                                                        {studioModePicker}
-                                                        {historyTrigger}
-                                                    </footer>
-                                                </>
-                                            ) : (
-                                                <div className="creation-empty-composer">
-                                                    <CreationComposer {...composerProps} variant="empty" studio={{ modePicker: studioModePicker, history: historyTrigger, canUseSkills, landing: landingHome }} />
-                                                </div>
-                                            )}
-                                        </div>
-                                    ) : (
-                                        <CreationModeCard
-                                            mode={mode}
-                                            agentActive={agentMode}
-                                            headerAction={historyTrigger}
-                                            onAgentSelect={() => setAgentMode(true)}
-                                            onModeChange={(next) => {
-                                                setAgentMode(false);
-                                                selectMode(next);
-                                            }}
-                                        >
-                                            {agentMode ? (
-                                                <CreationAgentEntry />
-                                            ) : (
-                                                <div className="creation-empty-composer">
-                                                    <CreationComposer {...composerProps} variant="empty" />
-                                                </div>
-                                            )}
-                                        </CreationModeCard>
-                                    )}
+                                    <CreationModeCard
+                                        mode={mode}
+                                        agentActive={agentMode}
+                                        headerAction={historyTrigger}
+                                        onAgentSelect={() => setAgentMode(true)}
+                                        onModeChange={(next) => {
+                                            setAgentMode(false);
+                                            selectMode(next);
+                                        }}
+                                    >
+                                        {agentMode ? (
+                                            <CreationAgentEntry
+                                                modeSwitcher={
+                                                    <CreationModeDropdown
+                                                        mode="agent"
+                                                        onModeChange={(next) => {
+                                                            setAgentMode(false);
+                                                            selectMode(next);
+                                                        }}
+                                                        onAgentSelect={() => setAgentMode(true)}
+                                                    />
+                                                }
+                                            />
+                                        ) : (
+                                            <div className="creation-empty-composer">
+                                                <CreationComposer {...composerProps} variant="empty" />
+                                            </div>
+                                        )}
+                                    </CreationModeCard>
                                 </div>
                             </section>
                             {landingHome && <CreationLandingTools hidden={showCanvases} onPick={requestLandingChange} />}
@@ -1999,6 +2157,25 @@ export default function CreatePage() {
                                                 onContinueCanvas={(ids) => void continueOnCanvas(ids)}
                                                 openingCanvas={openingCanvas}
                                                 onEditUserMessage={(text) => {
+                                                    const targetMode: CreationMode = workspaceTeamId ? "text" : item.mode || "text";
+                                                    setEditingMessageId(item.id);
+                                                    setAgentMode(false);
+                                                    selectMode(targetMode);
+                                                    if (item.model && selectableModelsByCapability(config, targetMode).includes(item.model)) {
+                                                        updateConfig(targetMode === "text" ? "textModel" : targetMode === "image" ? "imageModel" : "videoModel", item.model);
+                                                    }
+                                                    if (item.settings) {
+                                                        if (item.settings.ratio) setRatio(item.settings.ratio);
+                                                        if (item.settings.seconds) setSeconds(item.settings.seconds);
+                                                        if (item.settings.quality) setQuality(item.settings.quality);
+                                                        if (item.settings.videoQuality) setVideoQuality(item.settings.videoQuality);
+                                                        if (item.settings.count) setCount(item.settings.count);
+                                                    }
+                                                    const restoredAttachments = item.attachments ? [...item.attachments] : [];
+                                                    attachmentsRef.current = restoredAttachments;
+                                                    setAttachments(restoredAttachments);
+                                                    const restoredSkillIds = (item.references || []).filter((ref) => ref.kind === "skill" && ref.skill?.skillId).map((ref) => ref.skill!.skillId);
+                                                    setSelectedSkillIds(restoredSkillIds);
                                                     setPrompt(text);
                                                     window.requestAnimationFrame(() => composerFocusRef.current?.focus());
                                                 }}
@@ -2024,6 +2201,9 @@ export default function CreatePage() {
                 onDelete={confirmDeleteConversation}
                 onRename={renameConversationTitle}
             />
+            {canUseSkills && !workspaceTeamId ? (
+                <CreationSkillModal open={skillsOpen} installedSkills={addedSkills} selectedSkillIds={selectedSkillIds} onClose={() => setSkillsOpen(false)} onToggle={toggleCreationSkill} onInstalledSkillsChange={setAddedSkills} />
+            ) : null}
             {libraryOpen ? (
                 <Suspense fallback={null}>
                     <AssetLibraryPickerModal
@@ -2031,7 +2211,7 @@ export default function CreatePage() {
                         remoteKind={workspaceTeamId ? "text" : undefined}
                         confirmLabel={workspaceTeamId ? (count) => `插入文本（${count}）` : undefined}
                         acceptRemoteItems
-                        remoteItemDisabledReason={(asset) => creationLibraryDisabledReason(mode, asset.kind, videoReferenceLimits, Boolean(workspaceTeamId))}
+                        remoteItemDisabledReason={workspaceTeamId ? (asset) => creationLibraryDisabledReason(mode, asset.kind, videoReferenceLimits, true) : undefined}
                         open={libraryOpen}
                         items={libraryItems}
                         categoryLabels={{ ...creationAssetCategoryLabels, ...externalAssetSources.categoryLabels }}
@@ -2054,7 +2234,10 @@ export default function CreatePage() {
                                       },
                                   }
                         }
-                        onClose={() => setLibraryOpen(false)}
+                        onClose={() => {
+                            pendingFrameSlotRef.current = null;
+                            setLibraryOpen(false);
+                        }}
                         onConfirm={handleLibrarySelect}
                     />
                 </Suspense>

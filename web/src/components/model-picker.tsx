@@ -41,6 +41,8 @@ type ModelPickerProps = {
     modelDisabledReason?: (model: string) => string;
     /** 将型号与渠道拆开显示，供调用方按可用空间收纳。 */
     adaptiveTrigger?: boolean;
+    /** 仅展示具体模型名称，不带分组前缀（点击后下拉仍按分组展示）。 */
+    hideTriggerGroup?: boolean;
     /** 仅视频节点使用：插件声明支持 videoDrafts 时的样片→成片模式。 */
     /** 节点面板内使用：菜单固定向下展开，不翻转/移位，可超出屏幕。 */
     fixedPlacement?: boolean;
@@ -71,6 +73,7 @@ export function ModelPicker({
     catalogSource = "session",
     modelDisabledReason,
     adaptiveTrigger = false,
+    hideTriggerGroup = false,
     fixedPlacement = false,
     videoDraftMode = false,
     onVideoDraftModeChange,
@@ -475,7 +478,13 @@ export function ModelPicker({
                         </span>
                         <span className="canvas-model-picker-trigger-text min-w-0 flex-1 truncate">
                             {current ? (
-                                adaptiveTrigger && currentLabelParts ? (
+                                hideTriggerGroup ? (
+                                    selectedVideoDraft ? (
+                                        videoDraftOptionLabel(modelOptionName(current))
+                                    ) : (
+                                        modelOptionName(current)
+                                    )
+                                ) : adaptiveTrigger && currentLabelParts ? (
                                     <>
                                         <span className="canvas-model-picker-trigger-primary">{selectedVideoDraft ? videoDraftOptionLabel(currentLabelParts.primary) : currentLabelParts.primary}</span>
                                         {currentLabelParts.secondary ? <span className="canvas-model-picker-trigger-secondary">{` · ${currentLabelParts.secondary}`}</span> : null}

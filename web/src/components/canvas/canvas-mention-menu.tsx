@@ -86,6 +86,7 @@ export function MentionMenu({
     const gridElementsRef = useRef(new Map<string, HTMLElement>());
     const selectedRef = useRef(false);
     const [category, setCategory] = useState<AssetCategory | null>(null);
+    const [kindFilter, setKindFilter] = useState<"all" | "image" | "video" | "audio" | "text" | "skill">("all");
     const [active, setActive] = useState<MentionMenuActive | null>(null);
     const [position, setPosition] = useState(() => mentionMenuPosition(anchor, cursorOffset, preferredWidth));
 
@@ -115,26 +116,54 @@ export function MentionMenu({
     const browsingCategory = category && !searching ? category : null;
     const connectedLabel = labels?.connected ?? t("canvasB.mention.canvasNodes");
     const mediaLayout = gallery ? "grid" : "list";
+    const matchesKindFilter = (item: CanvasResourceReference) => {
+        if (kindFilter === "all") return true;
+        if (kindFilter === "skill") return item.kind === "skill";
+        return item.kind === kindFilter;
+    };
+    const allPool = [...connectedReferences, ...assetReferences];
+    const kindCounts = {
+        all: allPool.length,
+        image: allPool.filter((i) => i.kind === "image").length,
+        video: allPool.filter((i) => i.kind === "video").length,
+        audio: allPool.filter((i) => i.kind === "audio").length,
+        text: allPool.filter((i) => i.kind === "text").length,
+        skill: allPool.filter((i) => i.kind === "skill").length,
+    };
+    const kindTabs: Array<{ key: "all" | "image" | "video" | "audio" | "text" | "skill"; label: string; count: number }> = [
+        { key: "all", label: "全部", count: kindCounts.all },
+        { key: "image", label: "图片", count: kindCounts.image },
+        { key: "video", label: "视频", count: kindCounts.video },
+        { key: "audio", label: "音频", count: kindCounts.audio },
+        { key: "text", label: "文本", count: kindCounts.text },
+        { key: "skill", label: "技能", count: kindCounts.skill },
+    ];
     const sections: MentionMenuSection[] = [];
     if (searching && gallery) {
-        const media = filteredReferences.filter((item) => item.kind !== "skill");
-        const skills = filteredReferences.filter((item) => item.kind === "skill");
+        const matched = filteredReferences.filter(matchesKindFilter);
+        const media = matched.filter((item) => item.kind !== "skill");
+        const skills = matched.filter((item) => item.kind === "skill");
         sections.push({ key: "results", layout: "grid", entries: media.map(referenceEntry) });
         sections.push({ key: "skills", heading: media.length ? { label: t("canvasB.mention.skillLibrary"), count: skills.length } : undefined, layout: "list", entries: skills.map(referenceEntry) });
     } else if (searching) {
-        sections.push({ key: "results", layout: "list", entries: filteredReferences.map(referenceEntry) });
+        sections.push({ key: "results", layout: "list", entries: filteredReferences.filter(matchesKindFilter).map(referenceEntry) });
     } else if (category) {
-        sections.push({ key: `category:${category}`, layout: mediaLayout, entries: assetReferences.filter((item) => item.category === category).map(referenceEntry) });
+        sections.push({ key: `category:${category}`, layout: mediaLayout, entries: assetReferences.filter((item) => item.category === category && matchesKindFilter(item)).map(referenceEntry) });
     } else {
-        const connectedNodes = connectedReferences.filter((item) => item.kind !== "skill");
-        const skills = connectedReferences.filter((item) => item.kind === "skill");
+        const connectedNodes = connectedReferences.filter((item) => item.kind !== "skill" && matchesKindFilter(item));
+        const skills = connectedReferences.filter((item) => item.kind === "skill" && matchesKindFilter(item));
+        const filteredAssets = assetReferences.filter(matchesKindFilter);
         const folders = Object.entries(ASSET_CATEGORY_LABELS).flatMap(([value, label]) => {
-            const count = assetReferences.filter((item) => item.category === value).length;
+            const count = filteredAssets.filter((item) => item.category === value).length;
             return count ? [folderEntry(value as AssetCategory, label, count)] : [];
         });
         sections.push({ key: "connected", heading: { label: connectedLabel, count: connectedNodes.length }, layout: mediaLayout, entries: connectedNodes.map(referenceEntry) });
         sections.push({ key: "skills", heading: { label: t("canvasB.mention.skillLibrary"), count: skills.length }, layout: "list", entries: skills.map(referenceEntry) });
-        sections.push({ key: "assets", heading: { label: t("canvasB.mention.assetLibrary"), count: assetReferences.length }, layout: "list", entries: folders });
+        if (kindFilter === "all") {
+            sections.push({ key: "assets", heading: { label: t("canvasB.mention.assetLibrary"), count: filteredAssets.length }, layout: "list", entries: folders });
+        } else if (kindFilter !== "skill") {
+            sections.push({ key: "assets-direct", heading: { label: t("canvasB.mention.assetLibrary"), count: filteredAssets.length }, layout: mediaLayout, entries: filteredAssets.map(referenceEntry) });
+        }
     }
     const visibleSections = sections.filter((section) => section.entries.length);
     const entries = visibleSections.flatMap((section) => section.entries);
@@ -302,6 +331,30 @@ export function MentionMenu({
                     }}
                 />
             </div>
+            {gallery ? (
+                <div className="canvas-resource-mention-tabs" role="tablist" aria-label="按类型筛选引用">
+                    {kindTabs.map((tab) => {
+                        const isActive = kindFilter === tab.key;
+                        return (
+                            <button
+                                key={tab.key}
+                                type="button"
+                                role="tab"
+                                aria-selected={isActive}
+                                className={`canvas-resource-mention-tab${isActive ? " is-active" : ""}`}
+                                onMouseDown={keepEditorFocus}
+                                onClick={() => {
+                                    setKindFilter(tab.key);
+                                    setCategory(null);
+                                }}
+                            >
+                                <span>{tab.label}</span>
+                                <small>{tab.count}</small>
+                            </button>
+                        );
+                    })}
+                </div>
+            ) : null}
             {gallery ? (
                 <div className="canvas-resource-mention-body">
                     {list}

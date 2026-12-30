@@ -10,37 +10,40 @@ import { Button, Dropdown, Popover } from "antd";
 import { useWorkspaceTopBarMount } from "@/components/layout/workspace-top-bar-extension";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { Reorder, LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
-import { ThinkingLevelSlider } from "@/components/thinking-level-slider";
 import {
+    AlertCircle,
     ArrowUp,
+    AtSign,
+    Blocks,
+    Check,
     ChevronDown,
-    ChevronLeft,
     ChevronRight,
     Clapperboard,
+    Copy,
     Film,
     History,
     Image as ImageIcon,
-    ImagePlus,
     LoaderCircle,
-    Maximize2,
     MessageSquareText,
-    Minimize2,
     Plus,
     SlidersHorizontal,
+    Sparkles,
     Trash2,
-    WandSparkles,
     Waves,
     X,
     Orbit,
     PenLine,
 } from "lucide-react";
+import { THINKING_LEVELS, type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
 
 import { WorkingGlow } from "@/components/ai/working-indicator";
 import { CanvasResourceMentionTextarea, type CanvasResourceMentionTextareaActions } from "@/components/canvas/canvas-resource-mention-textarea";
 import { VoiceRecordingButton } from "@/components/conversation/voice-recording-button";
 import { SpotlightSurface } from "@/components/ui/aceternity/spotlight-surface";
 import { CreationModelPicker } from "./creation-model-picker";
+import { CreationSelectedSkillsBar } from "./creation-skill-picker";
+import { CreationModeDropdown, CreationReferenceSlotZone, VideoReferenceModePicker, type ReferenceSlotTarget, type VideoReferenceSubMode } from "./creation-jimeng-slots";
+import type { Skill } from "@/services/api/skills";
 import { aceternityMotion } from "@/lib/aceternity-motion";
 import { CreditSymbol, requestCreditCost } from "@/constant/credits";
 import { ASSET_CATEGORY_LABELS } from "@/lib/asset-category";
@@ -192,8 +195,13 @@ type ComposerProps = {
     onReorderAttachments: (attachments: CreationAttachment[]) => void;
     onReplaceAttachment: (targetAttachmentId: string, replacement: CreationAttachment) => void;
     onReplaceReferenceFiles: (targetAttachmentId: string, files: File[]) => void;
-    onOpenLibrary: () => void;
+    onOpenLibrary: (slot?: ReferenceSlotTarget) => void;
+    onDropSlotFiles?: (slot: ReferenceSlotTarget, files: File[]) => void;
+    referenceError?: string;
+    editingMessageActive?: boolean;
+    onCancelEdit?: () => void;
     onModeChange: (mode: CreationMode) => void;
+    onAgentSelect?: () => void;
     model: string;
     modelRequirements: ModelRequirements;
     videoProfile: VideoCapabilityConfig;
@@ -224,6 +232,11 @@ type ComposerProps = {
     textThinkingRequest: ThinkingRequest;
     setTextThinkingLevel: (value: ThinkingRequest) => void;
     promptOptimizerProvider: PromptOptimizerProvider | null;
+    canUseSkills?: boolean;
+    selectedSkills?: Skill[];
+    selectedSkillIds?: string[];
+    onOpenSkills?: () => void;
+    onRemoveSkill?: (skillId: string) => void;
     composerFocusRef: RefObject<HTMLTextAreaElement | null>;
     onPromptFocus: () => void;
     placeholderOverride?: string;
@@ -249,6 +262,10 @@ export function CreationComposer(props: ComposerProps) {
     const [promptOptimizerOpen, setPromptOptimizerOpen] = useState(false);
     const [promptHeight, setPromptHeight] = useState(CREATION_PROMPT_MIN_HEIGHT);
     const [referenceFilter, setReferenceFilter] = useState<CreationReferenceFilter>("all");
+    const [videoRefMode, setVideoRefMode] = useState<VideoReferenceSubMode>("all");
+    const mentionActionsRef = useRef<CanvasResourceMentionTextareaActions | null>(null);
+    const controlsScrollRef = useRef<HTMLDivElement>(null);
+    const [controlsCanScrollRight, setControlsCanScrollRight] = useState(false);
     const [canDragReferences, setCanDragReferences] = useState(false);
     const [dropTargetReferenceId, setDropTargetReferenceId] = useState<string | null>(null);
     const attachmentTrackRef = useRef<HTMLUListElement>(null);
@@ -262,7 +279,7 @@ export function CreationComposer(props: ComposerProps) {
     const settingsError = mediaSettingIssues(props.config, props.mode, props.model)
         .map((item) => item.message)
         .join("；");
-    const canSubmit = Boolean(props.prompt.trim()) && !interactionBusy && !settingsError;
+    const canSubmit = Boolean(props.prompt.trim()) && !interactionBusy && !settingsError && !props.referenceError;
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const userId = useUserStore((state) => state.user?.id);
     const priceChannel = resolveModelChannel(props.config, props.model);
@@ -363,6 +380,43 @@ export function CreationComposer(props: ComposerProps) {
         setTrackState((current) => ({ ...current, isExpanded }));
         if (!isExpanded) setReferenceFilter("all");
     }, []);
+    const updateControlsScroll = useCallback(() => {
+        const element = controlsScrollRef.current;
+        if (!element) {
+            setControlsCanScrollRight(false);
+            return;
+        }
+        setControlsCanScrollRight(element.scrollWidth - element.scrollLeft - element.clientWidth > 6);
+    }, []);
+    useEffect(() => {
+        updateControlsScroll();
+        const element = controlsScrollRef.current;
+        if (!element || typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver(updateControlsScroll);
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [updateControlsScroll, props.mode, props.model, props.selectedSkillIds?.length, props.textThinkingLevels.length, videoRefMode]);
+    const scrollControlsRight = () => {
+        controlsScrollRef.current?.scrollBy({ left: 180, behavior: "smooth" });
+    };
+    const swapVideoFrames = () => {
+        const imageIndices = props.attachments.flatMap((item, index) => (creationAttachmentKind(item) === "image" ? [index] : []));
+        if (imageIndices.length < 2) return;
+        const next = [...props.attachments];
+        const [firstIdx, secondIdx] = imageIndices;
+        [next[firstIdx], next[secondIdx]] = [next[secondIdx], next[firstIdx]];
+        props.onReorderAttachments(next);
+    };
+    const insertMentionTrigger = () => {
+        props.onPromptFocus();
+        if (mentionActionsRef.current) {
+            mentionActionsRef.current.openReferencePicker();
+            return;
+        }
+        const needsSpace = props.prompt.length > 0 && !/\s$/.test(props.prompt);
+        props.setPrompt(`${props.prompt}${needsSpace ? " " : ""}@`);
+        window.requestAnimationFrame(() => props.composerFocusRef.current?.focus());
+    };
     useEffect(() => {
         const hadAttachments = previousAttachmentCountRef.current > 0;
         if (!props.attachments.length) setReferencePanelExpanded(false);
@@ -449,17 +503,16 @@ export function CreationComposer(props: ComposerProps) {
     const studio = embedded && props.studio;
     const voice = <VoiceRecordingButton className="creation-voice-trigger" disabled={interactionBusy} onTranscribed={(text) => props.setPrompt(props.prompt.trim() ? `${props.prompt} ${text}` : text)} />;
     const clearButton =
-        props.prompt.trim() || props.attachments.length || props.references.some((reference) => reference.active) ? (
+        props.prompt.trim() || props.attachments.length || props.selectedSkillIds?.length ? (
             <Tooltip title="清空提示词和参考内容">
-                <button type="button" className="creation-chat-control is-clear" onClick={props.onClearComposer} disabled={interactionBusy} aria-label="清空提示词和参考内容">
+                <button type="button" className="creation-chat-control is-clear is-icon-only" onClick={props.onClearComposer} disabled={interactionBusy} aria-label="清空提示词和参考内容">
                     <Trash2 />
-                    <span>清空</span>
                 </button>
             </Tooltip>
         ) : null;
     const surface = (
         <SpotlightSurface
-            className={`creation-chat-composer is-${props.variant}${referenceDragOver ? " is-reference-drag-over" : ""}`}
+            className={`creation-chat-composer creation-jm is-${props.variant}${referenceDragOver ? " is-reference-drag-over" : ""}`}
             contentClassName="contents"
             spotlightColor={embedded ? "transparent" : "color-mix(in srgb, var(--user-ink) 12%, transparent)"}
             spotlightRadius={280}
@@ -493,238 +546,153 @@ export function CreationComposer(props: ComposerProps) {
                 </div>
             ) : null}
             <div className="creation-chat-writing-surface">
-                {studio && (landing || referencesSupported) && !props.attachments.length ? (
-                    <Tooltip title={addReferenceLabel}>
-                        <button type="button" className="studio-reference" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
-                            {landing ? (
-                                <>
-                                    <ImagePlus size={18} aria-hidden />
-                                    <span>{t("create.landing.reference")}</span>
-                                </>
-                            ) : (
-                                <Plus aria-hidden />
-                            )}
-                        </button>
-                    </Tooltip>
-                ) : null}
-                <div className="creation-chat-editor">
-                    <div className="creation-chat-editor-input" style={props.variant === "empty" ? { height: promptHeight } : undefined}>
-                        <CanvasResourceMentionTextarea
-                            ref={props.composerFocusRef}
-                            actionsRef={studio ? editorActions : undefined}
-                            value={props.prompt}
-                            references={props.references}
-                            mentionMenuWidth={400}
-                            mentionMenuLabels={{ connected: t("create.references.currentTitle") }}
-                            sendOnEnter
-                            onFocus={props.onPromptFocus}
-                            onChange={props.setPrompt}
-                            onSubmit={props.onSubmit}
-                            onContentSizeChange={props.variant === "empty" ? handlePromptContentSizeChange : undefined}
-                            containerClassName={`creation-chat-mention-container${props.variant === "empty" ? " h-full" : ""}`}
-                            className="creation-chat-mention-editor creation-scrollbar"
-                            style={{ color: "var(--creation-text)" }}
-                            placeholder={props.placeholderOverride || (props.variant === "empty" ? emptyPlaceholder : placeholder)}
-                            aria-label="创作提示词，可使用 @ 引用当前参考内容或技能；回车发送，Shift+回车换行"
-                            spellCheck
+                <div className="creation-jimeng-upper">
+                    {props.mode === "video" || props.mode === "image" || (props.mode === "text" && referencesSupported) ? (
+                        <CreationReferenceSlotZone
+                            mode={props.mode}
+                            videoRefMode={videoRefMode}
+                            attachments={props.attachments}
+                            canAddMore
                             disabled={interactionBusy}
-                            activeDropReferenceId={dropTargetReferenceId}
-                            onReferenceFilesDrop={(reference, files) => {
-                                const target = props.references.find((item) => item.id === reference.id);
-                                if (target?.attachmentId) props.onReplaceReferenceFiles(target.attachmentId, files);
-                            }}
+                            onOpenLibrary={props.onOpenLibrary}
+                            onRemoveAttachment={props.onRemoveAttachment}
+                            onClearAttachments={props.onClearAttachments}
+                            onSwapFrames={swapVideoFrames}
+                            onDropSlotFiles={props.onDropSlotFiles}
+                            onPreviewAttachment={previewAttachment}
                         />
-                    </div>
-                    {props.attachments.length ? (
-                        <div className={`creation-reference-panel${trackState.isExpanded ? " is-expanded" : ""}`} aria-busy={interactionBusy}>
-                            {trackState.isExpanded ? (
-                                <div className="creation-reference-panel-header">
-                                    <div className="creation-reference-filter-tabs" role="group" aria-label="筛选参考内容">
-                                        {(
-                                            [
-                                                { id: "all", label: "全部", count: props.attachments.length },
-                                                { id: "image", label: "图片", count: referenceCounts.image },
-                                                { id: "video", label: "视频", count: referenceCounts.video },
-                                                { id: "audio", label: "音频", count: referenceCounts.audio },
-                                                { id: "file", label: "文件", count: referenceCounts.file },
-                                            ] as const
-                                        ).map((filter) => (
-                                            <button key={filter.id} type="button" aria-pressed={referenceFilter === filter.id} className={referenceFilter === filter.id ? "is-active" : undefined} onClick={() => setReferenceFilter(filter.id)}>
-                                                {filter.label}
-                                                {filter.count ? ` (${filter.count})` : ""}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    <div className="creation-reference-panel-actions">
-                                        {props.attachments.length ? (
-                                            <button type="button" onClick={props.onClearAttachments} disabled={interactionBusy}>
-                                                清空全部素材
-                                            </button>
-                                        ) : null}
-                                        <Tooltip title="收起素材面板">
-                                            <button type="button" className="creation-reference-panel-collapse" onClick={() => setReferencePanelExpanded(false)} aria-label="收起素材面板">
-                                                <Minimize2 aria-hidden="true" />
-                                            </button>
-                                        </Tooltip>
-                                    </div>
-                                </div>
-                            ) : null}
-                            <div className="creation-reference-track-wrapper">
-                                <div className="creation-reference-stack-shell">
-                                    {trackState.canScrollLeft ? (
-                                        <button type="button" className="creation-reference-track-button is-left" onClick={() => scrollAttachmentTrack(-1)} aria-label="向左浏览参考内容" title="向左浏览参考内容">
-                                            <ChevronLeft aria-hidden="true" />
-                                        </button>
-                                    ) : null}
-                                    <Reorder.Group<CreationAttachment[]>
-                                        as="ul"
-                                        ref={attachmentTrackRef}
-                                        className={`creation-reference-track${trackState.isExpanded ? " is-expanded" : ""}${trackState.isDragging ? " is-dragging" : ""}${visibleAttachments.length ? "" : " is-empty"}`}
-                                        axis="x"
-                                        values={visibleAttachments}
-                                        onReorder={reorderVisibleAttachments}
-                                        layoutScroll
-                                        role="list"
-                                        aria-label="参考内容轨道"
-                                        onScroll={updateTrackScrollState}
-                                    >
-                                        {visibleAttachments.map((item) => (
-                                            <Reorder.Item<CreationAttachment>
-                                                key={item.id}
-                                                value={item}
-                                                layout="position"
-                                                drag={trackState.isExpanded && canDragReferences && !interactionBusy}
-                                                className="creation-reference-stack-card"
-                                                onPointerDown={beginCardDrag}
-                                                onPointerMove={moveCardDrag}
-                                                onPointerUp={endCardDrag}
-                                                onPointerCancel={endCardDrag}
-                                                onDragStart={() => {
-                                                    setDropTargetReferenceId(null);
-                                                    setTrackState((current) => ({ ...current, isDragging: true, isExpanded: true }));
-                                                }}
-                                                onDrag={(_, info) => {
-                                                    if (creationAttachmentKind(item) !== "image") return;
-                                                    const target = imageReferenceAtPoint(info.point.x, info.point.y);
-                                                    setDropTargetReferenceId(target?.attachmentId !== item.id ? target?.id || null : null);
-                                                }}
-                                                onDragEnd={(_, info) => {
-                                                    const target = creationAttachmentKind(item) === "image" ? imageReferenceAtPoint(info.point.x, info.point.y) : undefined;
-                                                    setDropTargetReferenceId(null);
-                                                    setTrackState((current) => ({ ...current, isDragging: false, isExpanded: true }));
-                                                    if (target?.attachmentId && target.attachmentId !== item.id) props.onReplaceAttachment(target.attachmentId, item);
-                                                }}
-                                            >
-                                                <CreationAttachmentThumbnail item={item} onPreview={previewAttachment} onRemove={props.onRemoveAttachment} />
-                                            </Reorder.Item>
-                                        ))}
-                                        {!visibleAttachments.length && props.attachments.length ? <li className="creation-reference-filter-empty">该类型暂无参考内容</li> : null}
-                                        {referencesSupported ? (
-                                            <li className="creation-reference-add-slot">
-                                                <Tooltip title={addReferenceLabel}>
-                                                    <button type="button" className="creation-reference-add-button" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
-                                                        <Plus aria-hidden="true" />
-                                                        <span>参考内容</span>
-                                                    </button>
-                                                </Tooltip>
-                                            </li>
-                                        ) : null}
-                                    </Reorder.Group>
-                                    {trackState.canScrollRight ? (
-                                        <button type="button" className="creation-reference-track-button is-right" onClick={() => scrollAttachmentTrack(1)} aria-label="向右浏览参考内容" title="向右浏览参考内容">
-                                            <ChevronRight aria-hidden="true" />
-                                        </button>
-                                    ) : null}
-                                    {!trackState.isExpanded && props.attachments.length ? (
-                                        <Tooltip title="查看全部">
-                                            <button type="button" className="creation-reference-panel-expand" onClick={() => setReferencePanelExpanded(true)} aria-label={`查看全部 ${props.attachments.length} 个参考内容`} aria-expanded="false">
-                                                <Maximize2 aria-hidden="true" />
-                                            </button>
-                                        </Tooltip>
-                                    ) : null}
-                                </div>
+                    ) : null}
+                    {clearButton ? <div className="creation-jm-clear">{clearButton}</div> : null}
+                    <div className="creation-chat-editor min-w-0 flex-1">
+                        {props.editingMessageActive ? (
+                            <div className="creation-jm-edit-banner" role="status">
+                                <span>正在编辑历史消息，发送后将回退到此条并重新生成</span>
+                                {props.onCancelEdit ? (
+                                    <button type="button" onClick={props.onCancelEdit} disabled={interactionBusy}>
+                                        取消编辑
+                                    </button>
+                                ) : null}
                             </div>
+                        ) : null}
+                        {props.canUseSkills && props.selectedSkills?.length && props.onRemoveSkill ? <CreationSelectedSkillsBar skills={props.selectedSkills} disabled={interactionBusy} onRemove={props.onRemoveSkill} onOpen={props.onOpenSkills} /> : null}
+                        <div className="creation-chat-editor-input" style={props.variant === "empty" ? { height: promptHeight } : undefined}>
+                            <CanvasResourceMentionTextarea
+                                ref={props.composerFocusRef}
+                                actionsRef={mentionActionsRef}
+                                value={props.prompt}
+                                references={props.references}
+                                includeAssetLibrary={!workspaceTeamId}
+                                mentionMenuWidth={640}
+                                mentionMenuLabels={{ connected: t("create.references.currentTitle") }}
+                                sendOnEnter
+                                onFocus={props.onPromptFocus}
+                                onChange={props.setPrompt}
+                                onSubmit={props.onSubmit}
+                                onContentSizeChange={props.variant === "empty" ? handlePromptContentSizeChange : undefined}
+                                containerClassName={`creation-chat-mention-container${props.variant === "empty" ? " h-full" : ""}`}
+                                className="creation-chat-mention-editor creation-scrollbar"
+                                style={{ color: "var(--creation-text)" }}
+                                placeholder={props.placeholderOverride || (props.variant === "empty" ? emptyPlaceholder : placeholder)}
+                                aria-label="创作提示词，可使用 @ 引用当前参考内容或技能；回车发送，Shift+回车换行"
+                                spellCheck
+                                disabled={interactionBusy}
+                                activeDropReferenceId={dropTargetReferenceId}
+                                onReferenceFilesDrop={(reference, files) => {
+                                    const target = props.references.find((item) => item.id === reference.id);
+                                    if (target?.attachmentId) props.onReplaceReferenceFiles(target.attachmentId, files);
+                                }}
+                            />
                         </div>
-                    ) : null}
+                    </div>
                 </div>
+                {props.referenceError ? (
+                    <div className="creation-jm-ref-warning" role="alert">
+                        <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>{props.referenceError}</span>
+                    </div>
+                ) : null}
             </div>
-            <footer className="creation-chat-dock">
-                <div className="creation-chat-controls">
-                    {studio && studio.modePicker}
-                    {props.variant === "thread" && !workspaceTeamId ? <ModePicker mode={props.mode} onModeChange={props.onModeChange} /> : null}
-                    {!studio && referencesSupported && !props.attachments.length ? (
-                        <Tooltip title={addReferenceLabel}>
-                            <button type="button" className="creation-chat-control" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
-                                <Plus aria-hidden="true" />
-                                <span>参考内容</span>
-                            </button>
-                        </Tooltip>
-                    ) : null}
-                    {!studio && voice}
-                    {canOptimizePrompt ? (
-                        <Tooltip title="用 AI 优化提示词">
-                            <button type="button" className="creation-chat-control is-optimize" onClick={() => setPromptOptimizerOpen(true)} aria-label="优化提示词" aria-expanded={promptOptimizerOpen} aria-haspopup="dialog">
-                                <PenLine />
-                                <span>优化</span>
-                            </button>
-                        </Tooltip>
-                    ) : null}
-                    <CreationModelPicker config={props.config} value={props.model} onChange={props.onModelChange} mode={props.mode} requirements={props.modelRequirements} />
-                    {props.mode === "video" ? (
-                        <VideoSettingsMenu profile={props.videoProfile} ratio={props.ratio} onRatioChange={props.setRatio} videoQuality={props.videoQuality} onVideoQualityChange={props.setVideoQuality} />
-                    ) : props.mode === "image" && imageSettingsSupported ? (
-                        <GenerationSettingsMenu {...props} />
-                    ) : null}
-                    {props.mode === "video" ? <VideoDurationMenu profile={props.videoProfile} seconds={props.seconds} onChange={props.setSeconds} /> : null}
-                    {props.mode === "text" ? (
-                        <>
-                            <Tooltip title={interactionBusy ? "生成中，此开关将在下次发送时生效" : props.textStreaming ? "流式输出已开启" : "流式输出已关闭"}>
-                                <button type="button" className="creation-chat-control" aria-pressed={props.textStreaming} disabled={interactionBusy} onClick={() => props.setTextStreaming(!props.textStreaming)}>
-                                    <Waves />
-                                    <span>流式</span>
-                                    {props.textStreaming ? <span className="size-1.5 rounded-full bg-blue-400 shrink-0 shadow-sm" /> : null}
+            <footer className="creation-chat-dock creation-jimeng-dock">
+                <div className="creation-dock-controls-wrap">
+                    <div ref={controlsScrollRef} className="creation-chat-controls creation-jimeng-controls" onScroll={updateControlsScroll}>
+                        {!workspaceTeamId ? <CreationModeDropdown mode={props.mode} disabled={interactionBusy} onModeChange={props.onModeChange} onAgentSelect={props.onAgentSelect} /> : null}
+                        <CreationModelPicker config={props.config} value={props.model} onChange={props.onModelChange} mode={props.mode} requirements={props.modelRequirements} />
+                        {props.mode === "video" ? <VideoReferenceModePicker value={videoRefMode} disabled={interactionBusy} onChange={setVideoRefMode} /> : null}
+                        {props.mode === "video" ? (
+                            <VideoSettingsMenu profile={props.videoProfile} ratio={props.ratio} onRatioChange={props.setRatio} videoQuality={props.videoQuality} onVideoQualityChange={props.setVideoQuality} />
+                        ) : props.mode === "image" && imageSettingsSupported ? (
+                            <>
+                                <GenerationSettingsMenu {...props} />
+                                {imageBatchLimit > 1 ? <ImageCountMenu count={props.count} limit={imageBatchLimit} disabled={interactionBusy} onChange={props.setCount} /> : null}
+                            </>
+                        ) : null}
+                        {props.mode === "video" ? <VideoDurationMenu profile={props.videoProfile} seconds={props.seconds} onChange={props.setSeconds} /> : null}
+                        {props.canUseSkills && props.onOpenSkills ? (
+                            <Tooltip title={props.selectedSkillIds?.length ? `已挂载 ${props.selectedSkillIds.length} 个创作技能` : "选择技能辅助对话与提示词创作"}>
+                                <button type="button" className="creation-chat-control" aria-label="选择创作技能" aria-pressed={Boolean(props.selectedSkillIds?.length)} disabled={interactionBusy} onClick={props.onOpenSkills}>
+                                    <Blocks aria-hidden="true" />
+                                    <span className="creation-jm-collapsible">技能</span>
+                                    {props.selectedSkillIds?.length ? <span className="creation-jm-count">{props.selectedSkillIds.length}</span> : null}
                                 </button>
                             </Tooltip>
-                            <ThinkingControl levels={props.textThinkingLevels} value={props.textThinkingRequest} resolvedLevel={props.textThinkingLevel} onChange={props.setTextThinkingLevel} disabled={interactionBusy} />
-                        </>
-                    ) : null}
-                    {studio && studio.canUseSkills ? (
-                        <button type="button" className="creation-chat-control studio-skills" disabled={interactionBusy} onClick={() => editorActions.current?.openReferencePicker()} aria-label={t("nav.tools.skills")}>
-                            <WandSparkles aria-hidden />
-                            <span>{t("nav.tools.skills")}</span>
+                        ) : null}
+                        {props.mode === "text" ? (
+                            <>
+                                <Tooltip title={interactionBusy ? "生成中，此开关将在下次发送时生效" : props.textStreaming ? "流式输出已开启（逐字吐出）" : "流式输出已关闭（点击开启）"}>
+                                    <button type="button" className="creation-chat-control is-stream-toggle" aria-pressed={props.textStreaming} disabled={interactionBusy} onClick={() => props.setTextStreaming(!props.textStreaming)}>
+                                        <Waves />
+                                        <span className="creation-jm-collapsible">流式</span>
+                                        <span className="creation-jm-stream-dot" aria-hidden="true" />
+                                    </button>
+                                </Tooltip>
+                                <ThinkingControl levels={props.textThinkingLevels} value={props.textThinkingRequest} resolvedLevel={props.textThinkingLevel} onChange={props.setTextThinkingLevel} disabled={interactionBusy} />
+                            </>
+                        ) : null}
+                        {canOptimizePrompt ? (
+                            <Tooltip title="用 AI 优化提示词">
+                                <button type="button" className="creation-chat-control" onClick={() => setPromptOptimizerOpen(true)} aria-label="优化提示词" aria-expanded={promptOptimizerOpen} aria-haspopup="dialog">
+                                    <PenLine />
+                                    <span>优化</span>
+                                </button>
+                            </Tooltip>
+                        ) : null}
+                        <Tooltip title="输入 @ 引用参考素材或技能">
+                            <button type="button" className="creation-chat-control is-icon-only" disabled={interactionBusy} aria-label="输入 @ 引用素材或技能" onClick={insertMentionTrigger}>
+                                <AtSign aria-hidden="true" />
+                            </button>
+                        </Tooltip>
+                    </div>
+                    {controlsCanScrollRight ? (
+                        <button type="button" className="creation-dock-scroll-next" aria-label="查看更多工具" onClick={scrollControlsRight}>
+                            <ChevronRight className="size-3.5" aria-hidden="true" />
                         </button>
                     ) : null}
-                    {!embedded && clearButton}
                 </div>
-                {embedded && clearButton}
-                {studio && studio.history}
-                {studio && voice}
-                <Button
-                    type="text"
-                    className={`creation-submit ${showCost ? "has-cost" : ""}`}
-                    disabled={interactionBusy || !canSubmit}
-                    style={
-                        {
-                            position: "relative",
-                            color: "var(--user-ink)",
-                        } as CSSProperties
-                    }
-                    onClick={interactionBusy ? undefined : props.onSubmit}
-                    aria-label={actionLabel}
-                    title={!canSubmit && !interactionBusy ? "输入创作想法后即可生成" : actionLabel}
-                >
-                    {showWorkingGlow ? <WorkingGlow active color="var(--creation-text)" radius="var(--button-radius)" /> : null}
+                <div className="creation-jimeng-right-cluster">
+                    {studio && studio.history}
+                    <VoiceRecordingButton className="creation-voice-trigger" disabled={interactionBusy} onTranscribed={(text) => props.setPrompt(props.prompt.trim() ? `${props.prompt} ${text}` : text)} />
                     {showCost ? (
-                        <span className="creation-submit-cost" title={routeQuote ? modelQuoteDescription(routeQuote) : undefined}>
+                        <span className="creation-jimeng-cost" title={routeQuote ? modelQuoteDescription(routeQuote) : undefined}>
                             <CreditSymbol />
-                            <span>{routeQuote?.estimated ? `预估:${formattedCredits}` : formattedCredits}</span>
+                            <span>{routeQuote?.estimated ? `预估 ${formattedCredits}` : formattedCredits}</span>
                         </span>
                     ) : null}
-                    <span className="creation-submit-action" aria-hidden>
-                        {showWorkingSpinner ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
-                        <span>{showWorkingSpinner ? "生成中" : submitText}</span>
-                    </span>
-                </Button>
+                    <Tooltip title={props.referenceError || settingsError || (!canSubmit && !interactionBusy ? "输入创作想法后即可生成" : actionLabel)}>
+                        <Button
+                            type="text"
+                            className={`creation-submit creation-jimeng-submit${canSubmit ? " is-ready" : ""}`}
+                            disabled={interactionBusy || !canSubmit}
+                            style={{ position: "relative" } as CSSProperties}
+                            onClick={interactionBusy ? undefined : props.onSubmit}
+                            aria-label={actionLabel}
+                        >
+                            {showWorkingGlow ? <WorkingGlow active color="var(--creation-text)" radius="999px" /> : null}
+                            <span className="creation-jimeng-submit-icon" aria-hidden="true">
+                                {showWorkingSpinner ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
+                            </span>
+                        </Button>
+                    </Tooltip>
+                </div>
             </footer>
             {props.mode === "image" || props.mode === "video" ? (
                 <MediaSettingsNotice
@@ -822,59 +790,16 @@ export function StudioModePicker({ active, onChange }: { active: CreationModeKey
     );
 }
 
-export function CreationModeCard({
-    mode,
-    agentActive,
-    onModeChange,
-    onAgentSelect,
-    headerAction,
-    children,
-}: {
-    mode: CreationMode;
-    agentActive: boolean;
-    onModeChange: (mode: CreationMode) => void;
-    onAgentSelect: () => void;
-    headerAction?: ReactNode;
-    children: ReactNode;
-}) {
-    const reducedMotion = useReducedMotion();
-    const activeKey: CreationModeKey = agentActive ? "agent" : mode;
+export function CreationModeCard({ headerAction, children }: { mode: CreationMode; agentActive: boolean; onModeChange: (mode: CreationMode) => void; onAgentSelect: () => void; headerAction?: ReactNode; children: ReactNode }) {
     return (
-        <div className="creation-mode-card">
-            <div className="creation-mode-card-inner">
-                <div className="creation-mode-top">
-                    <LayoutGroup id="creation-mode-pills">
-                        <div className="creation-mode-pills" role="group" aria-label="创作模式" data-active-mode={activeKey}>
-                            {homeModeOptions.map(({ mode: next, icon, label }) => {
-                                const active = activeKey === next;
-                                return (
-                                    <button
-                                        key={next}
-                                        type="button"
-                                        className="creation-mode-pill"
-                                        data-mode={next}
-                                        aria-pressed={active}
-                                        aria-label={next === "agent" ? label : `${label}生成`}
-                                        onClick={() => {
-                                            if (next === activeKey) return;
-                                            if (next === "agent") onAgentSelect();
-                                            else onModeChange(next);
-                                        }}
-                                    >
-                                        {active ? <motion.span layoutId="creation-mode-pill-indicator" className="creation-mode-pill-indicator" aria-hidden transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.dock} /> : null}
-                                        {icon}
-                                        <span>{label}</span>
-                                        {next === "agent" && <i className="creation-mode-spark" aria-hidden />}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </LayoutGroup>
-                    {headerAction ? <div className="creation-mode-top-action">{headerAction}</div> : null}
+        <>
+            {headerAction ? <div className="creation-mode-card-head">{headerAction}</div> : null}
+            <div className="creation-mode-card">
+                <div className="creation-mode-card-inner">
+                    <div className="creation-mode-panel">{children}</div>
                 </div>
-                <div className="creation-mode-panel">{children}</div>
             </div>
-        </div>
+        </>
     );
 }
 
@@ -921,9 +846,9 @@ function GenerationSettingsMenu(props: ComposerProps) {
     const imageSummary = [
         ...(mergedProfile.size.parameter !== "none" ? [referenceImageSizeSelected ? referenceImageSizeLabel : usesImageResolutionPicker ? formatImageResolutionSize(props.ratio, imageResolutionOptions) : props.ratio] : []),
         ...(props.imageProfile.quality.supported ? [qualityLabel] : []),
-        ...(imageBatchLimit > 1 ? [props.count] : []),
     ].join(" · ");
-    const summary = imageSummary;
+    const summary = imageSummary || "尺寸";
+    const transparentOn = props.config.transparentBackground === "true";
     const panel =
         props.mode === "image" && props.imageProfile.parameters ? (
             <div className="creation-parameter-menu max-h-[65vh] overflow-y-auto">
@@ -964,46 +889,28 @@ function GenerationSettingsMenu(props: ComposerProps) {
                         使用参考图尺寸 · {referenceImageSizeLabel}
                     </button>
                 ) : null}
-                <>
-                    {props.imageProfile.quality.supported && !imageResolutionUsesQuality(mergedProfile) ? (
-                        <ParameterSettingSection title={activeQualityOptions.some((item) => item.value === "1k" || item.value === "2k") ? "分辨率" : "图片质量"} value={qualityLabel}>
-                            <div className="creation-choice-grid is-quality">
-                                {activeQualityOptions.map((option) => (
-                                    <button key={option.value} type="button" aria-pressed={option.value === props.quality} className={option.value === props.quality ? "is-selected" : ""} onClick={() => props.setQuality(option.value)}>
-                                        <span>{option.label}</span>
-                                        <small>{option.description}</small>
-                                    </button>
-                                ))}
-                            </div>
-                        </ParameterSettingSection>
-                    ) : null}
-                    {imageBatchLimit > 1 ? (
-                        <ParameterSettingSection title="生成张数" value={`${props.count} 张`}>
-                            <div className="creation-parameter-content">
-                                <div className="creation-choice-grid is-count">
-                                    {countOptions
-                                        .filter((option) => Number(option) <= imageBatchLimit)
-                                        .map((option) => (
-                                            <button key={option} type="button" aria-pressed={option === props.count} className={option === props.count ? "is-selected" : ""} onClick={() => props.setCount(option)}>
-                                                {option}
-                                            </button>
-                                        ))}
-                                </div>
-                                <label className="creation-custom-value">
-                                    <span>自定义</span>
-                                    <input
-                                        inputMode="numeric"
-                                        pattern="[0-9]*"
-                                        value={props.count}
-                                        onChange={(event) => props.setCount(String(Math.max(1, Math.min(imageBatchLimit, Number(event.target.value) || 1))))}
-                                        aria-label={`生成张数，范围 1 到 ${imageBatchLimit}`}
-                                    />
-                                    <em>张</em>
-                                </label>
-                            </div>
-                        </ParameterSettingSection>
-                    ) : null}
-                </>
+                {props.imageProfile.quality.supported && !imageResolutionUsesQuality(mergedProfile) ? (
+                    <ParameterSettingSection title={activeQualityOptions.some((item) => item.value === "1k" || item.value === "2k") ? "分辨率" : "图片质量"} value={qualityLabel}>
+                        <div className="creation-choice-grid is-quality">
+                            {activeQualityOptions.map((option) => (
+                                <button key={option.value} type="button" aria-pressed={option.value === props.quality} className={option.value === props.quality ? "is-selected" : ""} onClick={() => props.setQuality(option.value)}>
+                                    <span>{option.label}</span>
+                                    <small>{option.description}</small>
+                                </button>
+                            ))}
+                        </div>
+                    </ParameterSettingSection>
+                ) : null}
+                <ParameterSettingSection title="背景" value={transparentOn ? "透明背景" : "自动"}>
+                    <div className="creation-choice-grid is-quality">
+                        <button type="button" aria-pressed={!transparentOn} className={!transparentOn ? "is-selected" : ""} onClick={() => props.setTransparentBackground("false")}>
+                            <span>自动</span>
+                        </button>
+                        <button type="button" aria-pressed={transparentOn} className={transparentOn ? "is-selected" : ""} onClick={() => props.setTransparentBackground("true")}>
+                            <span>透明背景</span>
+                        </button>
+                    </div>
+                </ParameterSettingSection>
             </div>
         );
     return (
@@ -1011,7 +918,7 @@ function GenerationSettingsMenu(props: ComposerProps) {
             open={open}
             onOpenChange={setOpen}
             trigger="click"
-            placement="bottom"
+            placement="topLeft"
             arrow={false}
             classNames={{ root: "creation-control-popover", container: "creation-control-popover-surface", content: "creation-control-popover-content" }}
             content={panel}
@@ -1025,12 +932,134 @@ function GenerationSettingsMenu(props: ComposerProps) {
     );
 }
 
-// 首页与 Agent 共用离散档位滑条，保留模型默认意图，不把它提前固化为某个档位。
-function ThinkingControl({ levels, value, resolvedLevel, onChange, disabled }: { levels: ThinkingLevel[]; value: ThinkingRequest; resolvedLevel: ThinkingLevel | ""; onChange: (value: ThinkingRequest) => void; disabled: boolean }) {
-    if (!levels.length) return null;
+function ImageCountMenu({ count, limit, disabled, onChange }: { count: string; limit: number; disabled?: boolean; onChange: (value: string) => void }) {
+    const [open, setOpen] = useState(false);
+    const current = String(Math.max(1, Math.min(limit, Math.floor(Number(count)) || 1)));
     return (
-        <div className="creation-thinking-inline">
-            <ThinkingLevelSlider levels={levels} value={value} resolvedLevel={resolvedLevel} onChange={onChange} disabled={disabled} />
-        </div>
+        <Popover
+            open={open}
+            onOpenChange={setOpen}
+            trigger="click"
+            placement="topLeft"
+            arrow={false}
+            classNames={{ root: "creation-control-popover", container: "creation-control-popover-surface", content: "creation-control-popover-content" }}
+            content={
+                <div className="creation-parameter-menu">
+                    <ParameterSettingSection title="生成张数" value={`${current} 张`}>
+                        <div className="creation-parameter-content">
+                            <div className="creation-choice-grid is-count">
+                                {countOptions
+                                    .filter((option) => Number(option) <= limit)
+                                    .map((option) => (
+                                        <button
+                                            key={option}
+                                            type="button"
+                                            aria-pressed={option === current}
+                                            className={option === current ? "is-selected" : ""}
+                                            onClick={() => {
+                                                onChange(option);
+                                                setOpen(false);
+                                            }}
+                                        >
+                                            {option}
+                                        </button>
+                                    ))}
+                            </div>
+                            <label className="creation-custom-value">
+                                <span>自定义</span>
+                                <input inputMode="numeric" pattern="[0-9]*" value={current} onChange={(event) => onChange(String(Math.max(1, Math.min(limit, Number(event.target.value) || 1))))} aria-label={`生成张数，范围 1 到 ${limit}`} />
+                                <em>张</em>
+                            </label>
+                        </div>
+                    </ParameterSettingSection>
+                </div>
+            }
+        >
+            <button type="button" className="creation-chat-control" disabled={disabled} aria-label={`生成张数：${current}张`} aria-expanded={open}>
+                <Copy className="size-3.5" aria-hidden="true" />
+                <span>{current}张</span>
+                <ChevronDown className={open ? "is-open" : ""} />
+            </button>
+        </Popover>
+    );
+}
+
+const THINKING_MENU_META: Record<ThinkingRequest, { label: string; description: string }> = {
+    auto: { label: "默认", description: "跟随模型默认思考策略" },
+    off: { label: "关闭", description: "不启用深度思考，最快响应" },
+    minimal: { label: "极低", description: "极轻量推理，几乎无额外延迟" },
+    low: { label: "低", description: "轻量思考，适合常规对话" },
+    medium: { label: "中", description: "速度与推理深度均衡" },
+    high: { label: "高", description: "深入分析，适合复杂任务" },
+    deep: { label: "极高", description: "充分推演，高难度推理优先" },
+    max: { label: "最高", description: "最大推理预算，极限思考深度" },
+};
+
+// Codex / Claude 桌面端风格的离散思考深度菜单：清晰列出低/中/高/极高/最高，点选即生效。
+function ThinkingControl({ levels, value, resolvedLevel, onChange, disabled }: { levels: ThinkingLevel[]; value: ThinkingRequest; resolvedLevel: ThinkingLevel | ""; onChange: (value: ThinkingRequest) => void; disabled: boolean }) {
+    const [open, setOpen] = useState(false);
+    if (!levels.length) return null;
+    const isLegacyToggleOnly = levels.length === 2 && levels[0] === "off" && levels[1] === "medium";
+    const effectiveLevels: ThinkingLevel[] = isLegacyToggleOnly ? [...THINKING_LEVELS] : levels;
+    const options: ThinkingRequest[] = ["auto"];
+    if (effectiveLevels.includes("off")) options.push("off");
+    if (effectiveLevels.includes("minimal")) options.push("minimal");
+    if (effectiveLevels.includes("low")) options.push("low");
+    if (effectiveLevels.includes("medium")) options.push("medium");
+    if (effectiveLevels.includes("high")) options.push("high");
+    if (effectiveLevels.includes("high") || effectiveLevels.includes("max")) options.push("deep");
+    if (effectiveLevels.includes("max")) options.push("max");
+
+    const currentRequest: ThinkingRequest = value || "auto";
+    const active = currentRequest !== "auto" && currentRequest !== "off";
+    const label = THINKING_MENU_META[currentRequest]?.label || (resolvedLevel ? THINKING_MENU_META[resolvedLevel]?.label : "") || "默认";
+
+    return (
+        <Popover
+            open={open}
+            onOpenChange={setOpen}
+            trigger="click"
+            placement="topLeft"
+            arrow={false}
+            classNames={{ root: "creation-control-popover", container: "creation-control-popover-surface", content: "creation-control-popover-content" }}
+            content={
+                <div className="creation-jimeng-mode-menu creation-thinking-menu" role="menu" aria-label="选择思考深度">
+                    <div className="creation-thinking-menu-head">
+                        <span>思考深度</span>
+                        <small>{label}</small>
+                    </div>
+                    {options.map((option) => {
+                        const meta = THINKING_MENU_META[option];
+                        const selected = option === currentRequest;
+                        return (
+                            <button
+                                key={option}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={selected}
+                                disabled={disabled}
+                                className={`creation-jimeng-mode-option${selected ? " is-active" : ""}`}
+                                onClick={() => {
+                                    onChange(option);
+                                    setOpen(false);
+                                }}
+                            >
+                                <span className="creation-jimeng-mode-option-body">
+                                    <strong>{meta.label}</strong>
+                                    <small>{meta.description}</small>
+                                </span>
+                                {selected ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : null}
+                            </button>
+                        );
+                    })}
+                </div>
+            }
+        >
+            <button type="button" className="creation-chat-control" aria-pressed={Boolean(active)} disabled={disabled} aria-label={`思考深度：${label}`} aria-expanded={open}>
+                <Sparkles className="size-3.5" aria-hidden="true" />
+                <span>思考 · {label}</span>
+                <ChevronDown className={open ? "is-open" : ""} />
+            </button>
+        </Popover>
     );
 }

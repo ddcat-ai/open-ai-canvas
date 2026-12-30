@@ -636,11 +636,12 @@ html:not(.dark) .creation-mode-pill-indicator {
     background: color-mix(in srgb, var(--user-ink) 6%, transparent) !important;
     color: var(--user-ink) !important;
 }
-.creation-home .creation-mode-card .creation-model-picker.canvas-composer-model-picker {
-    flex: 0 1 200px !important;
+.creation-home .creation-mode-card .creation-model-picker.canvas-composer-model-picker,
+.creation-jimeng-controls .creation-model-picker.canvas-composer-model-picker {
+    flex: 0 0 auto !important;
     width: auto !important;
-    min-width: min(112px, 100%) !important;
-    max-width: min(210px, 100%) !important;
+    min-width: 0 !important;
+    max-width: 196px !important;
     overflow: hidden;
     border: 0 !important;
     border-radius: 999px !important;
@@ -1661,4 +1662,1184 @@ html:not(.dark) .app-product-overlays .creation-control-popover-surface {
     color: var(--creation-text);
     font-size: 12px;
     pointer-events: none;
+}
+
+/* ============================================================================
+   即梦风格创作操作栏：左侧动态参考槽位 + 底部单行胶囊群 + 右侧精简提交区
+   ============================================================================ */
+.creation-jimeng-upper {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    width: 100%;
+}
+
+.creation-jimeng-slot-wrap,
+.creation-jimeng-frames {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 8px 0 4px 10px;
+}
+
+.creation-jimeng-slot {
+    position: relative;
+    width: 60px;
+    height: 74px;
+    border-radius: 12px;
+    border: 1px dashed color-mix(in srgb, var(--user-ink) 20%, transparent);
+    background: color-mix(in srgb, var(--user-ink) 4%, var(--user-surface));
+    transition:
+        transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+        border-color 160ms ease,
+        background-color 160ms ease,
+        box-shadow 180ms ease;
+    transform: rotate(-3.5deg);
+}
+
+.creation-jimeng-slot.is-last {
+    transform: rotate(3.5deg);
+}
+
+.creation-jimeng-slot.has-media {
+    border-style: solid;
+    border-color: color-mix(in srgb, var(--user-ink) 14%, transparent);
+    overflow: visible;
+}
+
+.creation-jimeng-slot:hover,
+.creation-jimeng-slot.is-drag-over {
+    transform: rotate(0deg) translateY(-2px);
+    border-color: color-mix(in srgb, var(--workspace-accent) 65%, transparent);
+    background: color-mix(in srgb, var(--workspace-accent) 9%, var(--user-surface));
+    box-shadow: 0 6px 16px color-mix(in srgb, rgba(0, 0, 0, 0.16) 55%, transparent);
+}
+
+.creation-jimeng-slot-trigger {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 100%;
+    height: 100%;
+    padding: 4px;
+    border: 0;
+    border-radius: 11px;
+    overflow: hidden;
+    background: transparent;
+    color: var(--user-ink-muted);
+    cursor: pointer;
+}
+
+.creation-jimeng-slot-trigger:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.creation-jimeng-slot-plus {
+    width: 16px;
+    height: 16px;
+    opacity: 0.72;
+}
+
+.creation-jimeng-slot-label {
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.creation-jimeng-slot-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.creation-jimeng-slot-tag {
+    position: absolute;
+    inset-inline: 3px;
+    bottom: 3px;
+    border-radius: 6px;
+    padding: 2px 4px;
+    background: rgba(15, 16, 20, 0.68);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.1;
+    text-align: center;
+    backdrop-filter: blur(6px);
+}
+
+.creation-jimeng-slot-count {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--workspace-accent);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 17px;
+    text-align: center;
+}
+
+.creation-jimeng-slot-remove {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(15, 16, 20, 0.82);
+    color: #fff;
+    cursor: pointer;
+    opacity: 0;
+    transition:
+        opacity 140ms ease,
+        transform 140ms ease;
+}
+
+.creation-jimeng-slot-remove svg {
+    width: 11px;
+    height: 11px;
+}
+
+.creation-jimeng-slot:hover .creation-jimeng-slot-remove,
+.creation-jimeng-slot:focus-within .creation-jimeng-slot-remove {
+    opacity: 1;
+}
+
+.creation-jimeng-swap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: 1px solid color-mix(in srgb, var(--user-ink) 12%, transparent);
+    border-radius: 999px;
+    background: var(--user-surface);
+    color: var(--user-ink-muted);
+    cursor: pointer;
+    transition:
+        background-color 140ms ease,
+        color 140ms ease,
+        transform 140ms ease;
+}
+
+.creation-jimeng-swap svg {
+    width: 12px;
+    height: 12px;
+}
+
+.creation-jimeng-swap:hover:not(:disabled) {
+    color: var(--workspace-accent);
+    border-color: color-mix(in srgb, var(--workspace-accent) 40%, transparent);
+    transform: scale(1.06);
+}
+
+.creation-jimeng-swap:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+/* 底部单行胶囊栏 + 右侧精简发送区 */
+.creation-jimeng-dock {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: nowrap !important;
+    gap: 10px !important;
+}
+
+.creation-dock-controls-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.creation-jimeng-controls {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: nowrap !important;
+    width: 100%;
+    min-width: 0;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+    gap: 6px !important;
+    padding-right: 4px;
+}
+
+.creation-jimeng-controls::-webkit-scrollbar {
+    display: none;
+}
+
+.creation-jimeng-controls > * {
+    flex: 0 0 auto !important;
+}
+
+.creation-jimeng-controls > div:has(.creation-model-picker) {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    max-width: 196px !important;
+}
+
+.creation-mode-top.is-compact {
+    justify-content: flex-end !important;
+    min-height: 0 !important;
+    padding: 8px 12px 0 !important;
+}
+
+.creation-agent-dock {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    padding-top: 12px;
+    margin-top: 4px;
+    border-top: 1px solid color-mix(in srgb, var(--user-ink) 8%, transparent);
+}
+
+.app-user-overlays .creation-parameter-menu .creation-choice-grid.is-resolution,
+.app-product-overlays .creation-parameter-menu .creation-choice-grid.is-resolution {
+    grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)) !important;
+}
+
+.creation-dock-scroll-next {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 28px;
+    border: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--user-surface-raised, var(--user-surface)) 92%, transparent);
+    color: var(--user-ink-muted);
+    box-shadow: -8px 0 12px color-mix(in srgb, var(--user-surface) 90%, transparent);
+    cursor: pointer;
+}
+
+.creation-dock-scroll-next:hover {
+    color: var(--user-ink);
+}
+
+.app-user-workspace .creation-chat-controls .creation-jimeng-mode-pill,
+.creation-home .creation-chat-controls .creation-jimeng-mode-pill {
+    background: color-mix(in srgb, var(--workspace-accent) 14%, transparent) !important;
+    color: var(--workspace-accent) !important;
+    font-weight: 600 !important;
+}
+
+.app-user-workspace .creation-chat-controls .creation-jimeng-mode-pill:hover,
+.creation-home .creation-chat-controls .creation-jimeng-mode-pill:hover {
+    background: color-mix(in srgb, var(--workspace-accent) 20%, transparent) !important;
+}
+
+.creation-chat-control.is-icon-only {
+    width: var(--button-height, 34px);
+    min-width: var(--button-height, 34px);
+    padding-inline: 0 !important;
+    justify-content: center;
+}
+
+.creation-jimeng-mode-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 224px;
+    padding: 8px;
+}
+
+.creation-jimeng-mode-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--user-ink);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 140ms ease;
+}
+
+.creation-jimeng-mode-option:hover {
+    background: var(--user-surface-hover);
+}
+
+.creation-jimeng-mode-option.is-active {
+    background: color-mix(in srgb, var(--workspace-accent) 14%, transparent);
+    color: var(--workspace-accent);
+}
+
+.creation-jimeng-mode-option-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    flex-shrink: 0;
+}
+
+.creation-jimeng-mode-option-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+}
+
+.creation-jimeng-mode-option-body strong {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.creation-jimeng-mode-option-body small {
+    font-size: 11px;
+    color: var(--user-ink-muted);
+    line-height: 1.3;
+}
+
+.creation-jimeng-right-cluster {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.creation-jimeng-cost {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--user-ink) 6%, transparent);
+    color: var(--user-ink-muted);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.app-user-workspace .creation-submit.creation-jimeng-submit,
+.app-product-workspace .creation-home .creation-submit.creation-jimeng-submit.ant-btn,
+.creation-home .creation-submit.creation-jimeng-submit {
+    width: 36px !important;
+    min-width: 36px !important;
+    height: 36px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    opacity: 1 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+}
+
+.creation-jimeng-submit-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--user-ink) 12%, transparent);
+    color: var(--user-ink-muted);
+    transition:
+        background-color 150ms ease,
+        color 150ms ease,
+        transform 150ms ease,
+        box-shadow 150ms ease;
+}
+
+.creation-submit.creation-jimeng-submit.is-ready .creation-jimeng-submit-icon {
+    background: var(--button-primary-bg, var(--user-ink));
+    color: var(--button-primary-fg, var(--user-surface));
+    box-shadow: var(--button-primary-shadow, 0 4px 12px rgba(0, 0, 0, 0.16));
+}
+
+.creation-submit.creation-jimeng-submit.is-ready:hover .creation-jimeng-submit-icon {
+    background: var(--button-primary-hover-bg, var(--user-ink));
+    transform: translateY(-1px);
+}
+
+@media (max-width: 620px) {
+    .creation-jimeng-upper {
+        flex-direction: column;
+        gap: 6px;
+    }
+    .creation-jimeng-slot-wrap,
+    .creation-jimeng-frames {
+        padding: 6px 10px 0;
+    }
+    .creation-jimeng-slot {
+        width: 52px;
+        height: 62px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .creation-jimeng-slot,
+    .creation-jimeng-swap,
+    .creation-submit.creation-jimeng-submit {
+        transition: none !important;
+        transform: none !important;
+    }
+}
+
+/* ============================================================================
+   即梦式创作输入栏 · 视觉统一层（creation-jm）
+   - 卡片：一块完整圆角面板，上层「参考卡 + 输入区」，下层「单行幽灵工具条 + 右侧发送区」
+   - 工具条：所有控件无底色、无描边、统一 32px 高，仅悬停出现浅底；模式切换使用主题色文字
+   - 放在 utilities 层并使用 !important，用于压过 globals / workspace-product / model-picker 的历史叠加规则
+   ============================================================================ */
+@layer utilities {
+    /* 首页「历史对话」移出卡片，不再占用卡片内的整行高度 */
+    .creation-home .creation-mode-card-head {
+        display: flex;
+        justify-content: flex-end;
+        margin: 0 6px 8px;
+    }
+    .creation-home .creation-mode-card {
+        padding: 18px 18px 12px !important;
+        border-radius: 22px !important;
+    }
+    html:not(.dark) .creation-home .creation-mode-card {
+        background: #ffffff !important;
+        box-shadow:
+            0 0 0 1px rgba(20, 26, 35, 0.06),
+            0 12px 40px rgba(20, 26, 35, 0.06) !important;
+    }
+    .dark .creation-home .creation-mode-card {
+        background: #1c1d22 !important;
+        box-shadow:
+            0 0 0 1px rgba(255, 255, 255, 0.07),
+            0 20px 60px rgba(0, 0, 0, 0.45) !important;
+    }
+    .creation-home .creation-mode-panel {
+        --creation-panel-min-height: 0rem !important;
+    }
+
+    /* 对话页底部输入栏：与首页同一张卡片语言 */
+    .creation-chat-composer.creation-jm.is-thread {
+        border-radius: 20px !important;
+        padding: 14px 16px 10px !important;
+        overflow: visible !important;
+    }
+    html:not(.dark) .creation-chat-composer.creation-jm.is-thread {
+        background: #ffffff !important;
+        box-shadow:
+            0 0 0 1px rgba(20, 26, 35, 0.07),
+            0 10px 36px rgba(20, 26, 35, 0.07) !important;
+    }
+    .dark .creation-chat-composer.creation-jm.is-thread {
+        background: #1c1d22 !important;
+        box-shadow:
+            0 0 0 1px rgba(255, 255, 255, 0.07),
+            0 18px 50px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    /* 上层：参考卡 + 输入区 */
+    .creation-chat-composer.creation-jm .creation-chat-writing-surface {
+        display: block !important;
+        min-height: 0 !important;
+        padding: 0 0 10px !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-upper {
+        display: flex !important;
+        align-items: flex-start !important;
+        gap: 16px !important;
+        min-height: 76px;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-slot-wrap,
+    .creation-chat-composer.creation-jm .creation-jimeng-frames {
+        padding: 2px 0 0 4px !important;
+        gap: 4px !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-slot {
+        width: 54px !important;
+        height: 70px !important;
+        border-radius: 10px !important;
+        border: 0 !important;
+        background: color-mix(in srgb, var(--user-ink) 5%, transparent) !important;
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--user-ink) 8%, transparent) !important;
+        transform: rotate(-5deg) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-slot.is-last {
+        transform: rotate(5deg) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-slot.has-media {
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-slot:hover,
+    .creation-chat-composer.creation-jm .creation-jimeng-slot.is-drag-over {
+        transform: rotate(0deg) translateY(-2px) !important;
+        background: color-mix(in srgb, var(--user-ink) 8%, transparent) !important;
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-accent) 45%, transparent) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-slot-trigger {
+        gap: 5px !important;
+        color: color-mix(in srgb, var(--user-ink) 50%, transparent) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-slot-plus {
+        width: 18px !important;
+        height: 18px !important;
+        stroke-width: 1.6;
+        opacity: 1 !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-slot-label {
+        font-size: 10.5px !important;
+        font-weight: 500 !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-slot-count {
+        top: 4px !important;
+        right: 4px !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-swap {
+        width: 20px !important;
+        height: 20px !important;
+        border: 0 !important;
+        background: transparent !important;
+    }
+    .creation-chat-composer.creation-jm .creation-chat-editor {
+        padding-top: 2px;
+    }
+    .creation-chat-composer.creation-jm .creation-chat-mention-editor,
+    .creation-chat-composer.creation-jm .creation-chat-editor textarea {
+        font-size: 14px !important;
+        line-height: 1.7 !important;
+        padding: 0 !important;
+    }
+
+    /* 下层：单行幽灵工具条 */
+    .creation-chat-composer.creation-jm .creation-chat-dock {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 12px !important;
+        min-height: 36px !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls {
+        gap: 2px !important;
+        flex-wrap: nowrap !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control,
+    .creation-chat-composer.creation-jm .creation-jimeng-right-cluster .creation-chat-control,
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-model-picker.canvas-composer-model-picker {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 6px !important;
+        height: 32px !important;
+        min-height: 32px !important;
+        padding: 0 10px !important;
+        border: 0 !important;
+        border-radius: 10px !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        color: color-mix(in srgb, var(--user-ink) 80%, transparent) !important;
+        font-size: 13px !important;
+        font-weight: 500 !important;
+        line-height: 1 !important;
+        white-space: nowrap !important;
+        transition:
+            background-color 140ms ease,
+            color 140ms ease !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control:hover:not(:disabled),
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control[aria-expanded="true"],
+    .creation-chat-composer.creation-jm .creation-jimeng-right-cluster .creation-chat-control:hover:not(:disabled),
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-model-picker.canvas-composer-model-picker:hover,
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-model-picker.canvas-composer-model-picker[aria-expanded="true"] {
+        background: color-mix(in srgb, var(--user-ink) 6%, transparent) !important;
+        color: var(--user-ink) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control > svg,
+    .creation-chat-composer.creation-jm .creation-jimeng-right-cluster .creation-chat-control > svg {
+        width: 15px !important;
+        height: 15px !important;
+        flex: 0 0 auto;
+        stroke-width: 1.8;
+        color: currentColor !important;
+    }
+    /* 即梦只在模式切换上保留下拉箭头，其余控件去掉箭头，减少视觉噪音 */
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control > svg[class*="chevron-down"],
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .canvas-model-picker-chevron {
+        display: none !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-jimeng-mode-pill > svg[class*="chevron-down"] {
+        display: inline-block !important;
+        width: 13px !important;
+        height: 13px !important;
+        opacity: 0.8;
+    }
+    /* 模式切换：主题色文字，无底色 */
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-jimeng-mode-pill {
+        color: var(--workspace-accent, #3b82f6) !important;
+        font-weight: 600 !important;
+        padding-left: 6px !important;
+        margin-right: 2px;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-jimeng-mode-pill:hover,
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-jimeng-mode-pill[aria-expanded="true"] {
+        background: color-mix(in srgb, var(--workspace-accent, #3b82f6) 10%, transparent) !important;
+        color: var(--workspace-accent, #3b82f6) !important;
+    }
+    /* 已开启的开关（流式、已挂技能、思考档位）：明确蓝底蓝字高亮，与关闭态一目了然 */
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control[aria-pressed="true"] {
+        background: rgba(37, 99, 235, 0.12) !important;
+        color: #2563eb !important;
+        font-weight: 600 !important;
+    }
+    .dark .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control[aria-pressed="true"] {
+        background: rgba(96, 165, 250, 0.18) !important;
+        color: #60a5fa !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control[aria-pressed="true"]:hover {
+        background: rgba(37, 99, 235, 0.18) !important;
+    }
+    .dark .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control[aria-pressed="true"]:hover {
+        background: rgba(96, 165, 250, 0.26) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control.is-stream-toggle[aria-pressed="false"] {
+        color: color-mix(in srgb, var(--user-ink) 45%, transparent) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jm-stream-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        flex-shrink: 0;
+        background: color-mix(in srgb, var(--user-ink) 28%, transparent);
+        transition:
+            background-color 140ms ease,
+            box-shadow 140ms ease;
+    }
+    .creation-chat-composer.creation-jm .creation-chat-control[aria-pressed="true"] .creation-jm-stream-dot {
+        background: #2563eb;
+        box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
+    }
+    .dark .creation-chat-composer.creation-jm .creation-chat-control[aria-pressed="true"] .creation-jm-stream-dot {
+        background: #60a5fa;
+        box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.28);
+    }
+    .creation-thinking-menu {
+        min-width: 236px;
+        max-height: 360px;
+        overflow-y: auto;
+    }
+    .creation-thinking-menu-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 10px 6px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--user-ink-muted);
+    }
+    .creation-thinking-menu-head small {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--user-ink);
+    }
+    .creation-chat-composer.creation-jm .creation-jm-count {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 4px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--workspace-accent, #3b82f6) 14%, transparent);
+        color: var(--workspace-accent, #3b82f6);
+        font-size: 10.5px;
+        font-weight: 600;
+    }
+    /* 模型选择：图标 + 名称的纯文字按钮 */
+    .creation-chat-composer.creation-jm .creation-jimeng-controls > div:has(.creation-model-picker) {
+        flex: 0 0 auto !important;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: 210px !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-model-picker.canvas-composer-model-picker {
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: 210px !important;
+        overflow: hidden !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-model-picker .canvas-model-picker-label {
+        gap: 6px !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-model-picker .canvas-model-picker-trigger-icon {
+        width: 16px !important;
+        height: 16px !important;
+        border-radius: 4px !important;
+        background: transparent !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-model-picker .canvas-model-picker-trigger-text {
+        font-size: 13px !important;
+        font-weight: 500 !important;
+    }
+    /* 工具条溢出时右侧的「更多」按钮 */
+    .creation-chat-composer.creation-jm .creation-dock-scroll-next {
+        width: 28px !important;
+        height: 28px !important;
+        border-radius: 8px !important;
+        background: var(--user-surface-raised, #fff) !important;
+        box-shadow: -14px 0 14px var(--user-surface-raised, #fff) !important;
+    }
+    .dark .creation-chat-composer.creation-jm .creation-dock-scroll-next {
+        background: #1c1d22 !important;
+        box-shadow: -14px 0 14px #1c1d22 !important;
+    }
+
+    /* 右侧：清空 / 语音 / 积分 / 发送 */
+    .creation-chat-composer.creation-jm .creation-jimeng-right-cluster {
+        gap: 4px !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-right-cluster .creation-chat-control.is-icon-only {
+        width: 32px !important;
+        min-width: 32px !important;
+        padding: 0 !important;
+        justify-content: center !important;
+        color: color-mix(in srgb, var(--user-ink) 55%, transparent) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-right-cluster .creation-chat-control.is-clear:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--status-error, #c45b5b) 10%, transparent) !important;
+        color: var(--status-error, #c45b5b) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-voice-trigger.ant-btn {
+        width: 32px !important;
+        min-width: 32px !important;
+        height: 32px !important;
+        padding: 0 !important;
+        border: 0 !important;
+        border-radius: 10px !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        color: color-mix(in srgb, var(--user-ink) 55%, transparent) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-voice-trigger.ant-btn:hover {
+        background: color-mix(in srgb, var(--user-ink) 6%, transparent) !important;
+        color: var(--user-ink) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-cost {
+        height: 32px !important;
+        padding: 0 6px 0 4px !important;
+        background: transparent !important;
+        color: color-mix(in srgb, var(--user-ink) 55%, transparent) !important;
+        font-size: 13px !important;
+        font-variant-numeric: tabular-nums;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-cost svg {
+        width: 14px;
+        height: 14px;
+    }
+    .creation-chat-composer.creation-jm .creation-submit.creation-jimeng-submit,
+    .creation-chat-composer.creation-jm .creation-jimeng-submit-icon {
+        width: 34px !important;
+        min-width: 34px !important;
+        height: 34px !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-submit-icon {
+        background: color-mix(in srgb, var(--user-ink) 10%, transparent) !important;
+        color: color-mix(in srgb, var(--user-ink) 40%, transparent) !important;
+        box-shadow: none !important;
+    }
+    .creation-chat-composer.creation-jm .creation-submit.creation-jimeng-submit.is-ready .creation-jimeng-submit-icon {
+        background: var(--user-ink) !important;
+        color: var(--user-surface, #fff) !important;
+    }
+
+    /* 有素材时的轨道：轻量化，跟输入区对齐 */
+    .creation-chat-composer.creation-jm .creation-reference-panel {
+        margin-top: 8px !important;
+        border: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+    }
+    .creation-chat-composer.creation-jm .creation-reference-add-slot {
+        display: none !important;
+    }
+
+    /* 工具条更紧凑：对话页宽度有限时尽量一行放下 */
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control,
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-model-picker.canvas-composer-model-picker {
+        padding: 0 8px !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-controls > div:has(.creation-model-picker),
+    .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-model-picker.canvas-composer-model-picker {
+        max-width: 190px !important;
+    }
+
+    /* 对话页：右侧给右下角悬浮助手形象留位，避免压住输入栏右上角 */
+    .creation-home .creation-thread-composer {
+        padding-right: 76px !important;
+    }
+
+    /* 对话页顶栏：面包屑与「镜头时间线」不折行 */
+    .app-workspace-topbar-breadcrumb,
+    .app-workspace-topbar-breadcrumb * {
+        white-space: nowrap !important;
+    }
+    .app-workspace-topbar-breadcrumb {
+        flex-shrink: 0 !important;
+    }
+    .creation-thread-toolbar .creation-rail-trigger {
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
+    }
+
+    /* 窄输入栏（对话页 / 小屏）：次要开关只保留图标（悬停仍有提示），模型名收窄，保证一行放下全部控件 */
+    .creation-chat-composer.creation-jm .creation-jimeng-upper {
+        position: relative;
+    }
+    .creation-chat-composer.creation-jm .creation-jm-clear {
+        position: absolute;
+        top: -6px;
+        right: -6px;
+        z-index: 2;
+    }
+    .creation-chat-composer.creation-jm .creation-jm-clear .creation-chat-control.is-clear {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        width: 28px !important;
+        min-width: 28px !important;
+        height: 28px !important;
+        padding: 0 !important;
+        border: 0 !important;
+        border-radius: 8px !important;
+        background: transparent !important;
+        color: color-mix(in srgb, var(--user-ink) 40%, transparent) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jm-clear .creation-chat-control.is-clear:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--status-error, #c45b5b) 10%, transparent) !important;
+        color: var(--status-error, #c45b5b) !important;
+    }
+    .creation-chat-composer.creation-jm .creation-jm-clear .creation-chat-control.is-clear svg {
+        width: 14px;
+        height: 14px;
+    }
+    .creation-chat-composer.creation-jm .creation-jm-clear ~ .creation-chat-editor {
+        padding-right: 26px;
+    }
+    .creation-chat-composer.creation-jm .creation-jimeng-dock {
+        container-type: inline-size;
+        container-name: jmdock;
+    }
+    @container jmdock (max-width: 860px) {
+        .creation-chat-composer.creation-jm .creation-jm-collapsible {
+            display: none !important;
+        }
+        .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-chat-control,
+        .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-model-picker.canvas-composer-model-picker {
+            padding: 0 6px !important;
+        }
+        .creation-chat-composer.creation-jm .creation-jimeng-controls > div:has(.creation-model-picker),
+        .creation-chat-composer.creation-jm .creation-jimeng-controls .creation-model-picker.canvas-composer-model-picker {
+            max-width: 140px !important;
+        }
+        .creation-chat-composer.creation-jm .creation-jimeng-cost {
+            padding: 0 2px !important;
+        }
+    }
+}
+
+@layer utilities {
+    /* 即梦风格：多素材叠卡 + 紧凑网格管理浮层（支持几十个素材不拥挤） */
+    .creation-chat-composer.creation-jm .creation-jimeng-slot.is-stacked::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--user-ink) 12%, var(--user-surface, #fff));
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        transform: rotate(9deg) translate(4px, -2px);
+        z-index: -1;
+        pointer-events: none;
+    }
+    .creation-jm-stack-popover {
+        width: min(468px, calc(100vw - 32px));
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .creation-jm-stack-body {
+        display: flex;
+        align-items: stretch;
+        gap: 10px;
+        min-height: 200px;
+    }
+    .creation-jm-stack-sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        width: 88px;
+        flex-shrink: 0;
+        padding-right: 8px;
+        border-right: 1px solid color-mix(in srgb, var(--user-ink) 8%, transparent);
+    }
+    .creation-jm-stack-tab {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+        height: 30px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--user-ink-muted);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition:
+            background-color 140ms ease,
+            color 140ms ease;
+    }
+    .creation-jm-stack-tab small {
+        font-size: 11px;
+        opacity: 0.7;
+        font-variant-numeric: tabular-nums;
+    }
+    .creation-jm-stack-tab:hover {
+        background: color-mix(in srgb, var(--user-ink) 5%, transparent);
+        color: var(--user-ink);
+    }
+    .creation-jm-stack-tab.is-active {
+        background: rgba(37, 99, 235, 0.1);
+        color: #2563eb;
+        font-weight: 600;
+    }
+    .dark .creation-jm-stack-tab.is-active {
+        background: rgba(96, 165, 250, 0.16);
+        color: #60a5fa;
+    }
+    .creation-jm-stack-grid {
+        flex: 1;
+        min-width: 0;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        align-content: start;
+        gap: 8px;
+        max-height: 280px;
+        overflow-x: hidden;
+        overflow-y: auto;
+        padding: 4px 4px 2px 2px;
+    }
+    .creation-jm-stack-empty {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 160px;
+        color: var(--user-ink-muted);
+        font-size: 12px;
+    }
+    /* @ 引用菜单顶部类型筛选条：固定高度绝不被下方长列表挤压或覆盖 */
+    .canvas-resource-mention-tabs {
+        display: flex;
+        flex: 0 0 auto !important;
+        min-height: 36px;
+        position: relative;
+        z-index: 2;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 10px 8px;
+        background: var(--canvas-composer-surface, var(--user-surface-raised, #fff));
+        border-bottom: 1px solid color-mix(in srgb, var(--user-ink, currentColor) 8%, transparent);
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+    }
+    .canvas-resource-mention-menu.is-gallery .canvas-resource-mention-body {
+        overflow: hidden !important;
+    }
+    .canvas-resource-mention-tabs::-webkit-scrollbar {
+        display: none;
+    }
+    .canvas-resource-mention-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 26px;
+        padding: 0 9px;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--user-ink-muted, rgba(120, 120, 130, 0.9));
+        font-size: 12px;
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
+        transition:
+            background-color 140ms ease,
+            color 140ms ease;
+    }
+    .canvas-resource-mention-tab small {
+        font-size: 11px;
+        opacity: 0.7;
+        font-variant-numeric: tabular-nums;
+    }
+    .canvas-resource-mention-tab:hover {
+        background: color-mix(in srgb, var(--user-ink, currentColor) 6%, transparent);
+        color: var(--user-ink, inherit);
+    }
+    .canvas-resource-mention-tab.is-active {
+        background: rgba(37, 99, 235, 0.12);
+        color: #2563eb;
+        font-weight: 600;
+    }
+    .dark .canvas-resource-mention-tab.is-active {
+        background: rgba(96, 165, 250, 0.18);
+        color: #60a5fa;
+    }
+    .creation-jm-stack-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+    .creation-jm-stack-head strong {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--user-ink);
+    }
+    .creation-jm-stack-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .creation-jm-stack-add,
+    .creation-jm-stack-clear {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 26px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition:
+            background-color 140ms ease,
+            color 140ms ease;
+    }
+    .creation-jm-stack-add {
+        background: rgba(37, 99, 235, 0.1);
+        color: #2563eb;
+    }
+    .dark .creation-jm-stack-add {
+        background: rgba(96, 165, 250, 0.16);
+        color: #60a5fa;
+    }
+    .creation-jm-stack-add:hover:not(:disabled) {
+        background: rgba(37, 99, 235, 0.18);
+    }
+    .creation-jm-stack-clear {
+        background: transparent;
+        color: var(--user-ink-muted);
+    }
+    .creation-jm-stack-clear:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--status-error, #c45b5b) 12%, transparent);
+        color: var(--status-error, #c45b5b);
+    }
+    .creation-jm-stack-item {
+        position: relative;
+        aspect-ratio: 4 / 5;
+        border-radius: 9px;
+        background: color-mix(in srgb, var(--user-ink) 5%, transparent);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--user-ink) 8%, transparent);
+    }
+    .creation-jm-stack-thumb {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        border-radius: 9px;
+        overflow: hidden;
+        background: transparent;
+        color: var(--user-ink-muted);
+        cursor: pointer;
+    }
+    .creation-jm-stack-item:hover .creation-jimeng-slot-remove,
+    .creation-jm-stack-item:focus-within .creation-jimeng-slot-remove {
+        opacity: 1;
+    }
+    .creation-chat-composer.creation-jm .creation-jm-edit-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 6px;
+        padding: 4px 10px;
+        border-radius: 8px;
+        background: rgba(37, 99, 235, 0.08);
+        color: #2563eb;
+        font-size: 12px;
+    }
+    .dark .creation-chat-composer.creation-jm .creation-jm-edit-banner {
+        background: rgba(96, 165, 250, 0.14);
+        color: #93c5fd;
+    }
+    .creation-chat-composer.creation-jm .creation-jm-edit-banner button {
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+    .creation-chat-composer.creation-jm .creation-jm-ref-warning {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 8px;
+        padding: 6px 10px;
+        border-radius: 10px;
+        background: rgba(245, 158, 11, 0.12);
+        color: #b45309;
+        font-size: 12px;
+        font-weight: 500;
+    }
+    .dark .creation-chat-composer.creation-jm .creation-jm-ref-warning {
+        background: rgba(251, 191, 36, 0.14);
+        color: #fbbf24;
+    }
 }

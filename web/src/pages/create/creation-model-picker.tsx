@@ -28,6 +28,7 @@ export function CreationModelPicker({ config, value, onChange, mode, requirement
             placeholder={placeholder ?? `选择${modeLabels[mode]}模型`}
             showSelectedPrice={false}
             showOptionPrices
+            hideTriggerGroup
             variant="creation"
         />
     );
