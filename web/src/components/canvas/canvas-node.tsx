@@ -108,6 +108,7 @@ type CanvasNodeProps = {
     onRetry?: (node: CanvasNodeData) => void;
     onReloadResource?: (node: CanvasNodeData) => void;
     onOpenTaskDetails?: (node: CanvasNodeData) => void;
+    onOpenMediaHistory?: (node: CanvasNodeData) => void;
     onViewImage?: (node: CanvasNodeData) => void;
     onReplaceMedia?: (node: CanvasNodeData) => void;
     onOpenTextEditor?: (node: CanvasNodeData) => void;
@@ -163,6 +164,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     onReloadResource,
     onReplaceMedia,
     onOpenTaskDetails,
+    onOpenMediaHistory,
     onViewImage,
     onOpenTextEditor,
     onOpenPrevis,
@@ -194,7 +196,8 @@ export const CanvasNode = React.memo(function CanvasNode({
     const isBatchChild = data.type === CanvasNodeType.Image && Boolean(data.metadata?.batchRootId);
     const showVersionBadge = !readOnly && Boolean(openMediaVersions) && hasMediaVersionHistory(data);
     const dramaStale = !readOnly && Boolean(dramaStaleNodeIds?.has(data.id));
-    const showStatusTrack = Boolean(resourceLabel || data.metadata?.locked || isBatchRoot || (isBatchChild && !readOnly) || (hasMediaContent && !readOnly) || showVersionBadge || dramaStale);
+    const mediaHistoryCount = !readOnly && onOpenMediaHistory ? (data.metadata?.mediaHistory?.length ?? 0) : 0;
+    const showStatusTrack = Boolean(resourceLabel || data.metadata?.locked || isBatchRoot || (isBatchChild && !readOnly) || (hasMediaContent && !readOnly) || showVersionBadge || dramaStale || mediaHistoryCount);
     const isActive = isConnectionTarget || isSelected || isFocusRelated;
     const showConnectionRails = !isConnecting && !hideConnectionRails && (hovered || isSelected || isFocusRelated);
     const effectiveRenderLOD: CanvasNodeRenderLOD = hovered || focusWithin || isEditingContent || isEditingTitle || mediaActive || isConnectionTarget || isFocusRelated || (isSelected && !hideConnectionRails) ? "full" : renderLOD;
@@ -518,6 +521,21 @@ export const CanvasNode = React.memo(function CanvasNode({
                             </button>
                         ) : null}
                         {showVersionBadge ? <MediaVersionBadge node={data} iconOnly={imageActions} onOpen={() => openMediaVersions?.(data)} /> : null}
+                        {mediaHistoryCount > 0 ? (
+                            <button
+                                type="button"
+                                className="pointer-events-auto inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-[length:var(--node-badge-fs)] font-medium leading-none"
+                                title={`查看历史记录，共 ${mediaHistoryCount + 1} 个结果`}
+                                aria-label={`查看历史记录，共 ${mediaHistoryCount + 1} 个结果`}
+                                onPointerDown={(event) => event.stopPropagation()}
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    onOpenMediaHistory?.(data);
+                                }}
+                            >
+                                历史 {mediaHistoryCount}
+                            </button>
+                        ) : null}
                         {data.metadata?.locked ? <NodeLockBadge theme={theme} /> : null}
                     </div>
                 ) : null}
@@ -633,6 +651,7 @@ function areCanvasNodePropsEqual(previous: CanvasNodeProps, next: CanvasNodeProp
         previous.onRetry === next.onRetry &&
         previous.onReloadResource === next.onReloadResource &&
         previous.onOpenTaskDetails === next.onOpenTaskDetails &&
+        previous.onOpenMediaHistory === next.onOpenMediaHistory &&
         previous.onViewImage === next.onViewImage &&
         previous.onReplaceMedia === next.onReplaceMedia &&
         previous.onOpenTextEditor === next.onOpenTextEditor &&

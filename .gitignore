@@ -106,23 +106,31 @@ camera_language_guide.md
 # Local backend executable; never commit build output.
 /backend/server
 backend/cmd/server/server
-# Payment providers are distributed inside the versioned .yingce-plugin archives.
-/plugin-packages/official-payment-*/backend/provider
-/plugin-packages/official-payment-*/backend/provider-linux-*
-/plugin-packages/official-payment-*/backend/provider-darwin-*
-/plugin-packages/official-payment-*/backend/provider-windows-*.exe
+
+# 翻译工作区临时产物
+.workbuddy-ai/
+backend/go-routes.txt
+pelican-bicycle.svg
+
+# .NET 项目本地产物
+backend-dotnet/bin/
+backend-dotnet/obj/
+backend-dotnet/**/bin/
+backend-dotnet/**/obj/
+backend-dotnet/**/*.user
+backend-dotnet/**/*.suo
+backend-dotnet/.vs/
+backend-dotnet/artifacts/
+backend-dotnet/TestResults/
+backend-dotnet/**/TestResults/
+backend-dotnet/.tmp/
+backend-dotnet/**/*.trx
+backend-dotnet/publish/
+# IDE 本地启动配置（含个人端口），不入库。
+backend-dotnet/**/Properties/launchSettings.json
+/backend-dotnet/.codebuddy/memory
 # One-off local probe scripts and their compiled output.
 backend/tmp_*
 # Keep the runtime in source control; its optional debug map is not deployed.
 /web/public/live2d/live2dcubismcore.min.js.map
-.zocde/
-# Generated locally by scripts/export-theme-skins.ts.
-/web/theme-skins-install.js
-
-# yingce-bridge desktop shell build outputs and sidecars
-/yingce-bridge-desktop/src-tauri/binaries/
-/yingce-bridge-desktop/src-tauri/target/
-/yingce-bridge-desktop/dist/
-/yingce-bridge-desktop/node_modules/
-/dist-bridge/
-/release-assets/
+excl-secret

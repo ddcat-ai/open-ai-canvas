@@ -82,6 +82,10 @@ import {
     cloudAgentConversationTitle,
     loadCloudAgentConversations,
     loadCloudAgentPendingSubmission,
+    mergeCloudAgentConversations as mergeLegacyConversationDocuments,
+    parseCloudAgentConversationsRemote,
+    pullCloudAgentConversationsRemote,
+    pushCloudAgentConversationsRemote,
     saveCloudAgentConversations,
     saveCloudAgentPendingSubmission,
     type CloudAgentConversation,
@@ -407,6 +411,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const approvedBrowserAction = useRef<(PreparedAgentFormAction & { runId: string }) | null>(null);
     const stoppingRunRef = useRef<string | null>(null);
     const historyRestoreScope = useRef("");
+    const legacyHistoryRevision = useRef<{ canvasId: string; accountScope: string; revision: number } | null>(null);
     const hydratedAccount = useRef("");
     const conversationAutosaveRef = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void; since: number } | null>(null);
     // 显式保存的快照总是更新；先丢掉还没写的旧快照，避免它晚到时覆盖（例如把刚删除的对话写回去）。
@@ -1002,8 +1007,15 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         if (historyRestoreScope.current !== restoreScope) setPrompt("");
         historyRestoreScope.current = restoreScope;
         void waitForCanvasSync(loadCloudAgentConversations(accountScope))
-            .then(async (document) => {
+            .then(async (localDocument) => {
                 if (!active) return;
+                const remote = canvasId ? await pullCloudAgentConversationsRemote(canvasId) : null;
+                if (!active) return;
+                legacyHistoryRevision.current = canvasId && remote && Number.isInteger(remote.revision)
+                    ? { canvasId, accountScope, revision: remote.revision }
+                    : null;
+                const remoteDocument = parseCloudAgentConversationsRemote(remote?.content);
+                const document = remoteDocument ? mergeLegacyConversationDocuments(localDocument, remoteDocument) : localDocument;
                 const current = document.conversations.find((conversation) => conversation.id === document.activeId) || document.conversations[0];
                 let initialSkillIds = hasSkillLibraryAccess() ? current?.skillIds || [] : [];
                 if (!document.conversations.length) {
@@ -1067,7 +1079,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         return () => {
             active = false;
         };
-    }, [userId, accountScope, historyRestoreAttempt]);
+    }, [userId, accountScope, historyRestoreAttempt, canvasId]);
 
     useEffect(() => {
         if (!observesCloudHistory || !historyHydrated || !pendingHydrated || !userId || hydratedAccount.current !== `${userId}:${accountScope}`) return;
@@ -1293,6 +1305,46 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         const timer = window.setTimeout(() => setEscapeArmedAt(0), AGENT_DOUBLE_ESCAPE_MS);
         return () => window.clearTimeout(timer);
     }, [escapeArmedAt]);
+
+    // 服务端快照推送：本地写入后防抖 4s 上行。冲突（409）时拉取合并重推一次；
+    // 失败静默降级为本地模式，不影响对话功能。内容与远端一致时跳过，避免空转 revision。
+    useEffect(() => {
+        const legacy = legacyHistoryRevision.current;
+        if (!historyHydrated || !canvasId || !userId || legacy?.canvasId !== canvasId || legacy.accountScope !== accountScope) return;
+        const canvasConversations = conversations.filter((item) => item.run?.canvasId === canvasId && item.runs?.every((run) => run.canvasId === canvasId) !== false);
+        if (!canvasConversations.length) return;
+        let active = true;
+        const timer = window.setTimeout(() => {
+            void (async () => {
+                if (!active || !accountIsCurrent()) return;
+                const payload = {
+                    version: 1 as const,
+                    activeId: canvasConversations.some((item) => item.id === activeConversationId) ? activeConversationId : null,
+                    conversations: canvasConversations.map((item) => ({ ...item, draft: undefined, draftPrefill: undefined })),
+                };
+                const revision = await pushCloudAgentConversationsRemote(canvasId, payload, legacy.revision);
+                if (!active || !accountIsCurrent()) return;
+                if (revision !== null) {
+                    legacy.revision = revision;
+                    return;
+                }
+                // 冲突或失败：冲突场景拉取远端，合并后按新 revision 重推一次。
+                const remote = await pullCloudAgentConversationsRemote(canvasId);
+                if (!active || !accountIsCurrent() || !remote || !Number.isInteger(remote.revision)) return;
+                legacy.revision = remote.revision;
+                const remoteDocument = parseCloudAgentConversationsRemote(remote.content);
+                if (!remoteDocument) return;
+                const merged = mergeLegacyConversationDocuments(payload, remoteDocument);
+                if (JSON.stringify(merged) === remote.content) return;
+                const retryRevision = await pushCloudAgentConversationsRemote(canvasId, merged, remote.revision);
+                if (active && accountIsCurrent() && retryRevision !== null) legacy.revision = retryRevision;
+            })();
+        }, 4000);
+        return () => {
+            active = false;
+            window.clearTimeout(timer);
+        };
+    }, [accountScope, activeConversationId, canvasId, conversations, historyHydrated, userId]);
 
     useEffect(() => {
         if (!run?.id || cloudMissing) return;

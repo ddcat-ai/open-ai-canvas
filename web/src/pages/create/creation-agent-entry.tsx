@@ -8,7 +8,7 @@ import { useAuthEntry } from "@/hooks/use-auth-entry";
 import { AgentOrb } from "@/components/ui/agent-orb";
 import { canvasDraftNavigationState, useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useUserStore } from "@/stores/use-user-store";
-import { hasRemoteUserDataSyncSession } from "@/services/user-data-sync";
+import { createCanvasProjectWithRemoteSync, hasRemoteUserDataSyncSession, saveRemoteUserDataNow } from "@/services/user-data-sync";
 
 /** 进入时只分配草稿 ID；明确提交创作时再建立同一画布的服务端记录。 */
 export function CreationAgentEntry({ modeSwitcher }: { modeSwitcher?: ReactNode }) {
@@ -36,8 +36,12 @@ export function CreationAgentEntry({ modeSwitcher }: { modeSwitcher?: ReactNode 
             if (!hydrated) throw new Error(t("create.agentEntry.canvasRestoring"));
             if (created.current?.userId !== userId) created.current = null;
             if (!created.current) {
-                const id = useCanvasStore.getState().createDraftProject(t("create.agentEntry.canvasTitle"));
-                created.current = { id, userId };
+                const result = await createCanvasProjectWithRemoteSync("Agent 创作");
+                if (!result.id) throw new Error("画布创建未返回有效 ID，请重试。");
+                created.current = { id: result.id, userId };
+                if (result.syncError) throw new Error("画布已缓存在本机，但云端尚未保存。请重试同步后再启动 Agent。");
+            } else {
+                await saveRemoteUserDataNow(created.current.id);
             }
             if (useUserStore.getState().user?.id !== userId) return;
             navigate(workspacePath(`/canvas/${encodeURIComponent(created.current.id)}?agent=1`), { state: canvasDraftNavigationState(created.current.id) });

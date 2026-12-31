@@ -60,17 +60,21 @@ export function CachedResourceImage({ storageKey, src = "", fallback = null, loa
         if (remoteResource && !nearViewport) return;
         const controller = new AbortController();
         let cancelled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
         const isCurrent = () => !cancelled && !controller.signal.aborted && getActiveUserScope() === scope;
         const load = async () => {
             let candidate = src;
+            let refreshAt = Number.NaN;
             if (remoteResource && resourceId) {
                 try {
                     const access = await getResourceAccess(storageKey, "display", variant);
                     candidate = resolveResourceAccessURL(access.url);
+                    refreshAt = Date.parse(access.refreshAt);
                 } catch (error) {
                     if (variant !== "thumbnail") throw error;
                     const access = await getResourceAccess(storageKey, "display", "original");
                     candidate = resolveResourceAccessURL(access.url);
+                    refreshAt = Date.parse(access.refreshAt);
                 }
             } else if (localImageResource && storageKey) {
                 candidate = (await resolveImageUrl(storageKey, src)) || src;
@@ -88,19 +92,26 @@ export function CachedResourceImage({ storageKey, src = "", fallback = null, loa
                     if (!originalURL || originalURL === candidate) throw error;
                     await prepareCanvasImage(originalURL, controller.signal);
                     candidate = originalURL;
+                    refreshAt = Date.parse(access.refreshAt);
                 }
             }
             if (isCurrent()) {
                 setDisplayed({ identity, src: candidate });
                 setFailedIdentity("");
+                const delay = refreshAt - Date.now() + 1_000;
+                if (delay > 0) timer = setTimeout(reload, delay);
             }
         };
-        void load().catch(() => {
-            if (isCurrent() && displayedRef.current?.identity !== identity) setFailedIdentity(identity);
-        });
+        const reload = () => {
+            void load().catch(() => {
+                if (isCurrent() && displayedRef.current?.identity !== identity) setFailedIdentity(identity);
+            });
+        };
+        reload();
         return () => {
             cancelled = true;
             controller.abort();
+            if (timer !== undefined) clearTimeout(timer);
         };
     }, [identity, localImageResource, nearViewport, remoteResource, resourceId, scope, src, storageKey, variant]);
 

@@ -1,3 +1,4 @@
+import { readVideoSize } from "@/lib/video-size";
 import { canvasNodeToAsset, declaredCanvasNodeAssetCategory, findCanvasNodeAsset, requiresMaterializedCanvasAsset, type CanvasAssetSource } from "@/lib/canvas/canvas-node-asset";
 import { canvasVideoAssetPreviewUrl } from "@/lib/canvas/canvas-media-preview";
 import { readImageMeta } from "@/lib/image-utils";
@@ -5,8 +6,9 @@ import { parseAssetStorageDocumentRecovering } from "@/lib/asset-storage-revisio
 import { parseBackendGenerationResult, type BackendGenerationResult } from "@/services/api/generation-task";
 import { ApiError } from "@/services/api/request";
 import { linkProjectAsset, moveProjectAsset, updateProjectAssetCategory } from "@/services/api/projects";
+import { resourceIdFromStorageKey, resolveResourceUrl } from "@/services/api/resources";
 import type { GenerationTask, GenerationTaskOutput } from "@/services/api/task-center";
-import { getMediaBlob, resolveMediaUrl, setMediaBlob } from "@/services/file-storage";
+import { deleteStoredMedia, getMediaBlob, resolveMediaUrl, setMediaBlob, uploadMediaFile } from "@/services/file-storage";
 import { createGenerationTaskMaterializer, createIdempotentMaterializeOutput, materializeEffectKey, type MaterializeGenerationTaskOutput } from "@/services/generation-task-materializer";
 import { withGenerationArtifactCommitLock } from "@/services/generation-asset-repository";
 import { uploadGeneratedAssetToConfiguredSources } from "@/services/external-asset-sources";
@@ -416,18 +418,27 @@ async function storedGenerationImage(result: NonNullable<BackendGenerationResult
         },
     });
     throwIfAborted(signal);
-    const url = await resolveImageUrl(storageKey);
+    // 与视频/音频一致：生成结果不能只停留在 IndexedDB——对话恢复时 Object URL 已失效，
+    // 本地键也无法跨设备解析（这是画布生成图片跨端加载异常的根因）。先保留本地副本，
+    // 再用同一 effect key 幂等上传资源库，节点引用随上传结果改写为资源库存储键。
+    const uploaded = await uploadMediaFile(blob, "generation-image", undefined, {
+        idempotencyKey: storageKey,
+        fileName: "generated.png",
+    });
+    throwIfAborted(signal);
+    if (uploaded.storageKey !== storageKey) await deleteStoredMedia([storageKey]);
+    const url = await resolveMediaUrl(uploaded.storageKey, uploaded.url);
     throwIfAborted(signal);
     if (!url) throw new Error("图片结果资源不可用");
     const meta = result.width && result.height ? undefined : await readImageMeta(url, signal);
     throwIfAborted(signal);
     return {
         url,
-        storageKey,
-        width: result.width || meta?.width || 1024,
-        height: result.height || meta?.height || 1024,
-        bytes: result.bytes || blob.size,
-        mimeType: result.mimeType || blob.type || "image/png",
+        storageKey: uploaded.storageKey,
+        width: result.width || meta?.width || uploaded.width || 1024,
+        height: result.height || meta?.height || uploaded.height || 1024,
+        bytes: uploaded.bytes || blob.size,
+        mimeType: uploaded.mimeType || result.mimeType || blob.type || "image/png",
     };
 }
 
@@ -443,17 +454,26 @@ async function storedGenerationMedia(dataUrl: string, effectKey: string, mediaTy
         },
     });
     throwIfAborted(signal);
-    const url = await resolveMediaUrl(storageKey);
+    // 生成结果不能只停留在 IndexedDB：对话恢复时 Object URL 已失效，而 data URL 对较大
+    // 视频也会让播放器无法稳定起播。先保留本地副本，再用同一 effect key 幂等上传资源库。
+    const uploaded = await uploadMediaFile(blob, `generation-${mediaType}`, undefined, {
+        idempotencyKey: storageKey,
+        fileName: `generated.${mediaType === "video" ? "mp4" : "mp3"}`,
+    });
+    throwIfAborted(signal);
+    if (uploaded.storageKey !== storageKey) await deleteStoredMedia([storageKey]);
+    const url = await resolveMediaUrl(uploaded.storageKey, uploaded.url);
     throwIfAborted(signal);
     if (!url) throw new Error(`${mediaType === "video" ? "视频" : "音频"}结果资源不可用`);
     return {
         url,
-        storageKey,
-        width: metadata.width,
-        height: metadata.height,
-        durationMs: metadata.durationMs,
-        bytes: metadata.bytes || blob.size,
-        mimeType: metadata.mimeType || blob.type,
+        storageKey: uploaded.storageKey,
+        coverUrl: uploaded.preview?.url,
+        width: uploaded.width || metadata.width,
+        height: uploaded.height || metadata.height,
+        durationMs: uploaded.durationMs || metadata.durationMs,
+        bytes: uploaded.bytes || metadata.bytes || blob.size,
+        mimeType: uploaded.mimeType || metadata.mimeType || blob.type,
     };
 }
 
@@ -470,6 +490,7 @@ async function cachedRemoteGenerationVideo(video: NonNullable<BackendGenerationR
     return {
         url,
         storageKey: video.storageKey,
+        coverUrl: undefined,
         width: video.width || 0,
         height: video.height || 0,
         durationMs: video.durationMs,
@@ -521,7 +542,8 @@ async function generationOutputAsset(input: Parameters<MaterializeGenerationTask
         if (!video) throw new Error("生成任务缺少视频输出");
         const stored = video.storageKey
             ? await cachedRemoteGenerationVideo(video, input.signal)
-            : await storedGenerationMedia(
+            : video.dataUrl
+              ? await storedGenerationMedia(
                   video.dataUrl,
                   input.effectKey,
                   "video",
@@ -534,13 +556,16 @@ async function generationOutputAsset(input: Parameters<MaterializeGenerationTask
                   },
                   scope,
                   input.signal,
-              );
+              )
+              : await cachedRemoteGenerationVideo(video, input.signal);
         if (!stored.url) throw new Error("视频结果资源不可用");
+        const measuredSize = stored.width && stored.height ? undefined : await readVideoSize(stored.url, input.signal);
+        throwIfAborted(input.signal);
         return {
             kind: "video",
             title,
             category: "material",
-            coverUrl: canvasVideoAssetPreviewUrl(stored.url),
+            coverUrl: canvasVideoAssetPreviewUrl(stored.url, stored.coverUrl),
             tags: ["生成"],
             status: "confirmed",
             source: "生成任务",
@@ -548,8 +573,8 @@ async function generationOutputAsset(input: Parameters<MaterializeGenerationTask
             data: {
                 url: stored.url,
                 storageKey: stored.storageKey,
-                width: stored.width || 0,
-                height: stored.height || 0,
+                width: measuredSize?.width ?? stored.width!,
+                height: measuredSize?.height ?? stored.height!,
                 durationMs: stored.durationMs,
                 bytes: stored.bytes,
                 mimeType: stored.mimeType || "video/mp4",
@@ -559,7 +584,7 @@ async function generationOutputAsset(input: Parameters<MaterializeGenerationTask
 
     const audio = result.audio;
     if (!audio) throw new Error("生成任务缺少音频输出");
-    const stored = audio.storageKey
+    const stored = audio.storageKey && resourceIdFromStorageKey(audio.storageKey)
         ? {
               url: await resolveMediaUrl(audio.storageKey, audio.dataUrl),
               storageKey: audio.storageKey,
@@ -567,7 +592,8 @@ async function generationOutputAsset(input: Parameters<MaterializeGenerationTask
               bytes: audio.bytes || 0,
               mimeType: audio.mimeType || "audio/mpeg",
           }
-        : await storedGenerationMedia(
+        : audio.dataUrl
+          ? await storedGenerationMedia(
               audio.dataUrl,
               input.effectKey,
               "audio",
@@ -578,7 +604,14 @@ async function generationOutputAsset(input: Parameters<MaterializeGenerationTask
               },
               scope,
               input.signal,
-          );
+          )
+          : {
+                url: await resolveMediaUrl(audio.storageKey, audio.dataUrl),
+                storageKey: audio.storageKey || "",
+                durationMs: audio.durationMs,
+                bytes: audio.bytes || 0,
+                mimeType: audio.mimeType || "audio/mpeg",
+            };
     if (!stored.url) throw new Error("音频结果资源不可用");
     return {
         kind: "audio",
@@ -612,7 +645,6 @@ const materializeGenerationOutput: MaterializeGenerationTaskOutput = createIdemp
                 throwIfAborted(input.signal);
                 return createdAssetId;
             },
-            { requireCrossRealmLock: true },
         );
         const storedAsset = useAssetStore.getState().assets.find((candidate) => candidate.id === assetId);
         if (storedAsset) {

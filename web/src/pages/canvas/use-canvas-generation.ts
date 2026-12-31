@@ -6,10 +6,11 @@ import { App } from "antd";
 import { applyGenerationTaskResultToNodes, generationTaskCanReloadResource, generationTaskNodeId, generationTaskOutputsApplied, shouldRecoverCanvasImageOutputs } from "@/lib/canvas/canvas-generation-task-sync";
 import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-result";
 import { reconcileImageBatchRoot } from "@/lib/canvas/canvas-image-batch-retry";
+import { reconcileTextBatchRoots } from "@/lib/canvas/canvas-text-generation";
 import { canvasTaskBindingStatus, isInterruptedCanvasPreparation, markCanvasTaskRecoveryUnconfirmed, resetGenerationTaskMetadata, restoreVideoDraftAfterUpgradeFailure } from "@/lib/canvas/canvas-task-state";
 import { applyCanvasGenerationTaskNodeEffect, CanvasGenerationDurableAckError, isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
 import { consumeGenerationTaskNode, ensureCanvasNodeAsset, isGenerationOutputAssetDeletedError, retryCanvasAssetSyncAfterRateLimit, subscribeCanvasProjectAssetLinkFailures } from "@/services/project-asset-sync";
-import { listGenerationTasks, recoverMissingVideoResult, subscribeGenerationTasks, type GenerationTask } from "@/services/api/task-center";
+import { listGenerationTasks, listTaskLogs, queryGenerationTask, recoverMissingVideoResult, subscribeGenerationTasks, type GenerationTask, type TaskLog } from "@/services/api/task-center";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { cinematicStoryboardColumns, storyboardRowsFromTask } from "@/lib/canvas/canvas-project-domain";
@@ -436,7 +437,9 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
             const recoveryNodes = nodesRef.current.filter((node) => {
                 if (node.metadata?.experimentalLayerPlan) return false;
                 const pendingAgentContinuation = node.metadata?.agentGenerationContinuation?.status === "pending";
-                const aggregateBatchRoot = node.metadata?.isBatchRoot && node.metadata.batchChildIds?.length;
+                // 只有图片批次父节点是纯投影，本身没有任务；文本批次的承载节点自己就是一个任务，
+                // 跳过它会让刷新后原地生成的正文永远停在 loading。
+                const aggregateBatchRoot = node.type === CanvasNodeType.Image && node.metadata?.isBatchRoot && node.metadata.batchChildIds?.length;
                 if (aggregateBatchRoot && !pendingAgentContinuation) return false;
                 return (
                     shouldRecoverCanvasImageOutputs(node) ||
@@ -535,9 +538,11 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
             if (!isCurrentProject()) return;
             setNodes((current) =>
                 isCurrentProject()
-                    ? current.map((node) => {
-                          return reconcileImageBatchRoot(node, current);
-                      })
+                    ? reconcileTextBatchRoots(
+                          current.map((node) => {
+                              return reconcileImageBatchRoot(node, current);
+                          }),
+                      )
                     : current,
             );
         },

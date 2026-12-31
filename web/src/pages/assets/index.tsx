@@ -1,3 +1,4 @@
+import { resolveResourceUrl } from "@/services/api/resources";
 import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
 import { uploadImage } from "@/services/image-storage";
 import { assetStorageUsageQueryKey, AssetStorageUsage } from "./asset-storage-usage";
@@ -519,7 +520,8 @@ export default function AssetsPage() {
 
     const downloadImage = async (asset: LibraryAsset) => {
         if (asset.kind !== "image" && asset.kind !== "video" && asset.kind !== "audio" && asset.kind !== "model") return;
-        const url = asset.kind === "image" ? asset.data.dataUrl : asset.data.url;
+        const fallbackUrl = asset.kind === "image" ? asset.data.dataUrl : asset.data.url;
+        const url = resolveResourceUrl(asset.data.storageKey, fallbackUrl);
         const extension = asset.kind === "model" ? asset.data.fileName.split(".").pop() || "glb" : asset.data.mimeType.split("/")[1] || "png";
         try {
             await downloadBrowserMedia({ storageKey: asset.data.storageKey, url, fileName: `${asset.title || "asset"}.${extension}` });

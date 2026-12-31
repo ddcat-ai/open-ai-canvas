@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>OpenAICanvas.Web</RootNamespace>
+    <AssemblyName>OpenAICanvas.Web</AssemblyName>
+    <!-- 等价于 Go 的 cmd/server/main.go 挂载 internal/handler。 -->
+    <UserSecretsId>open-ai-canvas-dotnet</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenAICanvas.Application\OpenAICanvas.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="6.4.0" />
+  </ItemGroup>
+
+</Project>

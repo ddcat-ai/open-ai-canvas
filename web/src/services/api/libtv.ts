@@ -11,7 +11,7 @@ export type AdminLibTVSetting = {
     preferredCallbackMode?: "redirect" | "paste" | string;
     preferredRedirectUri?: string;
     publicBaseUrlConfigured?: string;
-    updatedAt?: string;
+    updatedAt?: string | null;
 };
 
 export type LibTVConnectStartResult = {
@@ -21,6 +21,16 @@ export type LibTVConnectStartResult = {
     expiresAt?: string;
     hint?: string;
 };
+
+export function isAdminLibTVSetting(value: unknown): value is AdminLibTVSetting {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const candidate = value as Partial<AdminLibTVSetting>;
+    return typeof candidate.enabled === "boolean"
+        && (typeof candidate.connected === "boolean" || typeof candidate.hasToken === "boolean")
+        && (candidate.updatedAt === undefined
+            || candidate.updatedAt === null
+            || typeof candidate.updatedAt === "string");
+}
 
 export type LibTVImportIssue = { id?: string; name?: string; reason: string };
 export type LibTVImportWarning = { id?: string; message: string };

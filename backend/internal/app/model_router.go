@@ -434,7 +434,11 @@ func skuSelectorForIntent(intent ModelRequestIntent) map[string]string {
 				selector["resolution"] = quality
 			}
 		}
-		if resolution := imageResolutionFromSize(rawSize); resolution != "" {
+		resolution := imageResolutionFromSize(rawSize)
+		if resolution == "" {
+			resolution = declaredImageResolutionTier(normalizeImageQualityAlias(quality))
+		}
+		if resolution != "" {
 			selector["resolution"] = resolution
 			// 保留存量 quality=1k/2k/4k 价格档的请求选择器。
 			if quality == "" || quality == "auto" || quality == "any" {
@@ -494,6 +498,21 @@ func imageResolutionFromSize(rawSize string) string {
 		return ""
 	}
 	return imageResolutionTierForSize(width, height)
+}
+
+// 图片价格档只有 1k/2k/4k，而画布与上游会传 low/medium/high、standard/hd。
+// 这里统一折算，避免同一档位在价格匹配时找不到价格。
+func normalizeImageQualityAlias(rawQuality string) string {
+	switch strings.ToLower(strings.TrimSpace(rawQuality)) {
+	case "low", "standard":
+		return "1k"
+	case "medium", "hd":
+		return "2k"
+	case "high":
+		return "4k"
+	default:
+		return strings.ToLower(strings.TrimSpace(rawQuality))
+	}
 }
 
 func isImageResolutionTier(value string) bool {

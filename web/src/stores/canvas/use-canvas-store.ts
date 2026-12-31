@@ -285,30 +285,15 @@ type AsyncCanvasStorageLock = {
     request<T>(name: string, callback: () => Promise<T>): Promise<T>;
 };
 
-type CanvasStorageLockOptions = {
-    requireCrossRealmLock?: boolean;
-};
-
-const CANVAS_STORAGE_LOCK_PREFIX = "yingce:canvas-generation-storage-lock:";
+const CANVAS_STORAGE_LOCK_PREFIX = "infinite-canvas:canvas-generation-storage-lock:";
 const canvasStorageTails = new Map<string, Promise<void>>();
 
-let warnedMissingCanvasStorageLock = false;
-
-function warnMissingCrossRealmCanvasStorageLock() {
-    if (warnedMissingCanvasStorageLock) return;
-    if (typeof window === "undefined" || typeof document === "undefined") return;
-    warnedMissingCanvasStorageLock = true;
-    console.warn("当前页面非安全上下文，画布生成持久化已降级为单标签互斥；多标签同时保存可能冲突。建议改用 HTTPS 或 localhost。");
-}
-
-function runWithBrowserCanvasStorageLock<T>(scope: string, operation: () => Promise<T>, options: CanvasStorageLockOptions) {
+function runWithBrowserCanvasStorageLock<T>(scope: string, operation: () => Promise<T>) {
     const locks = typeof window !== "undefined" && typeof navigator !== "undefined" ? (navigator.locks as AsyncCanvasStorageLock | undefined) : undefined;
     const lockName = `${CANVAS_STORAGE_LOCK_PREFIX}${scope}`;
+    // 非安全上下文没有 Web Locks API；tails 队列保证页内串行，跨标签页互斥
+    // 降级为依赖上游幂等键兜底，不再让生成持久化直接失败。
     if (locks) return locks.request(lockName, operation);
-    // 外层 withCanvasStorePersistenceLock 已有进程内串行；无 Web Locks 时允许单标签继续。
-    if (options.requireCrossRealmLock && typeof window !== "undefined" && typeof document !== "undefined") {
-        warnMissingCrossRealmCanvasStorageLock();
-    }
     return operation();
 }
 
@@ -318,14 +303,9 @@ function runWithBrowserCanvasStorageLock<T>(scope: string, operation: () => Prom
  * `pending` 必须把当前写入的真实结果返回给调用方；只有前一个 tail 的失败被
  * 转换成已处理的 void，才不会让一次旧失败永久毒化后续保存队列。
  */
-export function withCanvasStorePersistenceLock<T>(scope: string, operation: () => Promise<T>, options: CanvasStorageLockOptions = {}): Promise<T> {
+export function withCanvasStorePersistenceLock<T>(scope: string, operation: () => Promise<T>): Promise<T> {
     const previous = canvasStorageTails.get(scope) ?? Promise.resolve();
-    const pending = previous
-        .then(
-            () => undefined,
-            () => undefined,
-        )
-        .then(() => runWithBrowserCanvasStorageLock(scope, operation, options));
+    const pending = previous.then(() => undefined, () => undefined).then(() => runWithBrowserCanvasStorageLock(scope, operation));
     const tail = pending.then(
         () => undefined,
         () => undefined,
@@ -525,21 +505,31 @@ function pendingGenerationAttempt(scope: string, projectId: string, effectKeys?:
     return undefined;
 }
 
-function ordinaryCanvasProjectSnapshot(scope: string, project: CanvasProject, durableProject: CanvasProject | undefined) {
+/**
+ * 只有当一次在途生成副作用「之前没有这个节点、之后才有」时，才认定它是本次生成新建的乐观节点。
+ * 缺了这条判据，durable 快照一旦落后于真实已提交内容，就会被误判成乐观结果而丢弃。
+ */
+function generationAttemptCreatedNode(scope: string, projectId: string, effectKeys: string[] | undefined, nodeId: string) {
+    const attempt = pendingGenerationAttempt(scope, projectId, effectKeys);
+    if (!attempt) return false;
+    const existedBefore = attempt.previousNodes?.some((candidate) => candidate.id === nodeId) ?? false;
+    const existsAfter = attempt.nodes?.some((candidate) => candidate.id === nodeId) ?? false;
+    return !existedBefore && existsAfter;
+}
+
+export function ordinaryCanvasProjectSnapshot(scope: string, project: CanvasProject, durableProject: CanvasProject | undefined) {
     if (!hasGenerationEffectKeys(project) && !hasGenerationEffectKeys(durableProject)) return project;
     const durableNodes = new Map((durableProject?.nodes || []).map((node) => [node.id, node]));
     const durableSessions = new Map((durableProject?.chatSessions || []).map((session) => [session.id, session]));
     let changed = false;
-    let hasUnconfirmedGeneration = false;
     const nodes: CanvasNodeData[] = [];
     for (const node of project.nodes) {
         const durableNode = durableNodes.get(node.id);
         const durableKeys = durableNode?.metadata?.generationEffectKeys;
         const localKeys = node.metadata?.generationEffectKeys;
         if (durableProject && hasUnconfirmedGenerationKey(localKeys, durableKeys)) {
-            hasUnconfirmedGeneration = true;
-            changed = true;
             if (durableNode) {
+                changed = true;
                 const attempt = pendingGenerationAttempt(scope, project.id, localKeys);
                 const previousNode = attempt?.previousNodes?.find((candidate) => candidate.id === node.id);
                 const attemptedNode = attempt?.nodes?.find((candidate) => candidate.id === node.id);
@@ -550,13 +540,15 @@ function ordinaryCanvasProjectSnapshot(scope: string, project: CanvasProject, du
                 if (durableKeys?.length) metadata.generationEffectKeys = [...durableKeys];
                 else delete metadata.generationEffectKeys;
                 nodes.push({ ...rolledBack, metadata });
-            } else {
-                // There is no durable ancestor for a locally-created result.
-                // Preserve it in the recovery snapshot; the effect key makes a
-                // later replay idempotent and the user must not lose the node.
-                nodes.push(node);
+                continue;
             }
-            continue;
+            // durable 快照里没有这个节点。仅当它能证明由本次在途生成新建时才按乐观结果扣下；
+            // 否则说明 durable 落后于真实已提交内容，扣下节点就是不可恢复的数据丢失
+            // （线上曾一次删掉 4 个图片节点 + 7 条历史图）。
+            if (generationAttemptCreatedNode(scope, project.id, localKeys, node.id)) {
+                changed = true;
+                continue;
+            }
         }
         if (sameGenerationEffectKeys(localKeys, durableKeys)) {
             nodes.push(node);
@@ -573,9 +565,8 @@ function ordinaryCanvasProjectSnapshot(scope: string, project: CanvasProject, du
         const durableSession = durableSessions.get(session.id);
         const durableKeys = durableSession?.generationEffectKeys;
         if (durableProject && hasUnconfirmedGenerationKey(session.generationEffectKeys, durableKeys)) {
-            hasUnconfirmedGeneration = true;
-            changed = true;
             if (durableSession) {
+                changed = true;
                 const attempt = pendingGenerationAttempt(scope, project.id, session.generationEffectKeys);
                 const previousSession = attempt?.previousChatSessions?.find((candidate) => candidate.id === session.id);
                 const attemptedSession = attempt?.chatSessions?.find((candidate) => candidate.id === session.id);
@@ -586,8 +577,9 @@ function ordinaryCanvasProjectSnapshot(scope: string, project: CanvasProject, du
                 if (durableKeys?.length) rolledBack.generationEffectKeys = [...durableKeys];
                 else delete rolledBack.generationEffectKeys;
                 chatSessions.push(rolledBack);
+                continue;
             }
-            continue;
+            // 与节点同理：durable 缺失的会话默认保留，不能凭一份过期快照删掉整段对话。
         }
         if (sameGenerationEffectKeys(session.generationEffectKeys, durableKeys)) {
             chatSessions.push(session);
@@ -599,20 +591,21 @@ function ordinaryCanvasProjectSnapshot(scope: string, project: CanvasProject, du
         else delete nextSession.generationEffectKeys;
         chatSessions.push(nextSession);
     }
-    if (durableProject && hasUnconfirmedGeneration) {
-        const localConnectionIds = new Set(project.connections.map((connection) => connection.id));
-        return {
-            ...project,
-            nodes,
-            // Connection/active-chat records carry no effect stamp provenance. Keep
-            // local connections and append durable-only ones instead of replacing
-            // the whole list and dropping edits made during generation.
-            connections: [...project.connections, ...durableProject.connections.filter((connection) => !localConnectionIds.has(connection.id))],
-            chatSessions,
-            activeChatId: durableProject.activeChatId,
-        };
-    }
-    return changed ? { ...project, nodes, chatSessions } : project;
+    if (!changed) return project;
+    // 连线和活动会话不带 effect 戳 provenance，不能用 durable 快照整份替换——那会把快照落后期间
+    // 新建的连线全部删掉（线上曾一次删掉 11 条，只剩最老那条手拉的）。改为保留实时内容，
+    // 只清理端点已随本次投影消失的悬空连线。
+    const nodeIds = new Set(nodes.map((node) => node.id));
+    const sessionIds = new Set(chatSessions.map((session) => session.id));
+    const connections = project.connections.filter(
+        (connection) => nodeIds.has(connection.fromNodeId) && nodeIds.has(connection.toNodeId),
+    );
+    const activeChatId = project.activeChatId && sessionIds.has(project.activeChatId)
+        ? project.activeChatId
+        : durableProject?.activeChatId && sessionIds.has(durableProject.activeChatId)
+            ? durableProject.activeChatId
+            : null;
+    return { ...project, nodes, connections, chatSessions, activeChatId };
 }
 
 function hasGenerationEffectKeys(value: CanvasProject | undefined) {

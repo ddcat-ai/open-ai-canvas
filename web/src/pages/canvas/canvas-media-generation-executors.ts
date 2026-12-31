@@ -1,7 +1,7 @@
 import { nanoid } from "nanoid";
 
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
-import { canGenerateMediaInPlace, findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
+import { canGenerateMediaInPlace, findAvailableGenerationGroupPosition, resolveGenerationGroupPlacement } from "@/lib/canvas/canvas-generation-layout";
 import { buildGenerationNodeTitle, manualNodeTitle } from "@/lib/canvas/canvas-generation-title";
 import { nodeSizeFromRatio } from "@/lib/canvas/canvas-node-size";
 import { nextCanvasVersionLabel } from "@/lib/canvas/canvas-layout";
@@ -52,14 +52,23 @@ export async function executeVideoGeneration({
     const videoId = reuseSourceNode ? nodeId : nanoid();
     const versionRootId = isExistingVideoNode && sourceNode ? sourceNode.metadata?.versionOfNodeId || sourceNode.id : undefined;
     const parent = sourceNode?.position || { x: 0, y: 0 };
+    // 与图片生成同一套摆放规则：来源右侧 + 120px、纵向对齐中心，放不下就近右移/下移。
+    const placement = reuseSourceNode || !sourceNode
+        ? parent
+        : resolveGenerationGroupPlacement(
+            canvasNodes,
+            { x: parent.x + (sourceNode.width || spec.width) + 120, y: parent.y + (sourceNode.height || spec.height) / 2 - spec.height / 2 },
+            spec,
+            spec,
+            0).position;
     const videoGenerationMetadata = buildVideoGenerationMetadata(sourceNode, generationContext, generationConfig);
     // 原位重新生成沿用用户起的名称（命名标记随旧 metadata 一起保留）；新建的结果节点仍按提示词命名。
     const keptVideoTitle = reuseSourceNode ? manualNodeTitle(canvasNodes.find((node) => node.id === nodeId)) : undefined;
     const videoNode: CanvasNodeData = {
         id: videoId,
         type: CanvasNodeType.Video,
-        title: keptVideoTitle ?? buildGenerationNodeTitle(effectivePrompt, "Generated Video"),
-        position: reuseSourceNode ? sourceNode!.position : { x: parent.x + (sourceNode?.width || spec.width) + 96, y: parent.y },
+        title: effectivePrompt.slice(0, 32) || "Generated Video",
+        position: reuseSourceNode ? sourceNode!.position : placement,
         width: reuseSourceNode ? sourceNode!.width : spec.width,
         height: reuseSourceNode ? sourceNode!.height : spec.height,
         metadata: {

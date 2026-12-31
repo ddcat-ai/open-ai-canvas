@@ -18,6 +18,7 @@ import { audioAverageBitrateKbps, formatAudioSampleRate, imageResolutionTierLabe
 import { useAudioSampleRate } from "@/hooks/use-audio-sample-rate";
 import { useRef, useState } from "react";
 import { resourceStorageLabel, resourceStorageLocation, resourceStorageTitle } from "@/lib/canvas/resource-storage-status";
+import { resolveResourceUrl } from "@/services/api/resources";
 import { type LibraryAsset, assetKindIcons } from "./asset-library-format";
 import { isKnownAssetKind } from "./asset-library-cards";
 import { assetDownloadLabel, assetKindLabel, assetProjectLabel, assetSizeLabel, formatAssetClock, formatAssetDateTime } from "./asset-library-format";
@@ -315,7 +316,7 @@ export function AssetDrawer({
                                 <div className="asset-archive-preview-note">{asset.data.content}</div>
                             ) : asset.kind === "audio" ? (
                                 <div className="asset-archive-audio">
-                                    <audio src={asset.data.url} controls />
+                                    <audio src={resolveResourceUrl(asset.data.storageKey, asset.data.url)} controls />
                                 </div>
                             ) : asset.kind === "model" ? (
                                 <div className="asset-archive-preview-model">
@@ -325,7 +326,7 @@ export function AssetDrawer({
                                     </span>
                                 </div>
                             ) : asset.kind === "video" ? (
-                                <video src={asset.data.url} controls className="asset-archive-preview-media" />
+                                <video src={resolveResourceUrl(asset.data.storageKey, asset.data.url)} controls className="asset-archive-preview-media" />
                             ) : (
                                 <AssetImageZoom asset={asset} />
                             )}

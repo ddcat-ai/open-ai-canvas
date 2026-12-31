@@ -165,6 +165,8 @@ import { CanvasSyncStatus } from "./canvas-sync-status";
 import { CanvasFocusModeBar } from "@/components/canvas/canvas-focus-mode-bar";
 import { CanvasProjectContextMenu } from "./canvas-project-context-menu";
 import { CanvasProjectMediaDialogs } from "./canvas-project-media-dialogs";
+import { CanvasMediaHistoryModal } from "@/components/canvas/canvas-media-history-modal";
+import { selectMediaHistoryVersion } from "@/lib/canvas/canvas-media-history";
 import { CanvasImageCollageDialog } from "./canvas-image-collage-dialog";
 import { CanvasProjectSelectionToolbar } from "./canvas-project-selection-toolbar";
 import { CanvasProjectStatusDialogs } from "./canvas-project-status-dialogs";
@@ -363,6 +365,11 @@ function CanvasViewportPage() {
     const [comparedImageIds, setComparedImageIds] = useState<string[] | null>(null);
     const [collageSources, setCollageSources] = useState<CanvasNodeData[] | null>(null);
     const [mediaVersionNodeId, setMediaVersionNodeId] = useState<string | null>(null);
+    const [mediaHistoryNodeId, setMediaHistoryNodeId] = useState<string | null>(null);
+    const openCanvasNodeMediaHistory = useCallback((node: CanvasNodeData) => setMediaHistoryNodeId(node.id), []);
+    const selectCanvasMediaHistoryVersion = useCallback((nodeId: string, entryId: string) => {
+        setNodes((current) => current.map((node) => (node.id === nodeId ? { ...node, metadata: selectMediaHistoryVersion(node.metadata, entryId) } : node)));
+    }, [setNodes]);
     const [superResolveNodeId, setSuperResolveNodeId] = useState<string | null>(null);
     const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
     const [scriptEditorNodeId, setScriptEditorNodeId] = useState<string | null>(null);
@@ -3545,6 +3552,7 @@ function CanvasViewportPage() {
                                                             onRetry={retryCanvasNode}
                                                             onReloadResource={reloadCanvasNodeResource}
                                                             onOpenTaskDetails={openCanvasNodeTaskDetails}
+                                                            onOpenMediaHistory={openCanvasNodeMediaHistory}
                                                             onViewImage={viewCanvasNodeImage}
                                                             onReplaceMedia={replaceCanvasNodeMedia}
                                                             onOpenTextEditor={openTextNodeEditor}
@@ -4000,6 +4008,15 @@ function CanvasViewportPage() {
                                 onExtract={(nodeId, versionId) => {
                                     if (extractNodeMediaVersion(nodeId, versionId)) setMediaVersionNodeId(null);
                                 }}
+                        />
+
+                        <CanvasMediaHistoryModal
+                            open={Boolean(mediaHistoryNodeId)}
+                            node={mediaHistoryNodeId ? nodeById.get(mediaHistoryNodeId) : undefined}
+                            onClose={() => setMediaHistoryNodeId(null)}
+                            onSelect={(entryId) => {
+                                if (mediaHistoryNodeId) selectCanvasMediaHistoryVersion(mediaHistoryNodeId, entryId);
+                            }}
                             />
 
                             {frameNode ? <CanvasVideoFrameDialog node={frameNode} open={Boolean(frameNode)} onClose={closeFrameDialog} onConfirm={(params) => void extractVideoFrames(frameNode, params)} /> : null}

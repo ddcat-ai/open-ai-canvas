@@ -829,10 +829,12 @@ export function useNodeResourceUrl(node: CanvasNodeData, eager: boolean, variant
             return;
         }
         let cancelled = false;
+        let refreshTimer: ReturnType<typeof setTimeout> | undefined;
         setResolved({ identity, url: "", loading: true });
-        void getResourceAccess(storageKey, "display", variant)
-            .then((access) => {
-                if (!cancelled) {
+        const load = (initial: boolean) => {
+            void getResourceAccess(storageKey, "display", variant)
+                .then((access) => {
+                    if (cancelled) return;
                     setResolved({
                         identity,
                         url: resolveResourceAccessURL(access.url),
@@ -841,14 +843,17 @@ export function useNodeResourceUrl(node: CanvasNodeData, eager: boolean, variant
                         originalHeight: access.originalHeight,
                         actualVariant: access.actualVariant,
                     });
-                }
-            })
-            .catch(() => {
-                // 没有可用的回退地址时标记失败，节点显示「加载失败 + 重新加载」，而不是一块无提示的空白。
-                if (!cancelled) setResolved({ identity, url: fallback, loading: false, failed: !fallback });
-            });
+                    const delay = Date.parse(access.refreshAt) - Date.now() + 1_000;
+                    if (delay > 0) refreshTimer = setTimeout(() => load(false), delay);
+                })
+                .catch(() => {
+                    if (!cancelled && initial) setResolved({ identity, url: fallback, loading: false, failed: !fallback });
+                });
+        };
+        load(true);
         return () => {
             cancelled = true;
+            if (refreshTimer !== undefined) clearTimeout(refreshTimer);
         };
     }, [eager, fallback, identity, isLazyVisual, isRemoteResource, storageKey, variant, sessionBlobUrl]);
 

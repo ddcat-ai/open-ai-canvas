@@ -140,7 +140,7 @@ export function CanvasWorkspaceAssetPanel(props: AssetPanelProps) {
 
 function AssetGallery({ onInsert, onManage, onProjectAssets, onOpenCharacters, userId }: AssetPanelProps & { userId: string }) {
     const { message } = App.useApp();
-    const [category, setCategory] = useState<AssetCategory>("character");
+    const [category, setCategory] = useState<AssetCategory | "all">("all");
     const [source, setSource] = useState<"personal" | "official">("personal");
     const [kind, setKind] = useState<"all" | AssetKind>("all");
     const [searching, setSearching] = useState(false);
@@ -159,7 +159,7 @@ function AssetGallery({ onInsert, onManage, onProjectAssets, onOpenCharacters, u
     const query = useInfiniteQuery({
         queryKey: ["canvas-workspace-assets", userId, category, kind, search],
         initialPageParam: 1,
-        queryFn: ({ signal, pageParam }) => loadAssetLibraryPage({ page: pageParam, pageSize: 40, category, kind: kind === "all" ? undefined : kind, status: "active", query: search, signal }),
+        queryFn: ({ signal, pageParam }) => loadAssetLibraryPage({ page: pageParam, pageSize: 40, category: category === "all" ? undefined : category, kind: kind === "all" ? undefined : kind, status: "active", query: search, signal }),
         getNextPageParam: (page, pages) => (pages.reduce((count, item) => count + item.assets.length, 0) < page.total ? pages.length + 1 : undefined),
         enabled: personal,
         retry: false,
@@ -195,7 +195,7 @@ function AssetGallery({ onInsert, onManage, onProjectAssets, onOpenCharacters, u
             local?.filter(
                 (asset) =>
                     asset.status !== "archived" &&
-                    (asset.category || defaultAssetCategoryForKind(asset.kind)) === category &&
+                    (category === "all" || (asset.category || defaultAssetCategoryForKind(asset.kind)) === category) &&
                     (kind === "all" || kind === asset.kind) &&
                     (!term || [asset.title, ...(asset.tags || [])].some((text) => text.toLocaleLowerCase().includes(term))),
             ) || []
@@ -234,7 +234,7 @@ function AssetGallery({ onInsert, onManage, onProjectAssets, onOpenCharacters, u
                     if (!event.deltaX && !event.shiftKey) event.currentTarget.scrollLeft += event.deltaY;
                 }}
             >
-                {ASSET_CATEGORY_OPTIONS.map(({ value, label }) => (
+                {([{ value: "all", label: "全部" }, ...ASSET_CATEGORY_OPTIONS] as const).map(({ value, label }) => (
                     <button
                         key={value}
                         type="button"
@@ -263,7 +263,7 @@ function AssetGallery({ onInsert, onManage, onProjectAssets, onOpenCharacters, u
                             setSource("official");
                         }}
                     >
-                        官方{ASSET_CATEGORY_LABELS[category]}
+                        官方{category === "all" ? "" : ASSET_CATEGORY_LABELS[category]}
                     </button>
                 ) : null}
                 <button className="canvas-list-icon" ref={searchButton} type="button" title="搜索和筛选素材" aria-label="搜索和筛选素材" aria-expanded={searching} onClick={() => (searching ? closeSearch() : setSearching(true))}>

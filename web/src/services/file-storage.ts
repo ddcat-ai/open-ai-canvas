@@ -29,7 +29,12 @@ export type UploadedFile = {
 
 const store = localforage.createInstance({ name: "yingce", storeName: "media_files" });
 
-export type MediaUploadOptions = { signal?: AbortSignal; expectedUserId?: string };
+export type MediaUploadOptions = {
+    signal?: AbortSignal;
+    expectedUserId?: string;
+    idempotencyKey?: string;
+    fileName?: string;
+};
 
 export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?: (uploadedBytes: number, totalBytes: number) => void, options: MediaUploadOptions = {}): Promise<UploadedFile> {
     // 直传和失败后的本地同步必须复用同一上传身份，避免响应丢失后创建第二个对象。
@@ -43,7 +48,7 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
         if (options.expectedUserId && options.expectedUserId !== session.scope) throw new DOMException("上传所属账号已变化", "AbortError");
     };
     assertUploadActive();
-    const storageKey = `${prefix}:${session.scope}:${nanoid()}`;
+    const storageKey = options.idempotencyKey?.trim() || `${prefix}:${session.scope}:${nanoid()}`;
     const blob = input;
     const previewUrl = URL.createObjectURL(blob);
     let retainPreviewUrl = false;
@@ -104,7 +109,7 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
         let remoteUploadError = "";
         try {
             const kind = blob.type.startsWith("video/") ? "video" : blob.type.startsWith("audio/") ? "audio" : "file";
-            const resource = await uploadResourceFile(blob, kind, { ...meta, fileName: input instanceof File ? input.name : undefined, idempotencyKey: storageKey, signal, expectedUserId: session.scope }, onProgress);
+            const resource = await uploadResourceFile(blob, kind, { ...meta, fileName: options.fileName || (input instanceof File ? input.name : undefined), idempotencyKey: storageKey, signal, expectedUserId: session.scope }, onProgress);
             assertUploadActive();
             try {
                 await primeResourceBlobCache(resourceStorageKey(resource.id), blob);

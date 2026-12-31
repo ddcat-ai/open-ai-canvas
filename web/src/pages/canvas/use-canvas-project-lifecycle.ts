@@ -1,3 +1,4 @@
+import { canvasPersistentNodes } from "@/lib/canvas/canvas-persistent-nodes";
 import { workspacePath } from "@/lib/workspace-routes";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { translate } from "@/i18n";
@@ -14,7 +15,7 @@ import { canvasAppearanceBaseTheme, canvasAppearanceForTheme, DEFAULT_CANVAS_BAC
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import { cloneCanvasDrawing, removeCanvasDrawing } from "@/lib/canvas/canvas-drawing-storage";
 import { normalizeCanvasNodeTimestamps } from "@/lib/canvas/canvas-node-timestamps";
-import { canvasPersistentNodes } from "@/lib/canvas/canvas-persistent-nodes";
+import { normalizeCanvasProject } from "@/lib/canvas/canvas-project-normalize";
 import { hydrateAssistantImages, resetInterruptedGeneration } from "@/lib/canvas/canvas-project-generation";
 import { listAddedSkills, type Skill } from "@/services/api/skills";
 import { deleteCanvasProjectsWithRemoteSync, loadCanvasProjectForEditing, saveRemoteUserDataNow, prepareCanvasForCloudAction, subscribeAgentCanvasRefresh, refreshCanvasAfterAgent } from "@/services/user-data-sync";
@@ -93,7 +94,7 @@ export function useCanvasProjectLifecycle({
     cleanupAssetImages,
     cleanupCanvasFiles,
 }: UseCanvasProjectLifecycleOptions) {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const navigate = useNavigate();
     const location = useLocation();
     const draftIntent = location.state?.canvasDraft;
@@ -135,6 +136,7 @@ export function useCanvasProjectLifecycle({
         }
         const applyRestoredProject = (targetProject: CanvasProject) => {
             if (cancelled) return;
+            targetProject = normalizeCanvasProject(targetProject);
             const fallbackTheme = useCanvasThemeStore.getState().theme;
             const restoredAppearance = targetProject.appearance ? normalizeCanvasAppearance(targetProject.appearance, fallbackTheme) : canvasAppearanceForTheme(fallbackTheme);
             const initialNodes = normalizeCanvasNodeTimestamps(resetInterruptedGeneration(targetProject.nodes), {
@@ -448,20 +450,32 @@ export function useCanvasProjectLifecycle({
         [projectId, projectLoaded, updateProject, viewportRef],
     );
 
-    const deleteCurrentProject = useCallback(async () => {
-        const drawingIds = nodesRef.current.flatMap((node) => (node.type === "drawing" && node.metadata?.drawingId ? [node.metadata.drawingId] : []));
-        try {
-            await deleteCanvasProjectsWithRemoteSync([projectId]);
-        } catch (error) {
-            message.error(error instanceof Error ? translate("canvasPage.lifecycle.deleteFailedWithReason", { error: error.message }) : translate("canvasPage.lifecycle.deleteFailed"));
-            return;
-        }
-        if (drawingIds.length) {
-            void Promise.all(drawingIds.map((drawingId) => removeCanvasDrawing(projectId, drawingId))).catch(() => message.warning(translate("canvasPage.lifecycle.drawingCacheCleanupFailed")));
-        }
-        cleanupAssetImages();
-        navigate(workspacePath("/canvas"));
-    }, [cleanupAssetImages, message, navigate, nodesRef, projectId]);
+    const deleteCurrentProject = useCallback(() => {
+        // 画布上的任务已经扣费，删除时任务继续跑、产物由后端补登素材库，
+        // 确认框要把这一点说清楚，避免用户以为删除等于放弃产物。
+        modal.confirm({
+            title: "删除当前画布？",
+            content: "画布里的节点和连线会一起移除。排队或生成中的任务会继续执行，完成后的产物自动保存到素材库。",
+            okText: "删除",
+            okButtonProps: { danger: true },
+            cancelText: "取消",
+            onOk: async () => {
+                const drawingIds = nodesRef.current.flatMap((node) => node.type === "drawing" && node.metadata?.drawingId ? [node.metadata.drawingId] : []);
+                try {
+                    await deleteCanvasProjectsWithRemoteSync([projectId]);
+                } catch (error) {
+                    message.error(error instanceof Error ? `删除画布失败：${error.message}` : "删除画布失败，请稍后重试");
+                    return;
+                }
+                if (drawingIds.length) {
+                    void Promise.all(drawingIds.map((drawingId) => removeCanvasDrawing(projectId, drawingId)))
+                        .catch(() => message.warning("项目已删除，但部分本地绘图缓存清理失败"));
+                }
+                cleanupAssetImages();
+                navigate(workspacePath("/canvas"));
+            },
+        });
+    }, [cleanupAssetImages, message, modal, navigate, nodesRef, projectId]);
 
     const renameCurrentProject = useCallback(
         (title: string) => {

@@ -176,8 +176,9 @@ export type GenerationRetryContext = {
 };
 
 export async function createGenerationRetryContext(retryOf: string, attemptGroupId = retryOf): Promise<GenerationRetryContext> {
-    const digest = await sha256Hex(`generation-retry\0${attemptGroupId}\0${retryOf}`);
-    return { retryOf, attemptGroupId, clientOperationId: `retry:${digest}` };
+    const bytes = new TextEncoder().encode(`generation-retry\0${attemptGroupId}\0${retryOf}`);
+    const hex = await sha256Hex(bytes);
+    return { retryOf, attemptGroupId, clientOperationId: `retry:${hex}` };
 }
 
 export function createGenerationBatchRetryContexts(taskIds: readonly string[], attemptGroupId: string) {

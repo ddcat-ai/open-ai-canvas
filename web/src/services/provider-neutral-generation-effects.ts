@@ -1,5 +1,6 @@
 import { createClientUUID } from "@/lib/client-id";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
+import { randomUUID } from "@/lib/uuid";
 import { getActiveUserScope } from "@/lib/user-scope";
 import type { GenerationTaskEffectClaim, GenerationTaskEffectResult, GenerationTaskEffectStore } from "@/services/generation-task-materializer";
 
@@ -50,22 +51,18 @@ function effectStorage(scope: string): EffectStorage {
     };
 }
 
-let warnedMissingGenerationEffectLock = false;
-
-function warnMissingCrossRealmGenerationEffectLock() {
-    if (warnedMissingGenerationEffectLock) return;
-    if (typeof window === "undefined" || typeof document === "undefined") return;
-    warnedMissingGenerationEffectLock = true;
-    console.warn("当前页面非安全上下文，生成副作用已降级为单标签互斥；多标签同时处理同一任务可能重复落库。建议改用 HTTPS 或 localhost。");
+function effectLock(): AsyncLock {
+    if (typeof window !== "undefined") {
+        const locks = navigator.locks;
+        // 非安全上下文（局域网 IP 明文 HTTP）没有 Web Locks API。退回进程内
+        // 互斥：单标签页互斥语义不变，跨标签页互斥降级为依赖记录里的租约
+        // 超时兜底，非安全上下文下这是可接受的降级。
+        return locks ?? inProcessLock();
+    }
+    return inProcessLock();
 }
 
-function effectLock(requireCrossRealmLock: boolean): AsyncLock {
-    const locks = typeof window !== "undefined" && typeof navigator !== "undefined" ? navigator.locks : undefined;
-    if (locks) return locks;
-    // http://IP:port 等非安全上下文没有 Web Locks；改为进程内互斥，保证单标签可用。
-    if (requireCrossRealmLock && typeof window !== "undefined" && typeof document !== "undefined") {
-        warnMissingCrossRealmGenerationEffectLock();
-    }
+function inProcessLock(): AsyncLock {
     return {
         async request<T>(name: string, callback: () => Promise<T>) {
             const prior = inProcessLockTails.get(name) ?? Promise.resolve();
@@ -171,7 +168,7 @@ export function createProviderNeutralGenerationTaskEffectStore(
     }
 
     async function withRecord<T>(scope: string, taskId: string, effectKey: string, action: (record: EffectRecord | undefined, storage: EffectStorage, key: string) => Promise<T>) {
-        return effectLock(dependencies.requireCrossRealmLock === true).request(lockKey(scope, effectKey), async () => {
+        return effectLock().request(lockKey(scope, effectKey), async () => {
             const storage = effectStorage(scope);
             const key = recordKey(scope, effectKey);
             return action(parseRecord(await storage.getItem(key), taskId, effectKey), storage, key);
@@ -193,7 +190,7 @@ export function createProviderNeutralGenerationTaskEffectStore(
                     scope,
                     taskId,
                     effectKey,
-                    leaseToken: createClientUUID(),
+                    leaseToken: randomUUID(),
                     expiresAt: new Date(current.getTime() + leaseMs).toISOString(),
                     fence: (record?.fence ?? 0) + 1,
                 };

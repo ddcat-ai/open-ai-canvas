@@ -429,7 +429,7 @@ export function MediaResult({
                     aria-label={videoState === "error" ? "视频加载失败，点击重新加载" : "预览生成视频"}
                 >
                     {displayResultUrls[0] ? (
-                        <video key={`${videoKey}:${mediaAttempts[videoKey] || 0}`} muted preload="metadata" src={displayResultUrls[0]} onLoadedMetadata={() => markResultMedia(videoKey, "loaded")} onError={() => markResultMedia(videoKey, "error")} />
+                        <video key={`${videoKey}:${mediaAttempts[videoKey] || 0}`} muted autoPlay loop playsInline preload="metadata" src={displayResultUrls[0]} onLoadedMetadata={() => markResultMedia(videoKey, "loaded")} onError={() => markResultMedia(videoKey, "error")} />
                     ) : null}
                     {videoState === "error" ? <CreationResultMediaError label="视频加载失败，点击重试" /> : null}
                     <span>

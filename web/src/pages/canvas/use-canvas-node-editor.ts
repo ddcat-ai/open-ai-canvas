@@ -353,7 +353,11 @@ export function useCanvasNodeEditor({ config, canvasId, canvasTitle, domainProje
             try {
                 const result = await ensureCanvasNodeAsset({ canvasId, domainProjectId, node, source: "canvas-manual" });
                 setNodes((current) => current.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, assetId: result.assetId } } : item)));
-                if (domainProjectId) await queryClient.invalidateQueries({ queryKey: ["project", domainProjectId] });
+                await Promise.all([
+                    queryClient.invalidateQueries({ queryKey: ["canvas-workspace-assets"] }),
+                    queryClient.invalidateQueries({ queryKey: ["asset-library"] }),
+                    ...(domainProjectId ? [queryClient.invalidateQueries({ queryKey: ["project", domainProjectId] })] : []),
+                ]);
                 if (result.syncPending) message.info(domainProjectId ? translate("canvasPage.nodeEditor.savedLocalProjectSync") : translate("canvasPage.nodeEditor.savedLocalAssetSync"));
                 else message.success(result.linkedToProject ? translate("canvasPage.nodeEditor.addedToProject") : translate("canvasPage.nodeEditor.addedToMyAssets"));
             } catch (error) {
@@ -363,12 +367,9 @@ export function useCanvasNodeEditor({ config, canvasId, canvasTitle, domainProje
         [canvasId, domainProjectId, message, queryClient, setNodes],
     );
 
-    const handleFontSizeChange = useCallback(
-        (nodeId: string, fontSize: number) => {
-            setNodes((current) => current.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, fontSize } } : node)));
-        },
-        [setNodes],
-    );
+    const handleFontSizeChange = useCallback((nodeId: string, fontSize: number) => {
+        setNodes((current) => current.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, fontSize } } : node)));
+    }, [setNodes]);
 
     return {
         collapsingBatchIds,

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useBlocker } from "react-router";
 
 import { cn } from "@/lib/utils";
-import { completeAdminLibTVOAuth, disconnectAdminLibTV, getAdminLibTVSetting, startAdminLibTVOAuth, testAdminLibTV, updateAdminLibTVSetting, type AdminLibTVSetting, type LibTVConnectStartResult } from "@/services/api/libtv";
+import { completeAdminLibTVOAuth, disconnectAdminLibTV, getAdminLibTVSetting, isAdminLibTVSetting, startAdminLibTVOAuth, testAdminLibTV, updateAdminLibTVSetting, type AdminLibTVSetting, type LibTVConnectStartResult } from "@/services/api/libtv";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminStatusBadge, SettingsSectionCard } from "../components/admin-ui";
@@ -578,19 +578,13 @@ function TestStatus({ status }: { status: ConnectionTestStatus }) {
     return <AdminStatusBadge label="本会话尚未验证" tone="neutral" />;
 }
 
-function isAdminLibTVSetting(value: unknown): value is AdminLibTVSetting {
-    if (!value || typeof value !== "object") return false;
-    const candidate = value as Partial<AdminLibTVSetting>;
-    return typeof candidate.enabled === "boolean" && (typeof candidate.connected === "boolean" || typeof candidate.hasToken === "boolean") && (candidate.updatedAt === undefined || typeof candidate.updatedAt === "string");
-}
-
-function hasValidSettingTime(value?: string) {
+function hasValidSettingTime(value?: string | null) {
     if (!value) return false;
     const timestamp = new Date(value).getTime();
     return Number.isFinite(timestamp) && timestamp > 0;
 }
 
-function formatSettingTime(value: string | undefined, fallback: string) {
+function formatSettingTime(value: string | null | undefined, fallback: string) {
     if (!hasValidSettingTime(value)) return fallback;
     return `更新于 ${new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value as string))}`;
 }

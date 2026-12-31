@@ -23,13 +23,13 @@ import { continueCreationConversationOnCanvas } from "@/services/creation-canvas
 import { useAuthEntry } from "@/hooks/use-auth-entry";
 import { useExternalAssetSources } from "@/hooks/use-external-asset-sources";
 import { LEGACY_TEXT_THINKING_CONFIG, isThinkingLevel, resolveThinkingLevel, thinkingLevelsFor, type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
-import { modelCapabilityConfigFor, videoDurationAllowed, videoDurationOptions } from "@/lib/model-capabilities";
+import { modelCapabilityConfigFor, normalizeVideoValue, videoDurationAllowed, videoDurationOptions } from "@/lib/model-capabilities";
 import { preserveImageSettings as normalizeImageValue, mediaSettingIssues } from "@/lib/media-settings";
-import { inferVideoOperation, modelGroupReferenceLimits, resolveCompatibleModel, mergedImageCapabilityConfig, type ModelRequirements } from "@/lib/model-selection";
+import { inferVideoOperation, modelGroupReferenceLimits, resolveCompatibleModel, mergedImageCapabilityConfig, resolveModelVideoBooleanOptions, type ModelRequirements } from "@/lib/model-selection";
 import type { BackendGenerationResult } from "@/services/api/generation-task";
 import type { Skill } from "@/services/api/skills";
 import type { GenerationTask } from "@/services/api/task-center";
-import { loadCreationConversations, pendingCreationTaskIds, removeCreationConversationSnapshot, updateCreationConversationSnapshot } from "@/services/creation-conversation-store";
+import { loadCreationConversations, pendingCreationTaskIds, removeCreationConversationSnapshot, sweepOrphanedCreationMessages, updateCreationConversationSnapshot } from "@/services/creation-conversation-store";
 import { readCreationConversationSnapshot, writeCreationConversationSnapshot } from "@/services/creation-conversation-snapshot";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { creationHistoryAPI } from "@/services/api/creation-history";
@@ -515,13 +515,15 @@ export default function CreatePage() {
         setConversationStorageReady(false);
         setConversationStorageError("");
         setHydrated(false);
-        // 本地恢复和云端同步会先后发布空列表，保持正在编辑的空对话身份。
         const draft = draftSession && landingDrafts.get(draftSession);
         let emptyConversation = draft && conversationsRef.current.find((item) => item.id === draft.conversationId && !item.messages.length);
         const display = (items: CreationConversation[]) => {
             if (!active()) return;
             if (items.length) emptyConversation = undefined;
-            const next = items.length ? items.map((item) => ({ ...item, messages: item.messages.map(restoreHistoryMedia) })) : [(emptyConversation ??= newConversation())];
+            // 页面刷新会让提交中的消息与任务失联（taskIds 未写入），先收敛孤儿 pending 再进入恢复链路。
+            const next = items.length
+                ? sweepOrphanedCreationMessages(items).map((item) => ({ ...item, messages: item.messages.map(restoreHistoryMedia) }))
+                : [(emptyConversation ??= newConversation())];
             remoteHistorySnapshots.current.add(next);
             conversationsRef.current = next;
             writeCreationConversationSnapshot(scope, next);
@@ -1344,12 +1346,13 @@ export default function CreatePage() {
         const controller = new AbortController();
         const requestLifecycle = runtime.beginGenerationConsumer(controller.signal);
         abortRef.current = controller;
-        const normalizedImage =
-            mode === "image"
-                ? imageProfile.parameters
-                    ? { size: ratio, quality, imageResolution, imageParameters, count }
-                    : normalizeImageValue(imageProfile, { size: ratio, quality, imageResolution, imageParameters, count }, resolveModelRequestConfig(config, selectedModel).interfaceType)
-                : undefined;
+        const normalizedImage = mode === "image"
+            ? imageProfile.parameters
+                ? { size: ratio, quality, imageResolution, imageParameters, count }
+                : normalizeImageValue(imageProfile, { size: ratio, quality, imageResolution, imageParameters, count }, resolveModelRequestConfig(config, selectedModel).interfaceType)
+            : undefined;
+        // #554 重构时误删了这行定义，导致视频提交在 try 外抛 ReferenceError：任务不会创建、卡片永久 pending。
+        const normalizedVideo = mode === "video" ? normalizeVideoValue(videoProfile, { seconds, ratio, resolution: videoQuality }) : undefined;
         const requestConfig = {
             ...generationConfig,
             model: selectedModel,
@@ -1358,7 +1361,11 @@ export default function CreatePage() {
             imageParameters: normalizedImage?.imageParameters || imageParameters,
             videoModel: selectedModel,
             textModel: selectedModel,
-            ...(mode === "image" ? { size: normalizedImage?.size || ratio, quality: normalizedImage?.quality || quality, count: normalizedImage?.count || count, videoSeconds: config.videoSeconds } : {}),
+            ...(mode === "image"
+                ? { size: normalizedImage?.size || ratio, quality: normalizedImage?.quality || quality, count: normalizedImage?.count || count, videoSeconds: config.videoSeconds }
+                : mode === "video"
+                  ? { size: normalizedVideo?.ratio ?? ratio, videoSeconds: normalizedVideo?.seconds || seconds, vquality: (normalizedVideo?.resolution ?? videoQuality).replace(/p$/i, ""), ...resolveModelVideoBooleanOptions(config, selectedModel, { videoGenerateAudio: config.videoGenerateAudio, videoWatermark: config.videoWatermark }) }
+                  : {}),
         };
         let handedOverToRecovery = false;
         try {

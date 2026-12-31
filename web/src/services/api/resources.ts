@@ -538,21 +538,24 @@ export async function getResourceAccess(storageKey: string | undefined, purpose:
     let request!: Promise<ResourceAccess>;
     request = (async () => {
         try {
-            // 只跨页面复用普通展示地址。下载和模型输入地址可能包含更敏感的权限/文件名，仍只保留内存缓存。
-            if (purpose === "display") {
-                const persisted = await readPersistedDisplayAccess(scope, id, variant);
-                assertResourceRequestCurrent(generation, scope);
-                if (persisted) {
-                    accessCache.set(key, persisted);
-                    return persisted.value;
-                }
-            }
-            return await enqueueResourceAccess({
-                key,
-                scope,
-                generation,
-                payload: { resourceId: id, purpose, variant, ...(downloadName ? { downloadName } : {}) },
-            });
+            const data = await http.post<{ items: Array<{ resourceId: string; access?: ResourceAccess; error?: { msg?: string } }> }>("/resources/access", [{ resourceId: id, purpose, variant, ...(downloadName ? { downloadName } : {}) }]);
+            const item = data.items?.[0];
+            if (!item?.access?.url) throw new Error(item?.error?.msg || "后端未返回资源访问地址");
+            const value = item.access;
+            // 授权地址寿命很短（本地资源 display 只有 5 分钟），且 <img> 拿到地址后
+            // 不会自己换新的：签名一过期，浏览器每次重试都只会 403。
+            // 所以缓存寿命取后端给的 refreshAt（授权窗口的 80%），保证下一次取用
+            // 必然是重新签发的地址；只在 expiresAt 前 15 秒兜底会在「马上失效」
+            // 的窗口里把地址发给调用方，过期后只能靠强刷。
+            const refreshAt = value.refreshAt ? new Date(value.refreshAt).getTime() : Number.NaN;
+            const expiresAt = value.expiresAt ? new Date(value.expiresAt).getTime() : Number.NaN;
+            const ttl = Number.isFinite(refreshAt)
+                ? Math.max(10_000, refreshAt - Date.now())
+                : Number.isFinite(expiresAt)
+                    ? Math.max(10_000, expiresAt - Date.now() - 15_000)
+                    : 5 * 60_000;
+            accessCache.set(key, { value, expiresAt: Date.now() + ttl });
+            return value;
         } catch (error) {
             if (error instanceof ApiError) throw new Error(error.message || "获取对象存储地址失败");
             throw error;
@@ -615,16 +618,13 @@ export function playbackVariantUrl(id: string) {
 export async function getResourceBlob(storageKey: string, purpose: ResourceAccessPurpose = "browser-process") {
     const id = resourceIdFromStorageKey(storageKey);
     if (!id) return null;
-    const access = await getResourceAccess(storageKey, purpose);
-    const resolvedUrl = resolveResourceAccessURL(access.url);
-    const isPublicSigned = access.url.includes("/public/resources/");
-    // CDN/origin/public-signed URLs carry their own authorization and must not
-    // receive the application session cookie. Only session-bound private URLs
-    // require include + no-store; public signed URLs return ACAO:* with no Vary:Origin
-    // so both browsers and edge caches can reuse them safely.
-    const credentials = !isPublicSigned && (access.delivery === "platform-local" || access.delivery === "platform-proxy") ? "include" : "omit";
-    const cacheMode: RequestCache = isPublicSigned || credentials === "omit" ? "default" : "no-store";
-    const response = await fetch(resolvedUrl, { credentials, mode: "cors", cache: cacheMode, signal: AbortSignal.timeout(60_000) });
+    const access = await getResourceAccess(storageKey, "browser-process");
+    // CDN/origin URLs carry their own authorization and must not receive the
+    // application session cookie. Local/proxy delivery is intentionally
+    // session-bound, so a Blob read must include it even when the URL is
+    // relative to the platform origin.
+    const credentials = access.delivery === "platform-local" || access.delivery === "platform-proxy" ? "include" : "omit";
+    const response = await fetch(resolveResourceAccessURL(access.url), { credentials, mode: "cors", cache: "no-store" });
     if (!response.ok) throw new Error(`资源读取失败（${response.status}）`);
     return response.blob();
 }

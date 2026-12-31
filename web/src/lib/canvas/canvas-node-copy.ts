@@ -153,6 +153,8 @@ export function isolateCopiedNodeMetadata(node: CanvasNodeData, idMap: ReadonlyM
     delete metadata.versionOfNodeId;
     delete metadata.versionLabel;
     delete metadata.versionPrimary;
+    // 素材记录按节点正文匹配；副本继续携带旧 assetId 会让保存直接命中源素材。
+    delete metadata.assetId;
 
     // 副本从当前媒体重新开始自己的版本历史。
     delete metadata.mediaVersions;

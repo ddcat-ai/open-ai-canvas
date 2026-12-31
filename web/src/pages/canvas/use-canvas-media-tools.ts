@@ -20,11 +20,12 @@ import type { PanoramaGenerateConfig } from "@/components/canvas/canvas-panorama
 import type { CanvasVideoFrameParams } from "@/components/canvas/canvas-video-frame-dialog";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { cropDataUrl, splitDataUrl, upscaleDataUrl } from "@/lib/canvas/canvas-image-data";
+import { resolveCroppableImageSource } from "@/lib/canvas/canvas-pixel-source";
 import { isValidGridSplit, layoutGridSplitCells } from "@/lib/canvas/canvas-grid-split";
 import { audioMetadata, buildSourceImageLayerNodeResult, imageMetadata, videoMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { commitProducedModel } from "@/lib/canvas/produced-model";
-import { findAvailableGenerationGroupPosition, imageGenerationChildPosition, imageGenerationGroupSize } from "@/lib/canvas/canvas-generation-layout";
-import { canvasGenerationPromptMetadata } from "@/lib/canvas/canvas-generation-submission";
+import { findAvailableGenerationGroupPosition, imageGenerationChildPosition, resolveGenerationGroupPlacement } from "@/lib/canvas/canvas-generation-layout";
+import { canvasGenerationPromptMetadata, imageBatchItemPrompt } from "@/lib/canvas/canvas-generation-submission";
 import { cancelIncompleteImageBatch, reconcileImageBatchRoot } from "@/lib/canvas/canvas-image-batch-retry";
 import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-result";
 import { experimentalLayerPrompt, imageLayerGenerationConfig, imageLayerProviderMetadata, parseExperimentalLayerTargets, layerDecompositionConfig, supportsExperimentalLayerExtraction, supportsLayerDecomposition } from "@/lib/canvas/canvas-image-layers";
@@ -680,74 +681,67 @@ export function useCanvasMediaTools({
         [message, setConnections, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
     );
 
-    const addPanoramaCaptureNode = useCallback(
-        async (node: CanvasNodeData, dataUrl: string, title: string) => {
-            const image = await uploadImage(dataUrl);
-            const size = fitImageNodeSize(image.width || 720, image.height || 405);
-            // 已有导出时按列错开，避免多张截图叠在同一位置。
-            const outputCount = connectionsRef.current.filter((connection) => connection.fromNodeId === node.id).length;
-            const childNode: CanvasNodeData = {
+    const addPanoramaCaptureNode = useCallback(async (node: CanvasNodeData, dataUrl: string, title: string) => {
+        const image = await uploadImage(dataUrl);
+        const size = fitNodeSize(image.width || 720, image.height || 405);
+        // 已有导出时按列错开，避免多张截图叠在同一位置。
+        const outputCount = connectionsRef.current.filter((connection) => connection.fromNodeId === node.id).length;
+        const childNode: CanvasNodeData = {
+            id: nanoid(),
+            type: CanvasNodeType.Image,
+            title,
+            position: { x: node.position.x + node.width + 96, y: node.position.y + (outputCount % 5) * (size.height + 32) },
+            width: size.width,
+            height: size.height,
+            metadata: { ...imageMetadata(image), prompt: node.metadata?.prompt },
+        };
+        setNodes((current) => [...current, childNode]);
+        setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: childNode.id }]);
+        await persistMediaNodes([childNode]);
+        message.success(`已导出「${title}」`);
+    }, [connectionsRef, message, persistMediaNodes, setConnections, setNodes]);
+
+    const splitImageNode = useCallback(async (node: CanvasNodeData, params: CanvasImageSplitParams) => {
+        if (!node.metadata?.content || !isValidGridSplit(params)) return;
+        // 切分也是像素级操作：要先画到 canvas 再逐格导出。云端图片的展示地址是
+        // 同源的 /api/.../file，浏览器会以 no-cors 跟随它 307 跳到对象存储，
+        // canvas 因此被标记为跨域，toDataURL 抛 SecurityError（表现为「切分失败」）。
+        // 与裁剪保持一致：优先用本地 Blob 构造同源地址，实在取不到才回退原始地址。
+        let releaseSource = () => {};
+        try {
+            const source = await resolveCroppableImageSource(node);
+            releaseSource = source.release;
+            const pieces = await splitDataUrl(source.url, params);
+            const sizedPieces = await Promise.all(pieces.map(async (piece) => {
+                const image = await uploadImage(piece.dataUrl);
+                return { piece, image, size: fitNodeSize(image.width, image.height) };
+            }));
+            const positions = layoutGridSplitCells(
+                { x: node.position.x + node.width + 96, y: node.position.y },
+                sizedPieces.map(({ piece, size }) => ({ row: piece.row, column: piece.column, width: size.width, height: size.height })),
+            );
+            const childNodes = sizedPieces.map(({ piece, image, size }, index) => ({
                 id: nanoid(),
                 type: CanvasNodeType.Image,
-                title,
-                position: { x: node.position.x + node.width + 96, y: node.position.y + (outputCount % 5) * (size.height + 32) },
+                title: `${node.title || "图片"} · 宫格 ${piece.row + 1}-${piece.column + 1}`,
+                position: positions[index] || { x: node.position.x + node.width + 96, y: node.position.y },
                 width: size.width,
                 height: size.height,
-                metadata: { ...imageMetadata(image), prompt: node.metadata?.prompt },
-            };
-            setNodes((current) => [...current, childNode]);
-            setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: childNode.id }]);
-            await persistMediaNodes([childNode]);
-            message.success(translate("canvasPage.mediaTools.exported", { title }));
-        },
-        [connectionsRef, message, persistMediaNodes, setConnections, setNodes],
-    );
-
-    const splitImageNode = useCallback(
-        async (node: CanvasNodeData, params: CanvasImageSplitParams) => {
-            if (!node.metadata?.content || !isValidGridSplit(params)) return;
-            let releaseSource = () => {};
-            try {
-                const source = await resolveProcessableImageSource(node);
-                releaseSource = source.release;
-                const pieces = await splitDataUrl(source.url, params);
-                const sizedPieces = await Promise.all(
-                    pieces.map(async (piece) => {
-                        const image = await uploadImage(piece.dataUrl);
-                        return { piece, image, size: fitImageNodeSize(image.width, image.height) };
-                    }),
-                );
-                const positions = layoutGridSplitCells(
-                    { x: node.position.x + node.width + 96, y: node.position.y },
-                    sizedPieces.map(({ piece, size }) => ({ row: piece.row, column: piece.column, width: size.width, height: size.height })),
-                );
-                const childNodes = sizedPieces.map(
-                    ({ piece, image, size }, index) =>
-                        ({
-                            id: nanoid(),
-                            type: CanvasNodeType.Image,
-                            title: translate("canvasPage.mediaTools.titleGridPiece", { title: node.title || translate("canvasPage.common.image"), row: piece.row + 1, column: piece.column + 1 }),
-                            position: positions[index] || { x: node.position.x + node.width + 96, y: node.position.y },
-                            width: size.width,
-                            height: size.height,
-                            metadata: { ...imageMetadata(image), prompt: node.metadata?.prompt, manualSize: true },
-                        }) satisfies CanvasNodeData,
-                );
-                setNodes((current) => [...current, ...childNodes]);
-                setConnections((current) => [...current, ...childNodes.map((child) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: child.id }))]);
-                setSelectedNodeIds(new Set(childNodes.map((child) => child.id)));
-                setSelectedConnectionId(null);
-                setDialogNodeId(null);
-                await persistMediaNodes(childNodes);
-                message.success(translate("canvasPage.mediaTools.splitDone", { count: childNodes.length }));
-            } catch (error) {
-                message.error(error instanceof Error ? translate("canvasPage.mediaTools.splitFailedWithReason", { error: error.message }) : translate("canvasPage.mediaTools.splitFailed"));
-            } finally {
-                releaseSource();
-            }
-        },
-        [message, persistMediaNodes, setConnections, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
-    );
+                metadata: { ...imageMetadata(image), prompt: node.metadata?.prompt, manualSize: true },
+            } satisfies CanvasNodeData));
+            setNodes((current) => [...current, ...childNodes]);
+            setConnections((current) => [...current, ...childNodes.map((child) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: child.id }))]);
+            setSelectedNodeIds(new Set(childNodes.map((child) => child.id)));
+            setSelectedConnectionId(null);
+            setDialogNodeId(null);
+            await persistMediaNodes(childNodes);
+            message.success(`已切分为 ${childNodes.length} 个子节点`);
+        } catch (error) {
+            message.error(error instanceof Error ? `切分失败：${error.message}` : "图片切分失败，请重试");
+        } finally {
+            releaseSource();
+        }
+    }, [message, persistMediaNodes, setConnections, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds]);
 
     const regionEditImageNode = useCallback(
         async (node: CanvasNodeData, payload: CanvasImageRegionEditPayload) => {
@@ -803,12 +797,12 @@ export function useCanvasMediaTools({
             const targetIds = requestedCount > 1 ? childIds : [rootId];
             const imageSize = { width: node.width, height: node.height };
             const preferredPosition = { x: node.position.x + node.width + 96, y: node.position.y };
-            const rootPosition = findAvailableGenerationGroupPosition(nodesRef.current, preferredPosition, imageGenerationGroupSize(imageSize, imageSize, childIds.length));
+            const placement = resolveGenerationGroupPlacement(nodesRef.current, preferredPosition, imageSize, imageSize, childIds.length);
             const rootNode: CanvasNodeData = {
                 id: rootId,
                 type: CanvasNodeType.Image,
                 title: userPrompt.slice(0, 32) || translate("canvasPage.mediaTools.regionEditResult"),
-                position: rootPosition,
+                position: placement.position,
                 width: node.width,
                 height: node.height,
                 metadata: {
@@ -817,7 +811,7 @@ export function useCanvasMediaTools({
                     isBatchRoot: requestedCount > 1,
                     batchChildIds: requestedCount > 1 ? childIds : undefined,
                     batchFailedCount: requestedCount > 1 ? 0 : undefined,
-                    imageBatchExpanded: requestedCount > 1 ? true : undefined,
+                    imageBatchExpanded: requestedCount > 1 ? false : undefined,
                     ...generationMetadata,
                     ...styleMetadata,
                 },
@@ -826,7 +820,7 @@ export function useCanvasMediaTools({
                 id,
                 type: CanvasNodeType.Image,
                 title: translate("canvasPage.mediaTools.titleIndexed", { title: userPrompt.slice(0, 28) || translate("canvasPage.mediaTools.regionEditResult"), index: index + 1 }),
-                position: imageGenerationChildPosition(rootNode.position, rootNode.width, imageSize, index),
+                position: imageGenerationChildPosition(rootNode.position, rootNode.width, imageSize, index, placement.columns),
                 width: node.width,
                 height: node.height,
                 metadata: {
@@ -849,14 +843,14 @@ export function useCanvasMediaTools({
             let representativeError: string | undefined;
             try {
                 await Promise.all(
-                    targetIds.map(async (targetId) => {
+                    targetIds.map(async (targetId, index) => {
                         try {
                             await runCanvasGenerationTaskToConsumer(
                                 {
                                     projectId,
                                     nodeId: targetId,
                                     mode: "image",
-                                    prompt: effectivePrompt,
+                                    prompt: imageBatchItemPrompt(effectivePrompt, index, requestedCount),
                                     config: { ...generationConfig, count: "1" },
                                     referenceImages,
                                     mask,
@@ -1715,40 +1709,31 @@ export function useCanvasMediaTools({
         setLayerDecompositionNodeId(node.id);
     }, []);
 
-    const upscaleImageNode = useCallback(
-        async (node: CanvasNodeData, params: CanvasImageUpscaleParams) => {
-            if (!node.metadata?.content) return;
-            setUpscaleNodeId(null);
-            let releaseSource = () => {};
-            try {
-                const source = await resolveProcessableImageSource(node);
-                releaseSource = source.release;
-                const upscaled = await upscaleDataUrl(source.url, params);
-                const image = await uploadImage(upscaled);
-                const size = fitImageNodeSize(image.width, image.height);
-                const childId = nanoid();
-                const child: CanvasNodeData = {
-                    id: childId,
-                    type: CanvasNodeType.Image,
-                    title: translate("canvasPage.mediaTools.titleUpscale", { title: node.title || translate("canvasPage.common.image") }),
-                    position: { x: node.position.x + node.width + 96, y: node.position.y },
-                    width: size.width,
-                    height: size.height,
-                    metadata: { ...imageMetadata(image), prompt: node.metadata?.prompt },
-                };
-                setNodes((current) => [...current, child]);
-                setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: childId }]);
-                setSelectedNodeIds(new Set([childId]));
-                setDialogNodeId(childId);
-                await persistMediaNodes([child]);
-            } catch (error) {
-                message.error(error instanceof Error ? translate("canvasPage.mediaTools.upscaleFailedWithReason", { error: error.message }) : translate("canvasPage.mediaTools.upscaleFailed"));
-            } finally {
-                releaseSource();
-            }
-        },
-        [message, persistMediaNodes, setConnections, setDialogNodeId, setNodes, setSelectedNodeIds],
-    );
+    const upscaleImageNode = useCallback(async (node: CanvasNodeData, params: CanvasImageUpscaleParams) => {
+        if (!node.metadata?.content) return;
+        setUpscaleNodeId(null);
+        // 与裁剪、切分同因：展示地址是同源 /api/.../file，307 到对象存储后 canvas 被判跨域，
+        // 插值重绘完导出 toDataURL 时抛 SecurityError。先取同源 Blob 地址再做像素操作。
+        let releaseSource = () => {};
+        try {
+            const source = await resolveCroppableImageSource(node);
+            releaseSource = source.release;
+            const upscaled = await upscaleDataUrl(source.url, params);
+            const image = await uploadImage(upscaled);
+            const size = fitNodeSize(image.width, image.height);
+            const childId = nanoid();
+            const child: CanvasNodeData = { id: childId, type: CanvasNodeType.Image, title: `${node.title || "图片"} · 放大`, position: { x: node.position.x + node.width + 96, y: node.position.y }, width: size.width, height: size.height, metadata: { ...imageMetadata(image), prompt: node.metadata?.prompt } };
+            setNodes((current) => [...current, child]);
+            setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: childId }]);
+            setSelectedNodeIds(new Set([childId]));
+            setDialogNodeId(childId);
+            await persistMediaNodes([child]);
+        } catch (error) {
+            message.error(error instanceof Error ? `放大失败：${error.message}` : "图片放大失败，请重试");
+        } finally {
+            releaseSource();
+        }
+    }, [message, persistMediaNodes, setConnections, setDialogNodeId, setNodes, setSelectedNodeIds]);
 
     const generateAngleNode = useCallback(
         async (node: CanvasNodeData, params: CanvasImageAngleParams) => {

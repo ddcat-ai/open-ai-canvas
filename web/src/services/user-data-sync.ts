@@ -1,12 +1,14 @@
+import { parseBackendGenerationResult } from "@/services/api/generation-task";
+import { queryGenerationTask } from "@/services/api/task-center";
 import { canonicalize } from "json-canonicalize";
-import { resourceFileUrl, resourceIdFromStorageKey } from "@/services/api/resources";
+import { resourceFileUrl, resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { deleteRemoteAssets, deleteRemoteCanvasProject, applyRemoteCanvasOperations, getRemoteAsset, getRemoteAssetsByIds, getRemoteCanvasProject, listRemoteAssetsPage, upsertRemoteAsset } from "@/services/api/user-data";
 import type { CanvasOperation, CanvasOperationsRequest } from "@/services/api/user-data";
 import { ApiError } from "@/services/api/request";
 import { canvasContentHash, sameCanvasContent } from "@/lib/canvas/canvas-content";
 import { rebaseCanvasLocalEdits } from "@/lib/canvas/canvas-sync-rebase";
 import { fenceRejectedTaskTimestampMutation, repairLegacyTaskIdFence } from "@/lib/canvas/canvas-task-mutation";
-import { getActiveUserScope } from "@/lib/user-scope";
+import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from "@/lib/user-scope";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { appQueryClient } from "@/lib/query-client";
 import { parseAssetRecordList } from "@/lib/asset-record";
@@ -28,6 +30,7 @@ import { canvasEditLeases } from "./canvas-edit-leases";
 import { CanvasSyncPendingError, createSyncSingleFlight, waitForCanvasSync, rememberSyncRecovery } from "@/lib/canvas/sync-recovery";
 
 const syncSingleFlight = createSyncSingleFlight();
+const legacyAssetRepairPromises = new Map<string, Promise<Asset | undefined>>();
 
 export { numberValue } from "./user-data-sync-media";
 
@@ -335,6 +338,62 @@ export async function initializeRemoteUserDataSession(userId: string) {
             throw error;
         }
     });
+    // 旧版本可能把“本地已写、远端失败”的文本素材留成幽灵记录；登录后按画布引用补一次。
+    void repairUnsyncedCanvasTextAssets().catch((error) => console.warn("补传画布文本素材失败", error));
+}
+
+/**
+ * 只核对仍被本地画布引用的文本素材，避免整库扫描，也不会把用户已删除的素材复活。
+ * 远端缺失的记录属于旧的写入失败残留，重新提交后素材库才能再次查到。
+ */
+export async function repairUnsyncedCanvasTextAssets() {
+    const epoch = sessionEpoch;
+    const localTextById = new Map(
+        useAssetStore.getState().assets.filter((asset) => asset.kind === "text").map((asset) => [asset.id, asset]),
+    );
+    if (!localTextById.size) return;
+    const referencedIds = new Set<string>();
+    for (const project of useCanvasStore.getState().projects) {
+        for (const node of project.nodes) {
+            const assetId = node.metadata?.assetId;
+            if (assetId && localTextById.has(assetId)) referencedIds.add(assetId);
+        }
+    }
+    const ids = [...referencedIds];
+    if (!ids.length) return;
+    await withRemoteUserDataSyncExclusive(async () => {
+        if (epoch !== sessionEpoch) return;
+        requireRemoteUserDataBaseline();
+        const remoteById = new Map<string, Asset>();
+        for (let offset = 0; offset < ids.length; offset += 100) {
+            const { assets } = await getRemoteAssetsByIds(ids.slice(offset, offset + 100));
+            for (const asset of parseAssetRecordList(assets)) remoteById.set(asset.id, asset);
+        }
+        if (epoch !== sessionEpoch) return;
+        const remoteAssets: Asset[] = [];
+        for (const id of ids) {
+            const remote = remoteById.get(id);
+            if (remote) {
+                acknowledgedAssets.set(id, remote);
+                verifiedAssets.add(id);
+                const local = localTextById.get(id)!;
+                if ((Date.parse(remote.updatedAt) || 0) >= (Date.parse(local.updatedAt) || 0)) remoteAssets.push(remote);
+                continue;
+            }
+            const local = localTextById.get(id)!;
+            // 远端没有记录即旧的丢写：重新提交并把它记为已确认。
+            await upsertRemoteAsset(await ensureRemoteResourceReferences(assetForRemoteSync(local)));
+            acknowledgedAssets.set(id, local);
+            verifiedAssets.add(id);
+        }
+        if (remoteAssets.length) {
+            const remoteIds = new Set(remoteAssets.map((asset) => asset.id));
+            useAssetStore.setState((state) => ({
+                assets: state.assets.map((asset) => remoteIds.has(asset.id) ? remoteById.get(asset.id)! : asset),
+            }));
+            await flushAssetStorePersistence();
+        }
+    });
 }
 
 function liveCanvasIfUnchanged(id: string, snapshot: CanvasProject | null | undefined) {
@@ -619,7 +678,129 @@ export async function loadAssetLibraryPage(options: Parameters<typeof listRemote
     // 分页列表是展示数据，不是同步快照。不要把每一页都合并进全局
     // asset store，否则滚动/翻页会不断重建并持久化整个素材数组。
     // 真正被画布引用的素材仍由 loadAssetsForUse 按 ID 拉取并写入 store。
-    return { ...result, assets: parseAssetRecordList(result.assets) };
+    const repairedAssets = await repairLegacyRemoteAssets(result.assets, options.signal);
+    return { ...result, assets: parseAssetRecordList(repairedAssets) };
+}
+
+function legacyGenerationOutput(asset: Asset) {
+    const metadata = asset.metadata;
+    const taskId = metadata && typeof metadata.taskId === "string" ? metadata.taskId.trim() : "";
+    const rawOutputIndex = metadata?.outputIndex ?? metadata?.resultIndex;
+    const outputIndex = typeof rawOutputIndex === "number" && Number.isInteger(rawOutputIndex) ? rawOutputIndex : -1;
+    if (!taskId || outputIndex < 0) return undefined;
+    if (asset.kind !== "image" && asset.kind !== "video" && asset.kind !== "audio") return undefined;
+    const locator = asset.kind === "image" ? asset.data.dataUrl : asset.data.url;
+    const storageKey = asset.data.storageKey || "";
+    const isLegacyLocator = storageKey.startsWith("generation-") || locator.startsWith("blob:") || locator.startsWith("generation-");
+    if (!isLegacyLocator) return undefined;
+    return { taskId, outputIndex };
+}
+
+async function repairLegacyRemoteAsset(asset: Asset, signal?: AbortSignal): Promise<Asset | undefined> {
+    if (asset.kind !== "image" && asset.kind !== "video" && asset.kind !== "audio") return undefined;
+    const identity = legacyGenerationOutput(asset);
+    if (!identity) return undefined;
+    const session = captureUserSession();
+    const flightKey = `${session.scope}:${asset.id}`;
+    const requestSignal = signal ? AbortSignal.any([session.signal, signal]) : session.signal;
+    const existing = legacyAssetRepairPromises.get(flightKey);
+    if (existing) return existing;
+    const repair = (async () => {
+        const task = await queryGenerationTask(identity.taskId, { signal: requestSignal });
+        const result = parseBackendGenerationResult(task);
+        const output = asset.kind === "image"
+            ? result.images?.[identity.outputIndex]
+            : asset.kind === "video"
+              ? result.video
+              : result.audio;
+        if (!output?.dataUrl) throw new Error("生成任务没有可恢复的媒体结果");
+        const outputRecord = output as Record<string, unknown>;
+        const outputWidth = typeof outputRecord.width === "number" ? outputRecord.width : undefined;
+        const outputHeight = typeof outputRecord.height === "number" ? outputRecord.height : undefined;
+        const outputDurationMs = typeof outputRecord.durationMs === "number" ? outputRecord.durationMs : undefined;
+        const outputMimeType = typeof outputRecord.mimeType === "string" ? outputRecord.mimeType : undefined;
+        const assetWidth = asset.kind === "image" || asset.kind === "video" ? asset.data.width : undefined;
+        const assetHeight = asset.kind === "image" || asset.kind === "video" ? asset.data.height : undefined;
+        const assetDurationMs = asset.kind === "video" || asset.kind === "audio" ? asset.data.durationMs : undefined;
+        const assetMimeType = asset.data.mimeType;
+        const response = await fetch(output.dataUrl, { signal: requestSignal, credentials: "include" });
+        if (!response.ok) throw new Error("无法读取生成结果");
+        const blob = await response.blob();
+        if (!blob.size) throw new Error("生成任务返回了空媒体");
+        assertCurrentUserSession(session);
+        const idempotencyKey = `legacy-materialize:${identity.taskId}:${identity.outputIndex}`;
+        const resource = await uploadResourceFile(blob, asset.kind, {
+            width: outputWidth || assetWidth,
+            height: outputHeight || assetHeight,
+            durationMs: outputDurationMs || assetDurationMs,
+            fileName: `${asset.kind}-${identity.taskId}-${identity.outputIndex}.${asset.kind === "image" ? "png" : asset.kind === "video" ? "mp4" : "mp3"}`,
+            idempotencyKey,
+            signal: requestSignal,
+            expectedUserId: session.scope,
+        });
+        const storageKey = resourceStorageKey(resource.id);
+        const url = resource.publicUrl || resourceFileUrl(resource.id);
+        const repaired = asset.kind === "image"
+            ? {
+                  ...asset,
+                  coverUrl: url,
+                  data: {
+                      ...asset.data,
+                      dataUrl: url,
+                      storageKey,
+                      width: resource.width || outputWidth || assetWidth || 0,
+                      height: resource.height || outputHeight || assetHeight || 0,
+                      bytes: resource.size || blob.size,
+                      mimeType: resource.mimeType || outputMimeType || assetMimeType || blob.type || "image/png",
+                  },
+              }
+            : asset.kind === "video"
+              ? {
+                    ...asset,
+                    coverUrl: "",
+                    data: {
+                        ...asset.data,
+                        url,
+                        storageKey,
+                        width: resource.width || outputWidth || assetWidth || 0,
+                        height: resource.height || outputHeight || assetHeight || 0,
+                        durationMs: resource.durationMs || outputDurationMs || assetDurationMs,
+                        bytes: resource.size || blob.size,
+                        mimeType: resource.mimeType || outputMimeType || assetMimeType || blob.type || "video/mp4",
+                    },
+                }
+              : {
+                    ...asset,
+                    data: {
+                        ...asset.data,
+                        url,
+                        storageKey,
+                        durationMs: resource.durationMs || outputDurationMs || assetDurationMs,
+                        bytes: resource.size || blob.size,
+                        mimeType: resource.mimeType || outputMimeType || assetMimeType || blob.type || "audio/mpeg",
+                    },
+                };
+        const payload = { ...repaired, updatedAt: new Date().toISOString() } as Asset;
+        assertCurrentUserSession(session);
+        requestSignal.throwIfAborted();
+        await upsertRemoteAsset(payload);
+        return payload;
+    })().catch((error) => {
+        console.warn("修复历史生成素材失败", { assetId: asset.id, error });
+        return undefined;
+    }).finally(() => legacyAssetRepairPromises.delete(flightKey));
+    legacyAssetRepairPromises.set(flightKey, repair);
+    return repair;
+}
+
+async function repairLegacyRemoteAssets(assets: Asset[], signal?: AbortSignal) {
+    const repaired: Asset[] = [];
+    for (let offset = 0; offset < assets.length; offset += 3) {
+        const batch = assets.slice(offset, offset + 3);
+        const results = await Promise.all(batch.map(async (asset) => (await repairLegacyRemoteAsset(asset, signal)) || asset));
+        repaired.push(...results);
+    }
+    return repaired;
 }
 
 function acceptRemoteAssets(remoteAssets: Asset[], refresh = false) {
@@ -681,8 +862,10 @@ async function loadReferencedAssets(ids: Iterable<string>, refresh = false) {
     for (let offset = 0; offset < pending.length; offset += 100) {
         const { assets } = await getRemoteAssetsByIds(pending.slice(offset, offset + 100));
         if (epoch !== sessionEpoch) throw new Error("账号已切换，请重新读取素材");
-        acceptRemoteAssets(assets, refresh);
-        records.push(...assets);
+        const repairedAssets = await repairLegacyRemoteAssets(assets);
+        if (epoch !== sessionEpoch) throw new Error("账号已切换，请重新读取素材");
+        acceptRemoteAssets(repairedAssets, refresh);
+        records.push(...repairedAssets);
     }
     return records;
 }
