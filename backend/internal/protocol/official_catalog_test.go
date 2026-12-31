@@ -296,6 +296,41 @@ func TestOfficialWorldRouterChatProfile(t *testing.T) {
 	}
 }
 
+func TestOfficialQuickSilverProChatProfile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "quicksilverpro-chat.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	if provider.ID != "quicksilverpro-chat" || provider.BaseURL != "https://api.quicksilverpro.io" || provider.Auth.Type != "bearer" {
+		t.Fatalf("QuickSilver Pro provider metadata = %#v", provider)
+	}
+
+	adapter := officialPackageAdapter(t, "quicksilverpro-chat.yingce-plugin", "quicksilverpro-chat")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:    "deepseek-v4.1-flash-1214",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if spec.Method != "POST" || spec.Path != "/v1/chat/completions" || body["model"] != "deepseek-v4.1-flash-1214" {
+		t.Fatalf("QuickSilver Pro request = %#v, body = %#v", spec, body)
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"choices":[{"message":{"content":"quicksilver pro ok"}}],"usage":{"total_tokens":3}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || result.Result.Text != "quicksilver pro ok" {
+		t.Fatalf("QuickSilver Pro response = %#v", result)
+	}
+}
+
 func TestResponsesProfileReadsMessageParts(t *testing.T) {
 	adapter := officialPackageAdapter(t, "openai-responses.yingce-plugin", "openai-response")
 	body := []byte(`{"output":[
