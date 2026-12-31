@@ -51,6 +51,7 @@ var (
 	ParseOutboundHeadersJSON                   = app.ParseOutboundHeadersJSON
 	PaymentNotificationResponseFor             = app.PaymentNotificationResponseFor
 	PaymentNotificationResponseForWithRegistry = app.PaymentNotificationResponseForWithRegistry
+	PaymentProviderErrorCode                   = app.PaymentProviderErrorCode
 	ProviderRequestFailed                      = app.ProviderRequestFailed
 	QuotaExceeded                              = app.QuotaExceeded
 	RateLimited                                = app.RateLimited

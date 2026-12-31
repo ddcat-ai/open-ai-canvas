@@ -277,16 +277,16 @@ func TestClaimExpiredPaymentOrdersIncludesAmbiguousAndStaleClosingStates(t *test
 		t.Fatal(err)
 	}
 
-	claimed, err := repo.ClaimExpiredPaymentOrders(10)
+	claimed, err := repo.ClaimExpiredPaymentOrders(10, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(claimed) != len(statuses) {
 		t.Fatalf("claimed %d orders, want %d", len(claimed), len(statuses))
 	}
-	for _, order := range claimed {
-		if order.Status != model.PaymentOrderClosing {
-			t.Fatalf("claimed status = %s", order.Status)
+	for _, claim := range claimed {
+		if claim.Order.Status != model.PaymentOrderClosing {
+			t.Fatalf("claimed status = %s", claim.Order.Status)
 		}
 	}
 }
@@ -316,7 +316,7 @@ func TestPaymentOrdersNeedingQueryIncludesAmbiguousCreationStates(t *testing.T) 
 		}
 	}
 
-	orders, err := repo.PaymentOrdersNeedingQuery(time.Now(), 20)
+	orders, err := repo.PaymentOrdersNeedingQuery(time.Now().Add(time.Second), 20, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestPaymentOrderClaimsRotateFailedOrdersInsteadOfStarvingNewOnes(t *testing
 	// Query path: an older order that already failed must not jump ahead of a never-queried order.
 	makeOrder("query-old-failed", now.Add(time.Hour), now.Add(-time.Hour), &failed)
 	makeOrder("query-new-never", now.Add(time.Hour), now.Add(-time.Minute), nil)
-	queried, err := repo.PaymentOrdersNeedingQuery(now.Add(-30*time.Second), 1)
+	queried, err := repo.PaymentOrdersNeedingQuery(now.Add(-30*time.Second), 1, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,11 +365,11 @@ func TestPaymentOrderClaimsRotateFailedOrdersInsteadOfStarvingNewOnes(t *testing
 	// Close path: restored failures get a fresh updated_at and move behind untouched expired orders.
 	makeOrder("close-old-failed", now.Add(-10*time.Minute), now.Add(-time.Minute), nil)
 	makeOrder("close-new-untouched", now.Add(-2*time.Minute), now.Add(-5*time.Minute), nil)
-	claimed, err := repo.ClaimExpiredPaymentOrders(1)
+	claimed, err := repo.ClaimExpiredPaymentOrders(1, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(claimed) != 1 || claimed[0].ID != "close-new-untouched" {
+	if len(claimed) != 1 || claimed[0].Order.ID != "close-new-untouched" {
 		t.Fatalf("close candidates = %#v, want untouched order before recently failed order", claimed)
 	}
 }

@@ -83,38 +83,170 @@ func (s *Service) drainPaymentNotifications() {
 const maxPaymentNotificationAttempts = 20
 
 func (s *Service) reconcileExpiredPaymentOrders(ctx context.Context) {
-	orders, err := s.repo.ClaimExpiredPaymentOrders(32)
+	if s.coordinator != nil {
+		release, acquired, err := s.coordinator.Acquire(ctx, "payment-worker:expire-orders", 1, 60*time.Second)
+		if err != nil {
+			log.Printf("expired payment order lock failed: %v", err)
+			return
+		}
+		if !acquired {
+			return
+		}
+		defer release()
+	}
+	skipProviders := s.coolingDownPaymentProviders(time.Now())
+	claims, err := s.repo.ClaimExpiredPaymentOrders(32, paymentExpiredRetryCooldown, skipProviders)
 	if err != nil {
 		log.Printf("expired payment order claim failed: %v", err)
 		return
 	}
-	for index := range orders {
-		order := &orders[index]
+	tickBlocked := make(map[string]bool)
+	for index := range claims {
+		claim := &claims[index]
+		order := &claim.Order
+		if tickBlocked[order.ProviderID] || s.paymentProviderCoolingDown(order.ProviderID, time.Now()) {
+			if restoreErr := s.repo.RestoreClosingPaymentOrder(order.ID, claim.PreviousStatus, order.LastError, false); restoreErr != nil {
+				log.Printf("payment order restore closing failed: order_id=%s provider=%s error_type=%T", order.ID, order.ProviderID, restoreErr)
+			}
+			continue
+		}
 		operationContext, cancel := context.WithTimeout(ctx, 45*time.Second)
 		err := s.closePaymentOrder(operationContext, order)
 		cancel()
 		if err != nil {
-			if restoreErr := s.repo.RestoreClosingPaymentOrder(order.ID, safePaymentError(err)); restoreErr != nil {
+			code := safePaymentError(err)
+			if restoreErr := s.repo.RestoreClosingPaymentOrder(order.ID, claim.PreviousStatus, code, isPaymentProviderError(err)); restoreErr != nil {
 				log.Printf("payment order restore closing failed: order_id=%s provider=%s error_type=%T", order.ID, order.ProviderID, restoreErr)
 			}
+			if backoff := s.recordPaymentProviderFailure(order.ProviderID, err, time.Now()); backoff > 0 {
+				tickBlocked[order.ProviderID] = true
+				log.Printf("expired payment order close failed: order=%s provider=%s code=%s backoff=%s", order.ID, order.ProviderID, code, backoff)
+			}
+		} else {
+			s.recordPaymentProviderSuccess(order.ProviderID)
 		}
 	}
 }
 
 func (s *Service) queryPendingPaymentOrders(ctx context.Context) {
-	orders, err := s.repo.PaymentOrdersNeedingQuery(time.Now().Add(-30*time.Second), 32)
+	if s.coordinator != nil {
+		release, acquired, err := s.coordinator.Acquire(ctx, "payment-worker:pending-orders", 1, 60*time.Second)
+		if err != nil {
+			log.Printf("pending payment order lock failed: %v", err)
+			return
+		}
+		if !acquired {
+			return
+		}
+		defer release()
+	}
+	now := time.Now()
+	orders, err := s.repo.PaymentOrdersNeedingQuery(now.Add(-paymentPendingQueryInterval), 32, s.coolingDownPaymentProviders(now))
 	if err != nil {
 		log.Printf("pending payment order query failed: %v", err)
 		return
 	}
+	tickBlocked := make(map[string]bool)
 	for index := range orders {
+		order := &orders[index]
+		if tickBlocked[order.ProviderID] || s.paymentProviderCoolingDown(order.ProviderID, time.Now()) {
+			continue
+		}
 		operationContext, cancel := context.WithTimeout(ctx, 20*time.Second)
-		err := s.queryPaymentOrder(operationContext, &orders[index])
+		err := s.queryPaymentOrder(operationContext, order)
 		cancel()
 		if err != nil {
-			log.Printf("payment order compensation query failed: order=%s error_type=%T reason=%s", orders[index].ID, err, paymentSafeDiagnostic(err))
+			code := safePaymentError(err)
+			if backoff := s.recordPaymentProviderFailure(order.ProviderID, err, time.Now()); backoff > 0 {
+				tickBlocked[order.ProviderID] = true
+				log.Printf("payment order compensation query failed: order=%s provider=%s code=%s backoff=%s", order.ID, order.ProviderID, code, backoff)
+			} else {
+				log.Printf("payment order compensation query failed: order=%s error_type=%T reason=%s", order.ID, err, paymentSafeDiagnostic(err))
+			}
 		}
 	}
+}
+
+func isPaymentProviderError(err error) bool {
+	var providerErr *payment.ProviderError
+	return errors.As(err, &providerErr)
+}
+
+func isPaymentWAFOrRateLimitCode(code string) bool {
+	code = strings.ToLower(strings.TrimSpace(code))
+	return strings.HasSuffix(code, "_403") || strings.HasSuffix(code, "_429") || code == "xunhupay_http_error"
+}
+
+func (s *Service) paymentProviderCoolingDown(providerID string, now time.Time) bool {
+	if providerID == "" {
+		return false
+	}
+	s.paymentBackoffMu.Lock()
+	defer s.paymentBackoffMu.Unlock()
+	entry, ok := s.paymentBackoffs[providerID]
+	return ok && now.Before(entry.until)
+}
+
+func (s *Service) coolingDownPaymentProviders(now time.Time) []string {
+	s.paymentBackoffMu.Lock()
+	defer s.paymentBackoffMu.Unlock()
+	if len(s.paymentBackoffs) == 0 {
+		return nil
+	}
+	providers := make([]string, 0, len(s.paymentBackoffs))
+	for id, entry := range s.paymentBackoffs {
+		if now.Before(entry.until) {
+			providers = append(providers, id)
+		}
+	}
+	return providers
+}
+
+func (s *Service) recordPaymentProviderSuccess(providerID string) {
+	if providerID == "" {
+		return
+	}
+	s.paymentBackoffMu.Lock()
+	delete(s.paymentBackoffs, providerID)
+	s.paymentBackoffMu.Unlock()
+}
+
+func (s *Service) recordPaymentProviderFailure(providerID string, err error, now time.Time) time.Duration {
+	if providerID == "" || err == nil {
+		return 0
+	}
+	var providerErr *payment.ProviderError
+	if !errors.As(err, &providerErr) {
+		return 0
+	}
+	base := paymentProviderBackoffBase
+	if isPaymentWAFOrRateLimitCode(providerErr.Code) {
+		base = paymentProviderWAFBackoffBase
+	}
+	s.paymentBackoffMu.Lock()
+	defer s.paymentBackoffMu.Unlock()
+	if s.paymentBackoffs == nil {
+		s.paymentBackoffs = make(map[string]paymentProviderBackoff)
+	}
+	entry := s.paymentBackoffs[providerID]
+	entry.failures++
+	shift := min(entry.failures-1, 5)
+	backoff := base << shift
+	if backoff > paymentProviderBackoffMax {
+		backoff = paymentProviderBackoffMax
+	}
+	entry.until = now.Add(backoff)
+	s.paymentBackoffs[providerID] = entry
+	return backoff
+}
+
+// PaymentProviderErrorCode 提取支付渠道错误中的安全错误码，避免把上游正文或密钥写入日志。
+func PaymentProviderErrorCode(err error) string {
+	var providerErr *payment.ProviderError
+	if errors.As(err, &providerErr) && strings.TrimSpace(providerErr.Code) != "" {
+		return truncateRunes(strings.TrimSpace(providerErr.Code), 120)
+	}
+	return ""
 }
 
 var paymentLogSensitiveParam = regexp.MustCompile(`(?i)([?&](?:key|sign|secret|token|appsecret)=)[^&\s]+`)
@@ -150,9 +282,8 @@ func safePaymentError(err error) string {
 	if err == nil {
 		return ""
 	}
-	var providerErr *payment.ProviderError
-	if errors.As(err, &providerErr) && providerErr.Code != "" {
-		return truncateRunes(providerErr.Code, 1000)
+	if code := PaymentProviderErrorCode(err); code != "" {
+		return code
 	}
 	return truncateRunes(fmt.Sprintf("%T", err), 1000)
 }
