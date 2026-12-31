@@ -45,7 +45,7 @@
 | `create.body.duration` | `{"$omitEmpty":{"$ref":"request.duration"}}` |
 | `create.body.resolution` | `{"$omitEmpty":{"$ref":"request.resolution"}}` |
 | `create.body.aspect_ratio` | `{"$omitEmpty":{"$if":{"condition":{"$and":[{"$eq":[{"$ref":"request.aspectRatio"},"adaptive"]},{"$eq":[{"$len":{"$filter":{"from":{"$sortByOrder":{"$ref":"request.images"}},"as":"media","where":{"$in":[{"$ref":"media.role"},["first_frame","last_frame"]]}}}},0]}]},"then":null,"else":{"$ref":"request.aspectRatio"}}}}` |
-| `create.body.generate_audio` | `{"$or":[{"$ref":"request.generateAudio"},{"$in":[{"$ref":"request.model"},["kling-4.5","magi-2","omni-1.2-flash"]]}]}` |
+| `create.body.generate_audio` | `{"$or":[{"$ref":"request.generateAudio"},{"$in":[{"$ref":"request.model"},["kling-4.5","magi-2","magi-2.5","muse-video-2","omni-1.2-flash"]]}]}` |
 | `create.body.first_frame_url` | `{"$omitEmpty":{"$first":{"$map":{"from":{"$filter":{"from":{"$sortByOrder":{"$ref":"request.images"}},"as":"media","where":{"$in":[{"$ref":"media.role"},["first_frame"]]}}},"as":"media","in":{"$ref":"media.uploadId"}}}}}` |
 | `create.body.last_frame_url` | `{"$omitEmpty":{"$first":{"$map":{"from":{"$filter":{"from":{"$sortByOrder":{"$ref":"request.images"}},"as":"media","where":{"$in":[{"$ref":"media.role"},["last_frame"]]}}},"as":"media","in":{"$ref":"media.uploadId"}}}}}` |
 | `create.body.reference_image_urls` | `{"$omitEmpty":{"$map":{"from":{"$filter":{"from":{"$sortByOrder":{"$ref":"request.images"}},"as":"media","where":{"$not":{"$in":[{"$ref":"media.role"},["first_frame","last_frame"]]}}}},"as":"media","in":{"$ref":"media.uploadId"}}}}` |
@@ -81,7 +81,7 @@
 
 ## 兼容边界
 
-素材先以 multipart 字段 file 上传到 `POST /v1/files`（单图 20 MiB、单视频 200 MiB、单音频 100 MiB，在用户的 loopling 账户里保留到用户自己删除），请求体只引用返回的文件 ID。首尾帧与参考素材（图、视频、音频）不能在同一任务混用；尾帧必须搭配首帧。画幅 adaptive 取自首帧，部分模型没有首帧时会拒绝。omni-1.2-flash、kling-4.5、magi-2 始终带声音，“生成声音”开关对它们不起作用。结果链接 7 天后失效，由宿主立即转存。取消只在任务交给模型之前有效，之后上游返回 409，任务会继续并在成功后计费。请求体固定附带 `metadata: {"client": "open-ai-canvas"}`，只标明请求来自本项目，不含用户信息。
+素材先以 multipart 字段 file 上传到 `POST /v1/files`（单图 20 MiB、单视频 200 MiB、单音频 100 MiB，在用户的 loopling 账户里保留到用户自己删除），请求体只引用返回的文件 ID。首尾帧与参考素材（图、视频、音频）不能在同一任务混用；尾帧必须搭配首帧。画幅 adaptive 取自首帧，部分模型没有首帧时会拒绝。kling-4.5、magi-2、magi-2.5、muse-video-2、omni-1.2-flash 始终带声音，“生成声音”开关对它们不起作用。结果链接 7 天后失效，由宿主立即转存。取消只在任务交给模型之前有效，之后上游返回 409，任务会继续并在成功后计费。请求体固定附带 `metadata: {"client": "open-ai-canvas"}`，只标明请求来自本项目，不含用户信息。
 
 <!-- YINGCE_MANIFEST_CONTRACT_START -->
 ## Manifest 完整接口定义
@@ -93,7 +93,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "loopling-video",
   "name": "loopling 视频",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "loopling / 影策",
   "description": "loopling /v1 视频协议：素材先上传换取文件 ID，再提交异步任务并分离式回查。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -356,6 +356,8 @@
                     [
                       "kling-4.5",
                       "magi-2",
+                      "magi-2.5",
+                      "muse-video-2",
                       "omni-1.2-flash"
                     ]
                   ]
