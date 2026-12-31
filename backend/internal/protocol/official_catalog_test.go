@@ -296,6 +296,41 @@ func TestOfficialWorldRouterChatProfile(t *testing.T) {
 	}
 }
 
+func TestOfficialAIAPINetworkChatProfile(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "aiapi-network-chat.yingce-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := ParsePluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := pkg.Manifest.Contributes.Providers[0]
+	if provider.ID != "aiapi-network-chat" || provider.BaseURL != "https://api.aiapi.network" || provider.Auth.Type != "bearer" {
+		t.Fatalf("AI API provider metadata = %#v", provider)
+	}
+
+	adapter := officialPackageAdapter(t, "aiapi-network-chat.yingce-plugin", "aiapi-network-chat")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:    "deepseek-v4.1-flash",
+		Messages: []Message{{Role: "user", Content: "hello"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := manifestTestBody(t, spec)
+	if spec.Method != "POST" || spec.Path != "/v1/chat/completions" || body["model"] != "deepseek-v4.1-flash" {
+		t.Fatalf("AI API request = %#v, body = %#v", spec, body)
+	}
+	result, err := adapter.ParseCreate(context.Background(), []byte(`{"choices":[{"message":{"content":"aiapi ok"}}],"usage":{"total_tokens":3}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusSucceeded || result.Result == nil || result.Result.Text != "aiapi ok" {
+		t.Fatalf("AI API response = %#v", result)
+	}
+}
+
 func TestResponsesProfileReadsMessageParts(t *testing.T) {
 	adapter := officialPackageAdapter(t, "openai-responses.yingce-plugin", "openai-response")
 	body := []byte(`{"output":[
