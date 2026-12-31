@@ -66,7 +66,7 @@ export function ChannelModelEditor({
     }, [account, openedBy, onClose]);
     const enabledHintId = useId();
     const [initialValues] = useState(() => draftValues ?? initialChannelModelValues(editing, protocols));
-    const [editVersion] = useState(() => (editing ? { expectedUpdatedAt: editing.updatedAt, expectedPriceVersion: editing.priceVersion } : {}));
+    const [editVersion] = useState(() => (editing?.updatedAt ? { expectedUpdatedAt: editing.updatedAt, expectedPriceVersion: editing.priceVersion } : {}));
     const previousUpstream = useRef(normalizeUpstreamModelKey(initialValues.providerModelKey || initialValues.modelKey));
     const [activeSection, setActiveSection] = useState<EditorSection>(opensModelParameters(editing) ? "capabilities" : "identity");
     const [saving, setSaving] = useState(false);

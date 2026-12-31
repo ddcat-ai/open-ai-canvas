@@ -195,8 +195,10 @@ func (s *Service) SaveAdminChannelModel(actor *model.User, channelID string, id 
 	if conflict != nil && conflict.ID != strings.TrimSpace(id) {
 		return nil, BadAuthRequest("该渠道已存在模型 " + modelKey + "，请直接编辑已有模型")
 	}
-	if id != "" && (req.ExpectedUpdatedAt.IsZero() || !req.ExpectedUpdatedAt.Equal(item.UpdatedAt) || req.ExpectedPriceVersion != item.PriceVersion) {
-		return nil, BadAuthRequest("模型已被修改或缺少编辑版本，请刷新后重新编辑；本次未保存任何修改")
+	// 价格版本是模型并发修改的唯一硬校验；updatedAt 会因子表刷新、协议建议等非价格写入变化，
+	// 把它当编辑锁会让正常保存被误判为过期。旧客户端没带版本时继续兼容放行。
+	if id != "" && req.ExpectedPriceVersion > 0 && req.ExpectedPriceVersion != item.PriceVersion {
+		return nil, BadAuthRequest("模型价格已被修改，请刷新后重新编辑；本次未保存任何修改")
 	}
 	if capability == "text" || capability == "image" || capability == "video" {
 		validated, validateErr := NormalizeModelCapabilityConfigForModel(capability, string(protocol), providerModelKey, req.CapabilityConfig, release.Registry)
