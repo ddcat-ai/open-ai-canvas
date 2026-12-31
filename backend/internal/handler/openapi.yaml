@@ -5353,7 +5353,7 @@ paths:
       tags: [auth]
       security: []
       summary: 请求登录、注册、手机号找回密码或绑定验证码
-      description: login、register、password_reset 在发码前按站点配置校验人机验证。password_reset 仅支持 sms，未知或不符合条件的手机号也返回同形票据。bind 需要登录身份与当前密码。
+      description: login、register、register_extra、password_reset 在发码前按站点配置校验人机验证。login 开启 autoRegister 时可为符合注册策略的新联系方式发码。register_extra 仅用于补验另一种联系方式。password_reset 仅支持 sms。登录和找回密码不披露账号是否存在。bind 需要登录身份与当前密码。
       requestBody:
         required: true
         content:
@@ -5364,13 +5364,15 @@ paths:
                 - type: object
                   required: [purpose, method]
                   properties:
-                    purpose: { type: string, enum: [login, register, bind, password_reset] }
+                    purpose: { type: string, enum: [login, register, register_extra, bind, password_reset] }
                     method: { type: string, enum: [email, sms, sms_email] }
+                    autoRegister: { type: boolean, default: false, description: 仅用于 login，需开放该渠道注册 }
+                    registrationTicket: { type: string, writeOnly: true, description: register_extra 必填，来自第一步验证码确认 }
                     email: { type: string }
                     phone: { type: string }
                     password: { type: string, writeOnly: true }
       responses:
-        "200": { description: "data={ticket,expiresIn,retryAfter}" }
+        "200": { description: "data={ticket,expiresIn,retryAfter,loginOnly?}。loginOnly 为 true 表示站点策略或域名限制只允许登录。" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
@@ -5379,8 +5381,8 @@ paths:
     post:
       tags: [auth]
       security: []
-      summary: 使用短信或邮箱验证码登录
-      description: "验证当前人机验证证明后，原子消费验证码票据并创建登录会话；不得重用发送验证码时的证明。每次主动验证码登录同样必须提交 acceptedTerms: true。"
+      summary: 使用短信或邮箱验证码登录或自动注册
+      description: "每次提交均需新的有效人机验证证明和 acceptedTerms: true。若自动注册还需补充信息，返回 registrationStep 和 registrationTicket，此时没有登录会话。补充提交携带 registrationTicket 和要求的邮箱或第二份验证码票据。"
       requestBody:
         required: true
         content:
@@ -5389,15 +5391,22 @@ paths:
               allOf:
                 - { $ref: "#/components/schemas/CaptchaProof" }
                 - type: object
-                  required: [ticket, acceptedTerms]
+                  required: [acceptedTerms]
+                  anyOf:
+                    - required: [ticket]
+                    - required: [registrationTicket, email]
                   properties:
                     ticket: { type: string }
+                    registrationTicket: { type: string, writeOnly: true }
+                    email: { type: string, description: email_address 步骤要求填写的邮箱 }
+                    referralCode: { type: string, description: 仅创建账号时处理 }
                     emailCode: { type: string }
                     smsCode: { type: string }
                     acceptedTerms: { type: boolean, description: 必须为 true；缺省、false、null 或非布尔类型均拒绝登录 }
       responses:
-        "200": { $ref: "#/components/responses/Envelope" }
+        "200": { description: "登录成功返回 data={user,registered} 并设置会话 Cookie；补充注册返回 data={registrationStep,registrationTicket}，步骤为 sms、email 或 email_address。" }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /admin/settings/captcha:

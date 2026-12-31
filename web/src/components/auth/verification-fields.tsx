@@ -3,6 +3,7 @@ import { App, Button, Input } from "antd";
 import { useTranslation } from "react-i18next";
 import { startVerification, type VerificationDraft, type VerificationMethod, type VerificationPurpose } from "@/services/api/verification";
 import type { CaptchaProof } from "@/services/api/captcha";
+import { ApiError } from "@/services/api/request";
 import { CaptchaCancelledError, type AuthCaptchaController } from "./use-auth-captcha";
 
 // 字段不显示可见标签：占位文案说明填写内容，aria-label 提供无障碍名称。
@@ -15,6 +16,9 @@ export function VerificationFields({
     disabled = false,
     password,
     captcha,
+    autoRegister,
+    registrationTicket,
+    onLoginOnly,
 }: {
     purpose: VerificationPurpose;
     method: VerificationMethod;
@@ -23,6 +27,9 @@ export function VerificationFields({
     disabled?: boolean;
     password?: string;
     captcha?: AuthCaptchaController;
+    autoRegister?: boolean;
+    registrationTicket?: string;
+    onLoginOnly?: (ticket: string) => void;
 }) {
     const { message } = App.useApp();
     const { t } = useTranslation();
@@ -30,7 +37,7 @@ export function VerificationFields({
     const [remaining, setRemaining] = useState(0);
     const inFlight = useRef(false);
     const mounted = useRef(false);
-    const targetKey = `${purpose}:${method}:${value.email}:${value.phone}`;
+    const targetKey = `${purpose}:${method}:${value.email}:${value.phone}:${registrationTicket ?? ""}`;
     const targetRef = useRef(targetKey);
     targetRef.current = targetKey;
     useEffect(() => {
@@ -46,7 +53,10 @@ export function VerificationFields({
         const timer = window.setTimeout(() => setRemaining((n) => Math.max(0, n - 1)), 1000);
         return () => window.clearTimeout(timer);
     }, [remaining]);
-    const changeTarget = (key: "email" | "phone", target: string) => onChange({ ...value, [key]: target, ticket: "", emailCode: "", smsCode: "" });
+    const changeTarget = (key: "email" | "phone", target: string) => {
+        setRemaining(0);
+        onChange({ ...value, [key]: target, ticket: "", emailCode: "", smsCode: "" });
+    };
     const send = async () => {
         if (inFlight.current || remaining > 0 || captcha?.busy) return;
         if ((sms && !value.phone.trim()) || (email && !value.email.trim()) || (purpose === "bind" && !password)) {
@@ -58,18 +68,18 @@ export function VerificationFields({
         try {
             const request = (proof: CaptchaProof) => {
                 if (!mounted.current || targetRef.current !== targetKey) return Promise.reject(new CaptchaCancelledError());
-                // Only start the cooldown once a send is attempted, not when a challenge is cancelled.
-                setRemaining(60);
-                onChange({ ...value, ticket: "", emailCode: "", smsCode: "" });
-                return startVerification({ purpose, method, email: email ? value.email.trim() : undefined, phone: sms ? value.phone.trim() : undefined, password, ...proof });
+                return startVerification({ purpose, method, email: email ? value.email.trim() : undefined, phone: sms ? value.phone.trim() : undefined, password, autoRegister, registrationTicket, ...proof });
             };
             const result = captcha && purpose !== "bind" ? await captcha.run(request) : await request({});
             if (!mounted.current || targetRef.current !== targetKey) return;
             onChange({ ...value, email: email ? value.email.trim().toLowerCase() : "", phone: sms ? value.phone.trim() : "", emailCode: "", smsCode: "", ticket: result.ticket });
             setRemaining(result.retryAfter);
-            message.success(purpose === "login" || purpose === "password_reset" ? t("auth.verification.sentLogin") : t("auth.verification.sent"));
+            if (purpose === "login") {
+                if (result.loginOnly) onLoginOnly?.(result.ticket);
+            } else message.success(purpose === "password_reset" ? t("auth.verification.sentLogin") : t("auth.verification.sent"));
         } catch (error) {
             if (error instanceof CaptchaCancelledError || !mounted.current || targetRef.current !== targetKey) return;
+            if (error instanceof ApiError && error.status === 429 && error.retryAfterMs) setRemaining(Math.ceil(error.retryAfterMs / 1000));
             message.error(error instanceof Error ? error.message : t("auth.verification.sendFailed"));
         } finally {
             if (mounted.current) setSending(false);
@@ -126,6 +136,8 @@ export function VerificationFields({
                     }}
                     autoComplete="one-time-code"
                     inputMode="numeric"
+                    required={purpose === "login" || purpose === "register_extra"}
+                    pattern="[0-9]{6}"
                     aria-label={codeLabel}
                     placeholder={method === "sms_email" ? codeLabel : t("auth.verification.codePlaceholder")}
                     disabled={disabled || sending}
