@@ -1,0 +1,659 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "miaowu",
+  "name": "喵呜 API",
+  "version": "1.0.0",
+  "author": "社区贡献",
+  "description": "喵呜 API（api.miaowuai.store）异步图片（/v1/images）与异步视频（/v1/videos）声明式请求协议插件。",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "miaowu-images",
+        "label": "喵呜图片 /v1/images",
+        "capabilities": [
+          "image"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.miaowuai.store",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "喵呜图片模型 ID（例如 GPT Image 2.6 Flare、nano-banana-3、midjourney-mj-v8.2、seedream_5.5 等）。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "图片生成或编辑提示词。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "ratio",
+            "description": "画面比例（如 16:9、9:16、1:1、4:3、3:4、21:9）；留空时省略。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "输出分辨率档位（如 1080p、2K）；留空时省略。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "image_urls",
+            "description": "公网 HTTPS 参考图 URL 列表（按 order 排序，最多 15 张，拒绝 mask 角色）；具体模型上限需在渠道模型能力配置中约束。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.prompt"
+                        },
+                        ""
+                      ]
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "提示词不能为空。"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.images"
+                          },
+                          []
+                        ]
+                      },
+                      "as": "media",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$ref": "media.role"
+                          },
+                          "mask"
+                        ]
+                      }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "喵呜图片协议不支持蒙版输入。"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.images"
+                      },
+                      []
+                    ]
+                  }
+                },
+                15
+              ]
+            },
+            "message": "喵呜图片模型最多支持 15 张参考图。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/images",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "ratio": {
+              "$omitEmpty": {
+                "$ref": "request.aspectRatio"
+              }
+            },
+            "resolution": {
+              "$omitEmpty": {
+                "$ref": "request.resolution"
+              }
+            },
+            "image_urls": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.images"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/images/{{taskId}}"
+        },
+        "result": {
+          "method": "GET",
+          "path": "/v1/images/{{taskId}}/content"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.data.id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              {
+                "$ref": "response.state"
+              },
+              {
+                "$ref": "response.data.status"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.error"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.fail_reason"
+              }
+            ]
+          },
+          "images": {
+            "$coalesce": [
+              {
+                "$ref": "response.url"
+              },
+              {
+                "$ref": "response.image_url"
+              },
+              {
+                "$ref": "response.output.url"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code",
+            "error.message"
+          ],
+          "resultEphemeral": true
+        }
+      },
+      {
+        "id": "miaowu-videos",
+        "label": "喵呜视频 /v1/videos",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.miaowuai.store",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "videoReferences": {
+          "layout": "images",
+          "token": "参考图{n}"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "喵呜视频模型 ID（例如 seedance-2.6-deal、seedance-2.6-flash-deal、seedance-2.5-slow、seedance-2.0-mini、happywan-gz 等）。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "视频生成提示词。"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "required": false,
+            "mapping": "seconds",
+            "description": "视频时长秒数（协议通用范围 2–45 秒；缺省时省略，各模型精确区间需在渠道模型能力配置中约束）。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "ratio",
+            "description": "画面比例（如 16:9、9:16、1:1、4:3、3:4、21:9）；留空时省略。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "输出分辨率档位（如 480p、720p、1080p、4K）；留空时省略。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "image_urls",
+            "description": "公网 HTTPS 参考图 URL 列表（按 order 排序，协议上限 50 张，拒绝 mask 角色）。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": false,
+            "mapping": "video_urls",
+            "description": "公网 HTTPS 参考视频 URL 列表（按 order 排序，协议上限 10 段）。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "mapping": "audio_urls",
+            "description": "公网 HTTPS 参考音频 URL 列表（按 order 排序，协议上限 10 段）。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.prompt"
+                        },
+                        ""
+                      ]
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "提示词不能为空。"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$filter": {
+                      "from": {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.images"
+                          },
+                          []
+                        ]
+                      },
+                      "as": "media",
+                      "where": {
+                        "$eq": [
+                          {
+                            "$ref": "media.role"
+                          },
+                          "mask"
+                        ]
+                      }
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "喵呜视频协议不支持蒙版输入。"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        0
+                      ]
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$gte": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "message": "喵呜视频时长不能少于 2 秒。"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        0
+                      ]
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$lte": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    45
+                  ]
+                }
+              ]
+            },
+            "message": "喵呜视频时长不能超过 45 秒。"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.images"
+                      },
+                      []
+                    ]
+                  }
+                },
+                50
+              ]
+            },
+            "message": "喵呜视频协议最多支持 50 张参考图。"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.videos"
+                      },
+                      []
+                    ]
+                  }
+                },
+                10
+              ]
+            },
+            "message": "喵呜视频协议最多支持 10 段参考视频。"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.audios"
+                      },
+                      []
+                    ]
+                  }
+                },
+                10
+              ]
+            },
+            "message": "喵呜视频协议最多支持 10 段参考音频。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/videos",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "seconds": {
+              "$omitEmpty": {
+                "$ref": "request.duration"
+              }
+            },
+            "ratio": {
+              "$omitEmpty": {
+                "$ref": "request.aspectRatio"
+              }
+            },
+            "resolution": {
+              "$omitEmpty": {
+                "$ref": "request.resolution"
+              }
+            },
+            "image_urls": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.images"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            },
+            "video_urls": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.videos"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            },
+            "audio_urls": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.audios"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/videos/{{taskId}}"
+        },
+        "result": {
+          "method": "GET",
+          "path": "/v1/videos/{{taskId}}/content"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.data.id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              {
+                "$ref": "response.state"
+              },
+              {
+                "$ref": "response.data.status"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.error"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.fail_reason"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$ref": "response.url"
+              },
+              {
+                "$ref": "response.video_url"
+              },
+              {
+                "$ref": "response.output.url"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code",
+            "error.message"
+          ],
+          "resultEphemeral": true
+        }
+      }
+    ]
+  },
+  "documentation": "# 喵呜 API\n\n[喵呜 API](https://api.miaowuai.store/pricing) 是独立第三方 AI 多模态 API 中转服务（与字节跳动、OpenAI、Google、Midjourney 等无官方隶属关系），聚合 Seedance 2.6 / 2.5 / 2.0 系列、HappyWan 等异步视频模型，以及 GPT Image 2 / 2.5 / 2.6、Nano Banana 2 / 3、Midjourney、Seedream 等异步图片模型。本插件通过声明式协议将影策接入喵呜 API 的异步图片接口（`POST /v1/images`）与异步视频接口（`POST /v1/videos`）。\n\n## 为什么需要单独插件\n\n- **异步图片协议（`miaowu-images`）**：喵呜的 `dream-image` 端点采用 OpenAI 风格异步任务流程（`POST /v1/images` 提交 → `GET /v1/images/{id}` 轮询 → 返回 `url` 或通过带 Bearer 鉴权的 `GET /v1/images/{id}/content` 拉取成图），请求体使用 `ratio`、`resolution` 与 `image_urls` 字段，通用同步 `openai-images` 协议无法直接适配。\n- **JSON 全模态视频协议（`miaowu-videos`）**：喵呜的 `openai-video` 端点接受 `application/json` 请求体，通过 `seconds`、`ratio`、`resolution` 及 `image_urls` / `video_urls` / `audio_urls` 传参，支持多图、参考视频与参考音频组合输入，并在结果地址缺省时回退到 `GET /v1/videos/{id}/content`。\n\n## 获取 API Key 与模型广场\n\n- 模型广场与实时参数/定价：[https://api.miaowuai.store/pricing](https://api.miaowuai.store/pricing)\n- 接口文档：[https://api.miaowuai.store/docs/openai-videos](https://api.miaowuai.store/docs/openai-videos)\n- 控制台（创建 `Bearer` API Key）：[https://api.miaowuai.store/dashboard](https://api.miaowuai.store/dashboard)\n\n## 接入步骤\n\n1. 在喵呜 API 控制台创建 API Key（`Authorization: Bearer <API_KEY>`）。\n2. 管理员打开影策「插件管理」，确认 `喵呜 API`（`miaowu`）插件已启用（旧版影策可通过「上传插件」安装 `miaowu.yingce-plugin`）。\n3. 打开「渠道与模型」，新建渠道：\n   - Base URL 填写 `https://api.miaowuai.store`\n   - 填写 API Key 并保存\n4. 导入或新增需要使用的模型，按能力分配协议：\n   - 图片模型（`dream-image` 端点）：能力选「图片」，调用协议选「喵呜图片 `/v1/images`」（`miaowu-images`）。\n   - 视频模型（`openai-video` 端点）：能力选「视频」，调用协议选「喵呜视频 `/v1/videos`」（`miaowu-videos`）。\n5. **重要（逐模型参数约束）**：喵呜不同型号允许的分辨率、画幅、时长区间与参考素材上限差异较大（例如部分图片模型仅支持 `1080p` 且上限 5 或 10 张参考图；部分 Seedance 型号不支持 `video_urls` 或时长仅限 4–15 秒）。请在影策「编辑参数」中对照喵呜模型广场各卡片的 `API` 参数表准确填写每个模型的时长、分辨率、画幅与参考素材上限，避免沿用通用默认值被上游以 400 拒绝。\n\n## 参考素材与结果存储\n\n- 两个协议均声明 `requiresPublicMediaUrls: true`，所有参考图、参考视频和参考音频必须为公网可访问的 HTTP(S) URL。\n- 上游返回的结果链接带时效性，协议已声明 `resultEphemeral: true`，宿主在任务完成后会立即下载并持久化到本地/对象存储；若轮询响应未直接给出 `url`，宿主会自动携带渠道 `Bearer` 密钥访问 `/content` 端点拉取。\n\n## 费用边界\n\n仅在管理员配置喵呜渠道并由用户主动发起生成任务时触发外部请求，上游费用由渠道 API Key 对应账户承担；影策站内面向用户的积分售价由管理员在渠道模型中单独配置。\n\n完整接口见 [docs/interface.md](docs/interface.md)。\n\n---\n\n# 喵呜 API 接口字段\n\n本插件包（`miaowu`）为纯声明式 `.yingce-plugin` 插件，不依赖宿主内置适配器，提供两个独立 Provider：`miaowu-images`（异步图片）与 `miaowu-videos`（异步视频）。\n\n## 配置字段\n\n| 字段 | 类型 | 必填 | 含义 |\n| --- | --- | --- | --- |\n| `apiKey` | secret | 是 | 喵呜 API Key，运行时通过 `Authorization: Bearer <apiKey>` 注入请求头，不写入 URL 或日志。 |\n\n---\n\n## 1. 喵呜图片（`miaowu-images`）\n\n### 协议身份\n\n- 插件 ID：`miaowu`\n- Provider ID：`miaowu-images`\n- 能力：`image`\n- 默认 Base URL：`https://api.miaowuai.store`\n- 鉴权驱动：`bearer`（`apiKey`）\n- 创建：`POST /v1/images`（`application/json`）\n- 轮询：`GET /v1/images/{{taskId}}`\n- 兜底结果下载：`GET /v1/images/{{taskId}}/content`\n- 公网素材要求：`requiresPublicMediaUrls: true`\n\n### 统一字段映射\n\n| 统一字段 | 类型 | 必填 | 上游映射 | 说明 |\n| --- | --- | --- | --- | --- |\n| `model` | string | 是 | `model` | 喵呜图片模型 ID（如 `GPT Image 2.6 Flare`、`nano-banana-3`、`midjourney-mj-v8.2`、`seedream_5.5`）。 |\n| `prompt` | string | 是 | `prompt` | 图片生成或编辑提示词，去空白后不能为空。 |\n| `aspectRatio` | string | 否 | `ratio` | 输出画面比例（如 `16:9`、`9:16`、`1:1`、`4:3`、`3:4`、`21:9`）；为空时省略。 |\n| `resolution` | string | 否 | `resolution` | 输出分辨率档位（如 `1080p`、`2K`）；为空时省略。 |\n| `images` | media[] | 否 | `image_urls` | 公网 HTTPS 参考图 URL 数组，按 `order` 排序；拒绝 `mask` 角色，协议上限 15 张（单模型上限以渠道模型配置为准）。 |\n\n### 响应与错误映射\n\n- 任务 ID：依次读取 `response.id`、`response.task_id`、`response.data.id` 或当前 `taskId`。\n- 状态：依次读取 `response.status`、`response.state`、`response.data.status`，缺省视为 `pending`。\n- 图片结果：提取 `response.url` / `response.image_url` / `response.output.url`，并标记 `resultEphemeral: true` 触发宿主立即转存；若完成态未返回 URL，则回退请求 `GET /v1/images/{{taskId}}/content` 拉取。\n- 错误信息：提取 `response.error.message` / `response.error` / `response.message` / `response.fail_reason`，并将 `error.code`、`error.message` 标为错误路径，保持失败语义。\n\n---\n\n## 2. 喵呜视频（`miaowu-videos`）\n\n### 协议身份\n\n- 插件 ID：`miaowu`\n- Provider ID：`miaowu-videos`\n- 能力：`video`\n- 默认 Base URL：`https://api.miaowuai.store`\n- 鉴权驱动：`bearer`（`apiKey`）\n- 创建：`POST /v1/videos`（`application/json`）\n- 轮询：`GET /v1/videos/{{taskId}}`\n- 兜底结果下载：`GET /v1/videos/{{taskId}}/content`\n- 公网素材要求：`requiresPublicMediaUrls: true`\n- 参考图引用布局：`videoReferences: { \"layout\": \"images\", \"token\": \"参考图{n}\" }`\n\n### 统一字段映射\n\n| 统一字段 | 类型 | 必填 | 上游映射 | 说明 |\n| --- | --- | --- | --- | --- |\n| `model` | string | 是 | `model` | 喵呜视频模型 ID（如 `seedance-2.6-deal`、`seedance-2.6-flash-deal`、`seedance-2.5-slow`、`seedance-2.0-mini`、`happywan-gz`）。 |\n| `prompt` | string | 是 | `prompt` | 视频生成提示词，去空白后不能为空。 |\n| `duration` | integer | 否 | `seconds` | 视频时长秒数，缺省时省略；协议通用校验范围为 2–45 秒，单模型范围需在渠道模型能力配置中限制。 |\n| `aspectRatio` | string | 否 | `ratio` | 输出画面比例（如 `16:9`、`9:16`、`1:1`、`4:3`、`3:4`、`21:9`）；为空时省略。 |\n| `resolution` | string | 否 | `resolution` | 输出分辨率档位（如 `480p`、`720p`、`1080p`、`4K`）；为空时省略。 |\n| `images` | media[] | 否 | `image_urls` | 公网 HTTPS 参考图 URL 数组，按 `order` 排序；拒绝 `mask` 角色，协议上限 50 张。 |\n| `videos` | media[] | 否 | `video_urls` | 公网 HTTPS 参考视频 URL 数组，按 `order` 排序，协议上限 10 段。 |\n| `audios` | media[] | 否 | `audio_urls` | 公网 HTTPS 参考音频 URL 数组，按 `order` 排序，协议上限 10 段。 |\n\n### 响应与错误映射\n\n- 任务 ID：依次读取 `response.id`、`response.task_id`、`response.data.id` 或当前 `taskId`。\n- 状态：依次读取 `response.status`、`response.state`、`response.data.status`，缺省视为 `pending`。\n- 视频结果：提取 `response.url` / `response.video_url` / `response.output.url`，并标记 `resultEphemeral: true` 触发宿主立即转存；若完成态未返回 URL，则回退请求 `GET /v1/videos/{{taskId}}/content` 拉取。\n- 错误信息：提取 `response.error.message` / `response.error` / `response.message` / `response.fail_reason`，并将 `error.code`、`error.message` 标为错误路径，保持失败语义。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、Agent、查询、取消、结果下载、响应和 Agent 响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"miaowu\",\n  \"name\": \"喵呜 API\",\n  \"version\": \"1.0.0\",\n  \"author\": \"社区贡献\",\n  \"description\": \"喵呜 API（api.miaowuai.store）异步图片（/v1/images）与异步视频（/v1/videos）声明式请求协议插件。\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"API Key\",\n        \"required\": true\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"miaowu-images\",\n        \"label\": \"喵呜图片 /v1/images\",\n        \"capabilities\": [\n          \"image\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"https://api.miaowuai.store\",\n        \"requiresPublicMediaUrls\": true,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"喵呜图片模型 ID（例如 GPT Image 2.6 Flare、nano-banana-3、midjourney-mj-v8.2、seedream_5.5 等）。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"prompt\",\n            \"description\": \"图片生成或编辑提示词。\"\n          },\n          {\n            \"name\": \"aspectRatio\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"ratio\",\n            \"description\": \"画面比例（如 16:9、9:16、1:1、4:3、3:4、21:9）；留空时省略。\"\n          },\n          {\n            \"name\": \"resolution\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"resolution\",\n            \"description\": \"输出分辨率档位（如 1080p、2K）；留空时省略。\"\n          },\n          {\n            \"name\": \"images\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"image_urls\",\n            \"description\": \"公网 HTTPS 参考图 URL 列表（按 order 排序，最多 15 张，拒绝 mask 角色）；具体模型上限需在渠道模型能力配置中约束。\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$gt\": [\n                {\n                  \"$len\": {\n                    \"$trim\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.prompt\"\n                        },\n                        \"\"\n                      ]\n                    }\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"提示词不能为空。\"\n          },\n          {\n            \"assert\": {\n              \"$eq\": [\n                {\n                  \"$len\": {\n                    \"$filter\": {\n                      \"from\": {\n                        \"$coalesce\": [\n                          {\n                            \"$ref\": \"request.images\"\n                          },\n                          []\n                        ]\n                      },\n                      \"as\": \"media\",\n                      \"where\": {\n                        \"$eq\": [\n                          {\n                            \"$ref\": \"media.role\"\n                          },\n                          \"mask\"\n                        ]\n                      }\n                    }\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"喵呜图片协议不支持蒙版输入。\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.images\"\n                      },\n                      []\n                    ]\n                  }\n                },\n                15\n              ]\n            },\n            \"message\": \"喵呜图片模型最多支持 15 张参考图。\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/v1/images\",\n          \"contentType\": \"application/json\",\n          \"body\": {\n            \"model\": {\n              \"$ref\": \"request.model\"\n            },\n            \"prompt\": {\n              \"$ref\": \"request.prompt\"\n            },\n            \"ratio\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.aspectRatio\"\n              }\n            },\n            \"resolution\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.resolution\"\n              }\n            },\n            \"image_urls\": {\n              \"$omitEmpty\": {\n                \"$map\": {\n                  \"from\": {\n                    \"$sortByOrder\": {\n                      \"$ref\": \"request.images\"\n                    }\n                  },\n                  \"as\": \"media\",\n                  \"in\": {\n                    \"$ref\": \"media.value\"\n                  }\n                }\n              }\n            }\n          }\n        },\n        \"poll\": {\n          \"method\": \"GET\",\n          \"path\": \"/v1/images/{{taskId}}\"\n        },\n        \"result\": {\n          \"method\": \"GET\",\n          \"path\": \"/v1/images/{{taskId}}/content\"\n        },\n        \"response\": {\n          \"taskId\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.id\"\n              },\n              {\n                \"$ref\": \"response.task_id\"\n              },\n              {\n                \"$ref\": \"response.data.id\"\n              },\n              {\n                \"$ref\": \"taskId\"\n              }\n            ]\n          },\n          \"status\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.status\"\n              },\n              {\n                \"$ref\": \"response.state\"\n              },\n              {\n                \"$ref\": \"response.data.status\"\n              },\n              \"pending\"\n            ]\n          },\n          \"message\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.error.message\"\n              },\n              {\n                \"$ref\": \"response.error\"\n              },\n              {\n                \"$ref\": \"response.message\"\n              },\n              {\n                \"$ref\": \"response.fail_reason\"\n              }\n            ]\n          },\n          \"images\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.url\"\n              },\n              {\n                \"$ref\": \"response.image_url\"\n              },\n              {\n                \"$ref\": \"response.output.url\"\n              }\n            ]\n          },\n          \"errorPaths\": [\n            \"error.code\",\n            \"error.message\"\n          ],\n          \"resultEphemeral\": true\n        }\n      },\n      {\n        \"id\": \"miaowu-videos\",\n        \"label\": \"喵呜视频 /v1/videos\",\n        \"capabilities\": [\n          \"video\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"https://api.miaowuai.store\",\n        \"requiresPublicMediaUrls\": true,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"videoReferences\": {\n          \"layout\": \"images\",\n          \"token\": \"参考图{n}\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"喵呜视频模型 ID（例如 seedance-2.6-deal、seedance-2.6-flash-deal、seedance-2.5-slow、seedance-2.0-mini、happywan-gz 等）。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"prompt\",\n            \"description\": \"视频生成提示词。\"\n          },\n          {\n            \"name\": \"duration\",\n            \"type\": \"integer\",\n            \"required\": false,\n            \"mapping\": \"seconds\",\n            \"description\": \"视频时长秒数（协议通用范围 2–45 秒；缺省时省略，各模型精确区间需在渠道模型能力配置中约束）。\"\n          },\n          {\n            \"name\": \"aspectRatio\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"ratio\",\n            \"description\": \"画面比例（如 16:9、9:16、1:1、4:3、3:4、21:9）；留空时省略。\"\n          },\n          {\n            \"name\": \"resolution\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"resolution\",\n            \"description\": \"输出分辨率档位（如 480p、720p、1080p、4K）；留空时省略。\"\n          },\n          {\n            \"name\": \"images\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"image_urls\",\n            \"description\": \"公网 HTTPS 参考图 URL 列表（按 order 排序，协议上限 50 张，拒绝 mask 角色）。\"\n          },\n          {\n            \"name\": \"videos\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"video_urls\",\n            \"description\": \"公网 HTTPS 参考视频 URL 列表（按 order 排序，协议上限 10 段）。\"\n          },\n          {\n            \"name\": \"audios\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"audio_urls\",\n            \"description\": \"公网 HTTPS 参考音频 URL 列表（按 order 排序，协议上限 10 段）。\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$gt\": [\n                {\n                  \"$len\": {\n                    \"$trim\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.prompt\"\n                        },\n                        \"\"\n                      ]\n                    }\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"提示词不能为空。\"\n          },\n          {\n            \"assert\": {\n              \"$eq\": [\n                {\n                  \"$len\": {\n                    \"$filter\": {\n                      \"from\": {\n                        \"$coalesce\": [\n                          {\n                            \"$ref\": \"request.images\"\n                          },\n                          []\n                        ]\n                      },\n                      \"as\": \"media\",\n                      \"where\": {\n                        \"$eq\": [\n                          {\n                            \"$ref\": \"media.role\"\n                          },\n                          \"mask\"\n                        ]\n                      }\n                    }\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"喵呜视频协议不支持蒙版输入。\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        0\n                      ]\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$gte\": [\n                    {\n                      \"$ref\": \"request.duration\"\n                    },\n                    2\n                  ]\n                }\n              ]\n            },\n            \"message\": \"喵呜视频时长不能少于 2 秒。\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        0\n                      ]\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$lte\": [\n                    {\n                      \"$ref\": \"request.duration\"\n                    },\n                    45\n                  ]\n                }\n              ]\n            },\n            \"message\": \"喵呜视频时长不能超过 45 秒。\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.images\"\n                      },\n                      []\n                    ]\n                  }\n                },\n                50\n              ]\n            },\n            \"message\": \"喵呜视频协议最多支持 50 张参考图。\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.videos\"\n                      },\n                      []\n                    ]\n                  }\n                },\n                10\n              ]\n            },\n            \"message\": \"喵呜视频协议最多支持 10 段参考视频。\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.audios\"\n                      },\n                      []\n                    ]\n                  }\n                },\n                10\n              ]\n            },\n            \"message\": \"喵呜视频协议最多支持 10 段参考音频。\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/v1/videos\",\n          \"contentType\": \"application/json\",\n          \"body\": {\n            \"model\": {\n              \"$ref\": \"request.model\"\n            },\n            \"prompt\": {\n              \"$ref\": \"request.prompt\"\n            },\n            \"seconds\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.duration\"\n              }\n            },\n            \"ratio\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.aspectRatio\"\n              }\n            },\n            \"resolution\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.resolution\"\n              }\n            },\n            \"image_urls\": {\n              \"$omitEmpty\": {\n                \"$map\": {\n                  \"from\": {\n                    \"$sortByOrder\": {\n                      \"$ref\": \"request.images\"\n                    }\n                  },\n                  \"as\": \"media\",\n                  \"in\": {\n                    \"$ref\": \"media.value\"\n                  }\n                }\n              }\n            },\n            \"video_urls\": {\n              \"$omitEmpty\": {\n                \"$map\": {\n                  \"from\": {\n                    \"$sortByOrder\": {\n                      \"$ref\": \"request.videos\"\n                    }\n                  },\n                  \"as\": \"media\",\n                  \"in\": {\n                    \"$ref\": \"media.value\"\n                  }\n                }\n              }\n            },\n            \"audio_urls\": {\n              \"$omitEmpty\": {\n                \"$map\": {\n                  \"from\": {\n                    \"$sortByOrder\": {\n                      \"$ref\": \"request.audios\"\n                    }\n                  },\n                  \"as\": \"media\",\n                  \"in\": {\n                    \"$ref\": \"media.value\"\n                  }\n                }\n              }\n            }\n          }\n        },\n        \"poll\": {\n          \"method\": \"GET\",\n          \"path\": \"/v1/videos/{{taskId}}\"\n        },\n        \"result\": {\n          \"method\": \"GET\",\n          \"path\": \"/v1/videos/{{taskId}}/content\"\n        },\n        \"response\": {\n          \"taskId\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.id\"\n              },\n              {\n                \"$ref\": \"response.task_id\"\n              },\n              {\n                \"$ref\": \"response.data.id\"\n              },\n              {\n                \"$ref\": \"taskId\"\n              }\n            ]\n          },\n          \"status\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.status\"\n              },\n              {\n                \"$ref\": \"response.state\"\n              },\n              {\n                \"$ref\": \"response.data.status\"\n              },\n              \"pending\"\n            ]\n          },\n          \"message\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.error.message\"\n              },\n              {\n                \"$ref\": \"response.error\"\n              },\n              {\n                \"$ref\": \"response.message\"\n              },\n              {\n                \"$ref\": \"response.fail_reason\"\n              }\n            ]\n          },\n          \"videos\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.url\"\n              },\n              {\n                \"$ref\": \"response.video_url\"\n              },\n              {\n                \"$ref\": \"response.output.url\"\n              }\n            ]\n          },\n          \"errorPaths\": [\n            \"error.code\",\n            \"error.message\"\n          ],\n          \"resultEphemeral\": true\n        }\n      }\n    ]\n  },\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\"\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n"
+}
