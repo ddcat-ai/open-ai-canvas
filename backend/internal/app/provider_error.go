@@ -14,32 +14,47 @@ const contentModerationErrorCode = "sensitive_words_detected"
 
 const contentModerationRetryMessage = "内容审核未通过，请修改提示词后重新生成；原任务不能直接重试"
 
+type failureDetailCandidate struct {
+	fields            map[string]any
+	allowTypeFallback bool
+}
+
 // 只提取供应商明确返回的错误码和短消息，避免把完整响应或用户输入复制到调用日志。
 func providerFailureDetails(payload map[string]any) (string, string) {
-	candidates := make([]map[string]any, 0, 4)
+	candidates := make([]failureDetailCandidate, 0, 4)
+	hasNestedContainer := false
 	if nested, ok := payload["error"].(map[string]any); ok {
-		candidates = append(candidates, nested)
+		hasNestedContainer = true
+		candidates = append(candidates, failureDetailCandidate{fields: nested, allowTypeFallback: true})
 	}
 	if data, ok := payload["data"].(map[string]any); ok {
+		hasNestedContainer = true
 		// APIMart 等 {code:200,data:{status:"failed",error:{code,message}}} 信封把失败原因放在 data.error。
 		if nested, ok := data["error"].(map[string]any); ok {
-			candidates = append(candidates, nested)
+			candidates = append(candidates, failureDetailCandidate{fields: nested, allowTypeFallback: true})
 		}
-		candidates = append(candidates, data)
+		candidates = append(candidates, failureDetailCandidate{fields: data, allowTypeFallback: false})
 	}
 	// 内层通常是供应商业务错误，外层 code 可能只是 HTTP 包装码。
-	candidates = append(candidates, payload)
+	candidates = append(candidates, failureDetailCandidate{fields: payload, allowTypeFallback: !hasNestedContainer})
 	code := ""
 	message := ""
 	for _, candidate := range candidates {
 		if code == "" {
-			code = normalizedProviderErrorCode(candidate["code"])
+			code = normalizedProviderErrorCode(candidate.fields["code"])
+		}
+		if code == "" && candidate.allowTypeFallback {
+			// OpenAI/Anthropic 兼容接口与 SSE 流内错误常只提供 error.type 而省略 code；
+			// 仅在错误对象上回退读取，并忽略泛化的 "error"，避免误把任务信封 data.type 记成错误码。
+			if errType := normalizedProviderErrorCode(candidate.fields["type"]); errType != "" && !strings.EqualFold(errType, "error") {
+				code = errType
+			}
 		}
 		if message == "" {
 			// NewAPI 等中转站的异步任务失败原因放在 data.fail_reason，外层 message 为空；
 			// WaveSpeed 把失败原因写成字符串 data.error。
-			for _, key := range []string{"message", "msg", "fail_reason", "error"} {
-				if message = strings.TrimSpace(stringField(candidate, key)); message != "" {
+			for _, key := range []string{"message", "msg", "error_message", "fail_reason", "error"} {
+				if message = strings.TrimSpace(stringField(candidate.fields, key)); message != "" {
 					break
 				}
 			}
