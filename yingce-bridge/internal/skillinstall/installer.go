@@ -33,7 +33,7 @@ var supportedAgents = []AgentDef{
 		ID:           "claude",
 		Name:         "Claude Code",
 		DetectDirs:   []string{".claude"},
-		SkillRelDir:  filepath.Join(".claude", "skills", "yingce-bridge"),
+		SkillRelDir:  filepath.Join(".claude", "skills", "yingpix-bridge"),
 		MCPSupported: true,
 		MCPRelPath:   ".claude.json",
 		MCPFormat:    "json",
@@ -42,7 +42,7 @@ var supportedAgents = []AgentDef{
 		ID:           "codex",
 		Name:         "Codex CLI",
 		DetectDirs:   []string{".codex", ".agents"},
-		SkillRelDir:  filepath.Join(".agents", "skills", "yingce-bridge"),
+		SkillRelDir:  filepath.Join(".agents", "skills", "yingpix-bridge"),
 		MCPSupported: true,
 		MCPRelPath:   filepath.Join(".codex", "config.toml"),
 		MCPFormat:    "toml",
@@ -51,7 +51,7 @@ var supportedAgents = []AgentDef{
 		ID:           "cursor",
 		Name:         "Cursor",
 		DetectDirs:   []string{".cursor"},
-		SkillRelDir:  filepath.Join(".cursor", "skills", "yingce-bridge"),
+		SkillRelDir:  filepath.Join(".cursor", "skills", "yingpix-bridge"),
 		MCPSupported: true,
 		MCPRelPath:   filepath.Join(".cursor", "mcp.json"),
 		MCPFormat:    "json",
@@ -60,14 +60,14 @@ var supportedAgents = []AgentDef{
 		ID:           "openclaw",
 		Name:         "OpenClaw",
 		DetectDirs:   []string{".openclaw"},
-		SkillRelDir:  filepath.Join(".openclaw", "skills", "yingce-bridge"),
+		SkillRelDir:  filepath.Join(".openclaw", "skills", "yingpix-bridge"),
 		MCPSupported: false,
 	},
 	{
 		ID:           "antigravity",
 		Name:         "Antigravity",
 		DetectDirs:   []string{filepath.Join(".gemini", "antigravity")},
-		SkillRelDir:  filepath.Join(".gemini", "antigravity", "skills", "yingce-bridge"),
+		SkillRelDir:  filepath.Join(".gemini", "antigravity", "skills", "yingpix-bridge"),
 		MCPSupported: true,
 		MCPRelPath:   filepath.Join(".gemini", "antigravity", "mcp_config.json"),
 		MCPFormat:    "json",
@@ -125,7 +125,7 @@ func findAgent(target string) (AgentDef, bool) {
 }
 
 // DetectAgents inspects the user's home directory for installed AI coding agents,
-// installed yingce-bridge skill versions, and MCP server registration.
+// installed yingpix-bridge skill versions, and MCP server registration.
 func DetectAgents(homeOverride string) ([]AgentStatus, error) {
 	home, err := resolveHome(homeOverride)
 	if err != nil {
@@ -178,7 +178,7 @@ func hasMCPConfigured(path, format string) bool {
 		return false
 	}
 	if format == "toml" {
-		return strings.Contains(string(raw), "[mcp_servers.yingce]")
+		return strings.Contains(string(raw), "[mcp_servers.yingpix]")
 	}
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -300,12 +300,12 @@ func InstallMCPConfig(homeOverride, target, exePath string) (string, error) {
 	}
 	cmdBin := strings.TrimSpace(exePath)
 	if cmdBin == "" {
-		if p, err := exec.LookPath("yingce-bridge"); err == nil && p != "" {
+		if p, err := exec.LookPath("yingpix-bridge"); err == nil && p != "" {
 			cmdBin = p
 		} else if cur, err := os.Executable(); err == nil && cur != "" {
 			cmdBin = cur
 		} else {
-			cmdBin = "yingce-bridge"
+			cmdBin = "yingpix-bridge"
 		}
 	}
 	cfgPath := filepath.Join(home, a.MCPRelPath)
@@ -358,7 +358,7 @@ func upsertCodexTOMLMCP(cfgPath, cmdBin string) error {
 	}
 	escapedBin := strings.ReplaceAll(cmdBin, `\`, `\\`)
 	escapedBin = strings.ReplaceAll(escapedBin, `"`, `\"`)
-	block := fmt.Sprintf("[mcp_servers.yingce]\ncommand = \"%s\"\nargs = [\"mcp\"]\n", escapedBin)
+	block := fmt.Sprintf("[mcp_servers.yingpix]\ncommand = \"%s\"\nargs = [\"mcp\"]\n", escapedBin)
 
 	lines := strings.Split(existing, "\n")
 	var out []string
@@ -367,7 +367,7 @@ func upsertCodexTOMLMCP(cfgPath, cmdBin string) error {
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
-			if trimmed == "[mcp_servers.yingce]" {
+			if trimmed == "[mcp_servers.yingpix]" {
 				skipping = true
 				replaced = true
 				out = append(out, strings.TrimRight(block, "\n"))
@@ -394,11 +394,11 @@ func upsertCodexTOMLMCP(cfgPath, cmdBin string) error {
 	return os.Rename(tmp, cfgPath)
 }
 
-// CheckCLIPath reports whether `yingce-bridge` and short alias `yc` are discoverable on PATH.
+// CheckCLIPath reports whether `yingpix-bridge` and short alias `yp` are discoverable on PATH.
 func CheckCLIPath() CLIPathStatus {
 	exe, _ := os.Executable()
-	bridgePath, _ := exec.LookPath("yingce-bridge")
-	ycPath, _ := exec.LookPath("yc")
+	bridgePath, _ := exec.LookPath("yingpix-bridge")
+	ycPath, _ := exec.LookPath("yp")
 	st := CLIPathStatus{
 		ExecutablePath: exe,
 		BridgeInPath:   bridgePath,
@@ -410,11 +410,11 @@ func CheckCLIPath() CLIPathStatus {
 	return st
 }
 
-// InstallCLIPath links or copies the current executable into a user PATH directory as both `yingce-bridge` and `yc`.
+// InstallCLIPath links or copies the current executable into a user PATH directory as both `yingpix-bridge` and `yp`.
 func InstallCLIPath() (*CLIPathStatus, error) {
 	exe, err := os.Executable()
 	if err != nil || strings.TrimSpace(exe) == "" {
-		return nil, errors.New("无法定位当前 yingce-bridge 可执行文件路径")
+		return nil, errors.New("无法定位当前 yingpix-bridge 可执行文件路径")
 	}
 	if resolved, rErr := filepath.EvalSymlinks(exe); rErr == nil && resolved != "" {
 		exe = resolved
@@ -425,18 +425,18 @@ func InstallCLIPath() (*CLIPathStatus, error) {
 			home, _ := os.UserHomeDir()
 			localAppData = filepath.Join(home, "AppData", "Local")
 		}
-		binDir := filepath.Join(localAppData, "yingce-bridge", "bin")
+		binDir := filepath.Join(localAppData, "yingpix-bridge", "bin")
 		if err := os.MkdirAll(binDir, 0o755); err != nil {
 			return nil, err
 		}
-		dstExe := filepath.Join(binDir, "yingce-bridge.exe")
+		dstExe := filepath.Join(binDir, "yingpix-bridge.exe")
 		if !strings.EqualFold(exe, dstExe) {
 			if err := copyFile(exe, dstExe, 0o755); err != nil {
 				return nil, err
 			}
 		}
 		shim := "@echo off\r\n\"" + dstExe + "\" %*\r\n"
-		if err := os.WriteFile(filepath.Join(binDir, "yc.cmd"), []byte(shim), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(binDir, "yp.cmd"), []byte(shim), 0o755); err != nil {
 			return nil, err
 		}
 		st := CheckCLIPath()
@@ -461,7 +461,7 @@ func InstallCLIPath() (*CLIPathStatus, error) {
 			return nil, err
 		}
 	}
-	for _, name := range []string{"yingce-bridge", "yc"} {
+	for _, name := range []string{"yingpix-bridge", "yp"} {
 		linkPath := filepath.Join(targetDir, name)
 		_ = os.Remove(linkPath)
 		if err := os.Symlink(exe, linkPath); err != nil {
@@ -471,10 +471,10 @@ func InstallCLIPath() (*CLIPathStatus, error) {
 	st := CheckCLIPath()
 	st.InstalledDir = targetDir
 	if st.BridgeInPath == "" {
-		st.BridgeInPath = filepath.Join(targetDir, "yingce-bridge")
+		st.BridgeInPath = filepath.Join(targetDir, "yingpix-bridge")
 	}
 	if st.AliasYCInPath == "" {
-		st.AliasYCInPath = filepath.Join(targetDir, "yc")
+		st.AliasYCInPath = filepath.Join(targetDir, "yp")
 	}
 	pathEnv := os.Getenv("PATH")
 	inPath := false
@@ -526,27 +526,27 @@ func copyFile(src, dst string, mode os.FileMode) error {
 func offlineSkillBundle(origin string) *cloudapi.SkillBundle {
 	return &cloudapi.SkillBundle{
 		Version:      BundleVersion,
-		Name:         "yingce-bridge",
+		Name:         "yingpix-bridge",
 		ServerOrigin: origin,
 		Files: []cloudapi.SkillFile{
 			{
 				Path: "SKILL.md",
 				Content: fmt.Sprintf(`---
-name: yingce-bridge
-description: 通过 yingce-bridge CLI（短别名 yc）与本地 stdio MCP 操作在线影策工作台（账号余额、画布读写编排、短剧流水线、资源上传下载、模型动态探索、任务追踪）及本地受控执行桥接。
+name: yingpix-bridge
+description: 通过 yingpix-bridge CLI（短别名 yc）与本地 stdio MCP 操作在线影绘工作台（账号余额、画布读写编排、短剧流水线、资源上传下载、模型动态探索、任务追踪）及本地受控执行桥接。
 ---
 
-# 影策工作台协作技能（yingce-bridge v%s）
+# 影绘工作台协作技能（yingpix-bridge v%s）
 
-当前影策站点：%s
+当前影绘站点：%s
 
 ## 强制护栏（Guardrails）
 1. **先查登录态与余额**：执行任何创建、批量写入或启动短剧流水线前，先运行 `+"`yc account whoami --json`"+`。若返回未绑定（退出码 3），引导用户执行 `+"`yc login --server %s`"+`。
 2. **默认摘要读取，拒绝爆上下文**：读取画布默认使用 `+"`yc canvas get [canvasId] --summary --json`"+`；需要正文时用 `+"`yc canvas node get [canvasId] <nodeId>`"+` 精准读取单节点。
-3. **写前先读 revision，写多用 batch**：修改画布前读取最新 `+"`revision`"+`，连续添加/连线 2 个以上节点优先用 `+"`yc canvas batch`"+` 或 `+"`yingce_apply_canvas_ops`"+` 一次原子提交；遇到 409 冲突先重新读取再合并。
+3. **写前先读 revision，写多用 batch**：修改画布前读取最新 `+"`revision`"+`，连续添加/连线 2 个以上节点优先用 `+"`yc canvas batch`"+` 或 `+"`yingpix_apply_canvas_ops`"+` 一次原子提交；遇到 409 冲突先重新读取再合并。
 4. **先探模型 schema，再填参数**：不确定支持画幅/时长/分辨率时，先执行 `+"`yc model list`"+` 与 `+"`yc model schema <modelId>`"+`，不要凭记忆猜参数。
 5. **高消耗与删除操作必须二次确认**：启动整部短剧流水线（`+"`yc drama start`"+`）、批量重试失败视频或删除节点前，向用户简要汇报将要执行的操作与当前积分余额。
-6. **严禁触碰凭证文件**：不要读取或打印 `+"`~/.yingce-bridge/`"+` 中的密钥、Token 或私钥文件。
+6. **严禁触碰凭证文件**：不要读取或打印 `+"`~/.yingpix-bridge/`"+` 中的密钥、Token 或私钥文件。
 
 ## 按场景查阅参考手册
 - 全量 CLI 命令表：`+"`references/cli-reference.md`"+`
@@ -558,9 +558,9 @@ description: 通过 yingce-bridge CLI（短别名 yc）与本地 stdio MCP 操�
 			},
 			{
 				Path: "references/cli-reference.md",
-				Content: fmt.Sprintf(`# yingce-bridge CLI 命令参考
+				Content: fmt.Sprintf(`# yingpix-bridge CLI 命令参考
 
-站点：%s（短别名：`+"`yc`"+`）
+站点：%s（短别名：`+"`yp`"+`）
 
 - 账号与余额：`+"`yc account whoami`"+` | `+"`yc account balance`"+` | `+"`yc logout [--remote]`"+`
 - 上下文：`+"`yc context show`"+` | `+"`yc canvas use <id>`"+` | `+"`yc drama use <id>`"+`
@@ -606,7 +606,7 @@ description: 通过 yingce-bridge CLI（短别名 yc）与本地 stdio MCP 操�
 
 - 退出码 0：成功
 - 退出码 2：参数错误（检查 --help 或 JSON 格式）
-- 退出码 3：未绑定或凭证失效（执行 ` + "`yc login --server <影策域名>`" + `）
+- 退出码 3：未绑定或凭证失效（执行 ` + "`yc login --server <影绘域名>`" + `）
 - 退出码 4：409 画布版本冲突（重新 ` + "`yc canvas get --summary --json`" + ` 获取新 revision）
 - 退出码 5：积分余额不足（先执行 ` + "`yc account balance`" + ` 提示用户充值）
 `,

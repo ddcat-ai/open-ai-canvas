@@ -117,7 +117,7 @@ func (c *Client) Binding() (*identity.ServerBinding, error) {
 		return nil, &APIError{
 			StatusCode: http.StatusUnauthorized,
 			Reason:     "DEVICE_UNPAIRED",
-			Message:    "尚未绑定影策账号，请先运行 `yingce-bridge login --server <影策域名>` 或在桌面客户端完成绑定",
+			Message:    "尚未绑定影绘账号，请先运行 `yingpix-bridge login --server <影绘域名>` 或在桌面客户端完成绑定",
 		}
 	}
 	return b, nil
@@ -133,7 +133,7 @@ func (c *Client) loadAuth() (*identity.ServerBinding, *identity.SecretBundle, er
 		return nil, nil, &APIError{
 			StatusCode: http.StatusUnauthorized,
 			Reason:     "CREDENTIALS_MISSING",
-			Message:    "设备访问凭证不可用，请重新运行 `yingce-bridge login` 绑定账号",
+			Message:    "设备访问凭证不可用，请重新运行 `yingpix-bridge login` 绑定账号",
 		}
 	}
 	return b, sec, nil
@@ -265,7 +265,7 @@ func (c *Client) refreshAccessToken(ctx context.Context, binding *identity.Serve
 		return "", &APIError{
 			StatusCode: http.StatusUnauthorized,
 			Reason:     "REFRESH_TOKEN_MISSING",
-			Message:    "设备刷新凭证缺失，请重新执行 `yingce-bridge login`",
+			Message:    "设备刷新凭证缺失，请重新执行 `yingpix-bridge login`",
 		}
 	}
 

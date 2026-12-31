@@ -13,7 +13,7 @@ import (
 
 func runResource(ctx context.Context, args []string, opts outputOpts) error {
 	if len(args) == 0 {
-		return badArgs("用法: yingce-bridge resource <list|get|download|upload>")
+		return badArgs("用法: yingpix-bridge resource <list|get|download|upload>")
 	}
 	switch args[0] {
 	case "list", "ls":
@@ -90,7 +90,7 @@ func runResourceList(ctx context.Context, args []string, opts outputOpts) error 
 
 func runResourceGet(ctx context.Context, args []string, opts outputOpts) error {
 	if len(args) < 1 || strings.TrimSpace(args[0]) == "" {
-		return badArgs("用法: yingce-bridge resource get <resourceId>")
+		return badArgs("用法: yingpix-bridge resource get <resourceId>")
 	}
 	_, client, err := newCloudClient()
 	if err != nil {
@@ -131,7 +131,7 @@ func runResourceDownload(ctx context.Context, args []string, opts outputOpts) er
 		return badArgs("%v", err)
 	}
 	if fs.NArg() < 1 {
-		return badArgs("用法: yingce-bridge resource download <resourceId> [-o <dir|file>]")
+		return badArgs("用法: yingpix-bridge resource download <resourceId> [-o <dir|file>]")
 	}
 	dest := strings.TrimSpace(*outLong)
 	if dest == "" {
@@ -164,7 +164,7 @@ func runResourceUpload(ctx context.Context, args []string, opts outputOpts) erro
 		return badArgs("%v", err)
 	}
 	if fs.NArg() < 1 {
-		return badArgs("用法: yingce-bridge resource upload <localFile> [--kind image|video|audio|file]")
+		return badArgs("用法: yingpix-bridge resource upload <localFile> [--kind image|video|audio|file]")
 	}
 	filePath := strings.TrimSpace(fs.Arg(0))
 	_, client, err := newCloudClient()
@@ -236,5 +236,5 @@ func runAsset(ctx context.Context, args []string, opts outputOpts) error {
 		_ = tw.Flush()
 		return nil
 	}
-	return badArgs("用法: yingce-bridge asset list [--limit 20]")
+	return badArgs("用法: yingpix-bridge asset list [--limit 20]")
 }

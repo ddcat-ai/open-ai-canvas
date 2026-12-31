@@ -14,7 +14,7 @@ func platformKeystoreName() string { return "linux-secret-service" }
 
 func saveSecret(account, fallbackPath string, data []byte) (string, error) {
 	if _, err := exec.LookPath("secret-tool"); err == nil {
-		cmd := exec.Command("secret-tool", "store", "--label=Yingce Bridge", "service", "yingce-bridge", "account", account)
+		cmd := exec.Command("secret-tool", "store", "--label=Yingpix Bridge", "service", "yingpix-bridge", "account", account)
 		cmd.Stdin = strings.NewReader(hex.EncodeToString(data))
 		if err := cmd.Run(); err == nil {
 			_ = os.Remove(fallbackPath)
@@ -31,7 +31,7 @@ func saveSecret(account, fallbackPath string, data []byte) (string, error) {
 func loadSecret(account, fallbackPath string) ([]byte, string, error) {
 	if _, err := exec.LookPath("secret-tool"); err == nil {
 		var out bytes.Buffer
-		cmd := exec.Command("secret-tool", "lookup", "service", "yingce-bridge", "account", account)
+		cmd := exec.Command("secret-tool", "lookup", "service", "yingpix-bridge", "account", account)
 		cmd.Stdout = &out
 		if err := cmd.Run(); err == nil {
 			raw, derr := hex.DecodeString(strings.TrimSpace(out.String()))
@@ -49,7 +49,7 @@ func loadSecret(account, fallbackPath string) ([]byte, string, error) {
 
 func deleteSecret(account, fallbackPath string) error {
 	if _, err := exec.LookPath("secret-tool"); err == nil {
-		_ = exec.Command("secret-tool", "clear", "service", "yingce-bridge", "account", account).Run()
+		_ = exec.Command("secret-tool", "clear", "service", "yingpix-bridge", "account", account).Run()
 	}
 	return os.Remove(fallbackPath)
 }

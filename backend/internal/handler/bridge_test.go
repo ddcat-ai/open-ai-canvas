@@ -195,7 +195,7 @@ func TestBridgeEndToEndHTTPWebSocketAndMCP(t *testing.T) {
 	}
 	var skillBuf bytes.Buffer
 	_, _ = skillBuf.ReadFrom(skillResp.Body)
-	if !strings.Contains(skillBuf.String(), "name: yingce-bridge") || !strings.Contains(skillBuf.String(), ts.URL) {
+	if !strings.Contains(skillBuf.String(), "name: yingpix-bridge") || !strings.Contains(skillBuf.String(), ts.URL) {
 		t.Fatalf("skill.md missing expected frontmatter or origin")
 	}
 }

@@ -66,7 +66,7 @@ func SelfUpdateHint(baseURL, version string) string {
 	if runtime.GOOS == "windows" {
 		ext = ".exe"
 	}
-	return fmt.Sprintf("桌面版请在客户端自动更新，无头版可执行：\n  curl -fsSL %s/install.sh | sh\n目标文件：yingce-bridge_%s_%s_%s%s", strings.TrimRight(baseURL, "/"), version, runtime.GOOS, runtime.GOARCH, ext)
+	return fmt.Sprintf("桌面版请在客户端自动更新，无头版可执行：\n  curl -fsSL %s/install.sh | sh\n目标文件：yingpix-bridge_%s_%s_%s%s", strings.TrimRight(baseURL, "/"), version, runtime.GOOS, runtime.GOARCH, ext)
 }
 
 func ReplaceBinary(newBinaryPath string) error {
@@ -86,7 +86,7 @@ func ReplaceBinary(newBinaryPath string) error {
 		}
 		return nil
 	}
-	tmp := filepath.Join(filepath.Dir(exe), ".yingce-bridge.new")
+	tmp := filepath.Join(filepath.Dir(exe), ".yingpix-bridge.new")
 	if err := copyFile(newBinaryPath, tmp, 0o755); err != nil {
 		return err
 	}

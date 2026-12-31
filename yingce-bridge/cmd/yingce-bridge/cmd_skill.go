@@ -12,13 +12,13 @@ import (
 
 func runSkill(ctx context.Context, args []string, opts outputOpts) error {
 	if len(args) == 0 {
-		return badArgs("用法: yingce-bridge skill <install|status> [--target claude|codex|cursor|openclaw|antigravity|all]")
+		return badArgs("用法: yingpix-bridge skill <install|status> [--target claude|codex|cursor|openclaw|antigravity|all]")
 	}
 	switch args[0] {
 	case "install", "install-self":
 		fs := flag.NewFlagSet("skill install", flag.ContinueOnError)
 		target := fs.String("target", "all", "目标 Agent: claude | codex | cursor | openclaw | antigravity | all")
-		server := fs.String("server", "", "可选：指定影策服务域名")
+		server := fs.String("server", "", "可选：指定影绘服务域名")
 		if err := fs.Parse(args[1:]); err != nil {
 			return badArgs("%v", err)
 		}
@@ -80,7 +80,7 @@ func runMCPConfig(args []string, opts outputOpts) error {
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		exe = "yingce-bridge"
+		exe = "yingpix-bridge"
 	}
 	if strings.TrimSpace(*installTarget) != "" {
 		cfgPath, err := skillinstall.InstallMCPConfig("", *installTarget, exe)
@@ -98,10 +98,10 @@ func runMCPConfig(args []string, opts outputOpts) error {
 	if opts.JSON {
 		return printJSON(map[string]any{
 			"executable": exe,
-			"codex":      fmt.Sprintf(`codex mcp add yingce -- %q mcp`, exe),
-			"claude":     fmt.Sprintf(`claude mcp add --scope user --transport stdio yingce -- %q mcp`, exe),
+			"codex":      fmt.Sprintf(`codex mcp add yingpix -- %q mcp`, exe),
+			"claude":     fmt.Sprintf(`claude mcp add --scope user --transport stdio yingpix -- %q mcp`, exe),
 		})
 	}
-	fmt.Printf("Codex CLI:\n  codex mcp add yingce -- %q mcp\n\nClaude Code:\n  claude mcp add --scope user --transport stdio yingce -- %q mcp\n\n也可直接一键写入：\n  yingce-bridge mcp-config --install <claude|codex|cursor|antigravity>\n", exe, exe)
+	fmt.Printf("Codex CLI:\n  codex mcp add yingpix -- %q mcp\n\nClaude Code:\n  claude mcp add --scope user --transport stdio yingpix -- %q mcp\n\n也可直接一键写入：\n  yingpix-bridge mcp-config --install <claude|codex|cursor|antigravity>\n", exe, exe)
 	return nil
 }

@@ -578,7 +578,7 @@ function ShotCard({
                 <span className="drama-sdx-spacer" />
                 {onDiscuss ? (
                     <Button size="small" type="text" icon={<MessageCircle className="size-3.5" />} disabled={busy} onClick={onDiscuss}>
-                        与小影讨论
+                        与影绘助手讨论
                     </Button>
                 ) : null}
                 {onInsert ? (

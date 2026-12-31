@@ -14,7 +14,7 @@ import (
 
 func runModel(ctx context.Context, args []string, opts outputOpts) error {
 	if len(args) == 0 {
-		return badArgs("用法: yingce-bridge model <list|schema>")
+		return badArgs("用法: yingpix-bridge model <list|schema>")
 	}
 	switch args[0] {
 	case "list", "ls":
@@ -85,7 +85,7 @@ func runModelList(ctx context.Context, args []string, opts outputOpts) error {
 
 func runModelSchema(ctx context.Context, args []string, opts outputOpts) error {
 	if len(args) < 1 || strings.TrimSpace(args[0]) == "" {
-		return badArgs("用法: yingce-bridge model schema <modelId>")
+		return badArgs("用法: yingpix-bridge model schema <modelId>")
 	}
 	_, client, err := newCloudClient()
 	if err != nil {
@@ -100,7 +100,7 @@ func runModelSchema(ctx context.Context, args []string, opts outputOpts) error {
 
 func runTask(ctx context.Context, args []string, opts outputOpts) error {
 	if len(args) == 0 {
-		return badArgs("用法: yingce-bridge task get <taskId> [--wait] [--interval 3s] [--timeout 10m]")
+		return badArgs("用法: yingpix-bridge task get <taskId> [--wait] [--interval 3s] [--timeout 10m]")
 	}
 	sub := args[0]
 	rest := args[1:]

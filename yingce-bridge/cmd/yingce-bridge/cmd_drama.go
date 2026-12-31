@@ -15,7 +15,7 @@ import (
 
 func runDrama(ctx context.Context, args []string, opts outputOpts) error {
 	if len(args) == 0 {
-		return badArgs("用法: yingce-bridge drama <list|get|use|episodes|episode|casts|create|start|pause|retry>")
+		return badArgs("用法: yingpix-bridge drama <list|get|use|episodes|episode|casts|create|start|pause|retry>")
 	}
 	switch args[0] {
 	case "list", "ls":
@@ -112,7 +112,7 @@ func runDramaList(ctx context.Context, args []string, opts outputOpts) error {
 
 func runDramaUse(args []string, opts outputOpts) error {
 	if len(args) < 1 || strings.TrimSpace(args[0]) == "" {
-		return badArgs("用法: yingce-bridge drama use <dramaId>")
+		return badArgs("用法: yingpix-bridge drama use <dramaId>")
 	}
 	store, err := openStore()
 	if err != nil {
@@ -248,7 +248,7 @@ func runDramaEpisode(ctx context.Context, args []string, opts outputOpts) error 
 		dramaID = strings.TrimSpace(rest[0])
 		epRef = strings.TrimSpace(rest[1])
 	default:
-		return badArgs("用法: yingce-bridge drama episode get [dramaId] <episodeId|episodeNumber>")
+		return badArgs("用法: yingpix-bridge drama episode get [dramaId] <episodeId|episodeNumber>")
 	}
 	if dramaID == "" || epRef == "" {
 		return badArgs("未指定短剧 ID 或分集 ID/集号")

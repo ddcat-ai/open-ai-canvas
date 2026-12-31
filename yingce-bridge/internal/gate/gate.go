@@ -219,7 +219,7 @@ func (g *Gate) HandleOffer(env protocol.Envelope) error {
 		g.Log("warn", "elevation", offer.JobID, offer.AttemptID, offer.Command, "任务超出当前信任范围，等待你在本机确认："+detail)
 		return g.queueElevation(offer, grant, reason, detail)
 	}
-	g.Log("info", "job", offer.JobID, offer.AttemptID, offer.Command, "收到来自在线影策的任务，正在校验本地策略")
+	g.Log("info", "job", offer.JobID, offer.AttemptID, offer.Command, "收到来自在线影绘的任务，正在校验本地策略")
 	return g.prepareAttempt(offer, grant.GrantRevision)
 }
 

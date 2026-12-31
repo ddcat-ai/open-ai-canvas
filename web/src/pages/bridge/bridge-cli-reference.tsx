@@ -56,7 +56,7 @@ export function BridgeAgentDocsSection({ origin }: { origin: string }) {
                         <span className="bridge-chip is-ok">支持 6 大主流 Agent</span>
                         <span className="bridge-chip is-mono">18 个 MCP 工具 + 多文件 Skill Pack</span>
                     </div>
-                    <p className="bridge-guide-subtitle">所有 Agent 共享同一份本机绑定凭证（零密码、401 自动 Ed25519 续期）。推荐同时安装「多文件 Skill Pack」与「stdio MCP」，也可以直接在影策 Bridge 桌面端「Agent 与 CLI 接入」页一键勾选武装。</p>
+                    <p className="bridge-guide-subtitle">所有 Agent 共享同一份本机绑定凭证（零密码、401 自动 Ed25519 续期）。推荐同时安装「多文件 Skill Pack」与「stdio MCP」，也可以直接在影绘 Bridge 桌面端「Agent 与 CLI 接入」页一键勾选武装。</p>
                 </div>
             </header>
 
@@ -122,7 +122,7 @@ export function BridgeAgentDocsSection({ origin }: { origin: string }) {
                 <button type="button" className="bridge-mcp-accordion-btn" onClick={() => setMcpToolsOpen((v) => !v)} aria-expanded={mcpToolsOpen}>
                     <span className="inline-flex items-center gap-2 font-medium text-foreground">
                         <Wrench className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span>查看 `yingce-bridge mcp` 暴露的全部 {MCP_TOOLS_LIST.length} 个 stdio MCP 工具与参数</span>
+                        <span>查看 `yingpix-bridge mcp` 暴露的全部 {MCP_TOOLS_LIST.length} 个 stdio MCP 工具与参数</span>
                     </span>
                     {mcpToolsOpen ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
                 </button>
@@ -198,11 +198,11 @@ export function BridgeCliReferenceSection({ origin }: { origin: string }) {
                 <div className="min-w-0">
                     <div className="bridge-guide-heading">
                         <Terminal className="size-4 shrink-0" aria-hidden="true" />
-                        <h2>CLI 全量命令参考手册（yingce-bridge / 短别名 yc）</h2>
+                        <h2>CLI 全量命令参考手册（yingpix-bridge / 短别名 yc）</h2>
                         <span className="bridge-chip is-mono">{allCommands.length} 组命令</span>
                     </div>
                     <p className="bridge-guide-subtitle">
-                        安装后可直接使用短别名 <code>yc</code>（等价于 <code>yingce-bridge</code>）。每个命令均列出参数类型、必填/默认值、行为说明与可直接复制运行的示例。
+                        安装后可直接使用短别名 <code>yc</code>（等价于 <code>yingpix-bridge</code>）。每个命令均列出参数类型、必填/默认值、行为说明与可直接复制运行的示例。
                     </p>
                 </div>
             </header>

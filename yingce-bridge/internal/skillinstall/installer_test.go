@@ -47,7 +47,7 @@ func TestInstallMCPConfigPreservesExistingEntries(t *testing.T) {
 	_ = os.MkdirAll(cursorDir, 0o755)
 	_ = os.WriteFile(filepath.Join(cursorDir, "mcp.json"), []byte(`{"mcpServers":{"other":{"command":"other-bin"}}}`), 0o600)
 
-	path, err := InstallMCPConfig(home, "cursor", "/usr/local/bin/yingce-bridge")
+	path, err := InstallMCPConfig(home, "cursor", "/usr/local/bin/yingpix-bridge")
 	if err != nil {
 		t.Fatalf("InstallMCPConfig cursor failed: %v", err)
 	}
@@ -68,11 +68,11 @@ func TestInstallMCPConfigPreservesExistingEntries(t *testing.T) {
 	}
 
 	// Test Codex TOML idempotency.
-	codexPath, err := InstallMCPConfig(home, "codex", "/usr/local/bin/yingce-bridge")
+	codexPath, err := InstallMCPConfig(home, "codex", "/usr/local/bin/yingpix-bridge")
 	if err != nil {
 		t.Fatalf("InstallMCPConfig codex failed: %v", err)
 	}
-	_, err = InstallMCPConfig(home, "codex", "/opt/bin/yingce-bridge")
+	_, err = InstallMCPConfig(home, "codex", "/opt/bin/yingpix-bridge")
 	if err != nil {
 		t.Fatalf("second InstallMCPConfig codex failed: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestInstallMCPConfigPreservesExistingEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(tomlBytes), "[mcp_servers.yingce]") != 1 || !strings.Contains(string(tomlBytes), "/opt/bin/yingce-bridge") {
+	if strings.Count(string(tomlBytes), "[mcp_servers.yingpix]") != 1 || !strings.Contains(string(tomlBytes), "/opt/bin/yingpix-bridge") {
 		t.Fatalf("unexpected codex config.toml:\n%s", string(tomlBytes))
 	}
 }

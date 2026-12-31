@@ -26,7 +26,7 @@ func AcquireSingletonLock(dir string) (*SingletonLock, error) {
 	var ov windows.Overlapped
 	if err := windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov); err != nil {
 		_ = f.Close()
-		return nil, errors.New("另一个 yingce-bridge 实例正在运行（检测到单实例锁占用）")
+		return nil, errors.New("另一个 yingpix-bridge 实例正在运行（检测到单实例锁占用）")
 	}
 	return &SingletonLock{file: f}, nil
 }

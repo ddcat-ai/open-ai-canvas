@@ -12,7 +12,7 @@ import (
 
 func runAccount(ctx context.Context, args []string, opts outputOpts) error {
 	if len(args) == 0 {
-		return badArgs("用法: yingce-bridge account <whoami|balance>")
+		return badArgs("用法: yingpix-bridge account <whoami|balance>")
 	}
 	switch args[0] {
 	case "whoami":
@@ -148,7 +148,7 @@ func runLogout(ctx context.Context, args []string, opts outputOpts) error {
 
 func runContext(args []string, opts outputOpts) error {
 	if len(args) > 0 && args[0] != "show" {
-		return badArgs("用法: yingce-bridge context show")
+		return badArgs("用法: yingpix-bridge context show")
 	}
 	store, err := openStore()
 	if err != nil {

@@ -344,7 +344,7 @@ export function CreationEmptySuggest({ studio, onStartPrompt, onOpenLibrary, onR
             id: "canvas",
             tag: "自由无限画布",
             title: "节点编排 · 视频复刻与预演",
-            desc: "多模型串联 · 3D 导演台 · 姿势库与小影协作",
+            desc: "多模型串联 · 3D 导演台 · 姿势库与影绘助手协作",
             cover: "/short-drama-styles/cyberpunk-neon.jpg",
             to: "/canvas",
         });

@@ -487,7 +487,7 @@ func (s *Service) recordPaymentReconciliationAlert(providerID, billDate, runID, 
 	sendCtx, sendCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer sendCancel()
 	client := feishuintegration.NewClient(feishuintegration.Config{AppID: feishuConfig.AppID, AppSecret: feishuConfig.AppSecret, BaseURL: feishuConfig.BaseURL}, nil)
-	message := fmt.Sprintf("【影策对账告警】渠道 %s 账单日期 %s 对账失败。\n原因：%s\n详情：%s\n请前往后台对账页核查。", providerID, billDate, reason, detail)
+	message := fmt.Sprintf("【影绘对账告警】渠道 %s 账单日期 %s 对账失败。\n原因：%s\n详情：%s\n请前往后台对账页核查。", providerID, billDate, reason, detail)
 	if err := client.SendText(sendCtx, feishuConfig.AdminChatID, message); err != nil {
 		log.Printf("payment reconciliation feishu alert send failed: provider=%s bill_date=%s error_type=%T", providerID, billDate, err)
 	}

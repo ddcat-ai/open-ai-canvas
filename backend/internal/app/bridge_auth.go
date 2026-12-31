@@ -282,7 +282,7 @@ func (s *Service) PreviewBridgePairing(userID, rawUserCode string) (*BridgePairi
 		return nil, err
 	}
 	if strings.TrimSpace(userID) == "" {
-		return nil, kernel.Unauthorized("请先登录影策账号")
+		return nil, kernel.Unauthorized("请先登录影绘账号")
 	}
 	code := bridge.NormalizeUserCode(rawUserCode)
 	if !bridge.IsValidUserCode(code) {
@@ -325,7 +325,7 @@ func (s *Service) DecideBridgePairing(userID, rawUserCode, decision, deviceName 
 		return nil, err
 	}
 	if strings.TrimSpace(userID) == "" {
-		return nil, kernel.Unauthorized("请先登录影策账号")
+		return nil, kernel.Unauthorized("请先登录影绘账号")
 	}
 	code := bridge.NormalizeUserCode(rawUserCode)
 	if !bridge.IsValidUserCode(code) {
@@ -648,13 +648,13 @@ func (s *Service) AuthenticateBridgeDevice(accessToken string) (*model.BridgeDev
 func (s *Service) BridgeLatestRelease() BridgeReleaseManifest {
 	version := strings.TrimSpace(os.Getenv("CANVAS_BRIDGE_VERSION"))
 	if version == "" {
-		version = "2.0.0-alpha.1"
+		version = "2.1.0"
 	}
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("CANVAS_BRIDGE_DOWNLOAD_BASE_URL")), "/")
-	downloadReady := baseURL != ""
 	if baseURL == "" {
-		baseURL = "https://github.com/ddcat-ai/open-ai-canvas/releases/download/bridge-v" + version
+		baseURL = "https://cdn.yingpix.com/yingpix/releases/bridge-v" + version
 	}
+	downloadReady := true
 	return BridgeReleaseManifest{
 		Version:       version,
 		BaseURL:       baseURL,
@@ -666,44 +666,44 @@ func (s *Service) BridgeLatestRelease() BridgeReleaseManifest {
 			if strings.EqualFold(strings.TrimSpace(os.Getenv("CANVAS_BRIDGE_SIGNED")), "true") {
 				return ""
 			}
-			return "内测阶段安装包尚未配置商业代码签名，首次打开时 macOS Gatekeeper / Windows SmartScreen 可能提示确认，请核对 SHA256SUMS 后运行。"
+			return "内测阶段安装包尚未配置商业代码签名，首次运行时 macOS Gatekeeper / Windows SmartScreen 可能提示确认，请核对 SHA256SUMS 后运行。"
 		}(),
 		Artifacts: []BridgeReleaseArtifact{
 			{
 				Platform:  "windows",
 				Arch:      "amd64",
-				Label:     "Windows 安装包 (64 位)",
-				Format:    "NSIS .exe",
-				Filename:  fmt.Sprintf("Yingce-Bridge_%s_x64-setup.exe", version),
-				URL:       fmt.Sprintf("%s/Yingce-Bridge_%s_x64-setup.exe", baseURL, version),
-				SizeLabel: "约 18 MB",
+				Label:     "Windows 可执行程序 (64 位)",
+				Format:    ".exe",
+				Filename:  fmt.Sprintf("yingpix-bridge_%s_windows_amd64.exe", version),
+				URL:       fmt.Sprintf("%s/yingpix-bridge_%s_windows_amd64.exe", baseURL, version),
+				SizeLabel: "约 14 MB",
 			},
 			{
 				Platform:  "darwin",
 				Arch:      "arm64",
 				Label:     "macOS Apple 芯片 (M1–M4)",
-				Format:    ".dmg",
-				Filename:  fmt.Sprintf("Yingce-Bridge_%s_aarch64.dmg", version),
-				URL:       fmt.Sprintf("%s/Yingce-Bridge_%s_aarch64.dmg", baseURL, version),
-				SizeLabel: "约 16 MB",
+				Format:    ".tar.gz",
+				Filename:  fmt.Sprintf("yingpix-bridge_%s_darwin_arm64.tar.gz", version),
+				URL:       fmt.Sprintf("%s/yingpix-bridge_%s_darwin_arm64.tar.gz", baseURL, version),
+				SizeLabel: "约 5.2 MB",
 			},
 			{
 				Platform:  "darwin",
 				Arch:      "amd64",
 				Label:     "macOS Intel 芯片",
-				Format:    ".dmg",
-				Filename:  fmt.Sprintf("Yingce-Bridge_%s_x64.dmg", version),
-				URL:       fmt.Sprintf("%s/Yingce-Bridge_%s_x64.dmg", baseURL, version),
-				SizeLabel: "约 17 MB",
+				Format:    ".tar.gz",
+				Filename:  fmt.Sprintf("yingpix-bridge_%s_darwin_amd64.tar.gz", version),
+				URL:       fmt.Sprintf("%s/yingpix-bridge_%s_darwin_amd64.tar.gz", baseURL, version),
+				SizeLabel: "约 5.7 MB",
 			},
 			{
 				Platform:  "linux",
 				Arch:      "amd64",
-				Label:     "Linux 无头版 / GPU 算力机",
+				Label:     "Linux 64 位 / GPU 算力机",
 				Format:    ".tar.gz",
-				Filename:  fmt.Sprintf("yingce-bridge_%s_linux_amd64.tar.gz", version),
-				URL:       fmt.Sprintf("%s/yingce-bridge_%s_linux_amd64.tar.gz", baseURL, version),
-				SizeLabel: "约 12 MB",
+				Filename:  fmt.Sprintf("yingpix-bridge_%s_linux_amd64.tar.gz", version),
+				URL:       fmt.Sprintf("%s/yingpix-bridge_%s_linux_amd64.tar.gz", baseURL, version),
+				SizeLabel: "约 5.6 MB",
 			},
 		},
 	}

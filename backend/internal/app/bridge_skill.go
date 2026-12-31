@@ -25,69 +25,69 @@ type BridgeSkillBundlePayload struct {
 func BridgeSkillMarkdown(serverOrigin string) string {
 	origin := normalizeBridgeSkillOrigin(serverOrigin)
 	return fmt.Sprintf(`---
-name: yingce-bridge
+name: yingpix-bridge
 version: %s
-description: 通过 yingce-bridge CLI（短别名 yc）与 MCP 操作在线影策工作台（账号余额、画布创建与内容读写、节点编排、短剧项目、资源库、模型 Schema 探查）及本机受控桥接。
+description: 通过 yingpix-bridge CLI（短别名 yp）与 MCP 操作在线影绘工作台（账号余额、画布创建与内容读写、节点编排、短剧项目、资源库、模型 Schema 探查）及本机受控桥接。
 ---
 
-# yingce-bridge 创作与桥接技能（v%s）
+# yingpix-bridge 创作与桥接技能（v%s）
 
-本技能用于让本地 Agent（Claude Code、Codex CLI、Cursor、Windsurf、OpenClaw、Antigravity 等）以结构化、可审计的方式操作影策在线工作台（%s），并与本机 ComfyUI / 剪映 / FFmpeg / 本地素材协同。
+本技能用于让本地 Agent（Claude Code、Codex CLI、Cursor、Windsurf、OpenClaw、Antigravity 等）以结构化、可审计的方式操作影绘在线工作台（%s），并与本机 ComfyUI / 剪映 / FFmpeg / 本地素材协同。
 
 ## 1. 六大执行铁律（必须遵守）
 
-1. **先查状态与余额，再做写/收费操作**：开工或启动短剧前，先运行 `+"`yingce-bridge account whoami --json`"+` 与 `+"`yingce-bridge account balance --json`"+`，余额紧张或大规模批产前先提示用户。
-2. **先探模型 Schema，严禁盲猜参数**：涉及生图/生视频模型、画幅、时长、分辨率时，先执行 `+"`yingce-bridge model list --json`"+` 与 `+"`yingce-bridge model schema <modelId> --json`"+`。
+1. **先查状态与余额，再做写/收费操作**：开工或启动短剧前，先运行 `+"`yingpix-bridge account whoami --json`"+` 与 `+"`yingpix-bridge account balance --json`"+`，余额紧张或大规模批产前先提示用户。
+2. **先探模型 Schema，严禁盲猜参数**：涉及生图/生视频模型、画幅、时长、分辨率时，先执行 `+"`yingpix-bridge model list --json`"+` 与 `+"`yingpix-bridge model schema <modelId> --json`"+`。
 3. **修改画布必带乐观锁**：改画布前先拉取最新 `+"`revision`"+`；若返回 `+"`409`"+` 冲突，必须重新 `+"`canvas get --summary`"+` 核对合并后再重试，禁止盲目覆盖。
 4. **长文本严禁直接拼进 Shell 引号**：剧本、分镜、多行提示词必须通过 `+"`--content-file <path>`"+` 或 stdin `+"`--content -`"+` 传入，防止引号/换行转义破坏。
 5. **CLI 与 MCP 智能选路**：单次轻查询可用 MCP 工具；批量建节点（`+"`canvas batch`"+`）、大文件上传下载（`+"`resource upload/download`"+`）、长文本写入、异步等待（`+"`task get --wait`"+`）与本地脚本联动优先走 CLI（统一加 `+"`--json`"+`）。
-6. **绝不索要密码或 Cookie**：未绑定时仅提示运行 `+"`yingce-bridge login --server %s`"+` 完成浏览器设备码配对；遇到 `+"`outcome_unknown`"+` / `+"`reconciling`"+` 本地任务绝不盲目重跑。
+6. **绝不索要密码或 Cookie**：未绑定时仅提示运行 `+"`yingpix-bridge login --server %s`"+` 完成浏览器设备码配对；遇到 `+"`outcome_unknown`"+` / `+"`reconciling`"+` 本地任务绝不盲目重跑。
 
-## 2. 高频命令速查（若已装短别名，可用 `+"`yc`"+` 替代 `+"`yingce-bridge`"+`）
+## 2. 高频命令速查（若已装短别名，可用 `+"`yp`"+` 替代 `+"`yingpix-bridge`"+`）
 
 ### 账号、余额与上下文
 `+"```bash"+`
-yingce-bridge account whoami --json
-yingce-bridge account balance --json
-yingce-bridge context show --json
-yingce-bridge canvas use <canvasId>
-yingce-bridge drama use <projectId>
+yingpix-bridge account whoami --json
+yingpix-bridge account balance --json
+yingpix-bridge context show --json
+yingpix-bridge canvas use <canvasId>
+yingpix-bridge drama use <projectId>
 `+"```"+`
 
 ### 画布创建、读取内容与添加节点
 `+"```bash"+`
-yingce-bridge canvas list [--search 关键词] --json
-yingce-bridge canvas create --title "第1集分镜画布" --use --json
-yingce-bridge canvas get [canvasId] --summary --json
-yingce-bridge canvas get [canvasId] --full --out ./canvas.json
-yingce-bridge canvas node get [canvasId] <nodeId> --json
-yingce-bridge canvas node add [canvasId] --type text --title "镜01" --content-file ./shot1.txt --auto-layout --json
-yingce-bridge canvas node add [canvasId] --type image --title "主角定妆" --upload ./hero.png --connect-from <prevNodeId> --json
-yingce-bridge canvas batch [canvasId] --file ./ops.json --json
+yingpix-bridge canvas list [--search 关键词] --json
+yingpix-bridge canvas create --title "第1集分镜画布" --use --json
+yingpix-bridge canvas get [canvasId] --summary --json
+yingpix-bridge canvas get [canvasId] --full --out ./canvas.json
+yingpix-bridge canvas node get [canvasId] <nodeId> --json
+yingpix-bridge canvas node add [canvasId] --type text --title "镜01" --content-file ./shot1.txt --auto-layout --json
+yingpix-bridge canvas node add [canvasId] --type image --title "主角定妆" --upload ./hero.png --connect-from <prevNodeId> --json
+yingpix-bridge canvas batch [canvasId] --file ./ops.json --json
 `+"```"+`
 
 ### 短剧项目、资源库与模型探查
 `+"```bash"+`
-yingce-bridge drama list [--status running] --json
-yingce-bridge drama get [projectId] --json
-yingce-bridge drama episode get [projectId] 1 --json
-yingce-bridge drama casts [projectId] --kind character --json
-yingce-bridge drama create --name "新短剧" --file ./ch1.txt --format novel --draft --json
-yingce-bridge drama retry [projectId] --scope all --json
+yingpix-bridge drama list [--status running] --json
+yingpix-bridge drama get [projectId] --json
+yingpix-bridge drama episode get [projectId] 1 --json
+yingpix-bridge drama casts [projectId] --kind character --json
+yingpix-bridge drama create --name "新短剧" --file ./ch1.txt --format novel --draft --json
+yingpix-bridge drama retry [projectId] --scope all --json
 
-yingce-bridge resource list [--kind image|video|audio] --json
-yingce-bridge resource get <resourceId> --json
-yingce-bridge resource download <resourceId> --out ./downloads/
-yingce-bridge resource upload ./local.png --json
+yingpix-bridge resource list [--kind image|video|audio] --json
+yingpix-bridge resource get <resourceId> --json
+yingpix-bridge resource download <resourceId> --out ./downloads/
+yingpix-bridge resource upload ./local.png --json
 
-yingce-bridge model list --capability video --json
-yingce-bridge model schema <modelId> --json
-yingce-bridge task get <taskId> --wait --json
+yingpix-bridge model list --capability video --json
+yingpix-bridge model schema <modelId> --json
+yingpix-bridge task get <taskId> --wait --json
 `+"```"+`
 
 ## 3. MCP 接入（双向控制）
-- Codex：`+"`codex mcp add yingce -- yingce-bridge mcp`"+`
-- Claude Code：`+"`claude mcp add --scope user --transport stdio yingce -- yingce-bridge mcp`"+`
+- Codex：`+"`codex mcp add yingpix -- yingpix-bridge mcp`"+`
+- Claude Code：`+"`claude mcp add --scope user --transport stdio yingpix -- yingpix-bridge mcp`"+`
 
 ## 4. 按需查阅专题手册（Progressive Disclosure）
 
@@ -95,7 +95,7 @@ yingce-bridge task get <taskId> --wait --json
 - `+"`references/cli-reference.md`"+` — 全量命令参数、JSON 输出字段与退出码
 - `+"`references/canvas-playbook.md`"+` — 无限画布创建、全量/单节点读取、批量建镜与自动排布 SOP
 - `+"`references/drama-playbook.md`"+` — 短剧项目巡检、角色定妆核对、分集分镜读取与失败恢复 SOP
-- `+"`references/hybrid-local-workflow.md`"+` — 本地 ComfyUI / 即梦 / LibTV / FFmpeg 与影策画布/短剧混合协同流程
+- `+"`references/hybrid-local-workflow.md`"+` — 本地 ComfyUI / 即梦 / LibTV / FFmpeg 与影绘画布/短剧混合协同流程
 - `+"`references/guardrails-and-troubleshooting.md`"+` — 费用防呆、409 冲突处理、Token 续期与故障排查
 `, BridgeSkillVersion, BridgeSkillVersion, origin, origin)
 }
@@ -104,7 +104,7 @@ yingce-bridge task get <taskId> --wait --json
 func BridgeSkillBundle(serverOrigin string) BridgeSkillBundlePayload {
 	origin := normalizeBridgeSkillOrigin(serverOrigin)
 	return BridgeSkillBundlePayload{
-		Name:         "yingce-bridge",
+		Name:         "yingpix-bridge",
 		Version:      BridgeSkillVersion,
 		ServerOrigin: origin,
 		Files: []BridgeSkillFile{
@@ -121,19 +121,19 @@ func BridgeSkillBundle(serverOrigin string) BridgeSkillBundlePayload {
 func normalizeBridgeSkillOrigin(serverOrigin string) string {
 	origin := strings.TrimRight(strings.TrimSpace(serverOrigin), "/")
 	if origin == "" {
-		return "https://your-yingce-domain"
+		return "https://canvas.yingpix.com"
 	}
 	return origin
 }
 
 func bridgeSkillCLIReference(origin string) string {
-	return fmt.Sprintf(`# yingce-bridge CLI 全量命令参考
+	return fmt.Sprintf(`# yingpix-bridge CLI 全量命令参考
 
 站点：%s
 
 ## 全局选项与退出码
 - `+"`--json`"+`：输出结构化 JSON（供程序或 Agent 解析）
-- `+"`-q / --quiet`"+`：仅输出核心 ID（适合 shell 变量捕获，例如 `+"`CID=$(yc canvas create --title \"新画布\" -q)`"+`）
+- `+"`-q / --quiet`"+`：仅输出核心 ID（适合 shell 变量捕获，例如 `+"`CID=$(yp canvas create --title \"新画布\" -q)`"+`）
 - 退出码：`+"`0`"+` 成功 | `+"`1`"+` 常规错误 | `+"`2`"+` 参数错误 | `+"`3`"+` 未绑定/凭证失效 | `+"`4`"+` 409 版本冲突
 
 ## 命令一览
@@ -168,7 +168,7 @@ func bridgeSkillCanvasPlaybook() string {
 ## 1. 新建画布并批量落分镜
 1. 创建并设为默认上下文：
    ` + "```bash" + `
-   yingce-bridge canvas create --title "第1集分镜板" --use --json
+   yingpix-bridge canvas create --title "第1集分镜板" --use --json
    ` + "```" + `
 2. 准备 ` + "`ops.json`" + `（批量创建文本节点、媒体节点与连线，1~25 项一次原子提交）：
    ` + "```json" + `
@@ -181,17 +181,17 @@ func bridgeSkillCanvasPlaybook() string {
    ` + "```" + `
 3. 提交批量操作（系统自动计算无重叠排布坐标）：
    ` + "```bash" + `
-   yingce-bridge canvas batch --file ops.json --json
+   yingpix-bridge canvas batch --file ops.json --json
    ` + "```" + `
 
 ## 2. 安全读取已有画布（省 Token 策略）
-- 第一步先 ` + "`yingce-bridge canvas get <id> --summary --json`" + ` 查看节点目录与 ` + "`revision`" + `。
-- 只需查看某几个长剧本节点时，用 ` + "`yingce-bridge canvas node get <id> <nodeId> --json`" + ` 精准读取，避免把整画布几十个节点塞爆上下文。
+- 第一步先 ` + "`yingpix-bridge canvas get <id> --summary --json`" + ` 查看节点目录与 ` + "`revision`" + `。
+- 只需查看某几个长剧本节点时，用 ` + "`yingpix-bridge canvas node get <id> <nodeId> --json`" + ` 精准读取，避免把整画布几十个节点塞爆上下文。
 - 需要完整备份或做全量图分析时，用 ` + "`--full --out ./canvas-dump.json`" + ` 落盘后按需检索。
 
 ## 3. 处理 409 版本冲突
 若网页端同时编辑导致 ` + "`409`" + `：
-1. 重新运行 ` + "`yingce-bridge canvas get <id> --summary --json`" + ` 获取新 ` + "`revision`" + `；
+1. 重新运行 ` + "`yingpix-bridge canvas get <id> --summary --json`" + ` 获取新 ` + "`revision`" + `；
 2. 核对目标节点是否已被用户修改；
 3. 带着新的 ` + "`--rev <revision>`" + ` 提交合并后的增量操作。
 `
@@ -201,56 +201,56 @@ func bridgeSkillDramaPlaybook() string {
 	return `# 短剧项目流水线 Playbook
 
 ## 1. 巡检短剧状态与待处理项
-1. 列出项目：` + "`yingce-bridge drama list --json`" + `
+1. 列出项目：` + "`yingpix-bridge drama list --json`" + `
 2. 查看总览（含圣经、分集进度、经费消耗、待处理 Inbox 与 NextAction）：
    ` + "```bash" + `
-   yingce-bridge drama get <projectId> --json
+   yingpix-bridge drama get <projectId> --json
    ` + "```" + `
 3. 读取单集完整剧本、分镜、段提示词与段视频资源 ID（支持直接传集号 ` + "`1`" + `）：
    ` + "```bash" + `
-   yingce-bridge drama episode get <projectId> 1 --json
+   yingpix-bridge drama episode get <projectId> 1 --json
    ` + "```" + `
 4. 读取角色/道具/场景设定与参考图 ID：
    ` + "```bash" + `
-   yingce-bridge drama casts <projectId> --kind character --json
+   yingpix-bridge drama casts <projectId> --kind character --json
    ` + "```" + `
 
 ## 2. 从本地小说/剧本一键建剧
 ` + "```bash" + `
 # 先预检余额
-yingce-bridge account balance --json
+yingpix-bridge account balance --json
 
 # 默认先建草稿，确认后再开工
-yingce-bridge drama create --name "退婚之夜" --file ./chapter1.txt --format novel --draft --json
+yingpix-bridge drama create --name "退婚之夜" --file ./chapter1.txt --format novel --draft --json
 ` + "```" + `
 
 ## 3. 下载成片/素材到本地剪辑
 拿到 ` + "`episode get`" + ` 返回的 ` + "`videoResourceId`" + ` 或 ` + "`finalResourceId`" + ` 后：
 ` + "```bash" + `
-yingce-bridge resource download <resourceId> --out ./episode1/
+yingpix-bridge resource download <resourceId> --out ./episode1/
 ` + "```" + `
 `
 }
 
 func bridgeSkillHybridWorkflow() string {
-	return `# 混合算力协同 Playbook（本机工具 ↔ 影策云端）
+	return `# 混合算力协同 Playbook（本机工具 ↔ 影绘云端）
 
-当用户同时使用本地 ComfyUI、FFmpeg、剪映、即梦 CLI 或 LibTV CLI 时，可通过 ` + "`yingce-bridge`" + ` 把本地产物无缝汇聚回影策画布与资源库：
+当用户同时使用本地 ComfyUI、FFmpeg、剪映、即梦 CLI 或 LibTV CLI 时，可通过 ` + "`yingpix-bridge`" + ` 把本地产物无缝汇聚回影绘画布与资源库：
 
 1. **本地生成 → 云端上画布一条龙**：
    ` + "```bash" + `
    # 直接把本地 ComfyUI / 即梦生成的高清图上传并挂入当前画布，同时连接到上一镜
-   yingce-bridge canvas node add --type image --title "镜03 · 特写定妆" --upload ./out/shot03.png --connect-from n_shot2 --json
+   yingpix-bridge canvas node add --type image --title "镜03 · 特写定妆" --upload ./out/shot03.png --connect-from n_shot2 --json
    ` + "```" + `
 2. **云端素材 → 本地精修 → 回传云端**：
    ` + "```bash" + `
-   yingce-bridge resource download <resId> --out ./work/raw.mp4
+   yingpix-bridge resource download <resId> --out ./work/raw.mp4
    # 本机执行 FFmpeg 调色/降噪/配乐后回传：
-   yingce-bridge resource upload ./work/graded.mp4 --kind video --json
+   yingpix-bridge resource upload ./work/graded.mp4 --kind video --json
    ` + "```" + `
 3. **跨 Agent 协同**：
-   - 将影策短剧的角色定妆图下载到本地供其他视觉工具做一致参考；
-   - 再将成片/精选帧通过 ` + "`resource upload`" + ` 与 ` + "`canvas node add`" + ` 沉淀回影策团队工作区。
+   - 将影绘短剧的角色定妆图下载到本地供其他视觉工具做一致参考；
+   - 再将成片/精选帧通过 ` + "`resource upload`" + ` 与 ` + "`canvas node add`" + ` 沉淀回影绘团队工作区。
 `
 }
 
@@ -258,10 +258,10 @@ func bridgeSkillGuardrails(origin string) string {
 	return fmt.Sprintf(`# 安全边界与故障排查手册
 
 ## 1. 认证与自动续期
-- `+"`yingce-bridge`"+` 使用本机 Ed25519 私钥 + 系统密钥库保存设备凭证，短期 Access Token 过期时会自动调用 `+"`/api/bridge/device-tokens/refresh`"+` 静默续期。
+- `+"`yingpix-bridge`"+` 使用本机 Ed25519 私钥 + 系统密钥库保存设备凭证，短期 Access Token 过期时会自动调用 `+"`/api/bridge/device-tokens/refresh`"+` 静默续期。
 - 若返回退出码 `+"`3`"+`（设备在网页端被撤销或刷新令牌失效），请提示用户重新执行：
   `+"```bash"+`
-  yingce-bridge login --server %s
+  yingpix-bridge login --server %s
   `+"```"+`
 
 ## 2. 常见避坑

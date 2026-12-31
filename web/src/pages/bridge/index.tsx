@@ -255,7 +255,7 @@ export default function BridgePage() {
     const handleDownloadSkill = () => {
         try {
             downloadBridgeSkillZip(origin);
-            message.success("已下载 yingce-bridge-skill.zip");
+            message.success("已下载 yingpix-bridge-skill.zip");
         } catch {
             message.error("打包下载失败，请先预览后复制内容");
         }
@@ -419,7 +419,7 @@ export default function BridgePage() {
                 {/* 左侧粘性快速目录 */}
                 <aside className="bridge-sidebar" aria-label="页面快速目录">
                     <div className="bridge-sidebar-head">
-                        <span className="bridge-sidebar-kicker">YINGCE BRIDGE</span>
+                        <span className="bridge-sidebar-kicker">YINGPIX BRIDGE</span>
                         <div className="bridge-sidebar-title-row">
                             <h2 className="bridge-sidebar-title">本地连接</h2>
                         </div>
@@ -547,7 +547,7 @@ export default function BridgePage() {
                                         {releaseQuery.data?.version ? <span className="bridge-chip is-mono">v{releaseQuery.data.version}</span> : null}
                                     </div>
                                     <p className="bridge-hero-desc">
-                                        在你的电脑安装轻量桌面客户端（macOS / Windows / Linux），让在线影策 Agent 在你划定的信任范围内调用本地 MCP、受控 Shell 和本机软件；同时支持反向把在线画布暴露给 Codex / Claude Code。无需公网 IP，路径和密钥留在本机。
+                                        在你的电脑安装轻量桌面客户端（macOS / Windows / Linux），让在线影绘 Agent 在你划定的信任范围内调用本地 MCP、受控 Shell 和本机软件；同时支持反向把在线画布暴露给 Codex / Claude Code。无需公网 IP，路径和密钥留在本机。
                                     </p>
                                 </div>
                             </div>
@@ -799,7 +799,7 @@ export default function BridgePage() {
                             <div className="bridge-empty-card">
                                 <div>
                                     <div className="bridge-empty-title">暂无活跃的批授权令牌</div>
-                                    <p className="bridge-empty-desc">开拍一集短剧前，可一次性授权小影在 2 小时 / 20 次任务内自动调度「算力 + RAG + 剪映」设备，越界仍回本机确认。</p>
+                                    <p className="bridge-empty-desc">开拍一集短剧前，可一次性授权影绘助手在 2 小时 / 20 次任务内自动调度「算力 + RAG + 剪映」设备，越界仍回本机确认。</p>
                                 </div>
                                 <Button size="small" icon={<KeyRound className="size-3.5" />} onClick={() => setGrantModalOpen(true)}>
                                     创建授权
@@ -921,7 +921,7 @@ export default function BridgePage() {
                                 </span>
                                 <div className="bridge-scenario-title">双向画布连接</div>
                                 <p className="bridge-scenario-desc">
-                                    使用同一设备身份运行 <code>yingce-bridge mcp</code>，让 Codex / Claude Code 直接读写你的在线影策画布。
+                                    使用同一设备身份运行 <code>yingpix-bridge mcp</code>，让 Codex / Claude Code 直接读写你的在线影绘画布。
                                 </p>
                             </div>
                             <div className="bridge-scenario-card">
@@ -948,7 +948,7 @@ export default function BridgePage() {
                             </li>
                             <li>关闭浏览器不影响已在跑的本地任务；断网后已获准命令会在本机超时上限内跑完并持久化回执，重连只同步结果，不会自动重跑。</li>
                             <li>
-                                若刷新令牌被异常复用，服务端会立即撤销设备并要求重新绑定。排查网络或工具可运行 <code>yingce-bridge doctor</code>。
+                                若刷新令牌被异常复用，服务端会立即撤销设备并要求重新绑定。排查网络或工具可运行 <code>yingpix-bridge doctor</code>。
                             </li>
                         </ul>
                     </section>
@@ -1016,7 +1016,7 @@ export default function BridgePage() {
             <AppModal open={Boolean(profileDevice)} onCancel={() => setProfileDevice(null)} onOk={() => void handleSaveProfile()} title={profileDevice ? `编辑角色与并发 · ${profileDevice.name}` : "编辑设备"} okText="保存">
                 <div className="space-y-4">
                     <div className="space-y-1.5">
-                        <div className="text-xs font-medium text-foreground">设备角色（便于小影按角色路由任务）</div>
+                        <div className="text-xs font-medium text-foreground">设备角色（便于影绘助手按角色路由任务）</div>
                         <div className="flex flex-wrap gap-2">
                             {ROLE_OPTIONS.map((opt) => {
                                 const checked = profileRoles.includes(opt.value);

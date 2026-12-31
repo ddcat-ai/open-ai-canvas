@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
 set -eu
 
-VERSION="${YINGCE_BRIDGE_VERSION:-2.1.0}"
-BASE_URL="${YINGCE_BRIDGE_BASE_URL:-https://github.com/ddcat-ai/open-ai-canvas/releases/download/bridge-v${VERSION}}"
-INSTALL_DIR="${YINGCE_BRIDGE_INSTALL_DIR:-$HOME/.local/bin}"
+VERSION="${YINGPIX_BRIDGE_VERSION:-2.1.0}"
+BASE_URL="${YINGPIX_BRIDGE_BASE_URL:-https://cdn.yingpix.com/yingpix/releases/bridge-v${VERSION}}"
+INSTALL_DIR="${YINGPIX_BRIDGE_INSTALL_DIR:-$HOME/.local/bin}"
 
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 ARCH="$(uname -m)"
@@ -13,7 +13,7 @@ case "$ARCH" in
   *) echo "不支持的 CPU 架构: $ARCH" >&2; exit 1 ;;
 esac
 
-ASSET="yingce-bridge_${VERSION}_${OS}_${ARCH}.tar.gz"
+ASSET="yingpix-bridge_${VERSION}_${OS}_${ARCH}.tar.gz"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -38,7 +38,7 @@ fi
 
 mkdir -p "$INSTALL_DIR"
 tar -xzf "${TMP}/${ASSET}" -C "$TMP"
-install -m 0755 "${TMP}/yingce-bridge" "${INSTALL_DIR}/yingce-bridge"
-ln -sf "${INSTALL_DIR}/yingce-bridge" "${INSTALL_DIR}/yc"
-echo "安装完成: ${INSTALL_DIR}/yingce-bridge (短别名: ${INSTALL_DIR}/yc)"
-echo "下一步: yc login --server <你的影策域名>"
+install -m 0755 "${TMP}/yingpix-bridge" "${INSTALL_DIR}/yingpix-bridge"
+ln -sf "${INSTALL_DIR}/yingpix-bridge" "${INSTALL_DIR}/yp"
+echo "安装完成: ${INSTALL_DIR}/yingpix-bridge (短别名: ${INSTALL_DIR}/yp)"
+echo "下一步: yp login --server https://canvas.yingpix.com"

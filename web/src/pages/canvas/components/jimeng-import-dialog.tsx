@@ -198,7 +198,7 @@ export function JimengImportDialog({ open, projectId, viewport, viewportSize, on
                     <div className="space-y-2">
                         <Progress percent={progress.total ? Math.round((progress.done / progress.total) * 100) : 100} size="small" status="active" />
                         <div className="text-sm text-foreground/60">
-                            正在把素材转存到影策存储 {progress.done}/{progress.total}
+                            正在把素材转存到影绘存储 {progress.done}/{progress.total}
                             {progress.waitSeconds ? ` · 已达站点每分钟转存上限，${progress.waitSeconds} 秒后继续` : ""}
                         </div>
                     </div>
@@ -217,7 +217,7 @@ export function JimengImportDialog({ open, projectId, viewport, viewportSize, on
                             </div>
                             <div className="mt-3 text-xs leading-5 text-foreground/50">
                                 节点会保留相对位置和分组，并整体放到当前可视区域中心。即梦的素材地址是临时签名链接
-                                {expiry ? `（最早于 ${expiry} 失效）` : ""}，确认导入后会先转存到影策存储。
+                                {expiry ? `（最早于 ${expiry} 失效）` : ""}，确认导入后会先转存到影绘存储。
                             </div>
                         </div>
                         {hasWarnings ? (

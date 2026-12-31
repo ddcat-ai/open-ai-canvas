@@ -42,14 +42,14 @@ type Store struct {
 }
 
 func DefaultDir() string {
-	if custom := strings.TrimSpace(os.Getenv("YINGCE_BRIDGE_HOME")); custom != "" {
+	if custom := strings.TrimSpace(os.Getenv("YINGPIX_BRIDGE_HOME")); custom != "" {
 		return custom
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ".yingce-bridge"
+		return ".yingpix-bridge"
 	}
-	return filepath.Join(home, ".yingce-bridge")
+	return filepath.Join(home, ".yingpix-bridge")
 }
 
 func NewStore(dir string) (*Store, error) {
@@ -101,7 +101,7 @@ func (s *Store) ClearBinding() error {
 }
 
 func secretAccount(serverOrigin string) string {
-	return "yingce-bridge:" + protocol.HashToken(strings.TrimRight(strings.TrimSpace(serverOrigin), "/"))[:16]
+	return "yingpix-bridge:" + protocol.HashToken(strings.TrimRight(strings.TrimSpace(serverOrigin), "/"))[:16]
 }
 
 func (s *Store) fallbackSecretPath(serverOrigin string) string {

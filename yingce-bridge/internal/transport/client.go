@@ -128,7 +128,7 @@ func (c *Client) Run(ctx context.Context) {
 			continue
 		}
 		c.setStatus(StatusSnapshot{State: "connecting", ServerOrigin: binding.ServerOrigin, DeviceID: binding.DeviceID})
-		c.gate.Log("info", "wss", "", "", "", "正在连接在线影策："+binding.ServerOrigin)
+		c.gate.Log("info", "wss", "", "", "", "正在连接在线影绘："+binding.ServerOrigin)
 		err = c.connectOnce(ctx, binding)
 		if ctx.Err() != nil {
 			return

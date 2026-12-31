@@ -16,7 +16,7 @@ import (
 
 func runCanvas(ctx context.Context, args []string, opts outputOpts) error {
 	if len(args) == 0 {
-		return badArgs("用法: yingce-bridge canvas <list|create|use|get|node|connect|batch>")
+		return badArgs("用法: yingpix-bridge canvas <list|create|use|get|node|connect|batch>")
 	}
 	switch args[0] {
 	case "list", "ls":
@@ -151,7 +151,7 @@ func runCanvasCreate(ctx context.Context, args []string, opts outputOpts) error 
 
 func runCanvasUse(args []string, opts outputOpts) error {
 	if len(args) < 1 || strings.TrimSpace(args[0]) == "" {
-		return badArgs("用法: yingce-bridge canvas use <canvasId>")
+		return badArgs("用法: yingpix-bridge canvas use <canvasId>")
 	}
 	store, err := openStore()
 	if err != nil {
@@ -253,7 +253,7 @@ func runCanvasGet(ctx context.Context, args []string, opts outputOpts) error {
 
 func runCanvasNode(ctx context.Context, args []string, opts outputOpts) error {
 	if len(args) == 0 {
-		return badArgs("用法: yingce-bridge canvas node <get|add|update|delete>")
+		return badArgs("用法: yingpix-bridge canvas node <get|add|update|delete>")
 	}
 	switch args[0] {
 	case "get":
@@ -529,7 +529,7 @@ func runCanvasConnect(ctx context.Context, args []string, opts outputOpts) error
 		return badArgs("%v", err)
 	}
 	if strings.TrimSpace(*fromID) == "" || strings.TrimSpace(*toID) == "" {
-		return badArgs("用法: yingce-bridge canvas connect [canvasId] --from <nodeA> --to <nodeB>")
+		return badArgs("用法: yingpix-bridge canvas connect [canvasId] --from <nodeA> --to <nodeB>")
 	}
 	store, client, err := newCloudClient()
 	if err != nil {

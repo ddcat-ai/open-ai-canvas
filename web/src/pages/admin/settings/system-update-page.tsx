@@ -228,7 +228,7 @@ export default function SystemUpdatePage() {
                                 <dt>发布时间</dt>
                                 <dd>{formatDate(status?.latestRelease?.publishedAt)}</dd>
                                 <dt>代码仓库</dt>
-                                <dd>{status?.repository || "ddcat-ai/open-ai-canvas"}</dd>
+                                <dd>{status?.repository || "kinoko-shelter/open-ai-canvas-pr"}</dd>
                             </dl>
                             {status?.latestRelease ? (
                                 <div className="admin-system-update-notes">

@@ -23,9 +23,9 @@ const (
 	siteMetadataStart = "<!--site-metadata:start-->"
 	siteMetadataEnd   = "<!--site-metadata:end-->"
 
-	defaultSiteBrandName   = "影策"
-	defaultSiteTitle       = "影策"
-	defaultSiteDescription = "影策，面向 AI 影视与短剧创作的工作台。"
+	defaultSiteBrandName   = "影绘"
+	defaultSiteTitle       = "影绘"
+	defaultSiteDescription = "影绘，面向 AI 影视与短剧创作的工作台。"
 	defaultSiteIcon        = "/favicon.ico"
 	defaultSiteTouchIcon   = "/apple-touch-icon.png"
 )

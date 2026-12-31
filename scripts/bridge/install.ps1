@@ -1,11 +1,11 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
-$Version = if ($env:YINGCE_BRIDGE_VERSION) { $env:YINGCE_BRIDGE_VERSION } else { "2.1.0" }
-$BaseUrl = if ($env:YINGCE_BRIDGE_BASE_URL) { $env:YINGCE_BRIDGE_BASE_URL.TrimEnd("/") } else { "https://github.com/ddcat-ai/open-ai-canvas/releases/download/bridge-v$Version" }
-$InstallDir = if ($env:YINGCE_BRIDGE_INSTALL_DIR) { $env:YINGCE_BRIDGE_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "YingceBridge\bin" }
+$Version = if ($env:YINGPIX_BRIDGE_VERSION) { $env:YINGPIX_BRIDGE_VERSION } else { "2.1.0" }
+$BaseUrl = if ($env:YINGPIX_BRIDGE_BASE_URL) { $env:YINGPIX_BRIDGE_BASE_URL.TrimEnd("/") } else { "https://cdn.yingpix.com/yingpix/releases/bridge-v$Version" }
+$InstallDir = if ($env:YINGPIX_BRIDGE_INSTALL_DIR) { $env:YINGPIX_BRIDGE_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "YingpixBridge\bin" }
 
-$Asset = "yingce-bridge_${Version}_windows_amd64.exe"
-$TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("yingce-bridge-" + [System.Guid]::NewGuid().ToString("N"))
+$Asset = "yingpix-bridge_${Version}_windows_amd64.exe"
+$TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("yingpix-bridge-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $TmpDir | Out-Null
 
 try {
@@ -22,12 +22,12 @@ try {
     if ($Expected -ne $Actual) { throw "SHA256 校验失败: expected=$Expected actual=$Actual" }
 
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-    $Target = Join-Path $InstallDir "yingce-bridge.exe"
+    $Target = Join-Path $InstallDir "yingpix-bridge.exe"
     Move-Item -Force -Path $BinPath -Destination $Target
-    $ShimPath = Join-Path $InstallDir "yc.cmd"
+    $ShimPath = Join-Path $InstallDir "yp.cmd"
     Set-Content -Path $ShimPath -Value "@echo off`r`n`"$Target`" %*`r`n" -Encoding Ascii
     Write-Host "安装完成: $Target (短别名: $ShimPath)"
-    Write-Host "下一步: & `"$Target`" login --server <你的影策域名>"
+    Write-Host "下一步: & `"$Target`" login --server https://canvas.yingpix.com"
 } finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TmpDir
 }

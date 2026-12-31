@@ -26,7 +26,7 @@ import (
 	"yingce/bridge/internal/transport"
 )
 
-// Server exposes a strictly typed local control surface for yingce-bridge-desktop (Tauri 2).
+// Server exposes a strictly typed local control surface for yingpix-bridge-desktop (Tauri 2).
 // It emits zero CORS headers so browser tabs on arbitrary origins cannot interact with it.
 type Server struct {
 	store        *identity.Store
@@ -438,13 +438,13 @@ func (s *Server) routes() http.Handler {
 		binding, err := s.store.LoadBinding()
 		if err != nil || binding == nil || binding.ServerOrigin == "" {
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "未绑定影策站点"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "未绑定影绘站点"})
 			return
 		}
 		origin := strings.TrimRight(binding.ServerOrigin, "/")
 		if !strings.HasPrefix(target, origin+"/") && target != origin {
 			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "仅允许打开当前已绑定的影策站点链接"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "仅允许打开当前已绑定的影绘站点链接"})
 			return
 		}
 		openSystemBrowser(target)

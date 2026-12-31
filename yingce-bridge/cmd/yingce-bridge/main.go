@@ -50,7 +50,7 @@ func main() {
 		if opts.JSON {
 			err = printJSON(map[string]any{"version": version, "os": runtime.GOOS, "arch": runtime.GOARCH})
 		} else {
-			fmt.Printf("yingce-bridge %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+			fmt.Printf("yingpix-bridge %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
 		}
 	case "login":
 		err = runLogin(ctx, args)
@@ -110,59 +110,59 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Println(`yingce-bridge (yc) - 影策本地执行桥接与云端工作台 CLI (v2.1)
+	fmt.Println(`yingpix-bridge (yc) - 影绘本地执行桥接与云端工作台 CLI (v2.1)
 
 全局选项:
   --json                                输出结构化 JSON（供脚本与 AI Agent 解析）
   -q, --quiet                           仅输出核心 ID（适合 shell 变量捕获）
 
 账号与上下文:
-  yc login --server <https://domain> [--name <设备名>] [--no-browser]
-  yc logout [--remote]                  清除本地绑定（--remote 同步吊销云端授权）
-  yc account whoami                     查看当前登录账号、设备、积分余额与功能开关
-  yc account balance                    查看当前可用积分与冻结积分
-  yc context show                       查看默认画布 ID 与默认短剧项目 ID
+  yp login --server <https://domain> [--name <设备名>] [--no-browser]
+  yp logout [--remote]                  清除本地绑定（--remote 同步吊销云端授权）
+  yp account whoami                     查看当前登录账号、设备、积分余额与功能开关
+  yp account balance                    查看当前可用积分与冻结积分
+  yp context show                       查看默认画布 ID 与默认短剧项目 ID
 
 画布与节点:
-  yc canvas list [--search kw] [--page 1] [--limit 20]
-  yc canvas create --title <标题> [--desc <说明>] [--use]
-  yc canvas use <canvasId>
-  yc canvas get [canvasId] [--summary | --full] [--out file]
-  yc canvas node get [canvasId] <nodeId>
-  yc canvas node add [canvasId] --type <text|image|video|audio|note> --title <标题>
+  yp canvas list [--search kw] [--page 1] [--limit 20]
+  yp canvas create --title <标题> [--desc <说明>] [--use]
+  yp canvas use <canvasId>
+  yp canvas get [canvasId] [--summary | --full] [--out file]
+  yp canvas node get [canvasId] <nodeId>
+  yp canvas node add [canvasId] --type <text|image|video|audio|note> --title <标题>
                      [--content "..."] [--content-file f] [--upload file] [--resource resId]
                      [--after nodeId] [--connect-from nodeId] [--auto-layout] [--rev N]
-  yc canvas node update [canvasId] <nodeId> [--title "..."] [--content "..."] [--content-file f]
-  yc canvas node delete [canvasId] <nodeId> [--rev N]
-  yc canvas connect [canvasId] --from <nodeA> --to <nodeB> [--rev N]
-  yc canvas batch [canvasId] --file <ops.json|-> [--rev N]
+  yp canvas node update [canvasId] <nodeId> [--title "..."] [--content "..."] [--content-file f]
+  yp canvas node delete [canvasId] <nodeId> [--rev N]
+  yp canvas connect [canvasId] --from <nodeA> --to <nodeB> [--rev N]
+  yp canvas batch [canvasId] --file <ops.json|-> [--rev N]
 
 短剧流水线:
-  yc drama list [--status s] [--page 1] [--limit 20]
-  yc drama get [dramaId]
-  yc drama use <dramaId>
-  yc drama episodes [dramaId]
-  yc drama episode get [dramaId] <episodeId|episodeNumber>
-  yc drama casts [dramaId]
-  yc drama create --name <名> (--file <path> | --text <正文>) [--format novel|script|storyboard] [--start] [--use]
-  yc drama start|pause|retry [dramaId] [--scope all|images|videos]
+  yp drama list [--status s] [--page 1] [--limit 20]
+  yp drama get [dramaId]
+  yp drama use <dramaId>
+  yp drama episodes [dramaId]
+  yp drama episode get [dramaId] <episodeId|episodeNumber>
+  yp drama casts [dramaId]
+  yp drama create --name <名> (--file <path> | --text <正文>) [--format novel|script|storyboard] [--start] [--use]
+  yp drama start|pause|retry [dramaId] [--scope all|images|videos]
 
 资源、素材、模型与任务:
-  yc resource list [--kind image|video|audio|file] [--limit 20]
-  yc resource get <resourceId>
-  yc resource download <resourceId> [-o <dir|file>]
-  yc resource upload <localFile> [--kind image|video|audio|file]
-  yc asset list [--limit 20]
-  yc model list [--capability text|image|video] [--search kw]
-  yc model schema <modelId>
-  yc task get <taskId> [--wait] [--interval 3s] [--timeout 10m]
+  yp resource list [--kind image|video|audio|file] [--limit 20]
+  yp resource get <resourceId>
+  yp resource download <resourceId> [-o <dir|file>]
+  yp resource upload <localFile> [--kind image|video|audio|file]
+  yp asset list [--limit 20]
+  yp model list [--capability text|image|video] [--search kw]
+  yp model schema <modelId>
+  yp task get <taskId> [--wait] [--interval 3s] [--timeout 10m]
 
 Agent 技能、MCP 与守护进程:
-  yc skill install --target <claude|codex|cursor|openclaw|antigravity|all> [--server <url>]
-  yc skill status                       检测本机 AI Agent、Skill 版本与 MCP 接入状态
-  yc mcp                                以 stdio MCP 暴露全量影策工作台工具
-  yc mcp-config [--install <claude|codex|cursor|antigravity>]
-  yc start / desktop-serve / status / doctor / grant / update / version`)
+  yp skill install --target <claude|codex|cursor|openclaw|antigravity|all> [--server <url>]
+  yp skill status                       检测本机 AI Agent、Skill 版本与 MCP 接入状态
+  yp mcp                                以 stdio MCP 暴露全量影绘工作台工具
+  yp mcp-config [--install <claude|codex|cursor|antigravity>]
+  yp start / desktop-serve / status / doctor / grant / update / version`)
 }
 
 func openStore() (*identity.Store, error) {
@@ -317,14 +317,14 @@ func pollPairingToken(ctx context.Context, store *identity.Store, origin, pub, i
 
 func runLogin(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
-	server := fs.String("server", "", "影策服务域名，例如 https://yingce.example.com")
+	server := fs.String("server", "", "影绘服务域名，例如 https://yingce.example.com")
 	name := fs.String("name", "", "设备显示名称")
 	noOpen := fs.Bool("no-browser", false, "不自动打开浏览器（无头服务器）")
 	if err := fs.Parse(args); err != nil {
 		return badArgs("%v", err)
 	}
 	if *server == "" {
-		return badArgs("请指定 --server <影策域名>")
+		return badArgs("请指定 --server <影绘域名>")
 	}
 	store, err := openStore()
 	if err != nil {
@@ -375,7 +375,7 @@ func runLogin(ctx context.Context, args []string) error {
 	if env.Code != 0 {
 		return fmt.Errorf("%s", env.Msg)
 	}
-	fmt.Printf("配对码: %s\n设备指纹: %s\n请在已登录影策的浏览器中确认绑定:\n  %s\n\n等待确认中…\n", env.Data.UserCode, env.Data.KeyThumbprint, env.Data.VerificationURI)
+	fmt.Printf("配对码: %s\n设备指纹: %s\n请在已登录影绘的浏览器中确认绑定:\n  %s\n\n等待确认中…\n", env.Data.UserCode, env.Data.KeyThumbprint, env.Data.VerificationURI)
 	if !*noOpen {
 		tryOpenBrowser(env.Data.VerificationURI)
 	}
@@ -425,10 +425,10 @@ func runDaemon(ctx context.Context, desktopMode bool) error {
 			return err
 		}
 		raw, _ := json.Marshal(hs)
-		fmt.Println("YINGCE_BRIDGE_IPC=" + string(raw))
+		fmt.Println("YINGPIX_BRIDGE_IPC=" + string(raw))
 		_ = os.Stdout.Sync()
 	} else {
-		slog.Info("yingce-bridge daemon started", "version", version, "home", store.Dir())
+		slog.Info("yingpix-bridge daemon started", "version", version, "home", store.Dir())
 	}
 
 	client.Run(ctx)
@@ -445,7 +445,7 @@ func runStatus(opts outputOpts) error {
 		if opts.JSON {
 			return printJSON(map[string]any{"paired": false})
 		}
-		fmt.Println("状态: 未绑定（请运行 yingce-bridge login --server <影策域名>）")
+		fmt.Println("状态: 未绑定（请运行 yingpix-bridge login --server <影绘域名>）")
 		return nil
 	}
 	l, err := ledger.Open(store.Dir())
@@ -524,7 +524,7 @@ func runGrant(args []string) error {
 	switch args[0] {
 	case "add-root":
 		if len(args) < 3 {
-			return badArgs("用法: yingce-bridge grant add-root <alias> <path> [--shell]")
+			return badArgs("用法: yingpix-bridge grant add-root <alias> <path> [--shell]")
 		}
 		allowShell := len(args) >= 4 && args[3] == "--shell"
 		grant.WorkspaceRoots = append(grant.WorkspaceRoots, ledger.WorkspaceGrant{
@@ -537,7 +537,7 @@ func runGrant(args []string) error {
 		return l.SaveGrant(grant)
 	case "shell":
 		if len(args) < 2 {
-			return badArgs("用法: yingce-bridge grant shell <off|workspace_confirm|trusted_presets>")
+			return badArgs("用法: yingpix-bridge grant shell <off|workspace_confirm|trusted_presets>")
 		}
 		mode := args[1]
 		if mode != protocol.ShellModeOff && mode != protocol.ShellModeWorkspaceConfirm && mode != protocol.ShellModeTrustedPresets {
