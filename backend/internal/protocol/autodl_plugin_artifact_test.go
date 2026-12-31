@@ -182,6 +182,79 @@ func TestAutoDLPluginArtifact(t *testing.T) {
 		t.Fatalf("b99_003 must not send first_frame: %#v", bodyB99003)
 	}
 
+	// Declared INT8 fast workflows (minimax_h3_adl_int8: max 9 images + 3 audios; minimax_h3_adl_int8_1080p: max 7 images + 3 audios).
+	tenImages := make([]MediaReference, 10)
+	for i := range tenImages {
+		role := "reference_image"
+		if i == 0 {
+			role = "first_frame"
+		}
+		tenImages[i] = MediaReference{
+			ID:    "img-" + string(rune('0'+i)),
+			Role:  role,
+			URL:   "https://cdn.example/img-" + string(rune('0'+i)) + ".png",
+			Order: i + 1,
+		}
+	}
+	fourAudios := []MediaReference{
+		{URL: "https://cdn.example/aud-0.mp3", Order: 1},
+		{URL: "https://cdn.example/aud-1.wav", Order: 2},
+		{URL: "https://cdn.example/aud-2.flac", Order: 3},
+		{URL: "https://cdn.example/aud-3.mp3", Order: 4},
+	}
+
+	createADLInt8, err := adapter.BuildCreate(context.Background(), RequestContext{BaseURL: "https://autodl.art", Request: GenerationRequest{
+		Model: "minimax_h3_adl_int8", Prompt: "int8 fast", Duration: 5, Resolution: "480P(1:1)",
+		Images: tenImages[:9], Audios: fourAudios,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bodyADLInt8 := createADLInt8.Body.(map[string]any)
+	if createADLInt8.Path != "/api/v1/comfyui/comfyui_workflow/minimax_h3_adl_int8" ||
+		bodyADLInt8["prompt"] != "int8 fast" || bodyADLInt8["duration"] != 5 || bodyADLInt8["resolution"] != "480p(1:1)" ||
+		bodyADLInt8["ref_image_0"] != "https://cdn.example/img-0.png" || bodyADLInt8["ref_image_8"] != "https://cdn.example/img-8.png" ||
+		bodyADLInt8["ref_audio_0"] != "https://cdn.example/aud-0.mp3" || bodyADLInt8["ref_audio_2"] != "https://cdn.example/aud-2.flac" {
+		t.Fatalf("adl_int8 create = %#v, body = %#v", createADLInt8, bodyADLInt8)
+	}
+	for _, key := range []string{"ref_image_9", "ref_audio_3", "first_frame", "last_frame", "audio_duration"} {
+		if _, exists := bodyADLInt8[key]; exists {
+			t.Fatalf("adl_int8 must not send %s: %#v", key, bodyADLInt8)
+		}
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{BaseURL: "https://autodl.art", Request: GenerationRequest{
+		Model: "minimax_h3_adl_int8", Prompt: "too many images", Duration: 5, Resolution: "768p竖",
+		Images: tenImages,
+	}}); err == nil {
+		t.Fatal("adl_int8 should reject 10 images")
+	}
+
+	createADLInt81080p, err := adapter.BuildCreate(context.Background(), RequestContext{BaseURL: "https://autodl.art", Request: GenerationRequest{
+		Model: "minimax_h3_adl_int8_1080p", Prompt: "int8 1080p", Duration: 8, Resolution: "1080P横",
+		Images: tenImages[:7], Audios: fourAudios,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bodyADLInt81080p := createADLInt81080p.Body.(map[string]any)
+	if createADLInt81080p.Path != "/api/v1/comfyui/comfyui_workflow/minimax_h3_adl_int8_1080p" ||
+		bodyADLInt81080p["prompt"] != "int8 1080p" || bodyADLInt81080p["duration"] != 8 || bodyADLInt81080p["resolution"] != "1080p横" ||
+		bodyADLInt81080p["ref_image_0"] != "https://cdn.example/img-0.png" || bodyADLInt81080p["ref_image_6"] != "https://cdn.example/img-6.png" ||
+		bodyADLInt81080p["ref_audio_0"] != "https://cdn.example/aud-0.mp3" || bodyADLInt81080p["ref_audio_2"] != "https://cdn.example/aud-2.flac" {
+		t.Fatalf("adl_int8_1080p create = %#v, body = %#v", createADLInt81080p, bodyADLInt81080p)
+	}
+	for _, key := range []string{"ref_image_7", "ref_image_8", "ref_audio_3", "first_frame", "last_frame", "audio_duration"} {
+		if _, exists := bodyADLInt81080p[key]; exists {
+			t.Fatalf("adl_int8_1080p must not send %s: %#v", key, bodyADLInt81080p)
+		}
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{BaseURL: "https://autodl.art", Request: GenerationRequest{
+		Model: "minimax_h3_adl_int8_1080p", Prompt: "too many images", Duration: 5, Resolution: "1080p竖",
+		Images: tenImages[:8],
+	}}); err == nil {
+		t.Fatal("adl_int8_1080p should reject 8 images")
+	}
+
 	// Undeclared workflow IDs are passed through and use the generic mapping.
 	createPassthrough, err := adapter.BuildCreate(context.Background(), RequestContext{BaseURL: "https://autodl.art", Request: GenerationRequest{
 		Model: "minimax_h3_zm_nono", Prompt: "new workflow", Duration: 7, Resolution: "960P横",

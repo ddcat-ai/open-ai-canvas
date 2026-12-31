@@ -110,3 +110,42 @@ func TestAutoDLU30UsesOrderedImageAndAudioSlots(t *testing.T) {
 		t.Fatalf("subject should occupy slot 2: %v, %v", prompt.Tokens, err)
 	}
 }
+
+func TestAutoDLADLInt8ReferenceNumberingAndLimits(t *testing.T) {
+	adapter := officialPackageAdapter(t, "autodl-comfyui.yingce-plugin", "autodl-comfyui")
+	refs := adapter.Metadata().VideoReferences
+	for _, tc := range []struct {
+		model    string
+		wantCap  int
+		resLabel string
+	}{
+		{"minimax_h3_adl_int8", 9, "768p竖"},
+		{"minimax_h3_adl_int8_1080p", 7, "1080p竖"},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			if err := refs.CheckNumbering("autodl-comfyui", tc.model); err != nil {
+				t.Fatalf("CheckNumbering failed: %v", err)
+			}
+			limit, ok := refs.ImageLimit(tc.model, "image_to_video")
+			if !ok || limit != tc.wantCap {
+				t.Fatalf("ImageLimit = (%d, %v), want (%d, true)", limit, ok, tc.wantCap)
+			}
+			request := GenerationRequest{
+				Model: tc.model, Prompt: "参考图1 与 参考图2", Operation: "image_to_video", Resolution: tc.resLabel,
+				Images: []MediaReference{
+					{ID: "subject", Role: "reference_image", URL: "subject.png", Order: 2},
+					{ID: "frame", Role: "first_frame", URL: "frame.png", Order: 1},
+				},
+				Audios: []MediaReference{{URL: "voice.mp3"}},
+			}
+			spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+			if err != nil {
+				t.Fatal(err)
+			}
+			prompt, err := refs.Bind(request, &spec)
+			if err != nil || prompt.Tokens["frame"] != "@图片1" || prompt.Tokens["subject"] != "@图片2" {
+				t.Fatalf("unexpected token binding: %v, err=%v", prompt.Tokens, err)
+			}
+		})
+	}
+}
