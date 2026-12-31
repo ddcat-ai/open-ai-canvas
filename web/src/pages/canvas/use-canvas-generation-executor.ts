@@ -17,7 +17,7 @@ import { resolveCanvasStyleExecution } from "@/lib/canvas/canvas-style-execution
 import { generationErrorMessage, generationFailureMetadata } from "@/lib/generation-error";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { modelCompatibilityError, modelGroupReferenceLimits, modelPromptLengthError, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
-import { navigateToSettings } from "@/lib/settings-navigation";
+import { notifyMissingModelConfig } from "@/components/missing-model-config";
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 import type { Skill } from "@/services/api/skills";
 import { skillRuntime } from "@/services/skill-runtime";
@@ -145,7 +145,7 @@ export function useCanvasGenerationExecutor({
                         );
                     }
                     if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                        navigateToSettings({ continueCreation: true });
+                        notifyMissingModelConfig(message);
                         return;
                     }
                     if (mode === "video" && options?.videoDraftFinalResolution) {

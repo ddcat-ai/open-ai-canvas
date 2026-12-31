@@ -59,7 +59,7 @@ import { extractVideoAudio, trimVideoSegment } from "@/lib/canvas/canvas-video-s
 import { generationErrorMessage } from "@/lib/generation-error";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { defaultImageParamsForModel, modelCompatibilityError } from "@/lib/model-selection";
-import { navigateToSettings } from "@/lib/settings-navigation";
+import { notifyMissingModelConfig } from "@/components/missing-model-config";
 import { storeGeneratedVideo } from "@/services/api/video";
 import { getTool } from "@/services/api/tools";
 import { getMediaBlob, uploadMediaFile } from "@/services/file-storage";
@@ -782,7 +782,7 @@ export function useCanvasMediaTools({
                 size: payload.generationConfig?.size || node.metadata?.size || modelDefaults.size,
             };
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                navigateToSettings({ continueCreation: true });
+                notifyMissingModelConfig(message);
                 return;
             }
             const userPrompt = payload.prompt.trim();
@@ -944,7 +944,7 @@ export function useCanvasMediaTools({
             const selectedModel = payload.generationConfig?.model || payload.generationConfig?.imageModel || baseGenerationConfig.model;
             const generationConfig = { ...baseGenerationConfig, ...payload.generationConfig, model: selectedModel, imageModel: payload.generationConfig?.imageModel || selectedModel, count: "1" };
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                navigateToSettings({ continueCreation: true });
+                notifyMissingModelConfig(message);
                 return;
             }
             const source = nodeReferenceImage(node);
@@ -1024,7 +1024,7 @@ export function useCanvasMediaTools({
             const model = canvasTextDetectionModel(effectiveConfig);
             const config = { ...effectiveConfig, model, textModel: model };
             if (!isAiConfigReady(config, model)) {
-                navigateToSettings({ continueCreation: true });
+                notifyMissingModelConfig(message);
                 throw new Error(translate("canvasPage.mediaTools.configureTextModel"));
             }
             // 识别要把图片交给文字模型；模型未声明看图能力时上游会直接 400，提交前拦下，不创建计费任务。
@@ -1101,7 +1101,7 @@ export function useCanvasMediaTools({
             if (!source) return;
             const generationConfig = { ...buildGenerationConfig(effectiveConfig, node, "image", undefined, false, canvasImageNodeDimensions(node)), count: "1" };
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                navigateToSettings({ continueCreation: true });
+                notifyMissingModelConfig(message);
                 return;
             }
             const annotatedReference = { id: `${node.id}-annotation`, name: "annotation.png", type: "image/png", dataUrl: payload.annotatedDataUrl };
@@ -1251,7 +1251,7 @@ export function useCanvasMediaTools({
                 return;
             }
             if (!isAiConfigReady(generationConfig, selectedModel)) {
-                navigateToSettings({ continueCreation: true });
+                notifyMissingModelConfig(message);
                 return;
             }
             const taskNodeId = nanoid();
@@ -1755,7 +1755,7 @@ export function useCanvasMediaTools({
             if (!node.metadata?.content) return;
             const generationConfig = { ...buildGenerationConfig(effectiveConfig, node, "image", undefined, false, canvasImageNodeDimensions(node)), count: "1" };
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                navigateToSettings({ continueCreation: true });
+                notifyMissingModelConfig(message);
                 return;
             }
             const childId = nanoid();
@@ -1896,7 +1896,7 @@ export function useCanvasMediaTools({
             const providerSize = emotionGenerationSizeFor(imageProfile.size, payload.editRegion);
             const generationConfig = { ...baseConfig, count: "1", size: providerSize, quality: !baseConfig.quality || baseConfig.quality === "auto" ? "high" : baseConfig.quality };
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                navigateToSettings({ continueCreation: true });
+                notifyMissingModelConfig(message);
                 return;
             }
             if (!supportsEmotionEdit(imageProfile.references)) {

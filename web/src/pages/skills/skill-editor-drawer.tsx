@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 
 import { fallbackSkillCategories } from "@/pages/skills/skill-catalog";
 import { generateSkillDraft } from "@/lib/canvas/skill-drafting";
-import { navigateToSettings } from "@/lib/settings-navigation";
+import { notifyMissingModelConfig } from "@/components/missing-model-config";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { createSkill, updateSkill, type Skill, type SkillMutationInput, type SkillShowcaseMedia } from "@/services/api/skills";
 
@@ -109,8 +109,7 @@ export function SkillEditorDrawer({
             return;
         }
         if (!useConfigStore.getState().isAiConfigReady(effectiveConfig, effectiveConfig.model)) {
-            message.info("尚未配置可用的文本模型，请先到设置页配置");
-            navigateToSettings({ section: "models", continueCreation: true });
+            notifyMissingModelConfig(message, { text: "尚未配置可用的文本模型", section: "models" });
             return;
         }
         setDrafting(true);
