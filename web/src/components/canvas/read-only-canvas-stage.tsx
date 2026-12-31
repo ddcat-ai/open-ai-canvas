@@ -4,6 +4,7 @@ import { Clapperboard, Eye, FileText, Image as ImageIcon, LockKeyhole, Send, Vid
 import { nanoid } from "nanoid";
 
 import { ConnectionPath } from "@/components/canvas/canvas-connections";
+import { planCanvasConnectionFlow } from "@/lib/canvas/canvas-connection-flow";
 import { CanvasNodeToolbar, CanvasNodeInfoModal } from "@/components/canvas/canvas-node-toolbar";
 import { CanvasFrameNode } from "@/components/canvas/canvas-frame-node";
 import { CanvasNode } from "@/components/canvas/canvas-node";
@@ -89,6 +90,7 @@ export function ReadOnlyCanvasStage({
             }),
         [connections, nodes],
     );
+    const connectionFlow = useMemo(() => planCanvasConnectionFlow({ displayConnections: visibleConnections, nodeById }), [visibleConnections, nodeById]);
     const connectionBounds = useMemo(() => {
         if (!nodes.length) return { left: -1, top: -1, width: 2, height: 2 };
         const padding = 320;
@@ -333,12 +335,13 @@ export function ReadOnlyCanvasStage({
                 }}
             >
                 <svg
+                    data-canvas-node-dragging={dragOffset ? "true" : undefined}
                     className="absolute overflow-visible"
                     viewBox={`${connectionBounds.left} ${connectionBounds.top} ${connectionBounds.width} ${connectionBounds.height}`}
                     style={{ left: connectionBounds.left, top: connectionBounds.top, width: connectionBounds.width, height: connectionBounds.height, pointerEvents: "none", zIndex: 0 }}
                 >
                     {visibleConnections.map(({ connection, from, to }) => (
-                        <ConnectionPath key={connection.id} connection={connection} from={from} to={to} active={false} onSelect={() => setInfoNodeId(to.id)} />
+                        <ConnectionPath key={connection.id} connection={connection} from={from} to={to} active={false} generationFlow={connectionFlow.generation.get(connection.id) ?? null} onSelect={() => setInfoNodeId(to.id)} />
                     ))}
                 </svg>
                 {visibleNodes.map((node) =>

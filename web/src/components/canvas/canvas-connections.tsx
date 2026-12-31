@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import "./canvas-connections.css";
@@ -8,7 +8,9 @@ import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { batchCellAnchor, type BatchScroll } from "@/lib/canvas/canvas-batch-references";
 import type { CanvasConnection, CanvasNodeData, Position } from "@/types/canvas";
 import { useCanvasVisualNode } from "./canvas-node-resize-motion";
-import { activeConnectionPath, canvasConnectionPath } from "@/lib/canvas/canvas-connection-path";
+import { GENERATION_FLOW_DURATION_MS, type GenerationFlow } from "@/lib/canvas/canvas-connection-flow";
+import { activeConnectionPath, canvasConnectionPath, type CanvasConnectionPath } from "@/lib/canvas/canvas-connection-path";
+import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
 import { CANVAS_SCREEN_CONTROL_SCALE, canvasScreenStrokeWidth } from "@/lib/canvas/canvas-live-viewport";
 import { CANVAS_CONNECTION_HIT_WIDTH, connectionHandleY, nearestPointOnCubicBezier } from "@/lib/canvas/canvas-connection-geometry";
 export { activeConnectionPath, canvasConnectionPath, connectionHandleY };
@@ -16,7 +18,7 @@ export { activeConnectionPath, canvasConnectionPath, connectionHandleY };
 const SCISSORS_EXIT_DELAY = 120;
 const SCISSORS_EXIT_DURATION = 150;
 
-function useReducedConnectionMotion() {
+export function useReducedConnectionMotion() {
     const [reduced, setReduced] = useState(() => typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches));
     useEffect(() => {
         const query = window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -41,6 +43,7 @@ export const ConnectionPath = React.memo(
         active,
         selected = false,
         visualMode = "full",
+        generationFlow = isCanvasNodeGenerating(sourceTo) ? { mode: "animated", delayMs: 0 } : null,
         hideVisual = false,
         onSelect,
         onDelete,
@@ -57,6 +60,7 @@ export const ConnectionPath = React.memo(
         /** 仅真正选中（非相关高亮）时显示剪刀，剪刀跟随鼠标投影到曲线最近点。 */
         selected?: boolean;
         visualMode?: "full" | "hover-only" | "bulk";
+        generationFlow?: GenerationFlow | null;
         hideVisual?: boolean;
         onSelect: (connectionId: string) => void;
         onDelete?: (connectionId: string) => void;
@@ -163,10 +167,9 @@ export const ConnectionPath = React.memo(
             };
         }, [scissorsReleaseBlocked]);
         const targetCell = batchCellAnchor(to, connection.toHandleId, toBatchScroll);
-        const emphasized = !hideVisual && (active || hovered || selected);
-        const showVisual = !hideVisual && (visualMode === "full" || hovered || selected || (active && reduced));
-        // 大选集保留静态选中描边，只有指针所在的连线运行流光动画。
-        const showEmphasis = emphasized && (visualMode !== "bulk" || hovered);
+        const emphasized = !hideVisual && (active || hovered || selected || Boolean(generationFlow));
+        const showEmphasis = emphasized && (hovered || (generationFlow ? generationFlow.mode === "animated" : visualMode !== "bulk"));
+        const showVisual = !hideVisual && (visualMode === "full" || hovered || selected || (emphasized && reduced));
         if (!pathD) return null;
 
         return (
@@ -217,7 +220,7 @@ export const ConnectionPath = React.memo(
                         onContextMenu?.(event, connection.id);
                     }}
                 />
-                {showVisual ? (
+                {showVisual || (emphasized && !showEmphasis) ? (
                     <path
                         className="canvas-connection-visible"
                         d={pathD}
@@ -236,7 +239,7 @@ export const ConnectionPath = React.memo(
                         <circle cx={path.endX} cy={path.endY} r={canvasScreenStrokeWidth(2)} fill={emphasized ? theme.connection.beam : theme.connection.stroke} fillOpacity={0.8} style={{ pointerEvents: "none" }} />
                     </>
                 ) : null}
-                {showEmphasis ? <CanvasConnectionBeam pathD={pathD} color={theme.connection.beam} reducedMotion={reduced} persistent={connectionHovered} /> : null}
+                {showEmphasis ? <CanvasConnectionBeam path={path} color={theme.connection.beam} generationFlow={generationFlow} reducedMotion={reduced} persistent={connectionHovered} /> : null}
                 {selected && onDelete && !hideVisual && scissorsPoint ? (
                     <g
                         ref={scissorsRef}
@@ -291,6 +294,8 @@ export const ConnectionPath = React.memo(
         previous.onDelete === next.onDelete &&
         previous.onContextMenu === next.onContextMenu &&
         previous.visualMode === next.visualMode &&
+        previous.generationFlow?.mode === next.generationFlow?.mode &&
+        previous.generationFlow?.delayMs === next.generationFlow?.delayMs &&
         previous.hideVisual === next.hideVisual &&
         previous.fromScrollTop === next.fromScrollTop &&
         previous.toScrollTop === next.toScrollTop &&
@@ -300,12 +305,76 @@ export const ConnectionPath = React.memo(
         previous.toBatchScroll?.left === next.toBatchScroll?.left,
 );
 
-export function CanvasConnectionBeam({ pathD, color, persistent = false, reducedMotion }: { pathD: string; color: string; /** Keep flow running during canvas gestures. */ persistent?: boolean; reducedMotion?: boolean }) {
-    if (reducedMotion) return null;
-    // A gap longer than the path keeps only one highlight in view, even on short edges.
+const BEAM_PATH_LENGTH = 300;
+const GENERATION_LAYERS = [
+    { length: 132, inset: 0, width: 0.7, opacity: 0.26 },
+    { length: 88, inset: 4, width: 1.1, opacity: 0.52 },
+    { length: 54, inset: 8, width: 1.5, opacity: 1 },
+];
+
+function GeneratingBeamLayers({ path, color }: { path: CanvasConnectionPath; color: string }) {
+    const gradientId = useId();
+    const deltaX = path.endX - path.startX;
+    const deltaY = path.endY - path.startY;
+    const angle = (Math.atan2(deltaY, deltaX) * 180) / Math.PI;
+    const scale = Math.hypot(deltaX, deltaY) / BEAM_PATH_LENGTH;
+    const patternTransform = `translate(${path.startX} ${path.startY}) rotate(${angle}) scale(${scale} 1)`;
     return (
-        <g data-connection-beam aria-hidden="true" style={{ pointerEvents: "none" }} className={persistent ? "canvas-connection-flow canvas-connection-flow-persistent" : "canvas-connection-flow"}>
-            <path d={pathD} pathLength={300} stroke={color} strokeWidth={canvasScreenStrokeWidth(1.25)} strokeOpacity={0.54} strokeDasharray="42 342" strokeLinecap="round" fill="none" />
+        <>
+            <defs>
+                <linearGradient id={gradientId}>
+                    <stop offset="0" stopColor={color} stopOpacity="0" />
+                    <stop offset="0.18" stopColor={color} stopOpacity="0.08" />
+                    <stop offset="0.52" stopColor={color} stopOpacity="0.6" />
+                    <stop offset="0.72" stopColor={color} stopOpacity="1" />
+                    <stop offset="0.9" stopColor={color} stopOpacity="0.25" />
+                    <stop offset="1" stopColor={color} stopOpacity="0" />
+                </linearGradient>
+                {GENERATION_LAYERS.map(({ length, inset }) => (
+                    <pattern key={length} id={`${gradientId}-${length}`} patternUnits="userSpaceOnUse" patternTransform={patternTransform} width={BEAM_PATH_LENGTH} height={8}>
+                        <g fill={`url(#${gradientId})`}>
+                            <rect x={-length - inset} width={length} height={8} />
+                            <rect x={BEAM_PATH_LENGTH - length - inset} width={length} height={8} />
+                        </g>
+                    </pattern>
+                ))}
+            </defs>
+            {GENERATION_LAYERS.map(({ length, inset, width, opacity }) => (
+                <path
+                    key={length}
+                    d={path.pathD}
+                    pathLength={BEAM_PATH_LENGTH}
+                    fill="none"
+                    stroke={`url(#${gradientId}-${length})`}
+                    strokeWidth={canvasScreenStrokeWidth(width)}
+                    strokeOpacity={opacity}
+                    strokeDasharray={`${length} ${BEAM_PATH_LENGTH - length}`}
+                    strokeDashoffset={`calc(${length + inset}px - var(--canvas-beam-travel))`}
+                />
+            ))}
+        </>
+    );
+}
+
+type ConnectionBeamProps = { color: string; persistent?: boolean; reducedMotion?: boolean } & ({ pathD: string } | { path: CanvasConnectionPath; generationFlow?: GenerationFlow | null });
+
+export function CanvasConnectionBeam(props: ConnectionBeamProps) {
+    if (props.reducedMotion) return null;
+    const flow = "path" in props ? props.generationFlow : null;
+    const generating = flow?.mode === "animated";
+    return (
+        <g
+            data-connection-beam
+            data-generating={generating || undefined}
+            aria-hidden="true"
+            style={{ pointerEvents: "none", animationDuration: generating ? `${GENERATION_FLOW_DURATION_MS}ms` : undefined, animationDelay: generating ? `${flow.delayMs}ms` : undefined }}
+            className={props.persistent ? "canvas-connection-flow canvas-connection-flow-persistent" : "canvas-connection-flow"}
+        >
+            {generating && "path" in props ? (
+                <GeneratingBeamLayers path={props.path} color={props.color} />
+            ) : (
+                <path d={"path" in props ? props.path.pathD : props.pathD} pathLength={BEAM_PATH_LENGTH} stroke={props.color} strokeDasharray="42 342" strokeLinecap="round" fill="none" strokeWidth={canvasScreenStrokeWidth(1.25)} strokeOpacity={0.54} />
+            )}
         </g>
     );
 }
