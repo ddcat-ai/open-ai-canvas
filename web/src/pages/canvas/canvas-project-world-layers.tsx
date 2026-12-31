@@ -4,12 +4,13 @@ import { Link2 } from "lucide-react";
 import { CANVAS_CONNECTION_STROKE_WIDTH, canvasThemes } from "@/lib/canvas-theme";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 
-import { canvasConnectionPath, CanvasConnectionBeam, ConnectionPath } from "@/components/canvas/canvas-connections";
+import { canvasConnectionPath, CanvasConnectionBeam, ConnectionPath, useReducedConnectionMotion } from "@/components/canvas/canvas-connections";
 import { CanvasFrameNode } from "@/components/canvas/canvas-frame-node";
 import { CanvasNode } from "@/components/canvas/canvas-node";
 import { useCanvasNodeEvent } from "@/components/canvas/canvas-node-action-context";
 import type { CanvasReferencePickState } from "@/components/canvas/canvas-reference-picker";
 import { useCanvasVisualNode } from "@/components/canvas/canvas-node-resize-motion";
+import { planCanvasConnectionFlow, type GenerationFlow } from "@/lib/canvas/canvas-connection-flow";
 import type { CanvasConnectionApproach } from "@/lib/canvas/canvas-connection-tilt";
 import { CANVAS_SCREEN_CONTROL_SCALE, canvasScreenStrokeWidth, registerCanvasScreenControl, subscribeCanvasEdgeSelectionPreview } from "@/lib/canvas/canvas-live-viewport";
 import type { CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-connection";
@@ -107,10 +108,13 @@ type CanvasProjectWorldLayersProps = {
 
 const EMPTY_RESOURCE_REFERENCES: CanvasResourceReference[] = [];
 const EMPTY_CANVAS_NODES: CanvasNodeData[] = [];
-const MAX_ANIMATED_CONNECTIONS = 20;
 
 export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(props: CanvasProjectWorldLayersProps) {
     const { viewportScale } = props;
+    const connectionFlow = useMemo(
+        () => (props.isNodeDragging || props.referencePickStates ? null : planCanvasConnectionFlow(props)),
+        [props.isNodeDragging, props.referencePickStates, props.displayConnections, props.nodeById, props.relatedConnectionIds, props.selectedConnectionIds, props.selectedConnectionId],
+    );
     const onRetry = useCanvasNodeEvent(props.onRetry);
     const onReloadResource = useCanvasNodeEvent(props.onReloadResource);
     const onOpenPrevis = useCanvasNodeEvent(props.onOpenPrevis);
@@ -225,7 +229,8 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                             toBatchScroll={props.batchScrollById?.[to.id]}
                             active={props.relatedConnectionIds.has(connection.id) || (!props.selectionBox && (props.selectedConnectionId === connection.id || Boolean(props.selectedConnectionIds?.has(connection.id))))}
                             selected={!props.selectionBox && (props.selectedConnectionId === connection.id || props.selectedConnectionIds?.has(connection.id))}
-                            visualMode={(props.selectedConnectionIds?.size ?? 0) > MAX_ANIMATED_CONNECTIONS ? "bulk" : "hover-only"}
+                            visualMode={connectionFlow?.bulk ? "bulk" : "hover-only"}
+                            generationFlow={connectionFlow?.generation.get(connection.id) ?? null}
                             // 拖动预览由 Leafer 图形层逐帧同步；隐藏这层静态 SVG 描边，避免两套位置叠出残影。
                             hideVisual={props.isNodeDragging}
                             onSelect={props.onConnectionSelect}
@@ -312,7 +317,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                 ),
             )}
 
-            {!props.referencePickStates && !props.isNodeDragging ? <BatchConnectionTails {...props} /> : null}
+            {connectionFlow ? <BatchConnectionTails {...props} connectionFlow={connectionFlow} /> : null}
 
             {!props.referencePickStates && props.selectedNodeBounds && !props.selectionBox ? (
                 <div
@@ -336,8 +341,9 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
 });
 
 /** 表内终段覆盖节点底色，但不接收鼠标，避免细线阻挡格子与提示词。 */
-const BatchConnectionTails = memo(function BatchConnectionTails(props: CanvasProjectWorldLayersProps) {
+const BatchConnectionTails = memo(function BatchConnectionTails(props: CanvasProjectWorldLayersProps & { connectionFlow: ReturnType<typeof planCanvasConnectionFlow> }) {
     const [preview, setPreview] = useState<ReadonlySet<string> | null>(null);
+    const reduced = useReducedConnectionMotion();
     const groups = useMemo(() => {
         const result = new Map<string, CanvasDisplayConnection[]>();
         for (const item of props.displayConnections) {
@@ -391,7 +397,9 @@ const BatchConnectionTails = memo(function BatchConnectionTails(props: CanvasPro
                                     props.relatedConnectionIds.has(item.connection.id) ||
                                     (props.selectionBox ? Boolean(preview?.has(item.connection.id)) : props.selectedConnectionId === item.connection.id || Boolean(props.selectedConnectionIds?.has(item.connection.id)))
                                 }
-                                staticHighlight={Boolean(props.selectionBox) || (props.selectedConnectionIds?.size ?? 0) > MAX_ANIMATED_CONNECTIONS}
+                                generationFlow={props.connectionFlow.generation.get(item.connection.id)}
+                                staticHighlight={Boolean(props.selectionBox) || props.connectionFlow.bulk}
+                                reduced={reduced}
                             />
                         ))}
                     </svg>
@@ -408,7 +416,9 @@ function BatchConnectionTail({
     fromScrollTop,
     fromBatchScroll,
     active,
+    generationFlow,
     staticHighlight,
+    reduced,
 }: {
     item: CanvasDisplayConnection;
     top: number;
@@ -416,7 +426,9 @@ function BatchConnectionTail({
     fromScrollTop: number;
     fromBatchScroll?: BatchScroll;
     active: boolean;
+    generationFlow?: GenerationFlow;
     staticHighlight: boolean;
+    reduced: boolean;
 }) {
     const { t } = useTranslation();
     const theme = canvasThemes[useActiveTheme()];
@@ -425,11 +437,13 @@ function BatchConnectionTail({
     const cell = batchCellAnchor(to, item.connection.toHandleId, scroll);
     if (!cell) return null;
     const path = canvasConnectionPath(item.connection, from, to, fromScrollTop, 0, fromBatchScroll, scroll);
+    const emphasized = active || Boolean(generationFlow);
+    const showEmphasis = !reduced && (generationFlow ? generationFlow.mode === "animated" : active && !staticHighlight);
     return (
         <g>
-            <path d={path.pathD} fill="none" stroke={active && staticHighlight ? theme.connection.beam : theme.connection.stroke} strokeWidth={canvasScreenStrokeWidth(CANVAS_CONNECTION_STROKE_WIDTH)} strokeOpacity={0.8} />
-            {active && !staticHighlight ? <CanvasConnectionBeam pathD={path.pathD} color={theme.connection.beam} /> : null}
-            <circle cx={cell.x} cy={cell.y} r={3} fill={theme.connection.beam} fillOpacity={active ? 1 : 0.65} />
+            <path d={path.pathD} fill="none" stroke={emphasized && !showEmphasis ? theme.connection.beam : theme.connection.stroke} strokeWidth={canvasScreenStrokeWidth(CANVAS_CONNECTION_STROKE_WIDTH)} strokeOpacity={0.8} />
+            {showEmphasis ? <CanvasConnectionBeam path={path} color={theme.connection.beam} generationFlow={generationFlow} /> : null}
+            <circle cx={cell.x} cy={cell.y} r={3} fill={theme.connection.beam} fillOpacity={emphasized ? 1 : 0.65} />
             {active && cell.clipped ? (
                 <text x={cell.x + 8} y={cell.y <= top + 8 ? cell.y + 15 : cell.y - 8} fill="var(--foreground)" fontSize={12}>
                     {t("canvasPage.worldLayers.scrollToView", { label: cell.label })}

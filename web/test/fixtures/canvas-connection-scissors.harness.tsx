@@ -17,7 +17,8 @@ for (const [key, value] of Object.entries({
     originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 }
-(dom as unknown as { matchMedia: () => unknown }).matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+const reducedMotion = Object.assign(new dom.EventTarget(), { matches: false });
+(dom as unknown as { matchMedia: () => unknown }).matchMedia = () => reducedMotion;
 const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ConnectionPath } = await import("../../src/components/canvas/canvas-connections");
@@ -136,6 +137,49 @@ test("大量选中时连线保持静态描边，悬停单条仍显示流光和�
     } finally {
         await act(async () => root.unmount());
         host.remove();
+    }
+});
+
+test("生成入边在悬停退出后继续流动，并随动画预算和减少动态效果切换", async () => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const from = { id: "source", title: "source", type: CanvasNodeType.Text, position: { x: 0, y: 0 }, width: 100, height: 100 };
+    const to = { ...from, id: "target", position: { x: 300, y: 0 }, metadata: { status: "loading" as const } };
+    const connection = { id: "input", fromNodeId: from.id, toNodeId: to.id };
+    const onSelect = () => {};
+    const render = (mode?: "animated" | "static", delayMs = 0) =>
+        act(async () => {
+            root.render(
+                <svg>
+                    <ConnectionPath connection={connection} from={from} to={to} active={false} visualMode="bulk" generationFlow={mode && { mode, delayMs }} onSelect={onSelect} />
+                </svg>,
+            );
+        });
+    try {
+        await render();
+        const hit = host.querySelector("[data-connection-id]")!;
+        const beam = host.querySelector("[data-connection-beam]");
+        expect(beam).not.toBeNull();
+        await act(async () => hit.dispatchEvent(new dom.MouseEvent("mouseover", { bubbles: true })));
+        expect(host.querySelectorAll("[data-connection-beam]")).toHaveLength(1);
+        expect(beam!.classList.contains("canvas-connection-flow-persistent")).toBe(true);
+        await act(async () => hit.dispatchEvent(new dom.MouseEvent("mouseout", { bubbles: true, relatedTarget: host })));
+        expect(host.querySelector("[data-connection-beam]")).toBe(beam);
+        expect(beam!.classList.contains("canvas-connection-flow-persistent")).toBe(false);
+        await render("static");
+        expect(host.querySelector("[data-connection-beam]")).toBeNull();
+        expect(host.querySelector(".canvas-connection-visible")).not.toBeNull();
+        await render("animated");
+        expect(host.querySelector("[data-connection-beam]")).not.toBeNull();
+        await render("animated", -800);
+        expect(host.querySelector<SVGGElement>("[data-connection-beam]")?.style.animationDelay).toBe("-800ms");
+        reducedMotion.matches = true;
+        await act(async () => reducedMotion.dispatchEvent(new dom.Event("change")));
+        expect(host.querySelector("[data-connection-beam]")).toBeNull();
+        expect(host.querySelector(".canvas-connection-visible")).not.toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        reducedMotion.matches = false;
     }
 });
 
