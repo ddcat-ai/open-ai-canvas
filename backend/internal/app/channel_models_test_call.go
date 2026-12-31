@@ -136,6 +136,12 @@ func (s *Service) TestAdminChannelModel(ctx context.Context, actor *model.User, 
 			err = nil
 		}
 	}
+	// 分离式回查协议提交成功后返回“继续等待”，正式任务由调度器回查。测试不创建任务，
+	// 上游已收单就证明地址、密钥、模型名和参数可用，不能当成连接失败。
+	var pending providerStatePendingError
+	if errors.As(err, &pending) && pending.Detached {
+		err = nil
+	}
 	if err != nil {
 		status := http.StatusBadGateway
 		if errors.Is(err, context.DeadlineExceeded) {
