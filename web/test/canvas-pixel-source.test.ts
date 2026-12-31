@@ -24,16 +24,16 @@ describe("pixel operations require a same-origin image source", () => {
     const mediaTools = () =>
         Bun.file(new URL("../src/pages/canvas/use-canvas-media-tools.ts", import.meta.url)).text();
 
-    const pixelOperations: Array<[string, string, string, string]> = [
-        ["cropImageNode", "const cropImageNode = useCallback(", "const saveAnnotatedImageNode", "cropDataUrl"],
-        ["splitImageNode", "const splitImageNode = useCallback(", "const maskEditImageNode", "splitDataUrl"],
-        ["upscaleImageNode", "const upscaleImageNode = useCallback(", "const generateAngleNode", "upscaleDataUrl"],
+    const pixelOperations = [
+        ["cropImageNode", "const cropImageNode = useCallback(", "const saveAnnotatedImageNode", "cropDataUrl", "resolveProcessableImageSource"],
+        ["splitImageNode", "const splitImageNode = useCallback(", "const regionEditImageNode", "splitDataUrl", "resolveCroppableImageSource"],
+        ["upscaleImageNode", "const upscaleImageNode = useCallback(", "const generateAngleNode", "upscaleDataUrl", "resolveCroppableImageSource"],
     ];
 
-    for (const [name, startMarker, endMarker, helper] of pixelOperations) {
+    for (const [name, startMarker, endMarker, helper, resolver] of pixelOperations) {
         test(`${name} reads a same-origin source instead of the raw content url`, async () => {
             const section = sourceSection(await mediaTools(), startMarker, endMarker);
-            expect(section).toContain("resolveCroppableImageSource(node)");
+            expect(section).toContain(`${resolver}(node)`);
             expect(section).toContain("releaseSource");
             // 回归点：一旦有人再写成 `${helper}(node.metadata.content` 就会立刻污染画布。
             expect(section).not.toContain(`${helper}(node.metadata.content`);

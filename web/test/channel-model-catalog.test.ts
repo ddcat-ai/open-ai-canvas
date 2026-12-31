@@ -12,6 +12,7 @@ import { defaultModelCapabilityConfig, pluginWorkflowCapabilityConfig } from "..
 import { ChannelModelSettings } from "../src/pages/settings/channel-video-pricing";
 import { fetchChannelModels } from "../src/services/api/image";
 import { apiClient } from "../src/services/api/request";
+import { fetchPluginProviderCatalog } from "../src/services/api/plugin-catalog";
 import { createVideoGenerationTask } from "../src/services/api/video";
 import { createModelChannel, defaultConfig, modelDisplayName, normalizeConfigSnapshot, resolveModelRequestConfig, selectableModelsByCapability, type AiConfig } from "../src/stores/use-config-store";
 
@@ -84,6 +85,34 @@ describe("public channel model catalog", () => {
         expect(profile.resolutions).toEqual(["480p竖", "480p横"]);
         expect(profile.defaultResolution).toBe("480p竖");
         expect(profile.duration).toEqual({ selection: "enum", values: [5], default: 5 });
+    });
+
+    test("preserves declared provider parameters in the protocol catalog", async () => {
+        apiClient.request = (async () => ({
+            data: {
+                code: 0,
+                data: {
+                    providers: [
+                        {
+                            id: "cangyuan-midjourney-v82",
+                            version: "1.0.0",
+                            name: "沧元 Midjourney 1K/2K · V8.2",
+                            vendor: "沧元算力 / 影绘",
+                            categories: ["image"],
+                            scopes: ["admin.system-channel", "user.custom-channel", "canvas"],
+                            enabled: true,
+                            parameters: [{ name: "providerOptions", type: "object", mapping: "cangyuan-midjourney-v82.speed/reference" }],
+                            workflows: [],
+                        },
+                    ],
+                },
+            },
+        })) as typeof apiClient.request;
+
+        const result = await fetchPluginProviderCatalog("admin.system-channel", "image");
+        expect(result).toHaveLength(1);
+        expect(result[0]?.parameters).toEqual([{ name: "providerOptions", type: "object", mapping: "cangyuan-midjourney-v82.speed/reference" }]);
+        expect(result[0]?.workflows).toEqual([]);
     });
 
     test("preserves six public capabilities without expanding compatibility IDs", async () => {
@@ -159,6 +188,30 @@ describe("public channel model catalog", () => {
 
         expect(costs[0]?.capabilityConfig).toEqual(capabilityConfig);
         expect(costs[0]?.displayName).toBe("Manual Video");
+    });
+
+    test("refreshing a video catalog preserves manually configured Manchuang options and initializes new models", () => {
+        const model = "seedance2.5-flash";
+        const protocol = "manchuang-seedance";
+        const channel = createModelChannel({ models: [model] });
+        const capabilityConfig = defaultModelCapabilityConfig(protocol, model);
+        const video = capabilityConfig.video!;
+        video.duration = { selection: "enum", values: [19, 25], default: 19 };
+        video.ratios = ["32:9"];
+        video.defaultRatio = "32:9";
+        video.resolutions = ["1800p"];
+        video.defaultResolution = "1800p";
+        video.references.maxImages = 17;
+        channel.modelCosts = [{ model, protocol, capability: "video", billingMode: "fixed_request", unitPriceMicrocredits: 120, capabilityConfig }];
+        const catalog = { modelType: "video" as const, maxImages: 3, options: { durationSeconds: [{ value: "6" }], aspectRatio: [{ value: "16:9" }], resolution: [{ value: "720p" }] } };
+
+        const [configured, added] = mergeFetchedChannelModelCosts(channel, [
+            { id: model, ...catalog },
+            { id: "another-video", ...catalog },
+        ]);
+
+        expect(configured).toEqual(channel.modelCosts[0]);
+        expect(added?.capabilityConfig?.video).toMatchObject({ duration: { values: [6] }, ratios: ["16:9"], resolutions: ["720p"], references: { maxImages: 3 } });
     });
 
     test("preserves an ID-only manual model cost when the per-model protocol is missing", () => {

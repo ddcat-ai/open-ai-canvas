@@ -1,17 +1,22 @@
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 
+import localforage from "localforage";
 import { nanoid } from "nanoid";
+import { migrateCanvasNodeModel } from "@/lib/canvas/migrate-canvas-node-model";
 import { sameCanvasContent } from "@/lib/canvas/canvas-content";
-import { canvasAppearanceForTheme, DEFAULT_CANVAS_BACKGROUND_MODE, normalizeCanvasAppearance, readCanvasAppearanceDefault, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
+import { canvasAppearanceForPreset, DEFAULT_CANVAS_BACKGROUND_MODE, NEW_CANVAS_BACKGROUND_MODE, normalizeCanvasAppearance, readCanvasAppearanceDefault, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
 import { parseCanvasStorageDocument, rebaseCanvasProjects, serializeCanvasStorageDocument, type CanvasStorageDocument } from "@/lib/canvas/canvas-storage-revision";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { DEFAULT_CANVAS_COLOR_THEME, type CanvasBackgroundMode } from "@/lib/canvas-theme";
 import type { CanvasStarterMode } from "@/lib/canvas/canvas-starter";
 import type { CanvasAssistantSession, CanvasConnection, CanvasNodeData, ViewportTransform } from "@/types/canvas";
-import type { DirectorScene } from "@/types/director";
+import type { PrevisScene } from "@/types/previs";
 import type { TimelineProject } from "@/types/timeline";
+import { useSyncProgressStore, type SyncProjectProgress } from "@/stores/use-sync-progress-store";
+import { useThemeStore } from "@/stores/use-theme-store";
+import { recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
 
 export type CanvasProject = {
     id: string;
@@ -30,24 +35,65 @@ export type CanvasProject = {
     backgroundMode: CanvasBackgroundMode;
     showImageInfo: boolean;
     viewport: ViewportTransform;
-    directorScenes: DirectorScene[];
+    previsScenes: PrevisScene[];
     timeline?: TimelineProject;
 };
 
 type CanvasStore = {
     hydrated: boolean;
     projects: CanvasProject[];
+    drafts: Record<string, { scope: string; project: CanvasProject }>;
+    createDraftProject: (title?: string, id?: string) => string;
+    getDraftProject: (id: string) => CanvasProject | null;
+    materializeDraft: (id: string) => void;
     createProject: (title?: string, projectId?: string) => string;
     importProject: (project: Partial<CanvasProject>) => string;
     openProject: (id: string) => CanvasProject | null;
     renameProject: (id: string, title: string) => void;
     deleteProjects: (ids: string[]) => void;
     replaceProjects: (projects: CanvasProject[]) => void;
-    updateProject: (id: string, patch: Partial<Pick<CanvasProject, "projectId" | "nodes" | "connections" | "chatSessions" | "activeChatId" | "starterMode" | "appearance" | "backgroundMode" | "showImageInfo" | "viewport" | "directorScenes" | "timeline">>) => void;
+    updateProject: (
+        id: string,
+        patch: Partial<Pick<CanvasProject, "projectId" | "nodes" | "connections" | "chatSessions" | "activeChatId" | "starterMode" | "appearance" | "backgroundMode" | "showImageInfo" | "viewport" | "previsScenes" | "timeline">>,
+    ) => void;
 };
 
 const initialViewport: ViewportTransform = { x: 0, y: 0, k: 1 };
-export const CANVAS_STORE_KEY = "infinite-canvas:canvas_store";
+export const CANVAS_STORE_KEY = "yingce:canvas_store";
+
+/** Upload placeholders and empty assistant sessions are UI state, not saved work. */
+function hasDraftContent(project: CanvasProject) {
+    return project.nodes.some((node) => !node.metadata?.fileUpload) || project.connections.length > 0 || project.chatSessions.some((session) => session.messages.length > 0) || project.previsScenes.length > 0 || Boolean(project.timeline?.clips.length);
+}
+
+function emptyCanvasProject(id: string, title: string, projectId?: string): CanvasProject {
+    const now = new Date().toISOString();
+    const appearanceDefault = readCanvasAppearanceDefault();
+    return {
+        id,
+        revision: 0,
+        projectId,
+        title,
+        createdAt: now,
+        updatedAt: now,
+        nodes: [],
+        connections: [],
+        chatSessions: [],
+        activeChatId: null,
+        appearance: appearanceDefault?.appearance ?? canvasAppearanceForPreset(useThemeStore.getState().theme),
+        backgroundMode: appearanceDefault?.backgroundMode || NEW_CANVAS_BACKGROUND_MODE,
+        showImageInfo: false,
+        viewport: initialViewport,
+        previsScenes: [],
+    };
+}
+
+// Only navigation intent survives a refresh in browser history; canvas data stays
+// out of persistence until content or an explicit save materializes this ID.
+export function canvasDraftNavigationState(id: string) {
+    const project = useCanvasStore.getState().getDraftProject(id);
+    return project ? { canvasDraft: { id, title: project.title, scope: getActiveUserScope() } } : undefined;
+}
 type PersistedCanvasState = Pick<CanvasStore, "projects">;
 type QueuedCanvasPersist = {
     name: string;
@@ -61,12 +107,170 @@ type QueuedCanvasPersist = {
 type ObservedCanvasPersist = {
     projects: CanvasProject[];
     revision: number;
+    savedAt?: string;
 };
+
+type CanvasPersistenceJournal = {
+    version: 1;
+    name: string;
+    scope: string;
+    writerId: string;
+    token: number;
+    savedAt: string;
+    baseRevision: number;
+    baseProjects: CanvasProject[];
+    projects: CanvasProject[];
+};
+
+const CANVAS_PERSISTENCE_JOURNAL_KEY = "yingce:canvas_store_journal";
+const CANVAS_JOURNAL_MAX_BYTES = 450_000;
+const canvasJournalWriterId = `tab-${nanoid(10)}`;
+
+function canvasPersistenceJournalKey(scope: string, writerId = canvasJournalWriterId) {
+    return `${CANVAS_PERSISTENCE_JOURNAL_KEY}:user:${encodeURIComponent(scope)}:${writerId}`;
+}
+
+function createCanvasPersistenceJournal(scope: string, name: string, previous: CanvasProject[], next: CanvasProject[], token: number, baseRevision: number): CanvasPersistenceJournal {
+    const before = new Map(previous.map((project) => [project.id, project]));
+    const after = new Map(next.map((project) => [project.id, project]));
+    const changed = new Set([...before.keys(), ...after.keys()].filter((id) => before.get(id) !== after.get(id)));
+    return {
+        version: 1,
+        name,
+        scope,
+        writerId: canvasJournalWriterId,
+        token,
+        savedAt: new Date().toISOString(),
+        baseRevision,
+        baseProjects: previous.filter((project) => changed.has(project.id)),
+        projects: next.filter((project) => changed.has(project.id)),
+    };
+}
+
+async function readCanvasPersistenceJournals(scope: string): Promise<CanvasPersistenceJournal[]> {
+    try {
+        if (typeof window === "undefined" || typeof localforage.keys !== "function") return [];
+        const prefix = canvasPersistenceJournalKey(scope, "");
+        const keys = new Set([canvasPersistenceJournalKey(scope)]);
+        for (const key of await localforage.keys()) {
+            if (key.startsWith(prefix)) keys.add(key);
+        }
+        const journals = await Promise.all(
+            [...keys].map(async (key) => {
+                const raw = await localforage.getItem<string>(key);
+                if (!raw) return [];
+                try {
+                    const journal = JSON.parse(raw) as CanvasPersistenceJournal;
+                    return journal.version === 1 &&
+                        journal.scope === scope &&
+                        journal.name &&
+                        typeof journal.writerId === "string" &&
+                        key === canvasPersistenceJournalKey(scope, journal.writerId) &&
+                        Number.isSafeInteger(journal.token) &&
+                        Array.isArray(journal.projects) &&
+                        Array.isArray(journal.baseProjects)
+                        ? [journal]
+                        : [];
+                } catch {
+                    return [];
+                }
+            }),
+        );
+        return journals.flat();
+    } catch {
+        return [];
+    }
+}
+
+async function writeCanvasPersistenceJournal(journal: CanvasPersistenceJournal) {
+    try {
+        if (typeof window === "undefined") return false;
+        const serialized = JSON.stringify(journal);
+        // Large media stays in IndexedDB. Oversized recovery records trigger an
+        // immediate full save and remain visibly pending until that write succeeds.
+        if (new TextEncoder().encode(serialized).byteLength > CANVAS_JOURNAL_MAX_BYTES) return false;
+        await localforage.setItem(canvasPersistenceJournalKey(journal.scope, journal.writerId), serialized);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+async function clearCanvasPersistenceJournal(scope: string, token: number, writerId = canvasJournalWriterId) {
+    try {
+        if (typeof window === "undefined") return;
+        const key = canvasPersistenceJournalKey(scope, writerId);
+        const raw = await localforage.getItem<string>(key);
+        // A previous save must never clear edits made while IndexedDB was writing.
+        if (raw && (JSON.parse(raw) as CanvasPersistenceJournal).token <= token) await localforage.removeItem(key);
+    } catch {
+        /* The durable receipt makes a leftover journal safe to replay. */
+    }
+}
+
+function applyCanvasPersistenceJournal(document: CanvasStorageDocument, journal: CanvasPersistenceJournal) {
+    if ((document.journalTokens?.[journal.writerId] ?? -1) >= journal.token) return { document, conflicts: [] };
+    return rebaseCanvasProjects({ document, baseProjects: journal.baseProjects, localProjects: journal.projects, baseRevision: journal.baseRevision });
+}
+
+async function preserveLocalRebaseConflicts(scope: string, projects: CanvasProject[], conflicts: ReturnType<typeof rebaseCanvasProjects>["conflicts"]) {
+    if (!conflicts.length || getActiveUserScope() !== scope) return;
+    const ids = new Set(conflicts.map((conflict) => conflict.projectId || conflict.id));
+    for (const project of projects.filter((item) => ids.has(item.id))) {
+        useSyncProgressStore.getState().setProjectProgress(project.id, {
+            phase: "pending",
+            pendingChanges: 1,
+            errorKind: "conflict",
+            message: "其他标签页也修改了此画布，未确认操作会按字段重放",
+        });
+    }
+}
+
+function setCanvasLocalPersistenceProgress(projects: CanvasProject[], patch: Partial<SyncProjectProgress>) {
+    const progress = useSyncProgressStore.getState();
+    for (const project of projects) {
+        const current = progress.syncingProjects[project.id];
+        progress.setProjectProgress(project.id, { projectId: project.id, ...(current ? {} : { phase: "local" as const }), ...patch });
+    }
+}
+
+function markCanvasLocalPersistencePending(projects: CanvasProject[], error?: string) {
+    setCanvasLocalPersistenceProgress(projects, {
+        localPhase: error ? "error" : "pending",
+        localError: error,
+        errorKind: error ? "local" : undefined,
+        pendingWrites: 1,
+    });
+}
+
+function markCanvasLocalPersistenceSaved(projects: CanvasProject[], savedAt: string) {
+    setCanvasLocalPersistenceProgress(projects, { localPhase: "saved", localSavedAt: savedAt, localError: undefined, errorKind: undefined, pendingWrites: 0 });
+}
+
+function recordCanvasNodePersistenceCounts(before: CanvasProject[], after: CanvasProject[]) {
+    const beforeById = new Map(before.map((project) => [project.id, project]));
+    const afterById = new Map(after.map((project) => [project.id, project]));
+    for (const id of new Set([...beforeById.keys(), ...afterById.keys()])) {
+        const nodesBefore = beforeById.get(id)?.nodes.length || 0;
+        const nodesAfter = afterById.get(id)?.nodes.length || 0;
+        if (nodesBefore === nodesAfter) continue;
+        recordDiagnosticEvent({
+            level: nodesAfter < nodesBefore ? "error" : "info",
+            category: "action",
+            code: nodesAfter < nodesBefore ? "canvas.persistence.nodes_decreased" : "canvas.persistence.nodes_changed",
+            message: nodesAfter < nodesBefore ? "画布持久化后节点数量减少" : "画布持久化后节点数量变化",
+            projectId: id,
+            nodes_before: nodesBefore,
+            nodes_after: nodesAfter,
+        });
+    }
+}
 
 let suppressCanvasStorePersistence = 0;
 const canvasMemoryStates = new Map<string, PersistedCanvasState>();
 const observedCanvasPersists = new Map<string, ObservedCanvasPersist>();
 const queuedCanvasPersists = new Map<string, QueuedCanvasPersist>();
+const pendingCanvasJournalWrites = new Map<string, Promise<boolean>>();
 const canvasSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const canvasPersistTokens = new Map<string, number>();
 type CanvasGenerationPersistenceAttempt = {
@@ -125,10 +329,20 @@ export function canvasStoreStorageRevision(scope: string) {
 }
 
 export function recordCanvasStorageDocument(scope: string, document: CanvasStorageDocument) {
+    const savedAt = document.savedAt || new Date().toISOString();
     observedCanvasPersists.set(scope, {
         projects: document.state.projects,
         revision: document.storageRevision,
+        savedAt,
     });
+    if (getActiveUserScope() !== scope) return;
+    const queued = queuedCanvasPersists.get(scope);
+    if (queued || failedCanvasJournalRecoveries.has(scope)) {
+        if (failedCanvasJournalRecoveries.has(scope)) return;
+        markCanvasLocalPersistencePending(queued!.state.projects);
+    } else {
+        markCanvasLocalPersistenceSaved(document.state.projects, savedAt);
+    }
 }
 
 export async function commitPendingCanvasStorePersistenceLocked(scope: string) {
@@ -145,24 +359,38 @@ export async function commitPendingCanvasStorePersistenceLocked(scope: string) {
             baseProjects: queued.baseProjects,
             localProjects: queued.state.projects,
             baseRevision: queued.baseRevision,
-        }).document;
-        await storage.setItem(queued.name, serializeCanvasStorageDocument(rebased));
-        committed = rebased;
-        recordCanvasStorageDocument(scope, rebased);
+        });
+        await preserveLocalRebaseConflicts(scope, queued.state.projects, rebased.conflicts);
+        const savedAt = new Date().toISOString();
+        const savedDocument = { ...rebased.document, savedAt, journalTokens: { ...durable.journalTokens, [canvasJournalWriterId]: queued.token } };
+        await storage.setItem(queued.name, serializeCanvasStorageDocument(savedDocument));
+        committed = savedDocument;
+        await pendingCanvasJournalWrites.get(scope);
+        await clearCanvasPersistenceJournal(scope, queued.token);
+        recordCanvasNodePersistenceCounts(durable.state.projects, savedDocument.state.projects);
+        recordCanvasNodePersistenceCounts(queued.state.projects, savedDocument.state.projects);
 
         const latest = queuedCanvasPersists.get(scope);
         if (!latest || latest.token === queued.token) {
             if (latest?.token === queued.token) queuedCanvasPersists.delete(scope);
+            recordCanvasStorageDocument(scope, savedDocument);
             return committed;
         }
 
         latest.baseProjects = queued.state.projects;
-        latest.baseRevision = rebased.storageRevision;
+        latest.baseRevision = savedDocument.storageRevision;
+        recordCanvasStorageDocument(scope, savedDocument);
     }
 }
 
 async function writeQueuedCanvasPersist(scope: string, _token: number) {
-    await withCanvasStorePersistenceLock(scope, () => commitPendingCanvasStorePersistenceLocked(scope));
+    try {
+        await withCanvasStorePersistenceLock(scope, () => commitPendingCanvasStorePersistenceLocked(scope));
+    } catch (error) {
+        const queued = queuedCanvasPersists.get(scope);
+        if (queued) markCanvasLocalPersistencePending(queued.state.projects, error instanceof Error ? error.message : "本地画布保存失败");
+        throw error;
+    }
 }
 
 export function pendingCanvasStorePersistence(scope: string) {
@@ -218,7 +446,21 @@ function samePersistenceValue(left: unknown, right: unknown) {
 function rollbackGenerationValue(previous: unknown, attempted: unknown, live: unknown, durable: unknown): unknown {
     if (samePersistenceValue(previous, attempted)) return live;
     if (samePersistenceValue(live, attempted)) return durable;
-    if (!previous || !attempted || !live || !durable || Array.isArray(previous) || Array.isArray(attempted) || Array.isArray(live) || Array.isArray(durable) || typeof previous !== "object" || typeof attempted !== "object" || typeof live !== "object" || typeof durable !== "object") return live;
+    if (
+        !previous ||
+        !attempted ||
+        !live ||
+        !durable ||
+        Array.isArray(previous) ||
+        Array.isArray(attempted) ||
+        Array.isArray(live) ||
+        Array.isArray(durable) ||
+        typeof previous !== "object" ||
+        typeof attempted !== "object" ||
+        typeof live !== "object" ||
+        typeof durable !== "object"
+    )
+        return live;
 
     const previousRecord = previous as Record<string, unknown>;
     const attemptedRecord = attempted as Record<string, unknown>;
@@ -293,9 +535,7 @@ export function ordinaryCanvasProjectSnapshot(scope: string, project: CanvasProj
                 const attemptedNode = attempt?.nodes?.find((candidate) => candidate.id === node.id);
                 // durableNode comes from the observed storage snapshot. Never mutate that snapshot while
                 // rebuilding a failed generation, otherwise a later retry observes a partially rolled-back base.
-                const rolledBack = previousNode && attemptedNode
-                    ? (rollbackGenerationValue(previousNode, attemptedNode, node, durableNode) as CanvasNodeData)
-                    : { ...durableNode, metadata: durableNode.metadata ? { ...durableNode.metadata } : undefined };
+                const rolledBack = previousNode && attemptedNode ? (rollbackGenerationValue(previousNode, attemptedNode, node, durableNode) as CanvasNodeData) : { ...durableNode, metadata: durableNode.metadata ? { ...durableNode.metadata } : undefined };
                 const metadata = { ...(rolledBack.metadata || {}) };
                 if (durableKeys?.length) metadata.generationEffectKeys = [...durableKeys];
                 else delete metadata.generationEffectKeys;
@@ -330,9 +570,10 @@ export function ordinaryCanvasProjectSnapshot(scope: string, project: CanvasProj
                 const attempt = pendingGenerationAttempt(scope, project.id, session.generationEffectKeys);
                 const previousSession = attempt?.previousChatSessions?.find((candidate) => candidate.id === session.id);
                 const attemptedSession = attempt?.chatSessions?.find((candidate) => candidate.id === session.id);
-                const rolledBack = previousSession && attemptedSession
-                    ? (rollbackGenerationValue(previousSession, attemptedSession, session, durableSession) as CanvasAssistantSession)
-                    : { ...durableSession, generationEffectKeys: durableSession.generationEffectKeys ? [...durableSession.generationEffectKeys] : undefined };
+                const rolledBack =
+                    previousSession && attemptedSession
+                        ? (rollbackGenerationValue(previousSession, attemptedSession, session, durableSession) as CanvasAssistantSession)
+                        : { ...durableSession, generationEffectKeys: durableSession.generationEffectKeys ? [...durableSession.generationEffectKeys] : undefined };
                 if (durableKeys?.length) rolledBack.generationEffectKeys = [...durableKeys];
                 else delete rolledBack.generationEffectKeys;
                 chatSessions.push(rolledBack);
@@ -369,8 +610,7 @@ export function ordinaryCanvasProjectSnapshot(scope: string, project: CanvasProj
 
 function hasGenerationEffectKeys(value: CanvasProject | undefined) {
     if (!value) return false;
-    return value.nodes.some((node) => Boolean(node.metadata?.generationEffectKeys?.length))
-        || value.chatSessions.some((session) => Boolean(session.generationEffectKeys?.length));
+    return value.nodes.some((node) => Boolean(node.metadata?.generationEffectKeys?.length)) || value.chatSessions.some((session) => Boolean(session.generationEffectKeys?.length));
 }
 
 function sameGenerationEffectKeys(left?: readonly string[], right?: readonly string[]) {
@@ -395,16 +635,60 @@ export function reconcileCanvasGenerationFailure(scope: string, durableProjects:
     });
 }
 
+const failedCanvasJournalRecoveries = new Map<string, string>();
+
+async function recoverCanvasPersistenceJournalLocked(scope: string, name: string, initial: CanvasStorageDocument) {
+    const journals = (await readCanvasPersistenceJournals(scope)).filter((journal) => journal.name === name).sort((left, right) => left.savedAt.localeCompare(right.savedAt) || left.writerId.localeCompare(right.writerId) || left.token - right.token);
+    const storage = localForageStorageForScope(scope);
+    let durable = parseCanvasStorageDocument(await storage.getItem(name), initial.state.projects);
+    for (const journal of journals) {
+        const rebased = applyCanvasPersistenceJournal(durable, journal);
+        await preserveLocalRebaseConflicts(scope, journal.projects, rebased.conflicts);
+        const saved = { ...rebased.document, savedAt: new Date().toISOString(), journalTokens: { ...rebased.document.journalTokens, [journal.writerId]: Math.max(journal.token, durable.journalTokens?.[journal.writerId] ?? 0) } };
+        await storage.setItem(name, serializeCanvasStorageDocument(saved));
+        await clearCanvasPersistenceJournal(scope, journal.token, journal.writerId);
+        recordCanvasNodePersistenceCounts(durable.state.projects, saved.state.projects);
+        durable = saved;
+    }
+    const projects = durable.state.projects.map(migrateCanvasNodeModel);
+    if (projects.some((project, index) => project !== durable.state.projects[index])) {
+        durable = { ...durable, state: { projects }, storageRevision: durable.storageRevision + 1, savedAt: new Date().toISOString() };
+        await storage.setItem(name, serializeCanvasStorageDocument(durable));
+    }
+    failedCanvasJournalRecoveries.delete(scope);
+    return durable;
+}
+
+async function recoverCanvasPersistenceJournal(scope: string, name: string, initial: CanvasStorageDocument) {
+    try {
+        return await withCanvasStorePersistenceLock(scope, () => recoverCanvasPersistenceJournalLocked(scope, name, initial));
+    } catch (error) {
+        failedCanvasJournalRecoveries.set(scope, name);
+        const projects = new Map(initial.state.projects.map((project) => [project.id, project]));
+        // Keep unsaved branches visible when recovery itself cannot be persisted.
+        // Journals stay intact; a later flush retries their original three-way merge.
+        for (const journal of (await readCanvasPersistenceJournals(scope)).filter((item) => item.name === name)) {
+            if ((initial.journalTokens?.[journal.writerId] ?? -1) >= journal.token) continue;
+            for (const project of journal.projects) projects.set(project.id, project);
+        }
+        const recoveredProjects = [...projects.values()].map(migrateCanvasNodeModel);
+        if (getActiveUserScope() === scope) markCanvasLocalPersistencePending(recoveredProjects, error instanceof Error ? error.message : "本地恢复记录写入失败");
+        return { ...initial, state: { projects: recoveredProjects } };
+    }
+}
+
 const canvasStorage: PersistStorage<CanvasStore> = {
     getItem: async (name) => {
         const scope = getActiveUserScope();
-        const value = await localForageStorageForScope(scope).getItem(name);
-        if (!value) {
+        const storage = localForageStorageForScope(scope);
+        const value = await storage.getItem(name);
+        let document = parseCanvasStorageDocument(value);
+        document = await recoverCanvasPersistenceJournal(scope, name, document);
+        if (!value && !document.state.projects.length) {
             canvasMemoryStates.set(scope, { projects: [] });
-            observedCanvasPersists.set(scope, { projects: [], revision: 0 });
+            observedCanvasPersists.set(scope, { projects: [], revision: document.storageRevision });
             return null;
         }
-        const document = parseCanvasStorageDocument(value);
         const state = document.state as PersistedCanvasState;
         canvasMemoryStates.set(scope, state);
         recordCanvasStorageDocument(scope, document);
@@ -413,7 +697,8 @@ const canvasStorage: PersistStorage<CanvasStore> = {
     setItem: (name, value) => {
         const scope = getActiveUserScope();
         const nextState = value.state as PersistedCanvasState;
-        if (canvasMemoryStates.get(scope)?.projects === nextState.projects) return;
+        const previousState = canvasMemoryStates.get(scope);
+        if (previousState?.projects === nextState.projects) return;
         canvasMemoryStates.set(scope, nextState);
         if (suppressCanvasStorePersistence) return;
 
@@ -421,29 +706,47 @@ const canvasStorage: PersistStorage<CanvasStore> = {
         const observed = observedCanvasPersists.get(scope);
         const token = (canvasPersistTokens.get(scope) || 0) + 1;
         canvasPersistTokens.set(scope, token);
-        const baseProjects = queued?.baseProjects ?? observed?.projects ?? [];
+        const baseProjects = queued?.baseProjects ?? observed?.projects ?? previousState?.projects ?? [];
+        const baseRevision = queued?.baseRevision ?? observed?.revision ?? 0;
+        const queuedState = ordinaryCanvasPersistenceState(scope, nextState, observed?.projects ?? baseProjects);
+        const journalBaseProjects = queued?.baseProjects ?? observed?.projects ?? previousState?.projects ?? [];
+        const journal = createCanvasPersistenceJournal(scope, name, journalBaseProjects, queuedState.projects, token, baseRevision);
+        const previousJournalWrite = pendingCanvasJournalWrites.get(scope) ?? Promise.resolve(false);
+        const journalWrite = previousJournalWrite.then(() => (journal ? writeCanvasPersistenceJournal(journal) : false));
+        pendingCanvasJournalWrites.set(scope, journalWrite);
+        void journalWrite.finally(() => {
+            if (pendingCanvasJournalWrites.get(scope) === journalWrite) pendingCanvasJournalWrites.delete(scope);
+        });
         queuedCanvasPersists.set(scope, {
             name,
             scope,
             baseProjects,
-            baseRevision: queued?.baseRevision ?? observed?.revision ?? 0,
-            // generationEffectKeys 由专用 generation durable commit 管理；普通队列只能携带已确认 stamp。
-            state: ordinaryCanvasPersistenceState(scope, nextState, observed?.projects ?? baseProjects),
+            baseRevision,
+            state: queuedState,
             token,
         });
+        markCanvasLocalPersistencePending(nextState.projects);
         clearCanvasSaveTimer(scope);
-        const timer = setTimeout(() => {
-            if (canvasSaveTimers.get(scope) === timer) canvasSaveTimers.delete(scope);
-            void writeQueuedCanvasPersist(scope, token).catch((error) => {
-                // 自动保存无法把异常返回给原始状态更新调用方，但失败队列仍会保留给下一次写入或显式 flush 重试。
-                // 自动保存失败有队列兜底，属可降级场景；在无本地存储的环境（如测试进程）不应升级为错误级日志。
-                console.warn("画布本地持久化失败，已保留待写队列", { scope, error });
-            });
-        }, 400);
-        canvasSaveTimers.set(scope, timer);
+        void journalWrite.then((journalWritten) => {
+            if (canvasPersistTokens.get(scope) !== token) return;
+            if (!journalWritten) markCanvasLocalPersistencePending(nextState.projects, "本地快速恢复记录写入失败，正在等待完整画布保存");
+            const timer = setTimeout(
+                () => {
+                    if (canvasSaveTimers.get(scope) === timer) canvasSaveTimers.delete(scope);
+                    void writeQueuedCanvasPersist(scope, token).catch((error) => {
+                        // 自动保存无法把异常返回给原始状态更新调用方，但失败队列和 journal 会保留给下一次写入或显式 flush 重试。
+                        console.warn("画布本地持久化失败，已保留待写队列", { scope, error });
+                    });
+                },
+                journalWritten ? 400 : 0,
+            );
+            canvasSaveTimers.set(scope, timer);
+        });
     },
-    removeItem: (name) => {
+    removeItem: async (name) => {
         const scope = getActiveUserScope();
+        await pendingCanvasJournalWrites.get(scope);
+        for (const journal of await readCanvasPersistenceJournals(scope)) await clearCanvasPersistenceJournal(scope, journal.token, journal.writerId);
         return localForageStorageForScope(scope).removeItem(name);
     },
 };
@@ -455,6 +758,16 @@ export async function flushCanvasStorePersistence() {
         if (writes.length) await Promise.all(writes);
         else if (canvasStorageTails.size) await Promise.all([...canvasStorageTails.values()]);
     }
+    await Promise.all([...pendingCanvasJournalWrites.values()]);
+}
+
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+    window.addEventListener("pagehide", () => {
+        void flushCanvasStorePersistence();
+    });
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") void flushCanvasStorePersistence();
+    });
 }
 
 export const useCanvasStore = create<CanvasStore>()(
@@ -462,31 +775,34 @@ export const useCanvasStore = create<CanvasStore>()(
         (set, get) => ({
             hydrated: false,
             projects: [],
+            drafts: {},
+            createDraftProject: (title = "未命名画布", id = nanoid()) => {
+                if (get().openProject(id)) return id;
+                set((state) => ({ drafts: { ...state.drafts, [id]: { scope: getActiveUserScope(), project: emptyCanvasProject(id, title) } } }));
+                return id;
+            },
+            getDraftProject: (id) => {
+                if (get().projects.some((project) => project.id === id)) return null;
+                const draft = get().drafts[id];
+                return draft?.scope === getActiveUserScope() ? draft.project : null;
+            },
+            materializeDraft: (id) => {
+                const draft = get().getDraftProject(id);
+                if (!draft) return;
+                set((state) => {
+                    const drafts = { ...state.drafts };
+                    delete drafts[id];
+                    return { drafts, projects: state.projects.some((project) => project.id === id) ? state.projects : [draft, ...state.projects] };
+                });
+            },
             createProject: (title = "未命名画布", projectId) => {
-                const now = new Date().toISOString();
                 const id = nanoid();
-                const appearanceDefault = readCanvasAppearanceDefault();
-                const project: CanvasProject = {
-                    id,
-                    revision: 0,
-                    projectId,
-                    title,
-                    createdAt: now,
-                    updatedAt: now,
-                    nodes: [],
-                    connections: [],
-                    chatSessions: [],
-                    activeChatId: null,
-                    appearance: appearanceDefault?.appearance ?? canvasAppearanceForTheme(DEFAULT_CANVAS_COLOR_THEME),
-                    backgroundMode: appearanceDefault?.backgroundMode || DEFAULT_CANVAS_BACKGROUND_MODE,
-                    showImageInfo: false,
-                    viewport: initialViewport,
-                    directorScenes: [],
-                };
+                const project = emptyCanvasProject(id, title, projectId);
                 set((state) => ({ projects: [project, ...state.projects] }));
                 return id;
             },
             importProject: (source) => {
+                source = migrateCanvasNodeModel({ ...source, nodes: source.nodes || [], connections: source.connections || [] });
                 const now = new Date().toISOString();
                 const project: CanvasProject = {
                     id: nanoid(),
@@ -504,35 +820,54 @@ export const useCanvasStore = create<CanvasStore>()(
                     backgroundMode: source.backgroundMode || DEFAULT_CANVAS_BACKGROUND_MODE,
                     showImageInfo: source.showImageInfo || false,
                     viewport: source.viewport || initialViewport,
-                    directorScenes: source.directorScenes || [],
+                    previsScenes: source.previsScenes || [],
                 };
                 set((state) => ({ projects: [project, ...state.projects] }));
                 return project.id;
             },
             openProject: (id) => {
-                return get().projects.find((item) => item.id === id) || null;
+                return get().projects.find((item) => item.id === id) || get().getDraftProject(id);
             },
-            renameProject: (id, title) => set((state) => {
-                const current = state.projects.find((project) => project.id === id);
-                const nextTitle = title.trim() || current?.title;
-                if (!current || current.title === nextTitle) return state;
-                return { projects: state.projects.map((project) => project === current ? { ...project, title: nextTitle!, updatedAt: new Date().toISOString() } : project) };
-            }),
+            renameProject: (id, title) =>
+                set((state) => {
+                    const draft = get().getDraftProject(id);
+                    if (draft) return { drafts: { ...state.drafts, [id]: { scope: getActiveUserScope(), project: { ...draft, title: title.trim() || draft.title } } } };
+                    const current = state.projects.find((project) => project.id === id);
+                    const nextTitle = title.trim() || current?.title;
+                    if (!current || current.title === nextTitle) return state;
+                    return { projects: state.projects.map((project) => (project === current ? { ...project, title: nextTitle!, updatedAt: new Date().toISOString() } : project)) };
+                }),
             deleteProjects: (ids) =>
                 set((state) => {
+                    const drafts = { ...state.drafts };
+                    for (const id of ids) delete drafts[id];
                     const projects = state.projects.filter((project) => !ids.includes(project.id));
-                    return { projects };
+                    return { drafts, projects: projects.length === state.projects.length ? state.projects : projects };
                 }),
             replaceProjects: (projects) => set({ projects }),
-            updateProject: (id, patch) => set((state) => {
-                const current = state.projects.find((project) => project.id === id);
-                if (!current) return state;
-                const next = { ...current, ...patch };
-                const contentChanged = !sameCanvasContent(current, next);
-                if (!contentChanged && samePersistenceValue(current.viewport, next.viewport)) return state;
-                if (contentChanged) next.updatedAt = new Date().toISOString();
-                return { projects: state.projects.map((project) => project === current ? next : project) };
-            }),
+            updateProject: (id, patch) =>
+                set((state) => {
+                    const draft = get().getDraftProject(id);
+                    if (draft && !state.projects.some((project) => project.id === id)) {
+                        const next = { ...draft, ...patch };
+                        if (Object.keys(patch).every((key) => samePersistenceValue(draft[key as keyof CanvasProject], next[key as keyof CanvasProject]))) return state;
+                        const drafts = { ...state.drafts, [id]: { scope: getActiveUserScope(), project: next } };
+                        if (!hasDraftContent(next)) return { drafts };
+                        delete drafts[id];
+                        return { drafts, projects: [{ ...next, updatedAt: new Date().toISOString() }, ...state.projects] };
+                    }
+                    const current = state.projects.find((project) => project.id === id);
+                    if (!current) return state;
+                    const next = { ...current, ...patch };
+                    if (Object.keys(patch).every((key) => key === "viewport")) {
+                        if (samePersistenceValue(current.viewport, next.viewport)) return state;
+                        return { projects: state.projects.map((project) => (project === current ? next : project)) };
+                    }
+                    const contentChanged = !sameCanvasContent(current, next);
+                    if (!contentChanged && samePersistenceValue(current.viewport, next.viewport)) return state;
+                    if (contentChanged) next.updatedAt = new Date().toISOString();
+                    return { projects: state.projects.map((project) => (project === current ? next : project)) };
+                }),
         }),
         {
             name: CANVAS_STORE_KEY,

@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Strict least-privilege capability for Yingce Bridge desktop shell. WebView has zero generic shell or fs permissions.","local":true,"windows":["main"],"permissions":["core:default","dialog:allow-open","notification:default","autostart:allow-enable","autostart:allow-disable","autostart:allow-is-enabled"]}}

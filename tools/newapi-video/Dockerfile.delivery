@@ -1,0 +1,4 @@
+FROM scratch
+COPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY delivery /delivery
+ENTRYPOINT ["/delivery"]

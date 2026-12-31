@@ -9,22 +9,48 @@ type Size = {
 const BATCH_CHILD_OFFSET_X = 120;
 /** 同组内相邻子图的间距（多张排布时纵向为主）。 */
 const BATCH_CHILD_GAP = 48;
+const LEGACY_NODE_CLEARANCE = 36;
 /** 与既有节点保持的安全间距：横向 ≥120px、纵向 ≥48px。 */
 const COLLISION_GAP_X = 120;
 const COLLISION_GAP_Y = 48;
 /** 就近空位的最大搜索圈数（曼哈顿步数），避免极端布局下无限搜索。 */
 const MAX_PLACEMENT_STEPS = 12;
 
-export function canGenerateImageInPlace(sourceNode: CanvasNodeData | undefined) {
-    return canGenerateMediaInPlace(sourceNode, CanvasNodeType.Image);
+export function canGenerateImageInPlace(sourceNode: CanvasNodeData | undefined, outputCount = 1) {
+    return canGenerateMediaInPlace(sourceNode, CanvasNodeType.Image, outputCount);
 }
 
-export function canGenerateMediaInPlace(sourceNode: CanvasNodeData | undefined, mediaType: typeof CanvasNodeType.Image | typeof CanvasNodeType.Video | typeof CanvasNodeType.Audio) {
+export function findAvailableGenerationGroupPosition(nodes: CanvasNodeData[], preferred: Position, groupSize: Size): Position {
+    const down = resolveGroupCollision(nodes, preferred, groupSize, "down");
+    const right = resolveGroupCollision(nodes, preferred, groupSize, "right");
+    return down.y - preferred.y <= right.x - preferred.x ? down : right;
+}
+
+function resolveGroupCollision(nodes: CanvasNodeData[], preferred: Position, groupSize: Size, direction: "down" | "right"): Position {
+    const candidate = { ...preferred };
+    for (let attempt = 0; attempt <= nodes.length; attempt += 1) {
+        const collisions = nodes.filter((node) => rectanglesOverlap(candidate, groupSize, node.position, node, LEGACY_NODE_CLEARANCE, LEGACY_NODE_CLEARANCE));
+        if (!collisions.length) return candidate;
+        if (direction === "down") candidate.y = Math.max(...collisions.map((node) => node.position.y + node.height + LEGACY_NODE_CLEARANCE));
+        else candidate.x = Math.max(...collisions.map((node) => node.position.x + node.width + LEGACY_NODE_CLEARANCE));
+    }
+    return candidate;
+}
+
+export function canGenerateMediaInPlace(sourceNode: CanvasNodeData | undefined, mediaType: typeof CanvasNodeType.Image | typeof CanvasNodeType.Video | typeof CanvasNodeType.Audio, outputCount = 1) {
     if (sourceNode?.type !== mediaType) return false;
     if (sourceNode.metadata?.generationResultPlacement) return sourceNode.metadata.generationResultPlacement === "replace-node";
     if (!sourceNode.metadata?.content && !sourceNode.metadata?.storageKey) return true;
     // 兼容显式落点字段引入前创建的复制节点和版本节点。
-    return Boolean(sourceNode.metadata?.copiedFromNodeId || sourceNode.metadata?.versionOfNodeId);
+    if (sourceNode.metadata?.copiedFromNodeId || sourceNode.metadata?.versionOfNodeId) return true;
+    // 单张重新生成已有生成结果时原位产出新版本，旧结果进入节点版本历史；多张输出仍新建结果组。
+    return outputCount <= 1 && isGeneratedMediaResult(sourceNode);
+}
+
+function isGeneratedMediaResult(node: CanvasNodeData) {
+    const metadata = node.metadata;
+    if (metadata?.fileUpload || metadata?.isBatchRoot || metadata?.batchRootId || metadata?.imageLayerGroup || metadata?.imageLayer) return false;
+    return Boolean(metadata?.taskId || metadata?.generationType || metadata?.producedModel || metadata?.mediaVersions?.some((version) => version.source === "generate"));
 }
 
 /** 生成组排布：1 = 单列纵向（默认），2 = 双列网格（空间不足时降级）。 */
@@ -38,20 +64,23 @@ export type GenerationGroupPlacement = {
 /**
  * 生成组包围盒。单列纵向优先（规格情况 A），空间不足时才用双列（情况 B）。
  */
-export function imageGenerationGroupSize(rootSize: Size, imageSize: Size, childCount: number, columns: GenerationLayoutColumns = 2): Size {
+export function imageGenerationGroupSize(rootSize: Size, imageSize: Size, childCount: number, columns?: GenerationLayoutColumns): Size {
     if (childCount <= 0) return rootSize;
-    const perRow = columns;
+    const perRow = Math.min(columns ?? 2, childCount);
+    const gap = columns === undefined ? LEGACY_NODE_CLEARANCE : BATCH_CHILD_GAP;
     const rows = Math.ceil(childCount / perRow);
     return {
-        width: rootSize.width + BATCH_CHILD_OFFSET_X + perRow * imageSize.width + (perRow - 1) * BATCH_CHILD_GAP,
-        height: Math.max(rootSize.height, rows * imageSize.height + (rows - 1) * BATCH_CHILD_GAP),
+        width: rootSize.width + BATCH_CHILD_OFFSET_X + perRow * imageSize.width + (perRow - 1) * gap,
+        height: Math.max(rootSize.height, rows * imageSize.height + (rows - 1) * gap),
     };
 }
 
-export function imageGenerationChildPosition(rootPosition: Position, rootWidth: number, imageSize: Size, index: number, columns: GenerationLayoutColumns = 2): Position {
+export function imageGenerationChildPosition(rootPosition: Position, rootWidth: number, imageSize: Size, index: number, columns?: GenerationLayoutColumns): Position {
+    const perRow = columns ?? 2;
+    const gap = columns === undefined ? LEGACY_NODE_CLEARANCE : BATCH_CHILD_GAP;
     return {
-        x: rootPosition.x + rootWidth + BATCH_CHILD_OFFSET_X + (index % columns) * (imageSize.width + BATCH_CHILD_GAP),
-        y: rootPosition.y + Math.floor(index / columns) * (imageSize.height + BATCH_CHILD_GAP),
+        x: rootPosition.x + rootWidth + BATCH_CHILD_OFFSET_X + (index % perRow) * (imageSize.width + gap),
+        y: rootPosition.y + Math.floor(index / perRow) * (imageSize.height + gap),
     };
 }
 
@@ -100,11 +129,11 @@ function overlapsAny(nodes: CanvasNodeData[], candidate: Position, size: Size) {
     return nodes.some((node) => rectanglesOverlap(candidate, size, node.position, node));
 }
 
-function rectanglesOverlap(firstPosition: Position, firstSize: Size, secondPosition: Position, secondSize: Size) {
+function rectanglesOverlap(firstPosition: Position, firstSize: Size, secondPosition: Position, secondSize: Size, gapX = COLLISION_GAP_X, gapY = COLLISION_GAP_Y) {
     return !(
-        firstPosition.x + firstSize.width + COLLISION_GAP_X <= secondPosition.x ||
-        firstPosition.x >= secondPosition.x + secondSize.width + COLLISION_GAP_X ||
-        firstPosition.y + firstSize.height + COLLISION_GAP_Y <= secondPosition.y ||
-        firstPosition.y >= secondPosition.y + secondSize.height + COLLISION_GAP_Y
+        firstPosition.x + firstSize.width + gapX <= secondPosition.x ||
+        firstPosition.x >= secondPosition.x + secondSize.width + gapX ||
+        firstPosition.y + firstSize.height + gapY <= secondPosition.y ||
+        firstPosition.y >= secondPosition.y + secondSize.height + gapY
     );
 }

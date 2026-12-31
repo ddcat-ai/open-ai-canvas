@@ -4,7 +4,7 @@ import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-res
 import { selectCanvasVisibleNodes } from "@/lib/canvas/canvas-node-visibility";
 import { buildCanvasSpatialIndex, canvasNodeBounds } from "@/lib/canvas/canvas-spatial-index";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
-import { markCanvasTaskRecoveryUnconfirmed, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
+import { isInterruptedCanvasPreparation, markCanvasTaskRecoveryUnconfirmed, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 
 const image = (id: string, x = 0): CanvasNodeData => ({ id, type: CanvasNodeType.Image, title: id, position: { x, y: 0 }, width: 20, height: 20, metadata: { taskId: `task-${id}`, status: "loading" } });
 
@@ -32,9 +32,21 @@ describe("canvas synchronous editor state", () => {
 });
 
 describe("canvas generation node commits", () => {
+    test("only an unbound preparation is safe to unlock after task discovery", () => {
+        const base = image("pending");
+        const interrupted: CanvasNodeData = { ...base, type: CanvasNodeType.Video, metadata: { status: "loading", taskStage: "正在准备参考素材" } };
+        expect(isInterruptedCanvasPreparation(interrupted)).toBe(true);
+        expect(isInterruptedCanvasPreparation({ ...interrupted, metadata: { ...interrupted.metadata, taskId: "running-task" } })).toBe(false);
+        expect(isInterruptedCanvasPreparation({ ...interrupted, metadata: { status: "loading", taskStage: "submission_unknown" } })).toBe(false);
+    });
     test("task lookup errors preserve unknown state and cannot undo success or a new binding", () => {
         const pending = image("a");
         expect(markCanvasTaskRecoveryUnconfirmed(pending, "task-a", "network unavailable").metadata).toMatchObject({ status: "loading", taskId: "task-a", errorDetails: "network unavailable" });
+        const unsubmitted: CanvasNodeData = { ...pending, id: "unsubmitted", metadata: { status: "loading", taskStage: "正在准备参考素材", taskCreatedAt: "2026-01-01T00:00:00Z" } };
+        const recovered = markCanvasTaskRecoveryUnconfirmed(unsubmitted, undefined, "任务未提交");
+        expect(recovered.metadata).toMatchObject({ status: "error", errorDetails: "任务未提交" });
+        expect(recovered.metadata?.taskStage).toBeUndefined();
+        expect(recovered.metadata?.taskCreatedAt).toBeUndefined();
         expect(markCanvasTaskRecoveryUnconfirmed(pending, "old-task", "missing")).toBe(pending);
         const success: CanvasNodeData = { ...pending, metadata: { ...pending.metadata, status: "success", storageKey: "resource:a" } };
         expect(markCanvasTaskRecoveryUnconfirmed(success, "task-a", "missing")).toBe(success);

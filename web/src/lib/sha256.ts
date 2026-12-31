@@ -62,7 +62,7 @@ export async function sha256Hex(input: string | Uint8Array): Promise<string> {
     const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
     const subtle = globalThis.crypto?.subtle;
     if (subtle) {
-        const digest = new Uint8Array(await subtle.digest("SHA-256", bytes));
+        const digest = new Uint8Array(await subtle.digest("SHA-256", Uint8Array.from(bytes)));
         return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
     }
     return sha256HexFallback(bytes);

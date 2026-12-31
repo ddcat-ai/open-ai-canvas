@@ -1,10 +1,14 @@
-import { motion, useReducedMotion } from "motion/react";
-import type { CSSProperties, ReactNode } from "react";
+import { ChevronDown, Search, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 
-import { aceternityMotion } from "@/lib/aceternity-motion";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { cn } from "@/lib/utils";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
+import { canvasMenuItems } from "./canvas-command-menu";
+
+import "./canvas-command-menu.css";
+import "./canvas-create-menu.css";
 
 export type CanvasCreateCommand = {
     id: string;
@@ -15,95 +19,250 @@ export type CanvasCreateCommand = {
     onClick: () => void;
 };
 
-export function CanvasCreateMenu({ commands }: { commands: CanvasCreateCommand[] }) {
-    const theme = canvasThemes[useActiveTheme()];
-    const projectCommands = commands.filter((command) => command.section === "project");
+/** All registry entries remain reachable: the pinned set is a view, never a replacement for it. */
+export const CANVAS_CREATE_DEFAULT_PINNED = ["text", "image", "video", "audio"] as const;
+
+export function resolveCanvasCreateGroups(commands: readonly CanvasCreateCommand[], pinned: readonly string[] | undefined, query: string) {
+    const needle = query.trim().toLocaleLowerCase();
+    const note = (command: CanvasCreateCommand) => `${command.label} ${command.badge ?? ""}`.toLocaleLowerCase();
+    const matches = (command: CanvasCreateCommand) => !needle || note(command).includes(needle);
     const nodeCommands = commands.filter((command) => command.section === "node");
-    const workflowCommands = commands.filter((command) => command.section === "workflow");
-    const resourceCommands = commands.filter((command) => command.section === "resource");
+    const byId = new Map(nodeCommands.map((command) => [command.id, command]));
+    const keys = pinned ?? CANVAS_CREATE_DEFAULT_PINNED;
+    const preferred = keys.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+    const primary = (preferred.length ? preferred : nodeCommands.slice(0, 4)).filter(matches);
+    const primaryIds = new Set(primary.map((command) => command.id));
+    return {
+        primary,
+        nodeCommands,
+        nodeMatches: nodeCommands.filter(matches),
+        moreNodes: nodeCommands.filter((command) => matches(command) && !primaryIds.has(command.id)),
+        secondary: commands.filter((command) => command.section !== "node" && !primaryIds.has(command.id) && matches(command)),
+    };
+}
+
+export function CanvasCreateMenu({
+    commands,
+    pinned,
+    returnFocusTo,
+    initialFocus,
+    onKeyDown,
+    onDismiss,
+}: {
+    commands: CanvasCreateCommand[];
+    pinned?: readonly string[];
+    onDismiss?: () => void;
+    returnFocusTo?: HTMLElement | null;
+    initialFocus?: "active" | "first" | "last";
+    onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+}) {
+    const { t } = useTranslation();
+    const themeKey = useActiveTheme();
+    const isDark = themeKey === "dark";
+    const theme = canvasThemes[themeKey];
+    const rootRef = useRef<HTMLDivElement>(null);
+    const searchRef = useRef<HTMLInputElement>(null);
+    const commandsId = useId();
+    const moreId = useId();
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [query, setQuery] = useState("");
+    const [moreOpen, setMoreOpen] = useState(false);
+    const [initialPins] = useState(() => resolveCanvasCreateGroups(commands, pinned, "").primary.map((command) => command.id));
+    const matches = useMemo(() => resolveCanvasCreateGroups(commands, initialPins, query), [commands, initialPins, query]);
+    const hasOverflow = commands.some((command) => !initialPins.includes(command.id));
+    const expanded = hasOverflow && (moreOpen || searchOpen);
+    const projectCommands = commands.filter((command) => command.section === "project");
+
+    useEffect(() => {
+        if (!searchOpen) return;
+        searchRef.current?.focus({ preventScroll: true });
+    }, [searchOpen]);
+    useEffect(() => {
+        const root = rootRef.current;
+        if (!root || initialFocus !== "active") return;
+        const items = canvasMenuItems(root);
+        const first = items.find((item) => item.hasAttribute("data-menu-primary")) ?? items.find((item) => item.getAttribute("role") === "menuitem");
+        first?.focus({ preventScroll: true });
+    }, [initialFocus]);
+
+    const vars = {
+        "--canvas-menu-surface": isDark ? "#1f1f1f" : "#ffffff",
+        "--canvas-menu-text": theme.node.text,
+        "--canvas-menu-hover": theme.toolbar.itemHover,
+        "--canvas-menu-border": theme.toolbar.border,
+        "--create-track": theme.toolbar.itemHover,
+        "--create-chip-hover": theme.toolbar.activeBg,
+        "--create-track-hover": isDark ? theme.toolbar.activeBg : theme.spatial.elevated,
+        "--create-track-hover-shadow": isDark ? "none" : "var(--shadow-xs)",
+        color: theme.node.text,
+    } as CSSProperties;
 
     return (
-        <div>
-            <header className="flex min-h-7 items-center justify-between gap-2 border-b pb-2" style={{ borderColor: theme.toolbar.border }}>
-                <h2 className="font-semibold leading-none" style={{ fontSize: "var(--fs-caption)" }}>添加节点</h2>
-                {projectCommands.map((command) => (
+        <div
+            ref={rootRef}
+            className="canvas-create-menu"
+            style={vars}
+            onKeyDown={(event) => {
+                onKeyDown?.(event);
+                if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+                if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onDismiss?.();
+                    if (returnFocusTo?.isConnected) returnFocusTo.focus({ preventScroll: true });
+                }
+            }}
+            role="presentation"
+        >
+            <header className="canvas-create-menu__header">
+                <h2>{t("canvasA.createMenu.title")}</h2>
+                <div className="canvas-create-menu__tools">
+                    {projectCommands.map((command) => (
+                        <button key={command.id} type="button" role="menuitem" tabIndex={-1} className="canvas-create-menu__tool" title={command.label} aria-label={command.label} onMouseDown={(event) => event.stopPropagation()} onClick={command.onClick}>
+                            {command.icon}
+                            <span>{command.label}</span>
+                        </button>
+                    ))}
+                    {hasOverflow ? (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            tabIndex={-1}
+                            className="canvas-create-menu__tool canvas-create-menu__search-toggle"
+                            aria-label="搜索添加节点"
+                            aria-expanded={searchOpen || Boolean(query)}
+                            aria-controls={commandsId}
+                            title="搜索添加节点"
+                            onMouseDown={(event) => event.stopPropagation()}
+                            onClick={() => {
+                                if (searchOpen) setQuery("");
+                                setSearchOpen((open) => !open);
+                            }}
+                        >
+                            <Search aria-hidden="true" />
+                        </button>
+                    ) : null}
+                </div>
+            </header>
+            <div className="canvas-create-menu__search" hidden={!searchOpen}>
+                <Search aria-hidden="true" />
+                <input
+                    ref={searchRef}
+                    type="search"
+                    role="combobox"
+                    aria-label="搜索添加节点"
+                    aria-autocomplete="list"
+                    aria-controls={commandsId}
+                    aria-expanded={expanded}
+                    value={query}
+                    placeholder="搜索节点、资源或命令"
+                    onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                        if (event.key === "ArrowDown") {
+                            event.preventDefault();
+                            rootRef.current?.querySelector<HTMLElement>(".canvas-command-menu__item:not(:disabled)")?.focus();
+                        } else if (event.key === "Escape") {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            if (query) setQuery("");
+                            else if (searchOpen) {
+                                setSearchOpen(false);
+                                rootRef.current?.querySelector<HTMLElement>(".canvas-create-menu__search-toggle")?.focus({ preventScroll: true });
+                            } else onDismiss?.();
+                        }
+                    }}
+                    onChange={(event) => setQuery(event.target.value)}
+                />
+                {query ? (
+                    <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-label="清除搜索"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                            setQuery("");
+                            searchRef.current?.focus({ preventScroll: true });
+                        }}
+                    >
+                        <X aria-hidden="true" />
+                    </button>
+                ) : null}
+            </div>
+            <div role="group" aria-label={t("canvasA.createMenu.nodesGroup")} className="canvas-create-menu__pinned grid grid-cols-4">
+                {matches.primary.map((command, index) => (
                     <button
                         key={command.id}
                         type="button"
-                        className="inline-flex h-6 min-w-0 items-center gap-1 rounded-[var(--dock-item-radius)] px-1.5 font-medium outline-none transition-colors hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/8 [&_svg]:size-3"
-                        style={{ color: theme.node.muted, fontSize: "var(--fs-tiny)", "--tw-ring-color": theme.node.muted } as CSSProperties}
-                        title={command.label}
+                        role="menuitem"
+                        tabIndex={-1}
+                        data-menu-primary="true"
+                        className="canvas-command-menu__item canvas-create-pinned"
+                        style={{ "--create-index": index } as CSSProperties}
+                        title={command.badge ? t("canvasA.createMenu.commandWithBadge", { label: command.label, badge: command.badge }) : command.label}
                         onMouseDown={(event) => event.stopPropagation()}
                         onClick={command.onClick}
                     >
-                        {command.icon}
-                        <span className="whitespace-nowrap">{command.label}</span>
+                        <span className="canvas-create-pinned__icon size-9 shrink-0">{command.icon}</span>
+                        <span className="canvas-create-pinned__label">{command.label}</span>
                     </button>
                 ))}
-            </header>
-
-            <MenuSection title="创作节点" color={theme.node.muted} />
-            <CanvasCreateCommandGrid commands={nodeCommands} variant="node" />
-
-            {workflowCommands.length ? (
-                <>
-                    <MenuSection title="工作流" color={theme.node.muted} spaced />
-                    <CanvasCreateCommandGrid commands={workflowCommands} variant="workflow" />
-                </>
+            </div>
+            {hasOverflow ? (
+                <div id={commandsId} className="canvas-create-menu__more" data-expanded={expanded}>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        tabIndex={-1}
+                        className="canvas-create-menu__more-toggle"
+                        aria-expanded={expanded}
+                        aria-controls={moreId}
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onClick={() => {
+                            if (expanded) {
+                                setMoreOpen(false);
+                                setQuery("");
+                                setSearchOpen(false);
+                            } else setMoreOpen(true);
+                        }}
+                    >
+                        <span>{expanded ? "收起更多" : "更多节点与资源"}</span>
+                        <ChevronDown aria-hidden="true" />
+                    </button>
+                    <div id={moreId} className="canvas-create-menu__more-clip" hidden={!expanded}>
+                        <div className="canvas-create-menu__more-content">
+                            {matches.moreNodes.length ? (
+                                <div className="canvas-create-menu__section" role="group" aria-label={query.trim() ? "搜索结果" : "全部节点"}>
+                                    {matches.moreNodes.map((command) => (
+                                        <CanvasCreateSubItem key={command.id} command={command} />
+                                    ))}
+                                </div>
+                            ) : null}
+                            {matches.secondary.length ? (
+                                <div className="canvas-create-menu__section canvas-create-menu__resources" role="group" aria-label={t("canvasA.createMenu.footerGroup")}>
+                                    {matches.secondary.map((command) => (
+                                        <CanvasCreateSubItem key={command.id} command={command} />
+                                    ))}
+                                </div>
+                            ) : null}
+                            {matches.nodeMatches.length + matches.secondary.length === 0 ? (
+                                <p role="status" className="canvas-create-menu__empty">
+                                    没有匹配的节点或资源
+                                </p>
+                            ) : null}
+                        </div>
+                    </div>
+                </div>
             ) : null}
-
-            <MenuSection title="导入资源" color={theme.node.muted} spaced />
-            <CanvasCreateCommandGrid commands={resourceCommands} variant="compact" />
         </div>
     );
 }
 
-function CanvasCreateCommandGrid({ commands, variant }: { commands: CanvasCreateCommand[]; variant: "node" | "compact" | "workflow" }) {
-    const theme = canvasThemes[useActiveTheme()];
-    const reducedMotion = useReducedMotion();
-
+function CanvasCreateSubItem({ command }: { command: CanvasCreateCommand }) {
     return (
-        <div className={cn("grid gap-1", variant === "node" ? "grid-cols-4" : variant === "workflow" ? "grid-cols-1" : "grid-cols-2")}>
-            {commands.map((command) => (
-                <motion.button
-                    key={command.id}
-                    type="button"
-                    whileHover={reducedMotion ? undefined : { y: -1 }}
-                    whileTap={reducedMotion ? undefined : { scale: 0.98 }}
-                    transition={aceternityMotion.spring.dock}
-                    className={cn(
-                        "group min-w-0 overflow-hidden border border-black/10 bg-white/70 outline-none transition-colors hover:border-black/20 hover:bg-black/5 focus-visible:ring-2 dark:border-white/10 dark:bg-white/[.04] dark:hover:border-white/20 dark:hover:bg-white/8",
-                        variant === "node"
-                            ? "flex h-[var(--canvas-create-node-height)] flex-col items-start justify-between rounded-[var(--dock-item-radius)] px-2 py-2 text-left"
-                            : variant === "workflow"
-                                ? "flex h-[var(--canvas-create-resource-height)] items-center justify-start gap-2 rounded-[var(--dock-item-radius)] px-2 text-left"
-                                : "flex h-[var(--canvas-create-resource-height)] items-center justify-center gap-1.5 rounded-[var(--dock-item-radius)] px-2 text-center",
-                    )}
-                    style={{ color: theme.node.text, "--tw-ring-color": theme.node.muted } as CSSProperties}
-                    title={command.label}
-                    onMouseDown={(event) => event.stopPropagation()}
-                    onClick={command.onClick}
-                >
-                    {variant === "node" ? (
-                        <>
-                            <span className="flex w-full min-w-0 items-center justify-between gap-1">
-                                <span className="grid size-6 shrink-0 place-items-center opacity-65 transition-opacity group-hover:opacity-100 [&_svg]:size-5">{command.icon}</span>
-                                {command.badge ? <span className="shrink-0 font-medium leading-none" style={{ color: theme.node.muted, fontSize: "var(--fs-tiny)" }}>{command.badge}</span> : null}
-                            </span>
-                            <span className="block w-full overflow-hidden text-ellipsis whitespace-nowrap font-medium leading-none" style={{ fontSize: "var(--fs-label)" }}>{command.label}</span>
-                        </>
-                    ) : (
-                        <>
-                            <span className="grid size-4 shrink-0 place-items-center opacity-65 transition-opacity group-hover:opacity-100 [&_svg]:size-3.5">{command.icon}</span>
-                            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-medium leading-none" style={{ fontSize: "var(--fs-label)" }}>{command.label}</span>
-                        </>
-                    )}
-                </motion.button>
-            ))}
-        </div>
+        <button type="button" role="menuitem" tabIndex={-1} className="canvas-command-menu__item" title={command.label} onMouseDown={(event) => event.stopPropagation()} onClick={command.onClick}>
+            <span className="canvas-command-menu__icon">{command.icon}</span>
+            <span className="canvas-command-menu__label">{command.label}</span>
+            {command.badge ? <span className="canvas-command-menu__shortcut">{command.badge}</span> : null}
+        </button>
     );
-}
-
-function MenuSection({ title, color, spaced = false }: { title: string; color: string; spaced?: boolean }) {
-    return <h3 className="mb-1 mt-2 px-1 font-medium leading-none" style={{ color, fontSize: "var(--fs-tiny)", marginTop: spaced ? "var(--space-4)" : "var(--space-2)" }}>{title}</h3>;
 }

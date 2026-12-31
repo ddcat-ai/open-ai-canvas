@@ -2,45 +2,67 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 
-	"infinite-canvas/backend/internal/auth"
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/auth"
+	"yingce/backend/internal/kernel"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 const SessionCookieName = auth.SessionCookieName
 
 type (
-	EmailCodeCooldownError     = auth.EmailCodeCooldownError
-	RegisterRequest            = auth.RegisterRequest
-	LoginRequest               = auth.LoginRequest
-	PublicAuthSettings         = auth.PublicAuthSettings
-	AuthSessionResult          = auth.AuthSessionResult
-	AuthUser                   = auth.AuthUser
-	RegistrationSettingRequest = auth.RegistrationSettingRequest
-	PublicRegistrationSetting  = auth.PublicRegistrationSetting
-	PasswordResetRequest       = auth.PasswordResetRequest
-	EmailSettingRequest        = auth.EmailSettingRequest
-	PublicEmailSetting         = auth.PublicEmailSetting
-	LinuxDOSettingRequest      = auth.LinuxDOSettingRequest
-	PublicLinuxDOSetting       = auth.PublicLinuxDOSetting
-	LinuxDOCallbackResult      = auth.LinuxDOCallbackResult
-	LibTVSettingRequest        = auth.LibTVSettingRequest
-	PublicLibTVSetting         = auth.PublicLibTVSetting
-	LibTVImportRequest         = auth.LibTVImportRequest
-	LibTVImportResult          = auth.LibTVImportResult
-	LibTVCanvasConnection      = auth.LibTVCanvasConnection
-	LibTVCanvasNode            = auth.LibTVCanvasNode
-	LibTVImportIssue           = auth.LibTVImportIssue
-	LibTVImportMetadata        = auth.LibTVImportMetadata
-	LibTVImportWarning         = auth.LibTVImportWarning
-	TapNowImportRequest        = auth.TapNowImportRequest
-	TapNowImportResult         = auth.TapNowImportResult
-	TapNowCanvasConnection     = auth.TapNowCanvasConnection
-	TapNowCanvasNode           = auth.TapNowCanvasNode
-	TapNowImportIssue          = auth.TapNowImportIssue
-	TapNowImportMetadata       = auth.TapNowImportMetadata
-	TapNowImportWarning        = auth.TapNowImportWarning
+	EmailCodeCooldownError      = auth.EmailCodeCooldownError
+	RegisterRequest             = auth.RegisterRequest
+	LoginRequest                = auth.LoginRequest
+	LoginContext                = auth.LoginContext
+	PublicAuthSettings          = auth.PublicAuthSettings
+	AuthSessionResult           = auth.AuthSessionResult
+	AuthUser                    = auth.AuthUser
+	RegistrationSettingRequest  = auth.RegistrationSettingRequest
+	PublicRegistrationSetting   = auth.PublicRegistrationSetting
+	CaptchaSettingRequest       = auth.CaptchaSettingRequest
+	PublicCaptchaSetting        = auth.PublicCaptchaSetting
+	EmailCodeRequest            = auth.EmailCodeRequest
+	PasswordResetRequest        = auth.PasswordResetRequest
+	EmailSettingRequest         = auth.EmailSettingRequest
+	PublicEmailSetting          = auth.PublicEmailSetting
+	EmailLogQuery               = auth.EmailLogQuery
+	EmailLogPage                = auth.EmailLogPage
+	LinuxDOSettingRequest       = auth.LinuxDOSettingRequest
+	PublicLinuxDOSetting        = auth.PublicLinuxDOSetting
+	LinuxDOCallbackResult       = auth.OAuthCallbackResult
+	LibTVSettingRequest         = auth.LibTVSettingRequest
+	PublicLibTVSetting          = auth.PublicLibTVSetting
+	LibTVConnectStartRequest    = auth.LibTVConnectStartRequest
+	LibTVConnectStartResult     = auth.LibTVConnectStartResult
+	LibTVConnectCompleteRequest = auth.LibTVConnectCompleteRequest
+	LibTVImportRequest          = auth.LibTVImportRequest
+	LibTVImportResult           = auth.LibTVImportResult
+	LibTVCanvasConnection       = auth.LibTVCanvasConnection
+	LibTVCanvasNode             = auth.LibTVCanvasNode
+	LibTVImportIssue            = auth.LibTVImportIssue
+	LibTVImportMetadata         = auth.LibTVImportMetadata
+	LibTVImportWarning          = auth.LibTVImportWarning
+	TapNowImportRequest         = auth.TapNowImportRequest
+	TapNowImportResult          = auth.TapNowImportResult
+	TapNowCanvasConnection      = auth.TapNowCanvasConnection
+	TapNowCanvasNode            = auth.TapNowCanvasNode
+	TapNowImportIssue           = auth.TapNowImportIssue
+	TapNowImportMetadata        = auth.TapNowImportMetadata
+	TapNowImportWarning         = auth.TapNowImportWarning
+	JimengImportRequest         = auth.JimengImportRequest
+	JimengImportResult          = auth.JimengImportResult
+	JimengCanvasConnection      = auth.JimengCanvasConnection
+	JimengCanvasNode            = auth.JimengCanvasNode
+	JimengImportIssue           = auth.JimengImportIssue
+	JimengImportMetadata        = auth.JimengImportMetadata
+	JimengImportWarning         = auth.JimengImportWarning
+	JimengMedia                 = auth.JimengMedia
+	JimengMediaRequest          = auth.JimengMediaRequest
+	JimengResolvedMedia         = auth.JimengResolvedMedia
 )
 
 type authHost struct {
@@ -49,21 +71,27 @@ type authHost struct {
 
 func (h authHost) RequireAdmin(user *model.User) error {
 	if h.svc == nil {
-		return nil
+		return kernel.Unauthorized("请先登录")
 	}
 	return h.svc.RequireAdmin(user)
 }
 
 func (h authHost) EncryptSecret(value string) (string, error) {
 	if h.svc == nil {
-		return value, nil
+		if value == "" {
+			return "", nil
+		}
+		return "", errors.New("认证服务未初始化，无法加密密钥")
 	}
 	return h.svc.encryptSettingSecret(value)
 }
 
 func (h authHost) DecryptSecret(value string) (string, error) {
 	if h.svc == nil {
-		return value, nil
+		if value == "" {
+			return "", nil
+		}
+		return "", errors.New("认证服务未初始化，无法解密密钥")
 	}
 	return h.svc.decryptSettingSecret(value)
 }
@@ -82,13 +110,19 @@ func (h authHost) BrandName() string {
 	return h.svc.appearanceBrandName()
 }
 
-func (h authHost) EnsureSignupBonus(userID string) error {
+func (h authHost) EnsureSignupBonus(repo *repository.Repository, userID string) error {
 	if h.svc == nil {
 		return nil
 	}
-	return h.svc.ensureSignupBonus(userID)
+	return h.svc.ensureSignupBonusWithRepo(repo, userID)
 }
 
+func (h authHost) BindReferral(inviteeID string, code string) {
+	if h.svc == nil {
+		return
+	}
+	h.svc.bindReferral(inviteeID, code)
+}
 func (h authHost) RecordActivity(userID string, event string, count int) {
 	if h.svc == nil {
 		return
@@ -108,6 +142,21 @@ func (h authHost) RequestRetryAfter(ctx context.Context, key string, window time
 		return 0
 	}
 	return h.svc.RequestRetryAfter(ctx, key, window)
+}
+
+func (h authHost) EnqueueEmail(task func()) error {
+	if h.svc == nil {
+		go task()
+		return nil
+	}
+	if h.svc.runWorkerTask(task) {
+		return nil
+	}
+	if h.svc.IsDraining() {
+		return errors.New("后台 worker 正在停止，无法接收邮件任务")
+	}
+	go task()
+	return nil
 }
 
 func (s *Service) authDomain() *auth.Service {
@@ -134,8 +183,16 @@ func (s *Service) Login(req LoginRequest) (*AuthSessionResult, error) {
 	return s.authDomain().Login(req)
 }
 
-func (s *Service) Logout(cookieValue string) error {
-	return s.authDomain().Logout(cookieValue)
+func (s *Service) LoginRateLimitSubject(account string) (string, error) {
+	return s.authDomain().LoginRateLimitSubject(account)
+}
+
+func (s *Service) Logout(cookieValue string, contexts ...LoginContext) error {
+	return s.authDomain().Logout(cookieValue, contexts...)
+}
+
+func (s *Service) LogoutForExpectedUser(cookieValue, expectedUserID string, contexts ...LoginContext) error {
+	return s.authDomain().LogoutForExpectedUser(cookieValue, expectedUserID, contexts...)
 }
 
 func (s *Service) CurrentUser(cookieValue string) (*model.User, error) {
@@ -154,12 +211,20 @@ func (s *Service) UpdateRegistrationSetting(actor *model.User, req RegistrationS
 	return s.authDomain().UpdateRegistrationSetting(actor, req)
 }
 
+func (s *Service) AdminCaptchaSetting(actor *model.User) (*PublicCaptchaSetting, error) {
+	return s.authDomain().AdminCaptchaSetting(actor)
+}
+
+func (s *Service) UpdateCaptchaSetting(actor *model.User, req CaptchaSettingRequest) (*PublicCaptchaSetting, error) {
+	return s.authDomain().UpdateCaptchaSetting(actor, req)
+}
+
 func (s *Service) RegistrationEnabled() (bool, error) {
 	return s.authDomain().RegistrationEnabled()
 }
 
-func (s *Service) SendPasswordResetEmailCode(rawEmail string) error {
-	return s.authDomain().SendPasswordResetEmailCode(rawEmail)
+func (s *Service) SendPasswordResetEmailCode(req EmailCodeRequest) error {
+	return s.authDomain().SendPasswordResetEmailCode(req)
 }
 
 func (s *Service) ResetPassword(req PasswordResetRequest) error {
@@ -178,8 +243,8 @@ func (s *Service) EmailEnabled() (bool, error) {
 	return s.authDomain().EmailEnabled()
 }
 
-func (s *Service) SendRegistrationEmailCode(rawEmail string) error {
-	return s.authDomain().SendRegistrationEmailCode(rawEmail)
+func (s *Service) SendRegistrationEmailCode(req EmailCodeRequest) error {
+	return s.authDomain().SendRegistrationEmailCode(req)
 }
 
 func (s *Service) VerifyRegistrationEmailCode(email string, rawCode string) (*model.EmailVerificationCode, error) {
@@ -202,8 +267,16 @@ func (s *Service) BeginLinuxDOLogin(nextPath string, acceptedTerms bool) (string
 	return s.authDomain().BeginLinuxDOLogin(nextPath, acceptedTerms)
 }
 
-func (s *Service) CompleteLinuxDOLogin(stateValue string, code string) (*LinuxDOCallbackResult, error) {
-	return s.authDomain().CompleteLinuxDOLogin(stateValue, code)
+func (s *Service) CompleteLinuxDOLogin(stateValue string, code string, cookieValue string, contexts ...LoginContext) (*LinuxDOCallbackResult, error) {
+	return s.authDomain().CompleteLinuxDOLogin(stateValue, code, cookieValue, contexts...)
+}
+
+func (s *Service) BeginOIDCLogin(ctx context.Context, next string, acceptedTerms bool) (string, string, error) {
+	return s.authDomain().BeginOIDCLogin(ctx, next, acceptedTerms)
+}
+
+func (s *Service) CompleteOIDCLogin(ctx context.Context, state, code string, login LoginContext) (*auth.OAuthCallbackResult, error) {
+	return s.authDomain().CompleteOIDCLogin(ctx, state, code, login)
 }
 
 func (s *Service) AdminLibTVSetting(actor *model.User) (*PublicLibTVSetting, error) {
@@ -222,8 +295,32 @@ func (s *Service) ImportLibTV(userID, canvasProjectID, projectUUID string) (*Lib
 	return s.authDomain().ImportLibTV(userID, canvasProjectID, projectUUID)
 }
 
+func (s *Service) StartLibTVOAuth(actor *model.User, req LibTVConnectStartRequest) (*LibTVConnectStartResult, error) {
+	return s.authDomain().StartLibTVOAuth(actor, req)
+}
+
+func (s *Service) CompleteLibTVOAuth(actor *model.User, req LibTVConnectCompleteRequest) (*PublicLibTVSetting, error) {
+	return s.authDomain().CompleteLibTVOAuth(actor, req)
+}
+
+func (s *Service) CompleteLibTVOAuthCallback(code, state, errorCode, errorDescription string) (string, int, error) {
+	return s.authDomain().CompleteLibTVOAuthCallback(code, state, errorCode, errorDescription)
+}
+
+func (s *Service) DisconnectLibTV(actor *model.User) (*PublicLibTVSetting, error) {
+	return s.authDomain().DisconnectLibTV(actor)
+}
+
 func (s *Service) ImportTapNow(userID, canvasProjectID, shareID string) (*TapNowImportResult, error) {
 	return s.authDomain().ImportTapNow(userID, canvasProjectID, shareID)
+}
+
+func (s *Service) ImportJimeng(userID, canvasProjectID, projectID string) (*JimengImportResult, error) {
+	return s.authDomain().ImportJimeng(userID, canvasProjectID, projectID)
+}
+
+func (s *Service) ResolveJimengMedia(userID, canvasProjectID, projectID string, resourceIDs []string) ([]JimengResolvedMedia, error) {
+	return s.authDomain().ResolveJimengMedia(userID, canvasProjectID, projectID, resourceIDs)
 }
 
 func hashPassword(password string) (string, error) {
@@ -260,4 +357,12 @@ func hashToken(token string) string {
 
 func randomToken() string {
 	return auth.RandomToken()
+}
+
+func (s *Service) AdminEmailLogs(actor *model.User, query EmailLogQuery, page, pageSize int) (*EmailLogPage, error) {
+	return s.authDomain().AdminEmailLogs(actor, query, page, pageSize)
+}
+
+func (s *Service) SendTestEmail(actor *model.User, recipient string) error {
+	return s.authDomain().SendTestEmail(actor, recipient)
 }

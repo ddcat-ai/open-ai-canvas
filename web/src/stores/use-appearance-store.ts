@@ -1,12 +1,17 @@
 import { create } from "zustand";
 import { DEFAULT_CANVAS_APPEARANCE } from "@/lib/canvas/agent-appearance";
+import { DEFAULT_UPDATE_ANNOUNCEMENT, normalizeUpdateAnnouncement } from "@/lib/update-announcement";
 
 import type { PublicAppearance } from "@/services/api/appearance";
+import { composeDocumentTitle } from "@/lib/document-title";
 import { applySkinTheme, DEFAULT_CLASSIC_SKIN, normalizeSkinDefinition } from "@/lib/skin-themes";
+import { applyThemeBrandVariables, applyThemePackCanvas } from "@/themes/apply";
+import { useDocumentTitleStore } from "@/stores/use-document-title-store";
 
 export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
+    updates: DEFAULT_UPDATE_ANNOUNCEMENT,
     canvas: DEFAULT_CANVAS_APPEARANCE,
-    schemaVersion: 9,
+    schemaVersion: 10,
     brandName: "影策",
     brandSlug: "open-ai-canvas",
     authHeroTitle: "让一个故事，\n从文字走向银幕。",
@@ -25,6 +30,7 @@ export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
     footerCopyright: `© ${new Date().getFullYear()} 影策. All rights reserved.`,
     icpFilingEnabled: false,
     icpFilingNumber: "",
+    redeemPurchaseUrl: "",
     logoConfigured: false,
     darkLogoConfigured: false,
     authVideoConfigured: false,
@@ -45,6 +51,18 @@ export const useAppearanceStore = create<AppearanceStore>((set) => ({
     setAppearance: (appearance) => set({ appearance, resolved: true }),
 }));
 
+/** 标签页标题 =（后台提醒）+ 页面名称 + 品牌；没有页面名称时用 SEO 标题。 */
+function documentTitleFor(appearance: PublicAppearance) {
+    const { pageTitle, attentionCount, attentionLabel } = useDocumentTitleStore.getState();
+    return composeDocumentTitle({ pageTitle, brandName: appearance.brandName, seoTitle: appearance.seoTitle, attentionCount, attentionLabel });
+}
+
+// 页面名称或后台提醒变化时只改标题；外观解析前使用默认 SEO 标题。
+useDocumentTitleStore.subscribe(() => {
+    if (typeof document === "undefined" || !useAppearanceStore.getState().resolved) return;
+    document.title = documentTitleFor(useAppearanceStore.getState().appearance);
+});
+
 export function normalizePublicAppearance(value?: Partial<PublicAppearance> | null): PublicAppearance {
     const brandName = String(value?.brandName || "").trim();
     const brandSlug = normalizeBrandSlug(value?.brandSlug);
@@ -59,10 +77,12 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
     const seoKeywords = normalizeAppearanceCopy(value?.seoKeywords, "", true);
     const footerCopyright = normalizeAppearanceCopy(value?.footerCopyright, `© ${new Date().getFullYear()} ${resolvedBrandName}. All rights reserved.`);
     const icpFilingNumber = normalizeAppearanceCopy(value?.icpFilingNumber, "", true);
+    const redeemPurchaseUrl = typeof value?.redeemPurchaseUrl === "string" ? safeAppearanceURL(value.redeemPurchaseUrl, "") : "";
     return {
         ...DEFAULT_PUBLIC_APPEARANCE,
         ...value,
-        schemaVersion: 9,
+        schemaVersion: 10,
+        updates: normalizeUpdateAnnouncement(value?.updates),
         canvas: { ...DEFAULT_CANVAS_APPEARANCE, ...value?.canvas },
         brandName: resolvedBrandName,
         brandSlug,
@@ -82,6 +102,7 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
         footerCopyright,
         icpFilingEnabled: Boolean(value?.icpFilingEnabled && icpFilingNumber),
         icpFilingNumber,
+        redeemPurchaseUrl,
         logoConfigured: Boolean(value?.logoConfigured),
         darkLogoConfigured: Boolean(value?.darkLogoConfigured),
         authVideoConfigured: customVideo,
@@ -99,6 +120,8 @@ function normalizeAppearanceCopy(value: unknown, fallback: string, allowEmpty = 
 
 export function commitPublicAppearance(value?: Partial<PublicAppearance> | null) {
     const appearance = normalizePublicAppearance(value);
+    applyThemePackCanvas(appearance.activeSkin.id);
+    applyThemeBrandVariables(appearance.brandName);
     useAppearanceStore.getState().setAppearance(appearance);
     applySkinTheme(appearance.activeSkin, typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light");
     applyAppearanceMetadata(appearance);
@@ -107,7 +130,7 @@ export function commitPublicAppearance(value?: Partial<PublicAppearance> | null)
 
 export function applyAppearanceMetadata(appearance: PublicAppearance, targetDocument: Document | undefined = typeof document === "undefined" ? undefined : document) {
     if (!targetDocument) return;
-    targetDocument.title = appearance.seoTitle || appearance.brandName;
+    targetDocument.title = documentTitleFor(appearance);
     setMeta(targetDocument, "name", "description", appearance.seoDescription);
     setMeta(targetDocument, "name", "keywords", appearance.seoKeywords);
     setMeta(targetDocument, "property", "og:title", appearance.seoTitle || appearance.brandName);
@@ -126,6 +149,10 @@ export function applyAppearanceMetadata(appearance: PublicAppearance, targetDocu
         targetDocument.head.appendChild(favicon);
     }
     favicon.href = appearanceLogoURL(appearance, targetDocument.documentElement.classList.contains("dark") ? "dark" : "light");
+    // 后台配置的 Logo 可能是 PNG / WebP / SVG，服务端写的 type、sizes 不再适用，
+    // 留着会让浏览器按错误的格式声明挑图。图标本身已由服务端按外观渲染。
+    favicon.removeAttribute("type");
+    favicon.removeAttribute("sizes");
 
     const location = targetDocument.defaultView?.location;
     if (location && (location.protocol === "http:" || location.protocol === "https:")) {

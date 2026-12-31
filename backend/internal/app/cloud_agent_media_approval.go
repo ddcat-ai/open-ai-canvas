@@ -2,102 +2,298 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
+	"reflect"
+	"strconv"
 	"strings"
+	"time"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
-// Only user-editable image options cross the approval boundary. Targets,
+// Only user-editable media options cross the approval boundary. Targets,
 // references, prompt, snapshot and generation mode remain server-authored.
 type CloudAgentMediaSettings struct {
-	LogicalModelID  string `json:"logicalModelId,omitempty"`
-	ChannelID       string `json:"channelId,omitempty"`
-	ChannelModelKey string `json:"channelModelKey,omitempty"`
-	Size            string `json:"size"`
-	Quality         string `json:"quality"`
+	LogicalModelID             string `json:"logicalModelId,omitempty"`
+	ChannelID                  string `json:"channelId,omitempty"`
+	ChannelModelKey            string `json:"channelModelKey,omitempty"`
+	Size                       string `json:"size"`
+	ImageResolution            string `json:"imageResolution,omitempty"`
+	ImageParameters            string `json:"imageParameters,omitempty"`
+	Quality                    string `json:"quality"`
+	DurationSeconds            *int   `json:"durationSeconds,omitempty"`
+	VideoGenerateAudio         *bool  `json:"videoGenerateAudio,omitempty"`
+	VideoWatermark             *bool  `json:"videoWatermark,omitempty"`
+	VideoArkPrivateAssetUpload *bool  `json:"videoArkPrivateAssetUpload,omitempty"`
 }
 
-// updateCloudAgentMediaApproval rebuilds the complete prepared admission for an
-// edited approval. It is called inside MutateCloudAgent so the new prepared
-// hash, resource lease set and runtime checkpoint commit atomically.
-func (s *Service) updateCloudAgentMediaApproval(repo *repository.Repository, run *model.CloudAgentExecution, state *cloudAgentRuntime, settings CloudAgentMediaSettings) error {
-	if state == nil || state.Approval == nil {
-		return creationConflict("审批不存在或已过期")
-	}
+// 模型解析、资源读取和任务试算会从连接池取连接，必须在 Agent 写事务前完成。
+// 返回的变更仅在本次 revision 命中后执行，审批、报价和引用租约一起提交。
+type cloudAgentApprovalEdit func(*repository.Repository) error
+
+func (s *Service) prepareCloudAgentMediaApprovalEdit(run *model.CloudAgentExecution, state *cloudAgentRuntime, settings CloudAgentMediaSettings) (cloudAgentApprovalEdit, error) {
 	call := state.Approval.Call
+	if call.Function.Name == "generate_media_batch" {
+		return s.prepareCloudAgentMediaBatchApprovalEdit(run, state, settings)
+	}
 	if call.Function.Name != "generate_media" {
-		return BadAuthRequest("当前审批不是图片生成，不能修改生成参数")
+		return nil, BadAuthRequest("当前审批不是媒体生成，不能修改生成参数")
 	}
 	var args cloudAgentMediaArgs
 	if err := decodeCloudAgentJSONObject(call.Function.Arguments, &args); err != nil {
-		return err
+		return nil, err
 	}
-	if args.Mode != "image" {
-		return BadAuthRequest("仅图片生成审批支持修改模型、画幅和质量")
+	if err := applyCloudAgentMediaApprovalSettings(&args, settings); err != nil {
+		return nil, err
 	}
-	args.LogicalModelID, args.ChannelID, args.ChannelModelKey = settings.LogicalModelID, settings.ChannelID, settings.ChannelModelKey
-	args.Size, args.Quality = settings.Size, settings.Quality
 	raw, err := json.Marshal(args)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	call.Function.Arguments = string(raw)
 	req, plan, err := s.prepareCloudAgentMedia(run, state, call)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	task, preparation, err := s.prepareCloudAgentEditedMedia(run, state, &req, plan)
+	if err != nil {
+		return nil, err
+	}
+	args = plan.Args
+	raw, err = json.Marshal(args)
+	if err != nil {
+		return nil, err
+	}
+	call.Function.Arguments = string(raw)
+	name, err := s.cloudAgentMediaModelName(args)
+	if err != nil {
+		return nil, err
+	}
+	return func(repo *repository.Repository) error {
+		canvas, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+		if err != nil {
+			return err
+		}
+		doc, err := creationDocument(canvas.PayloadJSON)
+		if err != nil {
+			return err
+		}
+		prepared, err := prepareCloudAgentMediaApproval(repo, run.UserID, doc, plan, req, task, preparation.Order)
+		if err != nil {
+			return err
+		}
+		// 改规格仍是同一次生成。试算和写入之间的画布编辑不能被新报价覆盖。
+		if previous := state.Approval.Prepared; previous != nil && previous.GenerationID != "" {
+			if prepared.DependencyHash != previous.DependencyHash {
+				return creationConflict("画布生成依赖已变化，请重新读取画布后再申请审批；未提交任务")
+			}
+			prepared.GenerationID = previous.GenerationID
+			prepared.Hash = creationHash(prepared)
+		}
+		if err := replaceCloudAgentPreparedLeases(repo, run.UserID, run.ID, state.Approval.ID, prepared); err != nil {
+			return err
+		}
+		state.Calls[state.CallIndex] = call
+		state.Approval.Call = call
+		state.Approval.CallHash = cloudAgentApprovalCallHash(call)
+		state.Approval.ModelName = name
+		state.Approval.Preview = cloudAgentMediaApprovalPreview(plan, name)
+		state.Approval.Prepared = prepared
+		return nil
+	}, nil
+}
+
+func applyCloudAgentMediaApprovalSettings(args *cloudAgentMediaArgs, settings CloudAgentMediaSettings) error {
+	if args.Mode != "image" && args.Mode != "video" {
+		return BadAuthRequest("仅图片或视频生成审批支持修改模型和规格")
+	}
+	args.LogicalModelID, args.ChannelID, args.ChannelModelKey = settings.LogicalModelID, settings.ChannelID, settings.ChannelModelKey
+	// These settings now come directly from the user, not the Agent's proposal.
+	args.ConfigurationChange = nil
+	args.Size, args.ImageResolution, args.Quality = settings.Size, settings.ImageResolution, settings.Quality
+	args.ImageParameters = settings.ImageParameters
+	if args.Mode == "video" {
+		if args.VideoTarget != nil && args.VideoTarget.Kind == "drama_segment" {
+			args.VideoTarget.Kind = "canvas_edit"
+		}
+		if settings.DurationSeconds != nil {
+			if *settings.DurationSeconds < 0 {
+				return BadAuthRequest("视频时长不能为负数")
+			}
+			args.Duration = *settings.DurationSeconds
+		}
+		args.VideoGenerateAudio = settings.VideoGenerateAudio
+		args.VideoWatermark = settings.VideoWatermark
+		args.VideoArkPrivateAssetUpload = settings.VideoArkPrivateAssetUpload
+	}
+	if args.Mode == "image" && (settings.DurationSeconds != nil || settings.VideoGenerateAudio != nil || settings.VideoWatermark != nil || settings.VideoArkPrivateAssetUpload != nil) {
+		return BadAuthRequest("视频参数仅适用于视频生成审批")
+	}
+	return nil
+}
+
+func (s *Service) prepareCloudAgentEditedMedia(run *model.CloudAgentExecution, state *cloudAgentRuntime, req *CreateTaskRequest, plan *cloudAgentMediaPlan) (*model.Task, *creationTaskPreparation, error) {
 	// Dry admission uses the same model, ownership and option checks as task
 	// submission, without reserving credits or creating a generation task.
 	preparation := &creationTaskPreparation{}
 	req.creationPrepare = preparation
-	task, err := s.CreateTask(run.UserID, req)
+	task, err := s.CreateTask(run.UserID, *req)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	var resolved struct {
-		Config map[string]any `json:"config"`
-	}
+	var resolved map[string]any
 	if err := json.Unmarshal([]byte(task.InputJSON), &resolved); err != nil {
-		return err
+		return nil, nil, err
 	}
 	requested, _ := req.Input["config"].(map[string]any)
-	if err := validateCloudAgentResolvedMediaOptions(requested, resolved.Config); err != nil {
-		return err
+	if cloudAgentImageTierSelectorConsumed(requested, resolved) {
+		// 用户在审批卡里点选的档位已换算进像素尺寸，不再作为质量参数参与核对。
+		delete(requested, "quality")
+		plan.Args.Quality = ""
 	}
-	name, err := s.cloudAgentMediaModelName(args)
+	if err := validateCloudAgentResolvedMediaOptions(requested, resolved); err != nil {
+		return nil, nil, err
+	}
+	if err := applyCloudAgentResolvedMediaDefaults(req, plan, task); err != nil {
+		return nil, nil, err
+	}
+	if err := validateCloudAgentMediaBudget(plan.Args, state); err != nil {
+		return nil, nil, err
+	}
+	return task, preparation, nil
+}
+
+// Batch edits retain the server-prepared targets, prompts and references. Only
+// editable settings are replaced, and every item is admitted again before the
+// quote, leases and approval checkpoint are replaced in the same transaction.
+func (s *Service) prepareCloudAgentMediaBatchApprovalEdit(run *model.CloudAgentExecution, state *cloudAgentRuntime, settings CloudAgentMediaSettings) (cloudAgentApprovalEdit, error) {
+	previous := state.MediaBatch
+	call := state.Approval.Call
+	if previous == nil || previous.ID != state.Approval.ID || previous.CallID != call.ID || previous.Phase != cloudAgentMediaBatchPhaseApproval {
+		return nil, creationConflict("批量生成审批不存在或已过期")
+	}
+	args, err := decodeCloudAgentMediaBatchArgs(call.Function.Arguments)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	canvas, err := repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+	if len(args.Items) != len(previous.Items) {
+		return nil, creationConflict("批量生成审批条目已变化")
+	}
+	batch := *previous
+	batch.Items = make([]cloudAgentMediaBatchItem, 0, len(previous.Items))
+	prepared := make([]cloudAgentMediaBatchPrepared, 0, len(previous.Items))
+	resourceIDs := []string{}
+	var total int64
+	videoSeconds := 0
+	for index, item := range previous.Items {
+		if item.NodeID != args.Items[index].NodeID || item.Status != cloudAgentMediaBatchItemPending || item.Attempts != 0 {
+			return nil, creationConflict("批量生成审批条目已变化")
+		}
+		var itemArgs cloudAgentMediaArgs
+		if err := decodeCloudAgentJSONObject(item.Arguments, &itemArgs); err != nil {
+			return nil, err
+		}
+		if itemArgs.Mode != args.Mode || itemArgs.NodeID != item.NodeID {
+			return nil, creationConflict("批量生成审批条目不一致")
+		}
+		if err := applyCloudAgentMediaApprovalSettings(&itemArgs, settings); err != nil {
+			return nil, err
+		}
+		itemCall, err := cloudAgentMediaBatchItemCall(call.ID, index, itemArgs)
+		if err != nil {
+			return nil, err
+		}
+		// Keep the approval in the state: user-selected settings must not be
+		// replaced by the Agent's configuration inheritance rules.
+		req, plan, err := s.prepareCloudAgentMedia(run, state, itemCall)
+		if err != nil {
+			return nil, err
+		}
+		task, preparation, err := s.prepareCloudAgentEditedMedia(run, state, &req, plan)
+		if err != nil {
+			return nil, err
+		}
+		item.ResolvedHash, err = cloudAgentResolvedMediaHash(task)
+		if err != nil {
+			return nil, err
+		}
+		item.SpecHash, err = cloudAgentResolvedMediaSpecHash(task)
+		if err != nil {
+			return nil, err
+		}
+		name, err := s.cloudAgentMediaModelName(plan.Args)
+		if err != nil {
+			return nil, err
+		}
+		stored := plan.Args
+		stored.Prompt, stored.SnapshotHash, stored.ConfigurationChange = itemArgs.Prompt, "", nil
+		raw, err := json.Marshal(stored)
+		if err != nil {
+			return nil, err
+		}
+		item.Arguments, item.Duration, item.Amount = string(raw), stored.Duration, 0
+		if preparation.Order != nil {
+			item.Amount = preparation.Order.AmountMicrocredits
+		}
+		item.ResourceIDs = cloudAgentMediaBatchResourceIDs(req.Input)
+		resourceIDs = append(resourceIDs, item.ResourceIDs...)
+		total += item.Amount
+		videoSeconds += item.Duration
+		batch.Items = append(batch.Items, item)
+		prepared = append(prepared, cloudAgentMediaBatchPrepared{plan: plan, item: item, model: name})
+		if index == 0 {
+			batch.ModelName = name
+			args.LogicalModelID, args.ChannelID, args.ChannelModelKey = stored.LogicalModelID, stored.ChannelID, stored.ChannelModelKey
+			args.Size, args.Quality, args.ImageResolution, args.ImageParameters = stored.Size, stored.Quality, stored.ImageResolution, stored.ImageParameters
+			args.VideoGenerateAudio, args.VideoWatermark, args.VideoArkPrivateAssetUpload = stored.VideoGenerateAudio, stored.VideoWatermark, stored.VideoArkPrivateAssetUpload
+		}
+		// An explicit duration applies to the whole batch, including items
+		// that previously had individual overrides. Omission preserves them.
+		if settings.DurationSeconds != nil {
+			args.Items[index].Duration = stored.Duration
+			args.Duration = stored.Duration
+		}
+	}
+	budget := state.Request.Budget
+	if budget.MaxGenerationTasks > 0 && state.Generations+len(batch.Items) > budget.MaxGenerationTasks {
+		return nil, BadAuthRequest("批量生成超过本轮生成次数预算")
+	}
+	if args.Mode == "video" && budget.MaxVideoSeconds > 0 && state.VideoSeconds+videoSeconds > budget.MaxVideoSeconds {
+		return nil, BadAuthRequest("批量生成超过本轮视频时长预算")
+	}
+	batch.CapMicrocredits = total * int64(1+batch.MaxRetries)
+	if raw, err := json.Marshal(batch); err != nil {
+		return nil, err
+	} else if len(raw) > cloudAgentMediaBatchStateLimit {
+		return nil, BadAuthRequest("批量生成审批内容过长，请拆分批次")
+	}
+	raw, err := json.Marshal(args)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	doc, err := creationDocument(canvas.PayloadJSON)
-	if err != nil {
-		return err
-	}
-	prepared, err := prepareCloudAgentMediaApproval(repo, run.UserID, doc, plan, req, task, preparation.Order)
-	if err != nil {
-		return err
-	}
-	// Editing an approval changes the prepared inputs and quote, but it is still
-	// the same user-approved generation intent until the user submits a new
-	// generation from the canvas.
-	if previous := state.Approval.Prepared; previous != nil && previous.GenerationID != "" {
-		prepared.GenerationID = previous.GenerationID
-		prepared.Hash = creationHash(prepared)
-	}
-	if err := replaceCloudAgentPreparedLeases(repo, run.UserID, run.ID, state.Approval.ID, prepared); err != nil {
-		return err
-	}
-	state.Calls[state.CallIndex] = call
-	state.Approval.Call = call
-	state.Approval.CallHash = cloudAgentApprovalCallHash(call)
-	state.Approval.ModelName = name
-	state.Approval.Preview = cloudAgentMediaApprovalPreview(plan, name)
-	state.Approval.Prepared = prepared
-	return nil
+	call.Function.Arguments = string(raw)
+	preview := cloudAgentMediaBatchApprovalPreview(&batch, prepared)
+	return func(repo *repository.Repository) error {
+		remaining, err := cloudAgentRemainingBudget(repo, run, state)
+		if err != nil {
+			return err
+		}
+		if total > remaining {
+			return BadAuthRequest("批量生成超过本轮积分预算")
+		}
+		if err := repo.ReplaceCloudAgentResourceLeases(run.UserID, run.ID, state.Approval.ID, resourceIDs, time.Now().UTC().Add(cloudAgentMediaBatchLeaseLifetime)); err != nil {
+			return err
+		}
+		state.MediaBatch = &batch
+		state.Calls[state.CallIndex] = call
+		state.Approval.Call = call
+		state.Approval.CallHash = cloudAgentApprovalCallHash(call)
+		state.Approval.ModelName = batch.ModelName
+		state.Approval.Preview = preview
+		return nil
+	}, nil
 }
 
 func replaceCloudAgentPreparedLeases(repo *repository.Repository, userID, runID, approvalID string, prepared *cloudAgentPreparedMedia) error {
@@ -108,11 +304,134 @@ func replaceCloudAgentPreparedLeases(repo *repository.Repository, userID, runID,
 	return repo.ReplaceCloudAgentResourceLeases(userID, runID, approvalID, ids, prepared.Quote.ExpiresAt)
 }
 
-func validateCloudAgentResolvedMediaOptions(requested, resolved map[string]any) error {
-	for _, key := range []string{"size", "videoSeconds", "vquality", "quality", "count", "videoGenerateAudio"} {
-		if value := stringValue(requested[key]); value != "" && !strings.EqualFold(value, stringValue(resolved[key])) {
-			return creationConflict("模型解析后的生成规格与审批参数不同，请重新读取目录并审批")
+// cloudAgentImageTierSelectorConsumed 识别画布尺寸选择器的档位约定：未声明质量参数的
+// 比例/预设模型用 quality=1K/1.5K/2K/4K 选择像素预设，任务准入换算尺寸后会清空 quality。
+// 只用于用户编辑审批：选择器只展示模型已配置的档位，换算结果随报价一起固定。
+func cloudAgentImageTierSelectorConsumed(requested, resolvedInput map[string]any) bool {
+	if stringValue(resolvedInput["mode"]) != "image" || declaredImageResolutionTier(stringValue(requested["quality"])) == "" {
+		return false
+	}
+	options, _ := resolvedInput["capabilityOptions"].(map[string]any)
+	config, _ := resolvedInput["config"].(map[string]any)
+	if _, declared := options["quality"]; declared {
+		return false
+	}
+	return strings.TrimSpace(stringValue(config["quality"])) == ""
+}
+
+func validateCloudAgentResolvedMediaOptions(requested, resolvedInput map[string]any) error {
+	resolvedOptions, _ := resolvedInput["capabilityOptions"].(map[string]any)
+	resolvedConfig, _ := resolvedInput["config"].(map[string]any)
+	if raw := requested["imageParameters"]; raw != nil {
+		var values map[string]any
+		if encoded, ok := raw.(string); ok {
+			if err := json.Unmarshal([]byte(encoded), &values); err != nil {
+				return creationConflict("图片参数格式无效")
+			}
+		} else {
+			values, _ = raw.(map[string]any)
+		}
+		for name, value := range values {
+			if !reflect.DeepEqual(resolvedOptions[name], value) {
+				return creationConflict("模型解析后的图片参数与审批内容不同")
+			}
+		}
+	}
+	for _, key := range []string{"size", "imageResolution", "videoSeconds", "vquality", "quality", "count", "videoGenerateAudio", "videoWatermark", "videoArkPrivateAssetUpload"} {
+		requestedValue := stringValue(requested[key])
+		if stringValue(resolvedInput["mode"]) == "image" && (key == "quality" || key == "imageResolution") && inactiveCapabilityOptionValue(key, requestedValue) {
+			continue
+		}
+		// 图片目录保留比例，任务配置保存按预设换算的像素；审批可以提交任一种表达。
+		if key == "size" && stringValue(resolvedInput["mode"]) == "image" && requestedValue != "" && strings.EqualFold(requestedValue, stringValue(resolvedConfig[key])) {
+			continue
+		}
+		// 比例与像素在同一画幅内的合法换算（16:9 → 1824x1024 或 1024x1024 → 1:1）不是改了规格；
+		// 模型自身已接受并归一化为同一画幅，不应误判为规格不一致强迫 Agent 额外重试一轮。
+		if key == "size" && (cloudAgentMediaSizeSameFrame(requestedValue, stringValue(resolvedOptions[key])) || cloudAgentMediaSizeSameFrame(requestedValue, stringValue(resolvedConfig[key]))) {
+			continue
+		}
+		if key == "quality" && requestedValue != "" {
+			if _, declared := resolvedOptions[key]; !declared {
+				if strings.EqualFold(requestedValue, stringValue(resolvedOptions["imageResolution"])) {
+					// 任务准入已把旧 quality 档位解析为图片分辨率，不能再次与空 quality 比较。
+					continue
+				}
+				return cloudAgentMediaSpecMismatch(key, requestedValue, "", "所选图片模型未声明质量参数，请使用模型声明的图片分辨率或质量选项")
+			}
+		}
+		resolved := stringValue(resolvedOptions[key])
+		if resolved == "" {
+			resolved = stringValue(resolvedConfig[key])
+		}
+		if requestedValue != "" && !strings.EqualFold(requestedValue, resolved) {
+			return cloudAgentMediaSpecMismatch(key, requestedValue, resolved, "")
 		}
 	}
 	return nil
+}
+
+// cloudAgentMediaSizeFrameTolerance 是比例与像素写法视为同一画幅的宽高比相对误差。
+// 预设像素按 16/32 取整（16:9 → 1824x1024 约差 0.2%）；常见比例之间至少差 6%。
+const cloudAgentMediaSizeFrameTolerance = 0.02
+
+// cloudAgentMediaSizeSameFrame 判断比例与像素写法是否表示同一画幅（允许比例→像素与像素→比例）。
+// 两边都是比例或都是像素时仍严格比对，避免把 16:9 与 9:16 或 1024x1024 与 512x512 混为一谈。
+func cloudAgentMediaSizeSameFrame(requested, resolved string) bool {
+	requested, resolved = strings.TrimSpace(requested), strings.TrimSpace(resolved)
+	if requested == "" || resolved == "" || strings.Contains(requested, ":") == strings.Contains(resolved, ":") {
+		return false
+	}
+	left, leftOK := cloudAgentMediaFrameRatio(requested)
+	right, rightOK := cloudAgentMediaFrameRatio(resolved)
+	return leftOK && rightOK && math.Abs(left-right)/right <= cloudAgentMediaSizeFrameTolerance
+}
+
+// cloudAgentMediaFrameRatio 解析 "16:9" 或 "1824x1024" 的宽高比；auto 等非尺寸值返回 false。
+func cloudAgentMediaFrameRatio(value string) (float64, bool) {
+	value = strings.ToLower(strings.ReplaceAll(value, "×", "x"))
+	separator := "x"
+	if strings.Contains(value, ":") {
+		separator = ":"
+	}
+	left, right, found := strings.Cut(value, separator)
+	if !found {
+		return 0, false
+	}
+	width, widthErr := strconv.ParseFloat(strings.TrimSpace(left), 64)
+	height, heightErr := strconv.ParseFloat(strings.TrimSpace(right), 64)
+	if widthErr != nil || heightErr != nil || width <= 0 || height <= 0 {
+		return 0, false
+	}
+	return width / height, true
+}
+
+// cloudAgentMediaSpecArgument 把任务配置键映射回 generate_media 参数名，便于模型和用户定位。
+var cloudAgentMediaSpecArgument = map[string]string{"videoSeconds": "durationSeconds", "vquality": "quality"}
+
+var cloudAgentMediaSpecLabel = map[string]string{
+	"size": "画幅/尺寸", "imageResolution": "图片分辨率", "quality": "质量", "vquality": "视频清晰度", "videoSeconds": "视频时长",
+	"count": "生成数量", "videoGenerateAudio": "同步生成音频", "videoWatermark": "水印", "videoArkPrivateAssetUpload": "参考图同步",
+}
+
+// cloudAgentMediaSpecMismatch 说明具体哪一项被模型目录改写：此时还没有提交收费任务，
+// 返回参数错误让 Agent 按目录修正后重新申请审批，而不是整轮失败；用户编辑审批时同样能看到原因。
+// 仍然拒绝静默替换：用户批准的规格必须与最终提交的一致。
+func cloudAgentMediaSpecMismatch(key, requested, resolved, message string) error {
+	field := key
+	if mapped, ok := cloudAgentMediaSpecArgument[key]; ok {
+		field = mapped
+	}
+	if message == "" {
+		label := cloudAgentMediaSpecLabel[key]
+		if label == "" {
+			label = key
+		}
+		if resolved == "" {
+			message = fmt.Sprintf("所选模型不支持%s「%s」，请去掉该参数或改用 model_list 中该模型声明的取值", label, truncateRunes(requested, 40))
+		} else {
+			message = fmt.Sprintf("所选模型会把%s「%s」解析为「%s」，与申请的规格不一致；请改用「%s」或 model_list 中该模型声明的其他取值", label, truncateRunes(requested, 40), truncateRunes(resolved, 40), truncateRunes(resolved, 40))
+		}
+	}
+	return cloudAgentFieldError(field, "invalid_value", message)
 }

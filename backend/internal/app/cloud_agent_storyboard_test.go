@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 func cloudAgentStoryboardCall(t *testing.T, name, callID string, args any) cloudAgentCall {
@@ -71,6 +71,97 @@ func createCloudAgentStoryboardForTest(t *testing.T, s *Service, canvas *model.C
 	return rows
 }
 
+func TestCloudAgentStoryboardAcceptsImagePromptAsDescription(t *testing.T) {
+	if err := validateCloudAgentStoryboardRow(map[string]any{
+		"durationSeconds":       float64(3),
+		"imageGenerationPrompt": "首帧：雨夜街口，主角从巷中走出",
+	}, true, "rows[0]"); err != nil {
+		t.Fatalf("a standalone imageGenerationPrompt should describe the shot: %v", err)
+	}
+	if err := validateCloudAgentStoryboardRow(map[string]any{"durationSeconds": float64(3)}, true, "rows[0]"); err == nil || !strings.Contains(err.Error(), "首帧提示词") {
+		t.Fatalf("missing shot description should explain accepted fields: %v", err)
+	} else if fieldErr, ok := err.(*cloudAgentFieldArgumentError); !ok || fieldErr.Field != "rows[0]" || fieldErr.Issue != "required" {
+		t.Fatalf("missing shot description should be a repairable field error, got %T: %v", err, err)
+	}
+}
+
+func TestCloudAgentStoryboardArgumentFailureContinuesRun(t *testing.T) {
+	s, canvas := cloudAgentStoryboardFixture(t)
+	req := agentTestRequest()
+	req.PermissionMode = "request_approval"
+	root, err := s.CreateCloudAgentRun("user", req, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := creationDocument(canvas.PayloadJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := cloudAgentStoryboardCall(t, "canvas_create_storyboard", "storyboard-invalid-call", map[string]any{
+		"snapshotHash": cloudAgentCanvasHash(doc),
+		"nodeId":       "storyboard-invalid",
+		"title":        "缺少描述的分镜",
+		"rows":         []map[string]any{{"durationSeconds": 4.0}},
+	})
+	run, err := s.repo.CloudAgent("user", root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := cloudAgentDecode(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.ActiveTaskID = ""
+	state.Calls = []cloudAgentCall{call}
+	state.CallIndex = 0
+	if err := s.repo.MutateCloudAgent("user", run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
+		return cloudAgentSave(current, &state)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run, err = s.repo.CloudAgent("user", run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.advanceCloudAgentTool(run, &state); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := s.repo.CloudAgent("user", run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err = cloudAgentDecode(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != "running" {
+		t.Fatalf("repairable storyboard argument failure terminated run: status=%s message=%s", stored.Status, stored.FailureMessage)
+	}
+	var failed *CloudAgentEvent
+	for i := range state.Events {
+		if state.Events[i].Type == "tool_failed" {
+			failed = &state.Events[i]
+		}
+		if state.Events[i].Type == "run_failed" {
+			t.Fatalf("argument error emitted run_failed: %+v", state.Events[i])
+		}
+	}
+	if failed == nil {
+		t.Fatal("missing tool_failed event")
+	}
+	result, _ := failed.Payload["result"].(map[string]any)
+	if result["field"] != "rows[0]" || result["issue"] != "required" || result["requiredAction"] != "fix_arguments" {
+		t.Fatalf("missing actionable storyboard field feedback: %+v", result)
+	}
+	storedCanvas, err := s.repo.CanvasProjectForUser("user", canvas.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(storedCanvas.PayloadJSON, "storyboard-invalid") {
+		t.Fatal("invalid storyboard arguments wrote to the canvas")
+	}
+}
+
 func TestCloudAgentNodeCapabilityCardsExplainStoryboardTradeoffs(t *testing.T) {
 	result := cloudAgentNodeTypes()
 	if result["schemaVersion"] != 2 {
@@ -82,7 +173,7 @@ func TestCloudAgentNodeCapabilityCardsExplainStoryboardTradeoffs(t *testing.T) {
 		byType[node["type"].(string)] = node
 	}
 	storyboard := byType["script"]
-	for _, nodeType := range []string{"text", "markdown", "image", "video", "audio", "frame", "script"} {
+	for _, nodeType := range []string{"text", "image", "video", "audio", "frame", "script"} {
 		node := byType[nodeType]
 		for _, key := range []string{"purpose", "goodFor", "notIdealFor", "tradeoffs"} {
 			if value, exists := node[key]; !exists || value == nil {
@@ -95,12 +186,22 @@ func TestCloudAgentNodeCapabilityCardsExplainStoryboardTradeoffs(t *testing.T) {
 			t.Fatalf("%s capability card lacks actions: %+v", nodeType, byType[nodeType])
 		}
 	}
-	if storyboard["purpose"] == byType["text"]["purpose"] || storyboard["purpose"] == byType["markdown"]["purpose"] {
+	if storyboard["purpose"] == byType["text"]["purpose"] {
 		t.Fatal("storyboard and lightweight nodes expose indistinguishable purposes")
 	}
 	videoGoodFor := strings.Join(byType["video"]["goodFor"].([]string), "\n")
 	if !strings.Contains(videoGoodFor, "多图参考视频") {
 		t.Fatalf("video capability card does not explain multi-image video: %s", videoGoodFor)
+	}
+	frame := byType["frame"]
+	frameGoodFor := strings.Join(frame["goodFor"].([]string), "\n")
+	frameNotIdealFor := strings.Join(frame["notIdealFor"].([]string), "\n")
+	if !strings.Contains(frameGoodFor, "按场景或镜头组") || !strings.Contains(frameGoodFor, "制作") || !strings.Contains(frameNotIdealFor, "分镜脚本节点") {
+		t.Fatalf("frame capability card does not explain its use cases and limits: %+v", frame)
+	}
+	capabilityGuide := cloudAgentCapabilityGuide()
+	if !strings.Contains(capabilityGuide, "按场景或镜头组") || !strings.Contains(capabilityGuide, "可移动、可折叠") {
+		t.Fatalf("Agent system guide does not explain when to use a canvas frame: %s", capabilityGuide)
 	}
 	guide := strings.Join(result["selectionGuide"].([]string), "\n")
 	if !strings.Contains(guide, "多镜头") || !strings.Contains(guide, "model_list") || !strings.Contains(guide, "不要为了形式") {
@@ -205,8 +306,17 @@ func TestCloudAgentStoryboardEditPreservesRowsAndRenumbers(t *testing.T) {
 
 	apply := func(call cloudAgentCall) []map[string]any {
 		t.Helper()
-		if _, err := applyCloudAgentStoryboardMutation(s.repo, "user", canvas.ID, call, policy); err != nil {
+		recorder, recordedPreview := cloudAgentCaptureMutationPreview()
+		result, err := applyCloudAgentStoryboardMutation(s.repo, "user", canvas.ID, call, policy, recorder)
+		if err != nil {
 			t.Fatal(err)
+		}
+		resultMap := result.(map[string]any)
+		preview := resultMap["preview"].(cloudAgentApprovalPreview)
+		assertCloudAgentAppliedPreview(t, preview, preview.Items[0].Summary)
+		captured, ok := recordedPreview()
+		if !ok || captured.Description != preview.Description || captured.Status != preview.Status {
+			t.Fatalf("storyboard mutation event preview diverged from tool result: result=%+v recorded=%+v", preview, captured)
 		}
 		stored, err := s.repo.CanvasProjectForUser("user", canvas.ID)
 		if err != nil {
@@ -272,7 +382,7 @@ func TestCloudAgentStoryboardRejectsUnsafeOrStaleMutations(t *testing.T) {
 		"snapshotHash": "stale", "nodeId": "storyboard-1", "action": "update", "rowId": rowID,
 		"patch": map[string]any{"dialogue": "不应写入"},
 	})
-	if _, err := prepareCloudAgentStoryboardEdit(s.repo, "user", canvas.ID, stale); err == nil || !strings.Contains(err.Error(), "画布已变化") {
+	if _, err := prepareCloudAgentStoryboardEdit(s.repo, "user", canvas.ID, stale); err == nil || !strings.Contains(err.Error(), "被修改过") {
 		t.Fatalf("stale snapshot was not rejected: %v", err)
 	}
 
@@ -333,6 +443,8 @@ func TestCloudAgentStoryboardCreateUsesRuntimeApprovalPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.ActiveTaskID = ""
+
+	state.PiResumePrompt = "previously delivered approval result"
 	state.Calls = []cloudAgentCall{call}
 	state.CallIndex = 0
 	if err := s.repo.MutateCloudAgent("user", run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
@@ -351,6 +463,18 @@ func TestCloudAgentStoryboardCreateUsesRuntimeApprovalPath(t *testing.T) {
 	}
 	if waiting.Status != "waiting_approval" || waiting.Approval == nil || waiting.Approval.Preview.Items[0].Operation != "create_storyboard" {
 		t.Fatalf("storyboard write bypassed or lost approval preview: %+v", waiting)
+	}
+
+	persistedRun, err := s.repo.CloudAgent("user", root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	persistedState, err := cloudAgentDecode(persistedRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persistedState.PiResumePrompt != "" {
+		t.Fatalf("new approval retained a stale resume prompt: %q", persistedState.PiResumePrompt)
 	}
 	stored, _ := s.repo.CanvasProjectForUser("user", canvas.ID)
 	if strings.Contains(stored.PayloadJSON, "approved-storyboard") {

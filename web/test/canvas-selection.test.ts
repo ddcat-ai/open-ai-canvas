@@ -1,7 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
-import { applyCanvasSelectionStrategy, canvasSelectionHitsBounds, createCanvasSelectionBounds, createCanvasSelectionSpatialIndexCache, offsetSelectedNodeBounds, resolveCanvasPointerIntent, resolveCanvasSelectionHitMode, resolveCanvasSelectionPreviewDelta, resolveCanvasSelectionStrategy, selectedNodesWorldBounds } from "@/lib/canvas/canvas-selection";
+import {
+    applyCanvasSelectionStrategy,
+    canvasSelectionHitsBounds,
+    createCanvasSelectionBounds,
+    createCanvasSelectionSpatialIndexCache,
+    offsetSelectedNodeBounds,
+    resolveCanvasPointerIntent,
+    resolveCanvasSelectionHitMode,
+    resolveCanvasSelectionPreviewDelta,
+    resolveCanvasSelectionStrategy,
+    selectedNodesWorldBounds,
+} from "@/lib/canvas/canvas-selection";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
+import { moduleGroupSource } from "./helpers/module-group-source";
 
 describe("canvas selection semantics", () => {
     test("maps modifiers to replace, add, toggle, and subtract strategies", () => {
@@ -12,8 +24,8 @@ describe("canvas selection semantics", () => {
         expect(resolveCanvasSelectionStrategy({ altKey: true, ctrlKey: true, metaKey: true, shiftKey: true })).toBe("subtract");
     });
 
-    test("uses containment from left to right and intersection from right to left", () => {
-        expect(resolveCanvasSelectionHitMode(0, 100)).toBe("contain");
+    test("uses intersection in both drag directions", () => {
+        expect(resolveCanvasSelectionHitMode(0, 100)).toBe("intersect");
         expect(resolveCanvasSelectionHitMode(100, 0)).toBe("intersect");
         expect(createCanvasSelectionBounds(100, 80, 0, 20)).toEqual({ left: 0, top: 20, right: 100, bottom: 80 });
     });
@@ -53,8 +65,10 @@ describe("canvas selection semantics", () => {
         expect(resolveCanvasPointerIntent(pointer)).toBe("select");
         expect(resolveCanvasPointerIntent({ ...pointer, spacePressed: true })).toBe("pan");
         expect(resolveCanvasPointerIntent({ ...pointer, button: 1 })).toBe("pan");
+        expect(resolveCanvasPointerIntent({ ...pointer, button: 2 })).toBe("pan");
         expect(resolveCanvasPointerIntent({ ...pointer, pointerType: "touch" })).toBe("pan");
         expect(resolveCanvasPointerIntent({ ...pointer, background: false })).toBe("ignore");
+        expect(resolveCanvasPointerIntent({ ...pointer, background: false, button: 2 })).toBe("ignore");
         expect(resolveCanvasPointerIntent({ ...pointer, background: false, spacePressed: true })).toBe("pan");
         expect(resolveCanvasPointerIntent({ ...pointer, background: false, button: 1 })).toBe("pan");
         expect(resolveCanvasPointerIntent({ ...pointer, boxSelectEnabled: false })).toBe("pan");
@@ -78,35 +92,29 @@ describe("canvas selection semantics", () => {
     });
 
     test("uses region selection as the page default and commits selection outside pointer-move", async () => {
-        const projectSource = await Bun.file(new URL("../src/pages/canvas/project.tsx", import.meta.url)).text();
+        const projectSource = await Promise.resolve(moduleGroupSource("pages/canvas/project.tsx"));
         const controllerSource = await Bun.file(new URL("../src/pages/canvas/use-canvas-selection-controller.ts", import.meta.url)).text();
-        const canvasSource = await Bun.file(new URL("../src/components/canvas/infinite-canvas.tsx", import.meta.url)).text();
+        const canvasSource = await Bun.file(new URL("../src/components/canvas/canvas-viewport.tsx", import.meta.url)).text();
         const graphicsSource = await Bun.file(new URL("../src/components/canvas/canvas-leafer-graphics-layer.tsx", import.meta.url)).text();
         const globalStyles = await Bun.file(new URL("../src/styles/globals.css", import.meta.url)).text();
 
         expect(projectSource).toContain('useState<CanvasToolMode>("box-select")');
         const pointerMoveBody = controllerSource.slice(controllerSource.indexOf("const handlePointerMove"), controllerSource.indexOf("const finishSelection"));
         expect(pointerMoveBody).not.toContain("setSelectedNodeIds(");
-        expect(controllerSource).toContain("updateSelectionPreview(screenToCanvas(clientX, clientY), true)");
+        expect(controllerSource).toContain("updateSelectionPreview(session, point, true)");
         expect(canvasSource).toContain('"canvas-cursor-select"');
         expect(canvasSource).not.toContain('"cursor-crosshair"');
         expect(graphicsSource).toContain('fill: "transparent"');
-        expect(graphicsSource).toContain('dashPattern: [4 / scale, 4 / scale]');
+        expect(graphicsSource).toContain("dashPattern: [4 / scale, 4 / scale]");
         expect(globalStyles).toContain(".canvas-cursor-select");
         expect(globalStyles).not.toContain("filter='drop-shadow");
     });
 
     test("offsets multi-select bounds with the live drag preview", () => {
-        const bounds = selectedNodesWorldBounds([
-            node("a", 100, 40),
-            node("b", 300, 80),
-        ]);
+        const bounds = selectedNodesWorldBounds([node("a", 100, 40), node("b", 300, 80)]);
         expect(bounds).toEqual({ left: 100, top: 40, width: 360, height: 130, count: 2 });
         expect(offsetSelectedNodeBounds(bounds!, { x: 40, y: -20 })).toEqual({ left: 140, top: 20, width: 360, height: 130, count: 2 });
-        expect(selectedNodesWorldBounds([
-            node("a", 100, 40),
-            node("b", 300, 80),
-        ], { x: 40, y: -20, nodeIds: new Set(["a", "b"]) })).toEqual({ left: 140, top: 20, width: 360, height: 130, count: 2 });
+        expect(selectedNodesWorldBounds([node("a", 100, 40), node("b", 300, 80)], { x: 40, y: -20, nodeIds: new Set(["a", "b"]) })).toEqual({ left: 140, top: 20, width: 360, height: 130, count: 2 });
     });
 });
 

@@ -5,13 +5,12 @@ import "./styles/globals.css";
 import "./styles/shared/model-picker.css";
 import "./styles/shared/overlays.css";
 import "./styles/shared/scrollbars.css";
-// 全局自举内置插件注册（editor-shell 等预设以模块副作用注册编辑器插槽）：
-// 冷启动直达编辑器时素材/时间线等插槽不再为空。
-import "@/lib/plugins/builtin";
+import "@/themes/load";
 import { RouterProvider } from "react-router";
 
 import { AppProviders } from "@/components/layout/app-providers";
 import { router } from "@/router";
+import { installSiteTrafficCollector } from "@/services/site-traffic";
 
 document.body.style.fontFamily = '"SF Pro Display","SF Pro Text","PingFang SC","Microsoft YaHei","Helvetica Neue",sans-serif';
 
@@ -22,3 +21,7 @@ createRoot(document.getElementById("root")!).render(
         </AppProviders>
     </React.StrictMode>,
 );
+
+// 在 React 生命周期外安装，游客与 StrictMode 都共用一次路由订阅。
+const disposeTraffic = installSiteTrafficCollector(router);
+if (import.meta.hot) import.meta.hot.dispose(disposeTraffic);

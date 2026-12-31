@@ -1,15 +1,17 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"infinite-canvas/backend/internal/kernel"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+	"yingce/backend/internal/kernel"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/driver/sqlite"
@@ -35,25 +37,32 @@ func TestPasswordResetChangesPasswordConsumesCodeAndRevokesSessions(t *testing.T
 		t.Fatal(err)
 	}
 
-	var deliveredCode string
+	delivered := make(chan string, 1)
 	svc.SetMailSender(func(_ EmailSettingValue, recipient string, subject string, body string) error {
-		if recipient != user.Email || subject != "影策密码重置验证码" {
+		if recipient != user.Email || !strings.HasSuffix(subject, " 是你的影策密码重置验证码") || !strings.HasPrefix(subject, codeFromEmailBody(body)+" ") {
 			t.Fatalf("unexpected reset email: recipient=%q subject=%q", recipient, subject)
 		}
-		deliveredCode = codeFromEmailBody(body)
+		delivered <- codeFromEmailBody(body)
 		return nil
 	})
-	if err := svc.SendPasswordResetEmailCode(" Creator@Example.com "); err != nil {
+	if err := svc.SendPasswordResetEmailCode(EmailCodeRequest{Email: " Creator@Example.com "}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SendPasswordResetEmailCode(user.Email); err != nil {
+	if err := svc.SendPasswordResetEmailCode(EmailCodeRequest{Email: user.Email}); err != nil {
 		t.Fatalf("repeat send should keep the public response generic: %v", err)
+	}
+	var deliveredCode string
+	select {
+	case deliveredCode = <-delivered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("password reset email was not delivered asynchronously")
 	}
 	if len(deliveredCode) != 6 {
 		t.Fatalf("delivered code = %q", deliveredCode)
 	}
+	waitForEmailLogCount(t, db, 2)
 	var storedCode model.EmailVerificationCode
-	if err := db.Where("email = ? AND purpose = ?", user.Email, passwordResetEmailPurpose).First(&storedCode).Error; err != nil {
+	if err := db.Where("email = ? AND purpose = ?", user.Email, passwordResetPurpose).First(&storedCode).Error; err != nil {
 		t.Fatal(err)
 	}
 	if storedCode.CodeHash == deliveredCode || storedCode.CodeHash == "" {
@@ -110,10 +119,11 @@ func TestPasswordResetSendDoesNotRevealAccountEligibility(t *testing.T) {
 		return nil
 	})
 	for _, email := range []string{"missing@example.com", "oauth@example.com", "disabled@example.com"} {
-		if err := svc.SendPasswordResetEmailCode(email); err != nil {
+		if err := svc.SendPasswordResetEmailCode(EmailCodeRequest{Email: email}); err != nil {
 			t.Fatalf("SendPasswordResetEmailCode(%q) error = %v", email, err)
 		}
 	}
+	waitForEmailLogCount(t, db, 3)
 	if deliveries != 0 {
 		t.Fatalf("mail deliveries = %d, want 0", deliveries)
 	}
@@ -137,7 +147,7 @@ func TestPasswordResetRejectsWrongExpiredAndPurposeMismatchedCodes(t *testing.T)
 		t.Fatal(err)
 	}
 
-	resetHash, err := svc.emailVerificationCodeHash(passwordResetEmailPurpose, user.Email, "123456")
+	resetHash, err := svc.emailVerificationCodeHash(passwordResetPurpose, user.Email, "123456")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +158,7 @@ func TestPasswordResetRejectsWrongExpiredAndPurposeMismatchedCodes(t *testing.T)
 	if resetHash == registrationHash {
 		t.Fatal("email verification hashes must be separated by purpose")
 	}
-	record := model.EmailVerificationCode{ID: "expired", Email: user.Email, Purpose: passwordResetEmailPurpose, CodeHash: resetHash, ExpiresAt: time.Now().Add(-time.Minute), CreatedAt: time.Now().Add(-11 * time.Minute)}
+	record := model.EmailVerificationCode{ID: "expired", Email: user.Email, Purpose: passwordResetPurpose, CodeHash: resetHash, ExpiresAt: time.Now().Add(-time.Minute), CreatedAt: time.Now().Add(-11 * time.Minute)}
 	if err := db.Create(&record).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -177,9 +187,10 @@ func TestPasswordResetDeliveryFailureRemovesUnusableCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.SetMailSender(func(_ EmailSettingValue, _ string, _ string, _ string) error { return errors.New("smtp unavailable") })
-	if err := svc.SendPasswordResetEmailCode(user.Email); err != nil {
+	if err := svc.SendPasswordResetEmailCode(EmailCodeRequest{Email: user.Email}); err != nil {
 		t.Fatalf("delivery failure should keep the public response generic: %v", err)
 	}
+	waitForEmailLogCount(t, db, 1)
 	var count int64
 	if err := db.Model(&model.EmailVerificationCode{}).Count(&count).Error; err != nil {
 		t.Fatal(err)
@@ -224,7 +235,7 @@ func assertRegistrationAndPasswordResetEmailBrand(t *testing.T, fromName, wantNa
 	if err := db.Create(&model.SystemSetting{Key: registrationSettingKey, ValueJSON: `{"enabled":true}`}).Error; err != nil {
 		t.Fatal(err)
 	}
-	svc.host = brandHost{name: "HIMA Studio"}
+	svc.host = testBrandHost{name: "HIMA Studio"}
 	passwordHash, err := HashPassword("strong-password")
 	if err != nil {
 		t.Fatal(err)
@@ -241,40 +252,53 @@ func assertRegistrationAndPasswordResetEmailBrand(t *testing.T, fromName, wantNa
 		subject   string
 		body      string
 	}
-	deliveries := make([]delivery, 0, 2)
+	deliveries := make(chan delivery, 2)
 	svc.SetMailSender(func(setting EmailSettingValue, recipient string, subject string, body string) error {
-		deliveries = append(deliveries, delivery{fromName: setting.FromName, recipient: recipient, subject: subject, body: body})
+		deliveries <- delivery{fromName: setting.FromName, recipient: recipient, subject: subject, body: body}
 		return nil
 	})
-	if err := svc.SendRegistrationEmailCode("new-member@example.com"); err != nil {
+	if err := svc.SendRegistrationEmailCode(EmailCodeRequest{Email: "new-member@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SendPasswordResetEmailCode(resetUser.Email); err != nil {
+	if err := svc.SendPasswordResetEmailCode(EmailCodeRequest{Email: resetUser.Email}); err != nil {
 		t.Fatal(err)
 	}
-	if len(deliveries) != 2 {
-		t.Fatalf("deliveries = %d, want 2", len(deliveries))
+	got := make([]delivery, 0, 2)
+	for len(got) < 2 {
+		select {
+		case delivered := <-deliveries:
+			got = append(got, delivered)
+		case <-time.After(2 * time.Second):
+			t.Fatalf("deliveries = %d, want 2", len(got))
+		}
 	}
-	for _, delivered := range deliveries {
+	for _, delivered := range got {
 		if delivered.fromName != wantName || !strings.Contains(delivered.subject, wantName) || !strings.Contains(delivered.body, wantName) || strings.Contains(delivered.subject, DefaultBrandName) || strings.Contains(delivered.body, DefaultBrandName) {
 			t.Fatalf("email did not use resolved sender name %q: %#v", wantName, delivered)
 		}
 	}
-	if deliveries[0].subject != wantName+"注册验证码" || deliveries[1].subject != wantName+"密码重置验证码" {
-		t.Fatalf("unexpected branded subjects: %#v", deliveries)
+	if !strings.HasSuffix(got[0].subject, " 是你的"+wantName+"注册验证码") || !strings.HasSuffix(got[1].subject, " 是你的"+wantName+"密码重置验证码") {
+		t.Fatalf("unexpected branded subjects: %#v", got)
 	}
-	if !strings.Contains(deliveries[0].body, "你正在注册"+wantName+"。") {
-		t.Fatalf("registration body did not use resolved sender name: %q", deliveries[0].body)
+	if !strings.Contains(got[0].body, "你正在注册"+wantName+"。") {
+		t.Fatalf("registration body did not use resolved sender name: %q", got[0].body)
 	}
 }
 
 func newPasswordResetTestService(t *testing.T) (*Service, *gorm.DB) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file:"+kernel.NewID()+"?mode=memory&cache=shared"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open("file:"+kernel.NewID()+"?mode=memory&cache=shared&_busy_timeout=5000"), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.AuthSession{}, &model.EmailVerificationCode{}, &model.SystemSetting{}); err != nil {
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// SQLite shared-cache mode returns SQLITE_LOCKED immediately across multiple connections
+	// without honoring _busy_timeout; serialize in-memory test access through a single pooled connection.
+	sqlDB.SetMaxOpenConns(1)
+	if err := db.AutoMigrate(&model.User{}, &model.AuthSession{}, &model.LoginLog{}, &model.EmailVerificationCode{}, &model.SystemSetting{}, &model.EmailLog{}, &model.AuthVerification{}, &model.NotificationQuota{}); err != nil {
 		t.Fatal(err)
 	}
 	settingJSON, err := json.Marshal(EmailSettingValue{Enabled: true, Host: "smtp.example.com", Port: 587, Encryption: "starttls", FromEmail: "noreply@example.com", FromName: "影策", RegistrationAllowedDomains: []string{"example.com"}})
@@ -284,7 +308,7 @@ func newPasswordResetTestService(t *testing.T) (*Service, *gorm.DB) {
 	if err := db.Create(&model.SystemSetting{Key: emailSettingKey, ValueJSON: string(settingJSON)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	return New(repository.New(db), nil, nil), db
+	return New(repository.New(db), permissiveTestHost{}, nil), db
 }
 
 func codeFromEmailBody(body string) string {
@@ -300,7 +324,205 @@ func codeFromEmailBody(body string) string {
 	return strings.TrimSpace(value)
 }
 
+func waitForEmailLogCount(t *testing.T, db *gorm.DB, want int) []model.EmailLog {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		var logs []model.EmailLog
+		err := db.Order("created_at, id").Find(&logs).Error
+		if err == nil && len(logs) >= want {
+			return logs
+		}
+		if err != nil && !strings.Contains(strings.ToLower(err.Error()), "locked") && !strings.Contains(strings.ToLower(err.Error()), "busy") {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("email log count = %d, want at least %d (last error: %v)", len(logs), want, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func isInvalidPasswordResetError(err error) bool {
 	var appErr *kernel.AppError
 	return errors.As(err, &appErr) && appErr.Status == 400 && appErr.Message == "验证码无效或已过期"
+}
+
+type captureResetSMS struct {
+	mu   sync.Mutex
+	code string
+}
+
+func (*captureResetSMS) Available(string) (bool, error) { return true, nil }
+func (c *captureResetSMS) SendCode(_ context.Context, _, _, code string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.code = code
+	return nil
+}
+func (c *captureResetSMS) getCode() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.code
+}
+func (c *captureResetSMS) setCode(code string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.code = code
+}
+
+func TestPhonePasswordRecovery(t *testing.T) {
+	for _, scenario := range []string{"success", "phone_changed", "unknown", "disabled", "unverified", "no_password"} {
+		t.Run(scenario, func(t *testing.T) {
+			s, db, user, _ := newProfileTestService(t)
+			now := time.Now()
+			phone := "+8613800008866"
+			changes := map[string]any{"phone": phone, "phone_verified_at": now}
+			switch scenario {
+			case "unknown":
+				changes["phone"] = ""
+			case "disabled":
+				changes["status"] = model.UserStatusDisabled
+			case "unverified":
+				changes["phone_verified_at"] = nil
+			case "no_password":
+				changes["password_hash"] = ""
+			}
+			if err := db.Model(user).Updates(changes).Error; err != nil {
+				t.Fatal(err)
+			}
+			capture := &captureResetSMS{}
+			s.SetSMSDelivery(capture)
+			if _, err := s.UpdateVerificationPolicy(user, VerificationPolicy{SMSPasswordReset: true}); err != nil {
+				t.Fatal(err)
+			}
+			ticket, err := s.StartVerification(context.Background(), nil, VerificationRequest{Purpose: "password_reset", Method: "sms", Phone: phone})
+			if err != nil || ticket == nil || ticket.RetryAfter != 60 {
+				t.Fatalf("request: %v %v", ticket, err)
+			}
+			if scenario != "success" && scenario != "phone_changed" {
+				if capture.getCode() != "" {
+					t.Fatal("unexpected SMS for ineligible account")
+				}
+				return
+			}
+			smsCode := waitWP04Code(t, capture.getCode)
+			if len(smsCode) != 6 {
+				t.Fatal("missing SMS code")
+			}
+			req := PasswordResetRequest{Ticket: ticket.Ticket, Phone: phone, SMSCode: smsCode, Password: "new-password"}
+			if scenario == "phone_changed" {
+				if err := db.Model(user).Update("phone", "+8613700000000").Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := s.ResetPassword(req); err == nil {
+					t.Fatal("old phone accepted")
+				}
+				return
+			}
+			if err := s.ResetPassword(req); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ResetPassword(req); err == nil {
+				t.Fatal("ticket consumed twice")
+			}
+			var updated model.User
+			if err := db.First(&updated, "id = ?", user.ID).Error; err != nil || !verifyPassword(req.Password, updated.PasswordHash) {
+				t.Fatal("password not updated", err)
+			}
+			var count int64
+			if err := db.Model(&model.AuthSession{}).Where("user_id = ?", user.ID).Count(&count).Error; err != nil || count != 0 {
+				t.Fatal("sessions not revoked", err)
+			}
+		})
+	}
+}
+
+func TestSMSRegistrationLoginAndRebinding(t *testing.T) {
+	s, db, admin, _ := newProfileTestService(t)
+	sender := &captureResetSMS{}
+	s.SetSMSDelivery(sender)
+	seedRegistrationSetting(t, db, `{"enabled":true,"emailVerificationRequired":true}`)
+	if _, err := s.UpdateVerificationPolicy(admin, VerificationPolicy{SMSLogin: true, SMSRegistration: true, SMSPasswordReset: true}); err != nil {
+		t.Fatal(err)
+	}
+	const firstPhone = "+8613900001234"
+	const nextPhone = "+8613700001234"
+	code := func(purpose, phone string, actor *model.User) VerificationConfirm {
+		t.Helper()
+		// Advance the test recipient's delivery window between user actions.
+		if err := db.Where("1 = 1").Delete(&model.NotificationQuota{}).Error; err != nil {
+			t.Fatal(err)
+		}
+		sender.setCode("")
+		ticket, err := s.StartVerification(context.Background(), actor, VerificationRequest{Purpose: purpose, Method: "sms", Phone: phone, Password: "phone-password"})
+		smsCode := waitWP04Code(t, sender.getCode)
+		if err != nil || len(smsCode) != 6 {
+			t.Fatalf("send %s: %v", purpose, err)
+		}
+		return VerificationConfirm{Ticket: ticket.Ticket, SMSCode: smsCode, AcceptedTerms: purpose == "login"}
+	}
+	reg := code("register", firstPhone, nil)
+	created, err := s.Register(RegisterRequest{Username: "sms-user", Password: "phone-password", AcceptedTerms: true, Phone: firstPhone, Ticket: reg.Ticket, SMSCode: reg.SMSCode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.User.Phone != firstPhone || created.User.PhoneVerifiedAt == nil {
+		t.Fatal("registration did not verify the phone")
+	}
+	login, err := s.LoginVerification(code("login", firstPhone, nil))
+	if err != nil || login.User.ID != created.User.ID {
+		t.Fatal("account mismatch", err)
+	}
+	old := code("password_reset", firstPhone, nil)
+	user, err := s.repo.User(created.User.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, err := s.BindVerification(user, code("bind", nextPhone, user))
+	if err != nil || changed.Phone != nextPhone {
+		t.Fatal("phone change failed", err)
+	}
+	if err := s.ResetPassword(PasswordResetRequest{Phone: firstPhone, Ticket: old.Ticket, SMSCode: old.SMSCode, Password: "other-password"}); err == nil {
+		t.Fatal("pending code survived phone change")
+	}
+	if _, err := s.LoginVerification(code("login", nextPhone, nil)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConcurrentSMSResetConsumesOneTicket(t *testing.T) {
+	s, db, user, _ := newProfileTestService(t)
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	phone := "+8613800003344"
+	if err := db.Model(user).Updates(map[string]any{"phone": phone, "phone_verified_at": time.Now()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	sender := &captureResetSMS{}
+	s.SetSMSDelivery(sender)
+	if _, err := s.UpdateVerificationPolicy(user, VerificationPolicy{SMSPasswordReset: true}); err != nil {
+		t.Fatal(err)
+	}
+	ticket, err := s.StartVerification(context.Background(), nil, VerificationRequest{Purpose: "password_reset", Method: "sms", Phone: phone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := PasswordResetRequest{Phone: phone, Ticket: ticket.Ticket, SMSCode: waitWP04Code(t, sender.getCode), Password: "changed-password"}
+	results := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() { results <- s.ResetPassword(req) }()
+	}
+	success := 0
+	for i := 0; i < 2; i++ {
+		if <-results == nil {
+			success++
+		}
+	}
+	if success != 1 {
+		t.Fatalf("successful concurrent resets: %d", success)
+	}
 }

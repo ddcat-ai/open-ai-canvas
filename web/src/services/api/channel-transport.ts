@@ -32,9 +32,7 @@ export function createChannelTransport(config: ChannelTransportConfig, scene?: C
     const sceneHeaders = (contentType?: string, extra?: Record<string, string>) => ({
         ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
         ...(contentType ? { "Content-Type": contentType } : {}),
-        ...(scene && config.baseUrl && isSystemProxyBaseUrl(config.baseUrl)
-            ? { "X-Canvas-Scene": scene, "X-Idempotency-Key": createClientId() }
-            : {}),
+        ...(scene && config.baseUrl && isSystemProxyBaseUrl(config.baseUrl) ? { "X-Canvas-Scene": scene, "X-Idempotency-Key": createClientId() } : {}),
         ...extra,
     });
 
@@ -58,8 +56,30 @@ export function createChannelTransport(config: ChannelTransportConfig, scene?: C
         postForm: (upstreamUrl, body, options) => send("post", upstreamUrl, body, options),
         get: (upstreamUrl, options) => send("get", upstreamUrl, undefined, options),
         getBlob: (upstreamUrl, options) => send("get", upstreamUrl, undefined, { ...options, responseType: "blob" }),
-        getExternalBlob: async (url, headers, options) => (
-            await axios.get<Blob>(url, { headers, responseType: "blob", signal: options?.signal })
-        ).data,
+        getExternalBlob: async (url, headers, options) => (await axios.get<Blob>(url, { headers: externalRequestHeaders(config.baseUrl, url, headers), responseType: "blob", signal: options?.signal })).data,
     };
+}
+
+/**
+ * 外部结果下载（音视频文件）的 URL 由上游响应决定，可以指向任意主机。
+ * 调用方头部可能携带第三方密钥，因此只有与渠道上游同源时才附带，否则整份丢弃。
+ */
+function externalRequestHeaders(baseUrl: string | undefined, url: string, headers?: Record<string, string>) {
+    if (!headers || !Object.keys(headers).length) return undefined;
+    return sameOrigin(baseUrl, url) ? headers : undefined;
+}
+
+function sameOrigin(baseUrl: string | undefined, url: string) {
+    const upstreamOrigin = baseUrl ? resolvedOrigin(baseUrl) : "";
+    return Boolean(upstreamOrigin) && upstreamOrigin === resolvedOrigin(url);
+}
+
+function resolvedOrigin(value: string) {
+    try {
+        // 只认绝对地址。系统代理渠道的 baseUrl 是 /api/ai/system/...，其真实上游由后端决定，
+        // 不能用页面自身的 origin 当成上游同源，否则会把第三方密钥带回本站接口。
+        return new URL(value).origin;
+    } catch {
+        return "";
+    }
 }

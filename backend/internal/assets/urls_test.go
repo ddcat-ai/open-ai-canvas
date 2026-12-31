@@ -8,6 +8,9 @@ func TestIDFromFileURL(t *testing.T) {
 		want string
 	}{
 		{"/api/resources/abc_123/file", "abc_123"},
+		{"/api/teams/team-a/workspace/resources/abc_123/file?variant=thumbnail", "abc_123"},
+		{"https://host.example/api/teams/team-a/workspace/resources/abc_123/file", "abc_123"},
+		{"/api/teams/bad/path/workspace/resources/abc_123/file", ""},
 		{"https://host.example/api/resources/abc_123/file?variant=original", "abc_123"},
 		{"/api/projects/abc_123", ""},
 		{"", ""},

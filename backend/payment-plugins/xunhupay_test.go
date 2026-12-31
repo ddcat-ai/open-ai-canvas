@@ -106,6 +106,11 @@ func TestXunHuPayQueryAndCloseMapOfficialStatuses(t *testing.T) {
 			"errcode": 0, "errmsg": "success!",
 			"data": map[string]string{"status": "WP", "out_trade_order": "order-3", "open_order_id": "open-3", "total_fee": "1.50"},
 		}
+		signFields := map[string]string{
+			"errcode": "0", "errmsg": "success!", "status": "WP",
+			"out_trade_order": "order-3", "open_order_id": "open-3", "total_fee": "1.50",
+		}
+		response["hash"] = xunhupayHash(signFields, config["appSecret"])
 		_ = json.NewEncoder(writer).Encode(response)
 	}))
 	defer server.Close()

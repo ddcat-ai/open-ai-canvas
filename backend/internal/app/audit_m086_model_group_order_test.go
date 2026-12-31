@@ -1,0 +1,56 @@
+package app
+
+import (
+	"testing"
+
+	"yingce/backend/internal/model"
+)
+
+func TestModelGroupOrderCorruptedSettingIsReported(t *testing.T) {
+	s, db, _, _ := creationTestService(t)
+	admin := &model.User{ID: "test-admin", Role: model.UserRoleAdmin}
+	if err := db.Create(&model.SystemSetting{Key: ModelGroupOrderKey, ValueJSON: "{bad"}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.ModelGroupOrder(admin); err == nil {
+		t.Fatal("admin read must report corrupted setting")
+	}
+	order, err := s.publicModelGroupOrder()
+	if err != nil || len(order) != 0 {
+		t.Fatalf("public read should degrade to empty order, got order=%v err=%v", order, err)
+	}
+	if _, err := s.SaveModelGroupOrder(admin, ModelGroupOrderRequest{Order: []string{"目录A"}}); err == nil {
+		t.Fatal("save must not overwrite corrupted setting")
+	}
+	row, err := s.repo.SystemSettingOptional(ModelGroupOrderKey)
+	if err != nil || row == nil || row.ValueJSON != "{bad" {
+		t.Fatalf("corrupted setting was overwritten: %#v err=%v", row, err)
+	}
+}
+
+func TestModelGroupOrderRoundTrip(t *testing.T) {
+	s, db, _, _ := creationTestService(t)
+	admin := &model.User{ID: "test-admin", Role: model.UserRoleAdmin}
+	saved, err := s.SaveModelGroupOrder(admin, ModelGroupOrderRequest{Order: []string{" 目录A ", "目录A", "目录B"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 2 || saved[0] != "目录A" || saved[1] != "目录B" {
+		t.Fatalf("saved order = %v", saved)
+	}
+	order, err := s.ModelGroupOrder(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(order) != 2 || order[0] != "目录A" || order[1] != "目录B" {
+		t.Fatalf("read order = %v", order)
+	}
+	var audits int64
+	if err := db.Model(&model.AdminAuditEvent{}).Where("action = ?", "model_group_order.update").Count(&audits).Error; err != nil {
+		t.Fatal(err)
+	}
+	if audits != 1 {
+		t.Fatalf("audit events = %d, want 1", audits)
+	}
+}

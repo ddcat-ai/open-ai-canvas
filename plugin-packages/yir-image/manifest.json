@@ -1,0 +1,235 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "yir-image",
+  "name": "Yir Image",
+  "version": "2.0.0",
+  "author": "Yir",
+  "description": "通过 Yir 网关从文本生成图片。",
+  "documentation": "# Yir Image\n\n在渠道中填写 Yir 网关 API Key，模型 ID 可用 `alibaba/z-image-turbo`。仅支持文本提示词，不上传参考素材。\n\n提交会直接创建计费任务，插件不自动查价。请先在 [Yir](https://yir.ai/docs) 核对模型规格和费用。轮询中断后优先按原任务 ID 查询，另起任务可能再次扣费。\n\n---\n\n# Yir Image 接口\n\n宿主以 Bearer 鉴权向 `/v1/images/generations` 发送一次 JSON 请求，Idempotency-Key 来自宿主。可选参数只传已填写的值。按宿主间隔轮询 `GET /v1/jobs/{id}`，queued、running 和 delivering 都不是终态。失败时展示错误信息，成功时从 result.files 读取临时链接，按宿主下载限制及时转存。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、Agent、查询、取消、结果下载、响应和 Agent 响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"yir-image\",\n  \"name\": \"Yir Image\",\n  \"version\": \"2.0.0\",\n  \"author\": \"Yir\",\n  \"description\": \"通过 Yir 网关从文本生成图片。\",\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"Yir Gateway API Key\",\n        \"required\": true\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"yir-image\",\n        \"label\": \"Yir Image\",\n        \"capabilities\": [\n          \"image\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"https://gateway.yir.ai\",\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"Yir 模型 ID\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"input.prompt\",\n            \"description\": \"文本提示词\"\n          },\n          {\n            \"name\": \"aspectRatio\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"parameters.aspect_ratio\",\n            \"description\": \"宽高比\"\n          },\n          {\n            \"name\": \"resolution\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"parameters.resolution\",\n            \"description\": \"分辨率\"\n          },\n          {\n            \"name\": \"imageCount\",\n            \"type\": \"integer\",\n            \"required\": false,\n            \"mapping\": \"parameters.n\",\n            \"description\": \"图片数量\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$gt\": [\n                {\n                  \"$len\": {\n                    \"$trim\": {\n                      \"$ref\": \"request.extra.idempotencyKey\"\n                    }\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"缺少宿主幂等键，请通过生成任务提交。\"\n          },\n          {\n            \"assert\": {\n              \"$and\": [\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.images\"\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.videos\"\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.audios\"\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$eq\": [\n                    {\n                      \"$len\": {\n                        \"$ref\": \"request.inputs\"\n                      }\n                    },\n                    0\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Yir 插件仅支持文本输入，请移除参考素材。\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/v1/images/generations\",\n          \"headers\": {\n            \"User-Agent\": \"open-ai-canvas/2.0.0\",\n            \"Idempotency-Key\": {\n              \"$ref\": \"request.extra.idempotencyKey\"\n            }\n          },\n          \"contentType\": \"application/json\",\n          \"body\": {\n            \"model\": {\n              \"$ref\": \"request.model\"\n            },\n            \"input\": {\n              \"type\": \"text\",\n              \"prompt\": {\n                \"$ref\": \"request.prompt\"\n              }\n            },\n            \"parameters\": {\n              \"aspect_ratio\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.aspectRatio\"\n                }\n              },\n              \"resolution\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.resolution\"\n                }\n              },\n              \"n\": {\n                \"$omitEmpty\": {\n                  \"$if\": {\n                    \"condition\": {\n                      \"$gt\": [\n                        {\n                          \"$ref\": \"request.imageCount\"\n                        },\n                        0\n                      ]\n                    },\n                    \"then\": {\n                      \"$ref\": \"request.imageCount\"\n                    },\n                    \"else\": null\n                  }\n                }\n              }\n            }\n          }\n        },\n        \"poll\": {\n          \"method\": \"GET\",\n          \"path\": \"/v1/jobs/{{taskId}}\",\n          \"headers\": {\n            \"User-Agent\": \"open-ai-canvas/2.0.0\"\n          }\n        },\n        \"response\": {\n          \"taskId\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.id\"\n              },\n              {\n                \"$ref\": \"taskId\"\n              }\n            ]\n          },\n          \"status\": {\n            \"$ref\": \"response.status\"\n          },\n          \"message\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.error.message\"\n              },\n              {\n                \"$ref\": \"response.error.code\"\n              }\n            ]\n          },\n          \"images\": {\n            \"$ref\": \"response.result.files\"\n          },\n          \"resultEphemeral\": true\n        }\n      }\n    ]\n  }\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "Yir Gateway API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "yir-image",
+        "label": "Yir Image",
+        "capabilities": [
+          "image"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://gateway.yir.ai",
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "Yir 模型 ID"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "input.prompt",
+            "description": "文本提示词"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "parameters.aspect_ratio",
+            "description": "宽高比"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "parameters.resolution",
+            "description": "分辨率"
+          },
+          {
+            "name": "imageCount",
+            "type": "integer",
+            "required": false,
+            "mapping": "parameters.n",
+            "description": "图片数量"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$ref": "request.extra.idempotencyKey"
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "缺少宿主幂等键，请通过生成任务提交。"
+          },
+          {
+            "assert": {
+              "$and": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.images"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.audios"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.inputs"
+                      }
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "Yir 插件仅支持文本输入，请移除参考素材。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/images/generations",
+          "headers": {
+            "User-Agent": "open-ai-canvas/2.0.0",
+            "Idempotency-Key": {
+              "$ref": "request.extra.idempotencyKey"
+            }
+          },
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "input": {
+              "type": "text",
+              "prompt": {
+                "$ref": "request.prompt"
+              }
+            },
+            "parameters": {
+              "aspect_ratio": {
+                "$omitEmpty": {
+                  "$ref": "request.aspectRatio"
+                }
+              },
+              "resolution": {
+                "$omitEmpty": {
+                  "$ref": "request.resolution"
+                }
+              },
+              "n": {
+                "$omitEmpty": {
+                  "$if": {
+                    "condition": {
+                      "$gt": [
+                        {
+                          "$ref": "request.imageCount"
+                        },
+                        0
+                      ]
+                    },
+                    "then": {
+                      "$ref": "request.imageCount"
+                    },
+                    "else": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/jobs/{{taskId}}",
+          "headers": {
+            "User-Agent": "open-ai-canvas/2.0.0"
+          }
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "response.status"
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.error.code"
+              }
+            ]
+          },
+          "images": {
+            "$ref": "response.result.files"
+          },
+          "resultEphemeral": true
+        }
+      }
+    ]
+  }
+}

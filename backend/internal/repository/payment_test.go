@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -17,7 +17,7 @@ func TestCompletePaymentOrderGrantsCreditsExactlyOnce(t *testing.T) {
 	order := model.PaymentOrder{
 		ID: "payment-order-1", UserID: "user-1", IdempotencyKey: "idem-1", MerchantOrderNo: "merchant-order-1",
 		ProductID: "product-1", ProductName: "100 积分", ProviderID: "wechat-native", PluginID: "plugin-1",
-		ProviderConfigID: "config-1", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY",
+		ProviderConfigID: "config-1", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY", ChargeAmountFen: 100, ChargeCurrency: "CNY",
 		CreditsMicrocredits: 100_000_000, Status: model.PaymentOrderPending, ExpiresAt: time.Now().Add(time.Hour),
 	}
 	if err := db.Create(&order).Error; err != nil {
@@ -88,7 +88,7 @@ func TestCompletePaymentOrderRejectsAmountMismatchWithoutGrant(t *testing.T) {
 	order := model.PaymentOrder{
 		ID: "payment-order-2", UserID: "user-2", IdempotencyKey: "idem-2", MerchantOrderNo: "merchant-order-2",
 		ProductID: "product-2", ProductName: "200 积分", ProviderID: "alipay-page-pay", PluginID: "plugin-2",
-		ProviderConfigID: "config-2", ProviderConfigVersion: 1, AmountFen: 200, Currency: "CNY",
+		ProviderConfigID: "config-2", ProviderConfigVersion: 1, AmountFen: 200, Currency: "CNY", ChargeAmountFen: 200, ChargeCurrency: "CNY",
 		CreditsMicrocredits: 200_000_000, Status: model.PaymentOrderPending, ExpiresAt: time.Now().Add(time.Hour),
 	}
 	if err := db.Create(&order).Error; err != nil {
@@ -116,19 +116,19 @@ func TestCompletePaymentOrderScopesTradeNumberUniquenessByProvider(t *testing.T)
 		{
 			ID: "wechat-order-a", UserID: "wechat-user-a", IdempotencyKey: "wechat-idem-a", MerchantOrderNo: "wechat-merchant-order-a",
 			ProductID: "product", ProductName: "积分", ProviderID: "wechat-native", PluginID: "wechat-plugin",
-			ProviderConfigID: "wechat-config", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY",
+			ProviderConfigID: "wechat-config", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY", ChargeAmountFen: 100, ChargeCurrency: "CNY",
 			CreditsMicrocredits: 100, Status: model.PaymentOrderPending, ExpiresAt: time.Now().Add(time.Hour),
 		},
 		{
 			ID: "wechat-order-b", UserID: "wechat-user-b", IdempotencyKey: "wechat-idem-b", MerchantOrderNo: "wechat-merchant-order-b",
 			ProductID: "product", ProductName: "积分", ProviderID: "wechat-native", PluginID: "wechat-plugin",
-			ProviderConfigID: "wechat-config", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY",
+			ProviderConfigID: "wechat-config", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY", ChargeAmountFen: 100, ChargeCurrency: "CNY",
 			CreditsMicrocredits: 100, Status: model.PaymentOrderPending, ExpiresAt: time.Now().Add(time.Hour),
 		},
 		{
 			ID: "alipay-order", UserID: "alipay-user", IdempotencyKey: "alipay-idem", MerchantOrderNo: "alipay-merchant-order",
 			ProductID: "product", ProductName: "积分", ProviderID: "alipay-page-pay", PluginID: "alipay-plugin",
-			ProviderConfigID: "alipay-config", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY",
+			ProviderConfigID: "alipay-config", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY", ChargeAmountFen: 100, ChargeCurrency: "CNY",
 			CreditsMicrocredits: 100, Status: model.PaymentOrderPending, ExpiresAt: time.Now().Add(time.Hour),
 		},
 	}
@@ -156,7 +156,7 @@ func TestCompletePaymentOrderRejectsInconsistentExistingLedger(t *testing.T) {
 	order := model.PaymentOrder{
 		ID: "payment-order-inconsistent", UserID: "user-inconsistent", IdempotencyKey: "idem-inconsistent", MerchantOrderNo: "merchant-order-inconsistent",
 		ProductID: "product", ProductName: "100 积分", ProviderID: "wechat-native", PluginID: "plugin",
-		ProviderConfigID: "config", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY",
+		ProviderConfigID: "config", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY", ChargeAmountFen: 100, ChargeCurrency: "CNY",
 		CreditsMicrocredits: 100_000_000, Status: model.PaymentOrderPending, ExpiresAt: time.Now().Add(time.Hour),
 	}
 	if err := db.Create(&order).Error; err != nil {
@@ -194,7 +194,7 @@ func TestCompletePaymentOrderRejectsCreditBalanceOverflow(t *testing.T) {
 	order := model.PaymentOrder{
 		ID: "payment-order-overflow", UserID: "user-overflow", IdempotencyKey: "idem-overflow", MerchantOrderNo: "merchant-order-overflow",
 		ProductID: "product", ProductName: "积分", ProviderID: "wechat-native", PluginID: "plugin",
-		ProviderConfigID: "config", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY",
+		ProviderConfigID: "config", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY", ChargeAmountFen: 100, ChargeCurrency: "CNY",
 		CreditsMicrocredits: 100, Status: model.PaymentOrderPending, ExpiresAt: time.Now().Add(time.Hour),
 	}
 	if err := db.Create(&order).Error; err != nil {
@@ -260,7 +260,7 @@ func TestClaimExpiredPaymentOrdersIncludesAmbiguousAndStaleClosingStates(t *test
 			ID: "expired-order-" + string(rune('a'+index)), UserID: "expired-user", IdempotencyKey: "expired-idem-" + string(rune('a'+index)),
 			MerchantOrderNo: "expired-merchant-order-0000000" + string(rune('a'+index)), ProductID: "product", ProductName: "积分",
 			ProviderID: "wechat-native", PluginID: "plugin", ProviderConfigID: "config", ProviderConfigVersion: 1,
-			AmountFen: 100, Currency: "CNY", CreditsMicrocredits: 1_000_000, Status: status,
+			AmountFen: 100, Currency: "CNY", ChargeAmountFen: 100, ChargeCurrency: "CNY", CreditsMicrocredits: 1_000_000, Status: status,
 			ExpiresAt: now.Add(-time.Minute), UpdatedAt: now.Add(-3 * time.Minute),
 		}
 		if err := db.Create(&order).Error; err != nil {
@@ -270,7 +270,7 @@ func TestClaimExpiredPaymentOrdersIncludesAmbiguousAndStaleClosingStates(t *test
 	freshClosing := model.PaymentOrder{
 		ID: "fresh-closing", UserID: "expired-user", IdempotencyKey: "fresh-closing", MerchantOrderNo: "fresh-closing-merchant-000000000",
 		ProductID: "product", ProductName: "积分", ProviderID: "wechat-native", PluginID: "plugin", ProviderConfigID: "config", ProviderConfigVersion: 1,
-		AmountFen: 100, Currency: "CNY", CreditsMicrocredits: 1_000_000, Status: model.PaymentOrderClosing,
+		AmountFen: 100, Currency: "CNY", ChargeAmountFen: 100, ChargeCurrency: "CNY", CreditsMicrocredits: 1_000_000, Status: model.PaymentOrderClosing,
 		ExpiresAt: now.Add(-time.Minute), UpdatedAt: now,
 	}
 	if err := db.Create(&freshClosing).Error; err != nil {
@@ -308,7 +308,7 @@ func TestPaymentOrdersNeedingQueryIncludesAmbiguousCreationStates(t *testing.T) 
 			ID: "query-order-" + suffix, UserID: "query-user", IdempotencyKey: "query-idem-" + suffix,
 			MerchantOrderNo: "query-merchant-order-000000000" + suffix, ProductID: "product", ProductName: "积分",
 			ProviderID: "wechat-native", PluginID: "plugin", ProviderConfigID: "config", ProviderConfigVersion: 1,
-			AmountFen: 100, Currency: "CNY", CreditsMicrocredits: 1_000_000, Status: status,
+			AmountFen: 100, Currency: "CNY", ChargeAmountFen: 100, ChargeCurrency: "CNY", CreditsMicrocredits: 1_000_000, Status: status,
 			ExpiresAt: time.Now().Add(time.Hour),
 		}
 		if err := db.Create(&order).Error; err != nil {
@@ -333,6 +333,47 @@ func TestPaymentOrdersNeedingQueryIncludesAmbiguousCreationStates(t *testing.T) 
 	}
 }
 
+func TestPaymentOrderClaimsRotateFailedOrdersInsteadOfStarvingNewOnes(t *testing.T) {
+	db := openPaymentTestDB(t)
+	repo := New(db)
+	now := time.Now()
+	makeOrder := func(id string, expiresAt, updatedAt time.Time, lastQueriedAt *time.Time) {
+		t.Helper()
+		order := model.PaymentOrder{
+			ID: id, UserID: "rotation-user", IdempotencyKey: "rotation-idem-" + id, MerchantOrderNo: "rotation-merchant-" + id,
+			ProductID: "product", ProductName: "积分", ProviderID: "wechat-native", PluginID: "plugin",
+			ProviderConfigID: "config", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY",
+			ChargeAmountFen: 100, ChargeCurrency: "CNY", CreditsMicrocredits: 1_000_000, Status: model.PaymentOrderPending,
+			ExpiresAt: expiresAt, LastQueriedAt: lastQueriedAt, CreatedAt: now.Add(-time.Hour), UpdatedAt: updatedAt,
+		}
+		if err := db.Create(&order).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	failed := now.Add(-time.Minute)
+	// Query path: an older order that already failed must not jump ahead of a never-queried order.
+	makeOrder("query-old-failed", now.Add(time.Hour), now.Add(-time.Hour), &failed)
+	makeOrder("query-new-never", now.Add(time.Hour), now.Add(-time.Minute), nil)
+	queried, err := repo.PaymentOrdersNeedingQuery(now.Add(-30*time.Second), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queried) != 1 || queried[0].ID != "query-new-never" {
+		t.Fatalf("query candidates = %#v, want never-queried order first", queried)
+	}
+
+	// Close path: restored failures get a fresh updated_at and move behind untouched expired orders.
+	makeOrder("close-old-failed", now.Add(-10*time.Minute), now.Add(-time.Minute), nil)
+	makeOrder("close-new-untouched", now.Add(-2*time.Minute), now.Add(-5*time.Minute), nil)
+	claimed, err := repo.ClaimExpiredPaymentOrders(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(claimed) != 1 || claimed[0].ID != "close-new-untouched" {
+		t.Fatalf("close candidates = %#v, want untouched order before recently failed order", claimed)
+	}
+}
+
 func TestUnresolvedPaymentOrderCandidateCountOverlapping(t *testing.T) {
 	db := openPaymentTestDB(t)
 	repo := New(db)
@@ -340,7 +381,7 @@ func TestUnresolvedPaymentOrderCandidateCountOverlapping(t *testing.T) {
 	closedOrder := model.PaymentOrder{
 		ID: "candidate-order", UserID: "candidate-user", IdempotencyKey: "candidate-idem", MerchantOrderNo: "candidate-merchant-order-0000000",
 		ProductID: "product", ProductName: "积分", ProviderID: "alipay-page-pay", PluginID: "plugin", ProviderConfigID: "config", ProviderConfigVersion: 1,
-		AmountFen: 100, Currency: "CNY", CreditsMicrocredits: 1_000_000, Status: model.PaymentOrderClosed,
+		AmountFen: 100, Currency: "CNY", ChargeAmountFen: 100, ChargeCurrency: "CNY", CreditsMicrocredits: 1_000_000, Status: model.PaymentOrderClosed,
 		ExpiresAt: start.Add(time.Hour), CreatedAt: start.Add(-time.Hour),
 	}
 	pendingOrder := closedOrder

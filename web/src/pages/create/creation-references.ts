@@ -1,3 +1,4 @@
+import { translate } from "@/i18n";
 import { buildSkillMentionReferences } from "@/services/skill-runtime";
 import { canvasResourceMentionToken, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import type { Skill } from "@/services/api/skills";
@@ -65,22 +66,18 @@ export function removeCreationReferenceTokens(value: string, references: Creatio
 
 export function replaceCreationAttachmentReference(prompt: string, attachments: CreationAttachment[], targetAttachmentId: string, replacement: CreationAttachment) {
     const targetIndex = attachments.findIndex((attachment) => attachment.id === targetAttachmentId);
-    if (targetIndex < 0) throw new Error("要替换的参考内容不存在");
+    if (targetIndex < 0) throw new Error(translate("create.references.targetMissing"));
     if (replacement.id === targetAttachmentId) return { prompt, attachments };
 
     const currentReferences = buildCreationMentionReferences([], attachments);
     const targetReference = currentReferences.find((reference) => reference.attachmentId === targetAttachmentId);
-    if (!targetReference) throw new Error("要替换的提示词引用不存在");
+    if (!targetReference) throw new Error(translate("create.references.mentionMissing"));
 
     const remainingAttachments = attachments.filter((attachment) => attachment.id !== targetAttachmentId && attachment.id !== replacement.id);
     const insertionIndex = Math.min(targetIndex, remainingAttachments.length);
-    const nextAttachments = [
-        ...remainingAttachments.slice(0, insertionIndex),
-        replacement,
-        ...remainingAttachments.slice(insertionIndex),
-    ];
+    const nextAttachments = [...remainingAttachments.slice(0, insertionIndex), replacement, ...remainingAttachments.slice(insertionIndex)];
     const replacementReference = buildCreationMentionReferences([], nextAttachments).find((reference) => reference.attachmentId === replacement.id);
-    if (!replacementReference) throw new Error("替换后的提示词引用无效");
+    if (!replacementReference) throw new Error(translate("create.references.replacementInvalid"));
 
     const targetToken = canvasResourceMentionToken(targetReference);
     const replacementToken = canvasResourceMentionToken(replacementReference);
@@ -117,13 +114,17 @@ export function expandCreationPrompt(prompt: string, references: CreationReferen
 
 function attachmentReference(attachment: CreationAttachment, index: number): CreationReference {
     const kind = creationAttachmentKind(attachment);
-    const label = kind === "video" ? "视频" : kind === "audio" ? "音频" : kind === "file" ? "文件" : "图片";
+    const prefix = kind === "video" ? "视频" : kind === "audio" ? "音频" : kind === "file" ? "文件" : "图片";
+    const label = `${prefix}${index + 1}`;
+    const name = attachment.name?.trim();
     return {
         id: `upload:${attachment.id}`,
         nodeId: `upload:${attachment.id}`,
         kind: kind === "file" ? "text" : kind,
-        label: `${label}${index + 1}`,
-        title: "当前参考内容",
+        label,
+        title: name || label,
+        // 保留编号 label 用于提示词展开与兼容替换，展示层优先显示附件名称。
+        displayLabel: name || label,
         previewUrl: attachment.previewUrl || ("dataUrl" in attachment ? attachment.dataUrl : attachment.url),
         storageKey: attachment.storageKey,
         active: true,

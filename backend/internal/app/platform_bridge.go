@@ -5,13 +5,14 @@ import (
 	"net/http"
 	"time"
 
-	"infinite-canvas/backend/internal/kernel"
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/platform"
+	"yingce/backend/internal/kernel"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/platform"
 )
 
 type (
 	RuntimeResourcePolicy      = platform.RuntimeResourcePolicy
+	RuntimeStoragePolicy       = platform.RuntimeStoragePolicy
 	RuntimeTaskPolicy          = platform.RuntimeTaskPolicy
 	RuntimeRequestPolicy       = platform.RuntimeRequestPolicy
 	RuntimePolicySetting       = platform.RuntimePolicySetting
@@ -25,11 +26,17 @@ const (
 	FeatureShortDrama            = platform.FeatureShortDrama
 	FeatureTaskCenter            = platform.FeatureTaskCenter
 	FeatureCredits               = platform.FeatureCredits
+	FeatureTeams                 = platform.FeatureTeams
 	FeatureCustomChannels        = platform.FeatureCustomChannels
 	FeatureFrontendModels        = platform.FeatureFrontendModels
 	FeaturePluginCenter          = platform.FeaturePluginCenter
 	FeatureSystemPlugins         = platform.FeatureSystemPlugins
+	FeatureInspirationSources    = platform.FeatureInspirationSources
 	FeatureTimelineTranscription = platform.FeatureTimelineTranscription
+	FeatureImageWorkbench        = platform.FeatureImageWorkbench
+	FeatureVideoWorkbench        = platform.FeatureVideoWorkbench
+	FeatureEcommerce             = platform.FeatureEcommerce
+	FeatureEcommerceVideo        = platform.FeatureEcommerceVideo
 )
 
 type platformHost struct {
@@ -38,14 +45,14 @@ type platformHost struct {
 
 func (h platformHost) RequireAdmin(user *model.User) error {
 	if h.svc == nil {
-		return nil
+		return kernel.Unauthorized("请先登录")
 	}
 	return h.svc.RequireAdmin(user)
 }
 
 func (h platformHost) AppendAudit(actor *model.User, action, targetType, targetID, summary string, metadata any) error {
 	if h.svc == nil {
-		return nil
+		return kernel.Unauthorized("请先登录")
 	}
 	return h.svc.appendAdminAudit(actor, action, targetType, targetID, summary, metadata)
 }
@@ -63,7 +70,7 @@ func (h platformHost) ChannelConcurrencyLimit(channelID string) (int, error) {
 
 func (s *Service) platformDomain() *platform.Service {
 	if s == nil {
-		return platform.New(nil, nil, nil)
+		return nil
 	}
 	if s.platform != nil {
 		return s.platform
@@ -79,76 +86,159 @@ func (s *Service) platformDomain() *platform.Service {
 	return s.platform
 }
 
+func (s *Service) requirePlatformDomain() (*platform.Service, error) {
+	domain := s.platformDomain()
+	if domain == nil {
+		return nil, kernel.Unauthorized("请先登录")
+	}
+	return domain, nil
+}
+
 func (s *Service) RuntimePolicy() (RuntimePolicySetting, error) {
-	return s.platformDomain().RuntimePolicy()
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return RuntimePolicySetting{}, err
+	}
+	return domain.RuntimePolicy()
 }
 
 func (s *Service) runtimeConcurrencySetting() (RuntimeTaskPolicy, error) {
-	return s.platformDomain().RuntimeConcurrencySetting()
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return RuntimeTaskPolicy{}, err
+	}
+	return domain.RuntimeConcurrencySetting()
 }
 
 func (s *Service) PublicRuntimeLimits() (*PublicRuntimeLimits, error) {
-	return s.platformDomain().PublicRuntimeLimits()
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return nil, err
+	}
+	return domain.PublicRuntimeLimits()
 }
 
 func (s *Service) AdminRuntimePolicySetting(actor *model.User) (*PublicRuntimePolicySetting, error) {
-	return s.platformDomain().AdminRuntimePolicySetting(actor)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return nil, err
+	}
+	return domain.AdminRuntimePolicySetting(actor)
 }
 
 func (s *Service) AdminSelfUseRuntimePolicy(actor *model.User) (*PublicRuntimePolicySetting, error) {
-	return s.platformDomain().AdminSelfUseRuntimePolicy(actor)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return nil, err
+	}
+	return domain.AdminSelfUseRuntimePolicy(actor)
 }
 
 func (s *Service) UpdateRuntimePolicySetting(actor *model.User, value RuntimePolicySetting) (*PublicRuntimePolicySetting, error) {
-	return s.platformDomain().UpdateRuntimePolicySetting(actor, value)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return nil, err
+	}
+	return domain.UpdateRuntimePolicySetting(actor, value)
 }
 
 func (s *Service) ResetRuntimePolicySetting(actor *model.User) (*PublicRuntimePolicySetting, error) {
-	return s.platformDomain().ResetRuntimePolicySetting(actor)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return nil, err
+	}
+	return domain.ResetRuntimePolicySetting(actor)
 }
 
 func (s *Service) FeatureAvailability() (*PublicFeatureAvailability, error) {
-	return s.platformDomain().FeatureAvailability()
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return nil, err
+	}
+	return domain.FeatureAvailability()
 }
 
 func (s *Service) AdminFeatureAvailability(actor *model.User) (*PublicFeatureAvailability, error) {
-	return s.platformDomain().AdminFeatureAvailability(actor)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return nil, err
+	}
+	return domain.AdminFeatureAvailability(actor)
 }
 
 func (s *Service) UpdateFeatureAvailability(actor *model.User, value FeatureAvailability) (*PublicFeatureAvailability, error) {
-	return s.platformDomain().UpdateFeatureAvailability(actor, value)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return nil, err
+	}
+	return domain.UpdateFeatureAvailability(actor, value)
 }
 
 func (s *Service) FeatureEnabled(feature string) (bool, error) {
-	return s.platformDomain().FeatureEnabled(feature)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return false, err
+	}
+	return domain.FeatureEnabled(feature)
 }
 
 func (s *Service) RequireFeature(feature string) error {
-	return s.platformDomain().RequireFeature(feature)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return err
+	}
+	return domain.RequireFeature(feature)
 }
 
 func (s *Service) AcquireChannelSlot(ctx context.Context, channelID string, fallbackScope string, ttl time.Duration) (func(), int, error) {
-	return s.platformDomain().AcquireChannelSlot(ctx, channelID, fallbackScope, ttl)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return nil, 0, err
+	}
+	return domain.AcquireChannelSlot(ctx, channelID, fallbackScope, ttl)
 }
 
 func (s *Service) AllowRequest(ctx context.Context, key string, limit int, window time.Duration) (bool, error) {
-	return s.platformDomain().AllowRequest(ctx, key, limit, window)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return false, err
+	}
+	return domain.AllowRequest(ctx, key, limit, window)
 }
 
 func (s *Service) RequestRetryAfter(ctx context.Context, key string, window time.Duration) time.Duration {
-	return s.platformDomain().RequestRetryAfter(ctx, key, window)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return window
+	}
+	return domain.RequestRetryAfter(ctx, key, window)
 }
 
 func (s *Service) AcquireCustomRelaySlot(ctx context.Context, userID string, limit int, ttl time.Duration) (func(), bool, error) {
-	return s.platformDomain().AcquireCustomRelaySlot(ctx, userID, limit, ttl)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return nil, false, err
+	}
+	return domain.AcquireCustomRelaySlot(ctx, userID, limit, ttl)
 }
 
 func (s *Service) RecordChannelResult(ctx context.Context, channelID string, failed bool) error {
-	return s.platformDomain().RecordChannelResult(ctx, channelID, failed)
+	domain, err := s.requirePlatformDomain()
+	if err != nil {
+		return err
+	}
+	return domain.RecordChannelResult(ctx, channelID, failed)
 }
 
 func (s *Service) Close() error {
-	if s == nil || s.coordinator == nil {
+	if s == nil {
+		return nil
+	}
+	// 收尾可能拉起 Pi 会话或媒体等待，先等它结束，再统一取消会话和等待。
+	s.closeCloudAgentApprovalFollowUps()
+	s.closeCloudAgentPiRunners()
+	s.closeApprovedCloudAgentMediaWaiters()
+	if s.coordinator == nil {
 		return nil
 	}
 	if !s.coordinator.HasRedis() {
@@ -167,10 +257,6 @@ func SanitizeAPICallPayload(data []byte, contentType string) string {
 
 func optionalJSONString(payload map[string]any, key string) (string, error) {
 	return platform.OptionalJSONString(payload, key)
-}
-
-func requireJSONString(payload map[string]any, key string) (string, error) {
-	return platform.RequireJSONString(payload, key)
 }
 
 func firstJSONString(payload map[string]any, keys ...string) (string, error) {
@@ -196,15 +282,11 @@ func (s *Service) ValidateRuntime() error {
 
 const (
 	featureAvailabilitySettingKey = "feature_availability"
-	runtimePolicySettingKey       = "runtime_policy"
+	runtimePolicySettingKey       = model.RuntimePolicySettingKey
 )
 
 func defaultFeatureAvailability() FeatureAvailability {
 	return platform.DefaultFeatureAvailability()
-}
-
-func publicFeatureAvailability(setting *model.SystemSetting, value FeatureAvailability) *PublicFeatureAvailability {
-	return platform.ProjectFeatureAvailability(setting, value)
 }
 
 func selfUseRuntimePolicy() RuntimePolicySetting { return platform.SelfUseRuntimePolicy() }

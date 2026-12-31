@@ -1,0 +1,343 @@
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial {
+    --workspace-shell-gutter: 0px;
+    --workspace-card-gap: 0px;
+    --workspace-reference-topbar: 52px;
+    --workspace-topbar-height: 52px;
+    --workspace-border: var(--studio-line);
+    --workspace-page: var(--studio-page);
+    --workspace-navigation: var(--studio-side);
+    --workspace-content: var(--studio-page);
+    --workspace-surface-strong: color-mix(in srgb, var(--studio-surface) 50%, var(--studio-page));
+}
+
+@media (min-width: 1024px) {
+    html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar {
+        z-index: 1;
+    }
+    html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial {
+        --workspace-reference-sidebar: 220px;
+        --workspace-sidebar-width: 220px;
+        --workspace-sidebar-nav-width: 220px;
+    }
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-sidebar {
+    background: color-mix(in srgb, var(--studio-side) 78%, transparent) !important;
+    border-right: 0;
+    backdrop-filter: blur(14px);
+}
+
+html.dark[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-sidebar:not(.is-mobile-expanded) {
+    background: linear-gradient(180deg, rgb(0 0 0 / 82%), rgb(5 5 6 / 65%) 48%, rgb(0 0 0 / 78%)) !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell .app-workspace-sidebar-nav {
+    background: transparent !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell .app-workspace-sidebar.is-mobile-expanded {
+    background: color-mix(in srgb, var(--studio-side) 25%, var(--studio-page)) !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell .app-workspace-sidebar-brand-row:not(.is-collapsed) {
+    min-height: 88px !important;
+    padding: 16px 12px 8px 18px !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar-brand-row:not(.is-collapsed) .app-workspace-sidebar-brand-button {
+    gap: 8px !important;
+    padding-inline: 4px !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar-brand-row:not(.is-collapsed) .app-workspace-brand-wordmark {
+    color: var(--studio-ink);
+    font-weight: 750;
+    font-size: 18px;
+    letter-spacing: -0.035em;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar-nav:not(.is-collapsed) .app-workspace-sidebar-scroll-area {
+    padding: 6px 12px 12px !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar-nav:not(.is-collapsed) .app-workspace-sidebar-navigation {
+    gap: 12px !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar-nav:not(.is-collapsed) .app-workspace-sidebar-navigation > .app-workspace-nav-group + .app-workspace-nav-group {
+    border-top: 1px solid var(--studio-line) !important;
+    padding-top: 10px !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar-nav:not(.is-collapsed) .app-workspace-nav-link {
+    min-height: 35px !important;
+    padding: 0 6px !important;
+    border-radius: 8px !important;
+    font-size: 14px !important;
+    font-weight: 570 !important;
+    color: var(--studio-ink) !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar-nav:not(.is-collapsed) .app-workspace-nav-link .app-workspace-nav-main {
+    gap: 8px !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar-nav:not(.is-collapsed) .app-workspace-nav-link .app-workspace-nav-icon {
+    color: var(--studio-ink);
+    opacity: 0.87;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar-nav:not(.is-collapsed) .app-workspace-nav-icon svg {
+    width: 17px;
+    height: 17px;
+}
+
+html[data-skin="clear-studio"] .clear-studio-tool-badge {
+    --badge-light: #089fff;
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    overflow: hidden;
+    isolation: isolate;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: linear-gradient(120deg, color-mix(in srgb, var(--badge-light) 22%, transparent), color-mix(in srgb, var(--badge-light) 9%, transparent));
+    color: color-mix(in srgb, var(--badge-light) 58%, #071321);
+    box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, var(--badge-light) 40%, transparent),
+        0 0 6px color-mix(in srgb, var(--badge-light) 29%, transparent),
+        0 0 13px color-mix(in srgb, var(--badge-light) 13%, transparent);
+    font:
+        550 9px/14px system-ui,
+        sans-serif;
+    letter-spacing: 0.02em;
+}
+
+html[data-skin="clear-studio"] .clear-studio-tool-badge[data-label="Hot"] {
+    --badge-light: #ff800d;
+}
+
+html.dark[data-skin="clear-studio"] .clear-studio-tool-badge {
+    color: color-mix(in srgb, var(--badge-light) 52%, white);
+    text-shadow: 0 0 5px color-mix(in srgb, var(--badge-light) 70%, transparent);
+}
+
+html[data-skin="clear-studio"] .clear-studio-history-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding-block: 5px;
+    color: var(--studio-ink);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+html[data-skin="clear-studio"] .clear-studio-history-toggle svg {
+    width: 13px;
+    height: 13px;
+}
+
+html[data-skin="clear-studio"] .clear-studio-history-toggle[aria-expanded="false"] svg {
+    rotate: -90deg;
+}
+
+html[data-skin="clear-studio"] .clear-studio-history-fold {
+    display: grid;
+    grid-template-rows: 1fr;
+}
+
+html[data-skin="clear-studio"] .clear-studio-history-fold[data-open="false"] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+}
+
+html[data-skin="clear-studio"] .clear-studio-history-fold > div {
+    min-height: 0;
+    overflow: hidden;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar .workspace-history-item {
+    min-height: 37px;
+    gap: 12px;
+    padding-inline: 10px;
+    color: var(--studio-ink);
+    font-size: 13px;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-sidebar .workspace-history-thumb {
+    width: 16px;
+    height: 16px;
+    flex-basis: 16px;
+    background: transparent;
+    border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    html[data-skin="clear-studio"] .clear-studio-tool-badge::after {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        content: "";
+        background: linear-gradient(112deg, transparent 22%, rgb(255 255 255 / 28%) 50%, transparent 78%);
+        animation: clear-studio-badge-shine 5.6s ease-in-out infinite;
+    }
+    html[data-skin="clear-studio"] .clear-studio-tool-badge[data-label="Hot"]::after {
+        animation-delay: -2.8s;
+    }
+    html[data-skin="clear-studio"] .clear-studio-history-fold {
+        transition:
+            grid-template-rows 220ms ease,
+            opacity 180ms ease;
+    }
+    html[data-skin="clear-studio"] .clear-studio-history-toggle svg {
+        transition: rotate 180ms ease;
+    }
+    html[data-skin="clear-studio"] :is(.app-workspace-nav-main, .workspace-history-title, .app-workspace-topbar-icon-button svg) {
+        transition: transform 160ms ease;
+    }
+    @media (hover: hover) {
+        html[data-skin="clear-studio"] .app-workspace-nav-link:not(.is-collapsed):hover .app-workspace-nav-main,
+        html[data-skin="clear-studio"] .workspace-history-item:hover .workspace-history-title {
+            transform: translateX(2px);
+        }
+        html[data-skin="clear-studio"] .app-workspace-topbar-icon-button:hover svg {
+            transform: translateY(-1px);
+        }
+    }
+}
+
+@keyframes clear-studio-badge-shine {
+    0% {
+        transform: translateX(-105%);
+    }
+    19%,
+    100% {
+        transform: translateX(105%);
+    }
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell .app-workspace-nav-link.is-active,
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell .app-workspace-nav-link.is-active :is(.app-workspace-nav-icon, .app-workspace-nav-title) {
+    color: var(--studio-ink) !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-sidebar .app-workspace-nav-active-pill {
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace :is(.workspace-history-heading, .app-workspace-nav-group-label, .app-workspace-topbar-breadcrumb) {
+    color: var(--studio-muted);
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-topbar {
+    background: transparent !important;
+    border-bottom: 0 !important;
+    box-shadow: none;
+    backdrop-filter: none;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-topbar-wallet {
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none;
+}
+
+@media (min-width: 641px) {
+    html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-topbar-actions {
+        gap: 5px;
+    }
+    html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-topbar-utilities {
+        gap: 2px !important;
+    }
+    html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-topbar-icon-button {
+        color: var(--studio-ink) !important;
+        border-radius: 8px !important;
+    }
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .app-workspace-topbar-topup {
+    background: var(--studio-surface) !important;
+    border-color: var(--studio-line) !important;
+    color: var(--studio-ink) !important;
+    border-radius: 999px;
+}
+
+html[data-skin="clear-studio"] :is(.workspace-quiet-popup, .workspace-account-popover, .workspace-mobile-utilities) {
+    --user-surface-raised: color-mix(in srgb, var(--studio-page) 86%, var(--studio-surface));
+    --user-surface-muted: color-mix(in srgb, var(--studio-ink) 6%, transparent);
+    --user-surface-hover: color-mix(in srgb, var(--studio-accent) 10%, transparent);
+    --user-ink: var(--studio-ink);
+    --user-radius-card: 15px;
+    --user-radius-control: 8px;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .canvas-library-page .studio-band {
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    padding-inline: 0;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial .canvas-library-page .studio-band .collection-toolbar {
+    border: 1px solid var(--studio-line);
+    border-radius: 14px;
+    background: var(--studio-surface);
+    box-shadow: none;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .canvas-library-page .assets-filter-item.is-active {
+    color: var(--studio-ink);
+    background: color-mix(in srgb, var(--studio-ink) 8%, transparent);
+    border-radius: 8px;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial :is(.asset-library-card, .canvas-collection-card) {
+    border: 1px solid var(--studio-line);
+    border-radius: 16px;
+    background: var(--studio-surface) !important;
+    box-shadow: none !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial :is(.asset-library-card, .canvas-collection-card):is(:hover, :focus-within) {
+    border-color: color-mix(in srgb, var(--studio-ink) 26%, var(--studio-line));
+    background: var(--studio-surface) !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .app-workspace-shell.is-spatial :is(.asset-library-card, .canvas-collection-card).is-selected {
+    border-color: var(--studio-accent);
+    box-shadow: inset 0 0 0 1px var(--studio-accent) !important;
+}
+
+html[data-skin="clear-studio"] .app-user-workspace :is(.asset-collection-date, .asset-collection-summary, .canvas-collection-updated) {
+    color: var(--studio-muted);
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .creation-thread-workbench {
+    --creation-text: var(--studio-ink);
+    --user-surface: var(--studio-surface);
+    --user-ink: var(--studio-ink);
+    --user-ink-muted: var(--studio-muted);
+    --user-border: var(--studio-line);
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .creation-thread-workbench .creation-user-message-copy-wrap {
+    border: 1px solid var(--studio-line);
+    border-radius: 16px 16px 5px 16px;
+    background: var(--studio-surface);
+    color: var(--studio-ink);
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .creation-home .creation-thread-composer .creation-chat-composer.is-thread {
+    border: 1px solid var(--studio-line) !important;
+    border-radius: 22px;
+    background: var(--studio-surface) !important;
+    backdrop-filter: blur(16px);
+    box-shadow: 0 4px 18px color-mix(in srgb, var(--studio-ink) 6%, transparent);
+}
+
+html[data-skin="clear-studio"] .app-user-workspace .creation-home .creation-thread-composer .creation-chat-composer.is-thread:focus-within {
+    border-color: color-mix(in srgb, var(--studio-accent) 55%, var(--studio-line)) !important;
+}

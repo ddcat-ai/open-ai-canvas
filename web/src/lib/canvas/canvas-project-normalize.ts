@@ -47,7 +47,7 @@ export function normalizeCanvasProject(value: unknown): CanvasProject {
         nodes: Array.isArray(source.nodes) ? source.nodes : [],
         connections: Array.isArray(source.connections) ? source.connections : [],
         chatSessions: normalizeSessions(source.chatSessions),
-        directorScenes: Array.isArray(source.directorScenes) ? source.directorScenes : [],
+        previsScenes: Array.isArray(source.previsScenes) ? source.previsScenes : [],
         ...(normalizedTimeline ? { timeline: normalizedTimeline } : {}),
     } as CanvasProject;
 }

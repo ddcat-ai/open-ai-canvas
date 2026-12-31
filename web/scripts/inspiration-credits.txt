@@ -1,0 +1,17 @@
+影策灵感库 · 来源与署名
+
+awesome-seedance（视频提示词与案例封面）
+https://github.com/LearnPrompt/awesome-seedance
+该库汇集 goodcase.ai 案例，依据 CC BY 4.0 署名使用。影策整理分类、校对中文并缩放部分封面。
+
+YouMind OpenLab（图片提示词与示例图）
+https://github.com/YouMind-OpenLab/awesome-nano-banana-pro-prompts
+https://github.com/YouMind-OpenLab/awesome-gpt-image-2
+依据 CC BY 4.0 署名使用。影策整理分类、校对中文并缩放部分封面。
+CC BY 4.0 许可全文：https://creativecommons.org/licenses/by/4.0/legalcode
+
+好好学 AI（图片提示词与示例图）
+https://www.haohaoxue.com/prompts/
+已发布基线引用站点公开数据；原始登记载明 robots.txt 允许抓取，未列出开放再分发许可。各作品权利归原权利人。
+
+各来源版本见同目录 manifest.json；条目的 credit、sourceUrl 字段保留上游提供的创作者署名和案例出处。

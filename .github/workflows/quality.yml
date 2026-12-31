@@ -7,10 +7,48 @@ on:
 permissions:
   contents: read
 
+# 同一个 PR 连续推送时取消旧的检查，只保留最新提交；被发布流程调用（workflow_call）时
+# 每次运行使用独立分组，绝不互相取消，避免中间提交的镜像发布被跳过。
+concurrency:
+  group: quality-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  backend:
-    name: Backend checks
+  agent-lint:
+    name: Agent architecture and static checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      # v2.5.0 supports Go 1.25. This job scopes linting to Agent domain packages;
+      # the existing backend job continues to own the full integration suite.
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.5.0
+          working-directory: backend
+          args: --config=.golangci.yml ./internal/agent/...
+      - name: Check Agent architecture
+        run: go test -count=1 ./internal/agent/architecture
+
+  # internal/app 约 1350 个用例在同一进程里串行执行（单包约 5 分钟），是后端检查的关键路径。
+  # 这里把它按用例名轮转分成 4 片，其余包作为第 5 片，5 个 Runner 并行；汇总由 Backend checks 完成。
+  backend-tests:
+    name: Backend tests (${{ matrix.shard }})
+    # 固定测试环境，避免 ubuntu-latest 滚动升级改变 Redis 软件源与运行时。
+    runs-on: ubuntu-24.04
+    # go test 自身有 20 分钟超时；这里兜底防止依赖服务卡死时占用 Runner 数小时。
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [app-1, app-2, app-3, app-4, rest]
     defaults:
       run:
         working-directory: backend
@@ -39,24 +77,109 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
           cache: true
-      - name: Install redis-server for integration tests
-        # 用例自己拉起临时 redis-server（unix socket），所以需要的是可执行文件而不是 redis 服务。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: npm
+          cache-dependency-path: backend/agent-runtime/pi/package-lock.json
+      - name: Install Pi Agent runtime dependencies
+        working-directory: backend/agent-runtime/pi
+        run: npm ci --omit=dev --ignore-scripts
+      - name: Test Pi Agent runtime
+        if: matrix.shard == 'rest'
+        working-directory: backend/agent-runtime/pi
+        run: node --test *.test.mjs
+      - name: Checkout Redis source for integration tests
+        uses: actions/checkout@v4
+        with:
+          repository: redis/redis
+          # Redis 7.4.7；与部署的 7.4 系列一致，固定源码避免系统软件源故障阻塞验证。
+          ref: 4d1a341aaf0b96f9d2c43418efac732e31dc28ad
+          path: .local/cache/ci-redis
+          persist-credentials: false
+      - name: Build redis-server for integration tests
+        # 用例自己拉起临时 Unix socket 实例，不需要安装或启动系统 Redis 服务。
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq redis-server
-          sudo systemctl stop redis-server || true
+          make -C ../.local/cache/ci-redis -j2 MALLOC=libc BUILD_TLS=no REDIS_CFLAGS= REDIS_LDFLAGS= redis-server
+          install -Dm755 ../.local/cache/ci-redis/src/redis-server "$RUNNER_TEMP/redis/bin/redis-server"
+          echo "$RUNNER_TEMP/redis/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/redis/bin/redis-server" --version
       - name: Check formatting
-        run: test -z "$(gofmt -l .)"
-      - name: Run Go tests
+        if: matrix.shard == 'rest'
         shell: bash
         run: |
-          set -o pipefail
-          go test -json ./... | tee "$RUNNER_TEMP/go-tests.jsonl"
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            printf '%s\n' "$unformatted"
+            echo "::error::Go files require gofmt. Run gofmt -w on the files listed above."
+            exit 1
+          fi
+      - name: Verify offline installation and inspiration content updates
+        if: matrix.shard == 'rest'
+        working-directory: ${{ github.workspace }}
+        run: GO111MODULE=off go test -count=1 ./docker/inspiration-release
+      - name: Run Go tests
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+          APP_SHARDS: "4"
+        run: |
+          set -euo pipefail
+          # 此前每个用例构造 Service 时都会完整解压 85MB 官方插件包（约 4 秒/次，累计 7 分钟以上），
+          # 现已改为只读清单 + 进程内缓存；若 internal/app 耗时再次明显上涨，先查 newPluginRuntime。
+          out="$RUNNER_TEMP/go-tests.jsonl"
+          if [ "$SHARD" = rest ]; then
+            packages=$(go list ./... | grep -vx 'yingce/backend/internal/app')
+            # shellcheck disable=SC2086 # 包路径不含空格，按空白展开为多个参数。
+            go test -json -timeout=20m $packages | tee "$out"
+            exit 0
+          fi
+          # 顶层用例按名字排序后轮转分片；子用例跟随顶层用例，不会被拆开或漏跑。
+          names=$(go test -list '.' ./internal/app | grep -E '^(Test|Example|Fuzz)[A-Za-z0-9_]*$' | sort | awk -v n="$APP_SHARDS" -v i="${SHARD#app-}" '(NR - 1) % n == i - 1')
+          [ -n "$names" ] || { echo "::error::shard $SHARD has no tests"; exit 1; }
+          echo "shard $SHARD: $(printf '%s\n' "$names" | wc -l) top-level tests"
+          pattern="^($(printf '%s\n' "$names" | paste -sd'|' -))\$"
+          go test -json -timeout=20m -run "$pattern" ./internal/app | tee "$out"
+      - name: Upload Go test timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-test-timings-${{ matrix.shard }}
+          path: ${{ runner.temp }}/go-tests.jsonl
+          if-no-files-found: ignore
+
+  # 汇总分片结果，保留原有的 Backend checks 检查名，仓库必需检查不用改。
+  backend:
+    name: Backend checks
+    needs: backend-tests
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: go-test-timings-*
+          path: ${{ runner.temp }}/shards
+      - name: Merge Go test timings
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=$(find "$RUNNER_TEMP/shards" -name go-tests.jsonl | wc -l)
+          echo "merged $count shard timing files"
+          find "$RUNNER_TEMP/shards" -name go-tests.jsonl -exec cat {} + > "$RUNNER_TEMP/go-tests.jsonl"
+      - name: Require every shard to pass
+        env:
+          RESULT: ${{ needs.backend-tests.result }}
+        run: |
+          [ "$RESULT" = success ] || { echo "::error::Backend test shards finished with: $RESULT"; exit 1; }
       - name: Ensure dependency-backed tests were not skipped
         shell: bash
         run: |
-          python3 ../.github/scripts/test_check_dependency_tests.py
-          python3 ../.github/scripts/check-dependency-tests.py "$RUNNER_TEMP/go-tests.jsonl"
+          python3 .github/scripts/test_check_dependency_tests.py
+          python3 .github/scripts/check-dependency-tests.py "$RUNNER_TEMP/go-tests.jsonl"
       - name: Upload Go test timings
         if: always()
         uses: actions/upload-artifact@v4
@@ -70,7 +193,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify canonical payment packages
+      - name: Verify all platform archives and run packaged payment providers
         env:
           PAYMENT_PLUGIN_SMOKE_TEST: "1"
         run: sh plugin-packages/verify-payment-packages.sh --all linux amd64
@@ -94,6 +217,7 @@ jobs:
   web:
     name: Web checks
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
@@ -132,7 +256,7 @@ jobs:
         run: bun run test
       # ubuntu-latest 预装 google-chrome；脚本的解析顺序已覆盖该路径，
       # 因此不引入第三方 setup action，也不需要任何 secret。
-      - name: Director P0 Chrome E2E
+      - name: Previs P0 Chrome E2E
         run: |
           google-chrome --version || chromium --version
-          bun run test:director:e2e
+          bun run test:previs:e2e

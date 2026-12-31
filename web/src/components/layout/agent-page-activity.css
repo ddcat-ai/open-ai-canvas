@@ -1,0 +1,114 @@
+.agent-page-activity {
+    --agent-page-activity-color: var(--workspace-accent, #8b5cf6);
+    position: fixed;
+    z-index: 1200;
+    inset: 0;
+    pointer-events: none;
+    color: var(--agent-page-activity-color);
+}
+
+.agent-page-activity[data-kind="reading"] {
+    --agent-page-activity-color: #38bdf8;
+}
+
+.agent-page-activity[data-kind="control"] {
+    --agent-page-activity-color: #c084fc;
+}
+
+.agent-page-activity[data-status="success"] {
+    --agent-page-activity-color: #34d399;
+}
+
+.agent-page-activity[data-status="failed"] {
+    --agent-page-activity-color: #fb7185;
+}
+
+.agent-page-activity-edge {
+    position: absolute;
+    display: block;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--agent-page-activity-color) 28%, transparent) 48%, transparent);
+    opacity: 0.82;
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--agent-page-activity-color) 18%, transparent));
+}
+
+.agent-page-activity-edge-top,
+.agent-page-activity-edge-bottom {
+    width: 24vw;
+    height: 1px;
+    animation: agent-page-activity-horizontal 1.8s linear infinite;
+}
+
+.agent-page-activity-edge-top {
+    top: 0;
+    left: -24vw;
+}
+
+.agent-page-activity-edge-bottom {
+    right: -24vw;
+    bottom: 0;
+    animation-delay: -0.9s;
+}
+
+.agent-page-activity-edge-right,
+.agent-page-activity-edge-left {
+    width: 1px;
+    height: 24vh;
+    background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--agent-page-activity-color) 28%, transparent) 48%, transparent);
+    animation: agent-page-activity-vertical 1.8s linear infinite;
+}
+
+.agent-page-activity-edge-right {
+    top: -24vh;
+    right: 0;
+    animation-delay: -0.45s;
+}
+
+.agent-page-activity-edge-left {
+    bottom: -24vh;
+    left: 0;
+    animation-delay: -1.35s;
+}
+
+.agent-page-activity-label {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    padding: 4px 10px;
+    border: 1px solid color-mix(in srgb, var(--agent-page-activity-color) 35%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--background, #111) 82%, transparent);
+    color: var(--agent-page-activity-color);
+    font-size: var(--fs-caption, 12px);
+    line-height: 1.4;
+    transform: translateX(-50%);
+}
+
+.agent-page-activity[data-status="success"] .agent-page-activity-edge,
+.agent-page-activity[data-status="failed"] .agent-page-activity-edge {
+    animation-play-state: paused;
+}
+
+@keyframes agent-page-activity-horizontal {
+    from {
+        transform: translateX(0);
+    }
+    to {
+        transform: translateX(calc(100vw + 24vw));
+    }
+}
+
+@keyframes agent-page-activity-vertical {
+    from {
+        transform: translateY(0);
+    }
+    to {
+        transform: translateY(calc(100vh + 24vh));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-page-activity-edge {
+        animation: none;
+        opacity: 0.3;
+    }
+}

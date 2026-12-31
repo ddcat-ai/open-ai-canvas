@@ -3,8 +3,8 @@ package app
 import (
 	"strings"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 // The anchor records the current request and observable reference candidates.
@@ -33,7 +33,7 @@ type cloudAgentReferenceAnchor struct {
 
 // cloudAgentCreativeAnchorForCanvas 按当前画布重建候选素材锚点。
 // 不继承旧视觉标记：工具成功和下一段正文都不是识别成功的可靠证据，节点也可能换图。
-func cloudAgentCreativeAnchorForCanvas(repo *repository.Repository, userID string, canvas *model.CanvasProject, prompt string, _ *cloudAgentCreativeAnchor) (cloudAgentCreativeAnchor, error) {
+func cloudAgentCreativeAnchorForCanvas(repo *repository.Repository, userID string, canvas *model.CanvasProject, prompt string) (cloudAgentCreativeAnchor, error) {
 	anchor := cloudAgentCreativeAnchor{Version: 2, UserPrompt: prompt}
 
 	doc, err := creationDocument(canvas.PayloadJSON)
@@ -50,7 +50,7 @@ func cloudAgentCreativeAnchorForCanvas(repo *repository.Repository, userID strin
 
 	ids := make([]string, 0, 16)
 	for _, node := range nodes {
-		descriptor, known := cloudAgentNodeCapabilityForType(stringValue(node["type"]))
+		descriptor, known := cloudAgentNodeCapabilityForNode(node)
 		if known && descriptor.Connection.CanReference {
 			ids = append(ids, stringValue(node["id"]))
 		}
@@ -63,15 +63,16 @@ func cloudAgentCreativeAnchorForCanvas(repo *repository.Repository, userID strin
 			continue
 		}
 		node := byID[id]
-		descriptor, known := cloudAgentNodeCapabilityForType(stringValue(node["type"]))
+		descriptor, known := cloudAgentNodeCapabilityForNode(node)
 		if !known || !descriptor.Connection.CanReference {
 			continue
 		}
 		meta, _ := node["metadata"].(map[string]any)
+		prompt, _ := cloudAgentMediaPrompt(meta)
 		item := cloudAgentReferenceAnchor{
-			NodeID: stringValue(node["id"]), Type: stringValue(node["type"]),
+			NodeID: stringValue(node["id"]), Type: descriptor.Type,
 			Title:          truncateRunes(stringValue(node["title"]), 300),
-			Prompt:         truncateRunes(firstNonEmpty(stringValue(meta["prompt"]), stringValue(meta["composerContent"])), 1000),
+			Prompt:         truncateRunes(prompt, 1000),
 			VisualIdentity: "unknown", RequiresVisualInspection: true,
 		}
 		if tags, ok := meta["assetTags"].([]any); ok {
@@ -82,7 +83,8 @@ func cloudAgentCreativeAnchorForCanvas(repo *repository.Repository, userID strin
 			}
 		}
 		if repo != nil {
-			ref, _, refErr := cloudAgentReference(repo, userID, node)
+			// 角色卡按三视图判定是否可作参考；普通媒体按节点资源判定。
+			ref, _, refErr := cloudAgentMediaReference(repo, userID, node)
 			if refErr == nil {
 				item.ReferenceReady = true
 				item.Width, item.Height = ref["width"], ref["height"]

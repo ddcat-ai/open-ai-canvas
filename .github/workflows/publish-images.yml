@@ -17,8 +17,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 发版时先推 main 再推 tag：tag 一轮排在同 SHA 的 main 一轮之后。main 一轮整体成功即说明
+  # 这个提交的质量检查已通过，tag 一轮不再重跑。查不到或查询失败都按未通过处理，照常跑检查。
+  reuse:
+    name: Reuse verified main checks
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      verified: ${{ steps.lookup.outputs.verified }}
+    steps:
+      - id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          verified=false
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            total=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/publish-images.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&status=success&per_page=1" --jq '.total_count' || echo 0)
+            if [[ "$total" =~ ^[0-9]+$ ]] && (( total > 0 )); then
+              verified=true
+            fi
+          fi
+          echo "verified=$verified" | tee -a "$GITHUB_OUTPUT"
+
   checks:
     name: Quality checks
+    needs: reuse
+    if: ${{ needs.reuse.outputs.verified != 'true' }}
     uses: ./.github/workflows/quality.yml
 
   prepare:
@@ -48,9 +74,12 @@ jobs:
           echo "build_time=$(git show -s --format=%cI HEAD)" >> "$GITHUB_OUTPUT"
           echo "owner=${REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
 
+  # 镜像构建与质量检查并行：构建只推送不可变的 sha-<commit> 标签，不会被部署使用；
+  # 可变标签（latest / 版本号）的推广在 publish 中进行，并且必须等待 checks 通过。
+  # 这样发布总耗时约为 max(检查, 构建) 而不是两者相加。
   build:
     name: Build ${{ matrix.image }} (${{ matrix.arch }})
-    needs: [checks, prepare]
+    needs: [prepare]
     permissions:
       contents: read
       packages: write
@@ -75,6 +104,11 @@ jobs:
             arch: arm64
             platforms: linux/arm64
             runner: ubuntu-24.04-arm
+          - image: open-ai-canvas-yingce-agent
+            dockerfile: yingce-agent/Dockerfile
+            arch: multi
+            platforms: linux/amd64,linux/arm64
+            runner: ubuntu-24.04
     env:
       IMAGE: ghcr.io/${{ needs.prepare.outputs.owner }}/${{ matrix.image }}
     steps:
@@ -92,7 +126,9 @@ jobs:
         run: bash .github/scripts/resolve-image.sh "$IMAGE_REF"
       - name: Build and push immutable commit image
         id: build
-        if: steps.existing.outputs.found != 'true'
+        # A version tag is a release boundary: rebuild its image even if a SHA tag
+        # already exists, so a stale/corrupt SHA tag cannot be promoted as a release.
+        if: startsWith(github.ref, 'refs/tags/v') || steps.existing.outputs.found != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -128,7 +164,9 @@ jobs:
 
   publish:
     name: Publish ${{ matrix.image }} manifest
-    needs: [prepare, build]
+    needs: [reuse, checks, prepare, build]
+    # 检查只有两种放行方式：本轮跑过并通过，或本轮跳过且 reuse 确认同 SHA 的 main 一轮已成功。
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' && (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && needs.reuse.outputs.verified == 'true')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -136,7 +174,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [open-ai-canvas-web, open-ai-canvas-backend]
+        image: [open-ai-canvas-web, open-ai-canvas-backend, open-ai-canvas-yingce-agent]
     # 不同提交可并行编译，但同一镜像的可变标签更新必须串行。
     concurrency:
       group: image-tags-${{ matrix.image }}-${{ github.ref }}
@@ -165,7 +203,8 @@ jobs:
 
   release:
     name: Publish release assets
-    if: startsWith(github.ref, 'refs/tags/v')
+    # 上游 checks 可能被跳过，默认的 success() 会因此连带跳过本任务，所以显式只看 publish 结果。
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.publish.result == 'success' }}
     needs: publish
     runs-on: ubuntu-latest
     permissions:
@@ -204,15 +243,26 @@ jobs:
         shell: bash
         run: |
           prerelease_args=()
-          if [[ "$GITHUB_REF_NAME" == *-* || "$GITHUB_REF_NAME" == *.rc* || "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          latest_args=()
+          # A fourth numeric component is a formal patch release; prerelease tags must use an explicit suffix.
+          if [[ "$GITHUB_REF_NAME" == *-* || "$GITHUB_REF_NAME" == *.rc* ]]; then
             prerelease_args+=(--prerelease)
+          else
+            latest_args+=(--latest)
           fi
-          gh release create "$GITHUB_REF_NAME" \
-            dist/open-ai-canvas-host-updater-linux-amd64 \
-            dist/open-ai-canvas-host-updater-linux-arm64 \
-            dist/SHA256SUMS \
-            docker-compose.deploy.yml \
-            --verify-tag \
-            --title "$GITHUB_REF_NAME" \
-            --notes-file dist/RELEASE_NOTES.md \
-            "${prerelease_args[@]}"
+          assets=(
+            dist/open-ai-canvas-host-updater-linux-amd64
+            dist/open-ai-canvas-host-updater-linux-arm64
+            dist/SHA256SUMS
+            docker-compose.deploy.yml
+          )
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+              --verify-tag \
+              --title "$GITHUB_REF_NAME" \
+              --notes-file dist/RELEASE_NOTES.md \
+              "${prerelease_args[@]}" \
+              "${latest_args[@]}"
+          fi

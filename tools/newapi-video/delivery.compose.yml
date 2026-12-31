@@ -1,0 +1,23 @@
+services:
+  video-delivery:
+    image: newapi-video-delivery:1
+    restart: unless-stopped
+    env_file:
+      - ./delivery.env
+    environment:
+      PGHOST: postgres
+      PGUSER: yingce_download
+      PGSSLMODE: disable
+    ports:
+      - 127.0.0.1:3016:8080
+    networks: [default, egress]
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+        max-file: "3"

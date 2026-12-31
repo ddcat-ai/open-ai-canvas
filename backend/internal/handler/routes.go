@@ -6,28 +6,32 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"yingce/backend/internal/model"
 
-	"infinite-canvas/backend/internal/service"
+	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
 
 func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.GET("/admin/text-replay-stats", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/text-replay-stats", withUser(svc, func(c *gin.Context, user *model.User) {
 		stats, err := svc.AdminTextReplayStats(user)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, stats)
-	})
-	r.POST("/tasks", func(c *gin.Context) {
+	}))
+	registerTaskSubmissionRoutes(r, svc)
+	registerTaskReadRoutes(r, svc)
+	registerTaskTextReadRoutes(r, svc)
+	registerPersonalTaskActions(r, svc)
+}
+
+func registerTaskSubmissionRoutes(r *gin.RouterGroup, svc *service.Service) {
+	submit := func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
@@ -40,66 +44,36 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<20)
 		var req service.CreateTaskRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		req.TraceID = TraceID(c)
 		req.RequestID = RequestID(c)
+		if teamID := c.Param("teamId"); teamID != "" {
+			result, err := svc.TeamWorkspaceTask(user.ID, teamID, req, strings.HasSuffix(c.FullPath(), "/quote"))
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			ok(c, result)
+			return
+		}
 		task, err := svc.CreateTask(user.ID, req)
 		if err != nil {
-			fail(c, http.StatusBadRequest, err)
-			return
-		}
-		ok(c, task)
-	})
-	r.POST("/timeline/transcriptions", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "timeline-ts:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
-			return
-		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
-		var req service.TimelineTranscriptionCreateRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
-			return
-		}
-		task, err := svc.CreateTimelineTranscriptionTask(user.ID, req)
-		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, task)
-	})
-	r.POST("/timeline/renders", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "timeline-render:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
-			return
-		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<20)
-		var req service.TimelineRenderCreateRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
-			return
-		}
-		task, err := svc.CreateTimelineRenderTask(user.ID, req)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		ok(c, task)
-	})
+	}
+	r.POST("/tasks", submit)
+	if strings.Contains(r.BasePath(), ":teamId") {
+		r.POST("/tasks/quote", submit)
+	}
+}
+
+func registerTaskReadRoutes(r *gin.RouterGroup, svc *service.Service) {
 	r.GET("/tasks", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
+		ownerKey, err := currentContentKey(c, svc)
 		if err != nil {
 			failService(c, err)
 			return
@@ -109,7 +83,7 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		tasks, err := svc.TasksWithOptions(user.ID, service.TaskListOptions{
+		tasks, err := svc.TasksWithOptions(ownerKey, service.TaskListOptions{
 			Limit:      pageSize,
 			ProjectID:  c.Query("projectId"),
 			ActiveOnly: c.Query("activeOnly") == "true",
@@ -121,29 +95,27 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, tasks)
 	})
 	r.GET("/tasks/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
+		ownerKey, err := currentContentKey(c, svc)
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		task, err := svc.Task(user.ID, c.Param("id"))
+		task, err := svc.Task(ownerKey, c.Param("id"))
 		if err != nil {
-			fail(c, http.StatusNotFound, err)
+			failService(c, err)
 			return
 		}
 		ok(c, task)
 	})
-	r.POST("/tasks/:id/text-deltas", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+}
+
+func registerPersonalTaskActions(r *gin.RouterGroup, svc *service.Service) {
+	r.POST("/tasks/:id/text-deltas", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req struct {
 			Content string `json:"content"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		item, err := svc.AppendTaskTextDelta(user.ID, c.Param("id"), req.Content)
@@ -152,9 +124,13 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, item)
-	})
+	}))
+	registerPersonalTaskLifecycleRoutes(r, svc)
+}
+
+func registerTaskTextReadRoutes(r *gin.RouterGroup, svc *service.Service) {
 	r.GET("/tasks/:id/text-deltas", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
+		ownerKey, err := currentContentKey(c, svc)
 		if err != nil {
 			failService(c, err)
 			return
@@ -164,7 +140,7 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		result, err := svc.TaskTextReplay(user.ID, c.Param("id"), after)
+		result, err := svc.TaskTextReplay(ownerKey, c.Param("id"), after)
 		if err != nil {
 			failService(c, err)
 			return
@@ -172,7 +148,7 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, result)
 	})
 	r.GET("/tasks/:id/text-events", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
+		ownerKey, err := currentContentKey(c, svc)
 		if err != nil {
 			failService(c, err)
 			return
@@ -182,32 +158,25 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		initial, err := svc.CachedTaskTextReplay(c.Request.Context(), user.ID, c.Param("id"), after)
+		initial, err := svc.CachedTaskTextReplay(c.Request.Context(), ownerKey, c.Param("id"), after)
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		streamTaskTextEvents(c, svc, user.ID, c.Param("id"), after, initial)
+		streamTaskTextEvents(c, svc, ownerKey, c.Param("id"), after, initial)
 	})
-	r.POST("/tasks/:id/retry", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+}
+
+func registerPersonalTaskLifecycleRoutes(r *gin.RouterGroup, svc *service.Service) {
+	r.POST("/tasks/:id/retry", withUser(svc, func(c *gin.Context, user *model.User) {
 		task, err := svc.RetryTask(user.ID, c.Param("id"))
 		if err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failService(c, err)
 			return
 		}
 		ok(c, task)
-	})
-	r.POST("/tasks/:id/recover-media", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/tasks/:id/recover-media", withUser(svc, func(c *gin.Context, user *model.User) {
 		policy, available := loadRuntimePolicy(c, svc)
 		if !available || !enforceRateLimit(c, "task-media-recovery:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
@@ -218,66 +187,46 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, task)
-	})
-	r.POST("/tasks/:id/query-provider", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/tasks/:id/query-provider", withUser(svc, func(c *gin.Context, user *model.User) {
 		result, err := svc.QueryFailedVideoTask(c.Request.Context(), user.ID, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, result)
-	})
-	r.POST("/tasks/:id/cancel", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/tasks/:id/cancel", withUser(svc, func(c *gin.Context, user *model.User) {
 		task, err := svc.CancelTask(c.Request.Context(), user.ID, c.Param("id"))
 		if err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failService(c, err)
 			return
 		}
 		ok(c, task)
-	})
-	r.POST("/tasks/:id/text-replay-complete", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/tasks/:id/text-replay-complete", withUser(svc, func(c *gin.Context, user *model.User) {
 		var req struct {
 			Text string `json:"text"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		task, err := svc.CompleteTextReplayTask(user.ID, c.Param("id"), req.Text)
 		if err != nil {
-			fail(c, http.StatusBadRequest, err)
-			return
-		}
-		ok(c, task)
-	})
-	r.GET("/tasks/:id/logs", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
 			failService(c, err)
 			return
 		}
+		ok(c, task)
+	}))
+	r.GET("/tasks/:id/logs", withUser(svc, func(c *gin.Context, user *model.User) {
 		logs, err := svc.TaskLogs(user.ID, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, logs)
-	})
+	}))
 }
 
 func taskTextEventCursor(c *gin.Context) (int64, error) {
@@ -336,6 +285,11 @@ func streamTaskTextEvents(c *gin.Context, svc *service.Service, userID string, t
 		case <-c.Request.Context().Done():
 			return
 		case <-heartbeatTicker.C:
+			if c.Param("teamId") != "" {
+				if _, err := currentContentKey(c, svc); err != nil {
+					return
+				}
+			}
 			if _, err := fmt.Fprint(c.Writer, ": heartbeat\n\n"); err != nil {
 				return
 			}

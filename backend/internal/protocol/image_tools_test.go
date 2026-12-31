@@ -13,7 +13,7 @@ func TestImageToolsProvidersBuildAsyncImageRequests(t *testing.T) {
 		path     string
 	}{
 		{name: "remove background", provider: "image-tools-remove-background", model: "bria/remove-background", path: "/bria/remove-background"},
-		{name: "layer decomposition", provider: "image-tools-layer-decomposition", model: "bytedance/seedream-v5.0-pro/layer-decomposition", path: "/bytedance/seedream-v5.0-pro/layer-decomposition"},
+		{name: "layer decomposition", provider: "image-tools-layer-decomposition", model: "bytedance/seedream-v5.5/layer-decomposition", path: "/bytedance/seedream-v5.5/layer-decomposition"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -35,6 +35,9 @@ func TestImageToolsProvidersBuildAsyncImageRequests(t *testing.T) {
 			body := manifestTestBody(t, created)
 			if body["image"] != "https://cdn.example/source.png" {
 				t.Fatalf("source image mapping = %#v", body["image"])
+			}
+			if tc.provider == "image-tools-layer-decomposition" && body["output_format"] != "png" {
+				t.Fatalf("layer outputs must preserve alpha: %#v", body["output_format"])
 			}
 			result, err := adapter.ParseCreate(context.Background(), []byte(`{"data":{"id":"task-image-tool-1","status":"processing"}}`))
 			if err != nil || result.TaskID != "task-image-tool-1" || result.Status != StatusProcessing {

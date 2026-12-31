@@ -1,10 +1,10 @@
 import localforage from "localforage";
 import type { StateStorage } from "zustand/middleware";
 
-import { scopedStorageKey } from "@/lib/user-scope";
+import { assertCurrentUserSession, captureUserSession, isUserScopedPersistenceSuppressed, scopedStorageKey } from "@/lib/user-scope";
 
 localforage.config({
-    name: "infinite-canvas",
+    name: "yingce",
     storeName: "app_state",
 });
 
@@ -20,14 +20,19 @@ export function localForageStorageForScope(scope?: string): StateStorage {
     return {
         getItem: async (name) => {
             if (!browserStorageAvailable()) return null;
-            return (await localforage.getItem<string>(keyFor(name))) || null;
+            const session = captureUserSession(true);
+            const value = await localforage.getItem<string>(scopedStorageKey(name, scope ?? session.scope));
+            assertCurrentUserSession(session, true);
+            return value || null;
         },
         setItem: async (name, value) => {
             if (!browserStorageAvailable()) return;
+            if (isUserScopedPersistenceSuppressed()) return;
             await localforage.setItem(keyFor(name), value);
         },
         removeItem: async (name) => {
             if (!browserStorageAvailable()) return;
+            if (isUserScopedPersistenceSuppressed()) return;
             await localforage.removeItem(keyFor(name));
         },
     };

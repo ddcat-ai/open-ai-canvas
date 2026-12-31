@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -16,7 +16,7 @@ func TestTextReplayLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.Task{}, &model.TaskTextDelta{}); err != nil {
+	if err := db.AutoMigrate(&model.Task{}, &model.TaskResourceReference{}, &model.TaskTextDelta{}); err != nil {
 		t.Fatal(err)
 	}
 	task := model.Task{

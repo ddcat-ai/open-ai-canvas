@@ -1,0 +1,233 @@
+[
+  {
+    "key": "laoli-script-adaptation",
+    "name": "漫剧老李 · 短剧改编与分集编剧",
+    "description": "用于原创故事或已获授权的小说、剧本改编。输入故事大纲或原文章节，先登记原作事实、人物关系与可改范围，再形成全剧设定、分集卡和可表演的场次对白。已有剧本可只补神态、动作和调度，保留台词与事件，交由创作者确认。",
+    "category": "drama",
+    "repo": "lixiaoxiao9888-create/manju-laoli-skill",
+    "ref": "main",
+    "subdir": "sd-script-engine",
+    "commit": "a01e647ac10134918a5de1b18bfe9317e5541a44",
+    "license": "MIT"
+  },
+  {
+    "key": "laoli-camera-decisions",
+    "name": "漫剧老李 · 导演机位与情绪节拍",
+    "description": "输入一场戏的行动、关系和情绪转折，按节拍选择景别、焦段、视角与运镜，说明什么时候保持机位、什么时候切换。交付情境映射、六列情绪锚点表和构图取舍，供导演在写正式分镜前比较方案。",
+    "category": "drama",
+    "repo": "lixiaoxiao9888-create/manju-laoli-skill",
+    "ref": "main",
+    "subdir": "sd-decision-engine",
+    "commit": "a01e647ac10134918a5de1b18bfe9317e5541a44",
+    "license": "MIT"
+  },
+  {
+    "key": "zen-drama-assets",
+    "name": "ZenStory · 角色、场景与道具连续性",
+    "description": "从一集短剧剧本里提取人物、服装造型、场景和关键道具，把跨场保持的外观与本场的状态分开。按角色补齐音色和说话习惯，为造型变化和空间方位写出可复用的连戏词，交付《视觉设定》供编导、分镜和配音共同核对。",
+    "category": "drama",
+    "repo": "zenstory-ai/drama-skills",
+    "ref": "main",
+    "subdir": "skills/short-drama-assets",
+    "commit": "82a1ce5750138ada79be6904d1ec72d6a285105d",
+    "license": "MIT"
+  },
+  {
+    "key": "zen-drama-storyboard",
+    "name": "ZenStory · 场面调度与首尾帧分镜",
+    "description": "输入一段剧本、对白和可用的人物场景设定，先安排站位、视线与机位，再把每句对白和动作落到镜头，标出起止画面、预计时长和关键参考。交付逐镜分镜表与首尾帧提示词，用于核对轴线、接戏和台词能否说完。",
+    "category": "drama",
+    "repo": "zenstory-ai/drama-skills",
+    "ref": "main",
+    "subdir": "skills/short-drama-storyboard",
+    "commit": "82a1ce5750138ada79be6904d1ec72d6a285105d",
+    "license": "MIT"
+  },
+  {
+    "key": "zen-drama-video-prompts",
+    "name": "ZenStory · 分镜转视频提示词",
+    "description": "把分镜、角色设定和参考帧写成逐镜或多镜连续的视频提示词。明确谁先动、视线如何转移、摄影机怎样跟随、对白和环境声何时出现，再列参考素材和跨镜配乐。适合在生成前发现动作、接缝或声音不连贯的镜头。",
+    "category": "drama",
+    "repo": "zenstory-ai/drama-skills",
+    "ref": "main",
+    "subdir": "skills/short-drama-video-prompts",
+    "commit": "82a1ce5750138ada79be6904d1ec72d6a285105d",
+    "license": "MIT"
+  },
+  {
+    "key": "laoli-h3-director",
+    "name": "漫剧老李 · MiniMax H3 短剧导演",
+    "description": "给定剧本、目标画幅和图像或音视频参考，选择 H3 的文本、首尾帧或多参考模式，写出有时序的运镜、可见表演、对白与声音。交付 H3 三字段或六段式提示词、参考图槽位表和分段清单。可在影策内对照清单人工复核，需要机检时下载技能包，在本地用 Python 运行附带的格式检查器。",
+    "category": "drama",
+    "repo": "lixiaoxiao9888-create/forest-laoli-h3",
+    "ref": "main",
+    "subdir": "forest-laoli-h3",
+    "commit": "dbbf67f62fe12ca2d135dab32cb64a54c19cb12b",
+    "license": "MIT"
+  },
+  {
+    "key": "emma-topic-development",
+    "name": "艾玛短剧 · 出海竖屏选题提案",
+    "description": "输入客户简报、一句话创意或已有故事，圈出指定受众、必须保留的情感期待和可改内容。尝试改变人物关系、信息差或行动代价，为候选题材写出一句话卖点、三个可拍桥段、三阶段升级和制作风险。适合开选题会，受众反应留给投放或读稿验证。",
+    "category": "drama",
+    "repo": "adoria111/emma-screenwriting-skills",
+    "ref": "main",
+    "subdir": "skills/em-iteration",
+    "commit": "7b2dc8c5c7f0976c5a7241eb57403d806144e2a0",
+    "license": "MIT"
+  },
+  {
+    "key": "kunka-character-arc",
+    "name": "昆卡编剧 · 人物弧光与动机修复",
+    "description": "从剧本里挑出人物的关键选择，列清当时知道的事、手里的筹码以及最怕付出的代价。对照开头和结尾面对同类压力时的行动，找到改变选择的中间事件。交付人物关系表和能演出来的行动示例，逐处说明动机缺口与最小改动，新增背景单列为提议。",
+    "category": "drama",
+    "repo": "geslie1/kunka-screenwriting-master",
+    "ref": "main",
+    "subdir": "plugins/kunka-screenwriting/skills/kunka-character",
+    "commit": "8d5b157fa6ce9136ab3bde28ab934cf9633c700c",
+    "license": "MIT"
+  },
+  {
+    "key": "emma-episode-hooks",
+    "name": "艾玛短剧 · 集尾钩子与下集兑现",
+    "description": "给出一集或连续几集的剧本，标出观众在集尾等哪个答案、哪句台词或哪个动作适合中断，再对照下集开场检查承诺如何兑现。交付逐集钩子诊断表，要求改稿时再给替换断点。缺少下集稿的承接标为待验证。",
+    "category": "drama",
+    "repo": "adoria111/emma-screenwriting-skills",
+    "ref": "main",
+    "subdir": "skills/em-episode-hooks",
+    "commit": "7b2dc8c5c7f0976c5a7241eb57403d806144e2a0",
+    "license": "MIT"
+  },
+  {
+    "key": "zen-drama-breakdown",
+    "name": "ZenStory · 对标拉片与节奏测量",
+    "description": "提供有权分析的样片，或带时间码的字幕与截图。按镜头标注切点、对白密度、开场钩子和集尾断点，用同一把尺比较自己的片子，交付节奏对照表与可借鉴的拍法。字幕和静帧可在影策内分析，自动切镜和精确音轨测量需下载后在本地运行 Python、FFmpeg 与 ffprobe。",
+    "category": "drama",
+    "repo": "zenstory-ai/drama-skills",
+    "ref": "main",
+    "subdir": "skills/short-drama-breakdown",
+    "commit": "82a1ce5750138ada79be6904d1ec72d6a285105d",
+    "license": "MIT"
+  },
+  {
+    "key": "guagua-visual-comedy",
+    "name": "呱呱动画 · 无对白喜剧的动作与停顿",
+    "description": "输入无对白短片的故事、角色设定与目标时长，把每个笑点拆成观众先看到的异常、人物动作、期待停顿和反应。用站位、视线与道具去向衔接各镜，交付带时间码、起止姿势、定格时长和音效提示的分镜表。适合竖屏视觉喜剧，尚待生成的画面保留待办状态。",
+    "category": "drama",
+    "repo": "weibo-job/guagua-animation-skills",
+    "ref": "main",
+    "subdir": "visual-comedy-director",
+    "commit": "32f938d5118edb114b4db3e0141457319bdb18cd",
+    "license": "MIT"
+  },
+  {
+    "key": "seedance-reference-director",
+    "name": "即梦 Seedance 2.0 · 多参考素材导演",
+    "description": "把短剧情节、参考图、样片或节拍音频列成素材清单，为每个 @ 引用指定人物、动作、机位、声音或首尾帧用途，再按时间段写清动作先后和镜头衔接。交付可粘贴的 Seedance 2.0 提示词，可用于续拍一段或调整已有片段。生成时以所用平台开放的模式和素材额度为准。",
+    "category": "drama",
+    "repo": "dexhunter/seedance2-skill",
+    "ref": "main",
+    "subdir": "zh",
+    "commit": "516284d5bab58361bfdfed3cc96cee3e837d4c44",
+    "license": "MIT"
+  },
+  {
+    "key": "drama-dialogue-audio",
+    "name": "短剧声音后期 · 分句配音、字幕与混音",
+    "description": "输入对白、镜头时长和人物声线，将台词改成能在镜内说完的口语，为每句标起止时间、重音和读音难点，再按最终剪辑编排 SRT 字幕。交付分角色录音单、字幕时间轴及对白、音乐、音效的分轨建议。实际录音使用创作者选定的演员或语音工具，响度在成片上复测。",
+    "category": "drama",
+    "repo": "svenkatreddy/universal-video-skills",
+    "ref": "main",
+    "subdir": "skills/dialogue-and-audio",
+    "commit": "0c384d395290eaebf416e4bcfc4a7bb19b20aaac",
+    "license": "MIT"
+  },
+  {
+    "key": "zen-drama-edit",
+    "name": "ZenStory · 短剧精剪单与成片验收",
+    "description": "给出定稿分镜、对白和可用镜头，把素材入出点、反应镜头、字幕、画面文字和配乐逐项写入剪辑单。核对对白留白、镜头接缝、画幅和总时长，交付可照表操作的精剪方案及验收清单。需要渲染时下载技能包，在本地准备实际素材、Python、FFmpeg 与 ffprobe。",
+    "category": "drama",
+    "repo": "zenstory-ai/drama-skills",
+    "ref": "main",
+    "subdir": "skills/short-drama-edit",
+    "commit": "82a1ce5750138ada79be6904d1ec72d6a285105d",
+    "license": "MIT"
+  },
+  {
+    "key": "zen-drama-review",
+    "name": "ZenStory · 剧本与成片的独立审稿",
+    "description": "提交要审的剧本、分镜或看片记录，并指明集数与版本。逐处查故事因果、对白可演性、视线和持物连续性，写清问题位置、证据、影响与返修标准。交付按严重程度排序的问题单和通过或返修结论，区分作者自检与独立审稿，改写由对应编导执行。",
+    "category": "drama",
+    "repo": "zenstory-ai/drama-skills",
+    "ref": "main",
+    "subdir": "skills/short-drama-review",
+    "commit": "82a1ce5750138ada79be6904d1ec72d6a285105d",
+    "license": "MIT"
+  },
+  {
+    "key": "commerce-product-image",
+    "name": "电商主图导演 · 外观保真与套图规划",
+    "description": "以一张或多张同款商品照片和发布平台为输入，记录可见形状、颜色、标识与必须保留的细节。根据买家决策选择首图、卖点、场景、细节或规格图，为每张图给出构图、光线、文案位置与完整生图提示词。适合整套主图的设计交接。",
+    "category": "ecommerce",
+    "repo": "ADC1920/Ecom-Prompt-Studio",
+    "ref": "main",
+    "subdir": "skills/ecom-main-image-prompts",
+    "commit": "0ae629c8cb5ad0b05f79d400097cdb79b9fca70a",
+    "license": "MIT"
+  },
+  {
+    "key": "commerce-selling-storyboard",
+    "name": "带货短视频 · 卖点证据分镜",
+    "description": "输入商品卖点与可展示的证据、目标时长和已有素材，把 15 至 60 秒的短视频拆成钩子、演示、证据与行动引导。每镜标出时间码、画面、运镜、口播、字幕和素材来源，交付分镜表与 storyboard.json，缺拍素材单独标记。",
+    "category": "ecommerce",
+    "repo": "xianyu110/ecommerce-video-skills",
+    "ref": "main",
+    "subdir": "skills/selling-point-storyboard",
+    "commit": "96c49b349b7d975bda8f05ce6669c1d33500c269",
+    "license": "MIT"
+  },
+  {
+    "key": "commerce-product-shots",
+    "name": "商品镜头 · 运镜与多模型提示词",
+    "description": "把商品分镜、参考图和目标视频模型整理成逐镜提示词。按镜头目的选推拉、平移、环绕或静帧，分别给出主体动作、光线、镜头运动、首尾帧和负面约束。可用同一组卖点比较 Seedance、可灵、Veo 等模型的写法。",
+    "category": "ecommerce",
+    "repo": "xianyu110/ecommerce-video-skills",
+    "ref": "main",
+    "subdir": "skills/multi-model-shot-prompts",
+    "commit": "96c49b349b7d975bda8f05ce6669c1d33500c269",
+    "license": "MIT"
+  },
+  {
+    "key": "commerce-three-second-hook",
+    "name": "带货开场 · 前三秒钩子脚本",
+    "description": "根据商品、目标人群、可验证卖点和投放平台，设计前三秒的开场变体，把第一帧动作、口播和屏幕文字配成组。可从痛点、反差、演示结果等角度挑选，附自检与替换方案，供同一条商品片做开头对比。",
+    "category": "ecommerce",
+    "repo": "xianyu110/ecommerce-video-skills",
+    "ref": "main",
+    "subdir": "skills/hook-3s-script",
+    "commit": "96c49b349b7d975bda8f05ce6669c1d33500c269",
+    "license": "MIT"
+  },
+  {
+    "key": "commerce-unboxing-review",
+    "name": "商品开箱与同条件对比评测",
+    "description": "拿到实物或两款商品的真实测试记录后，选开箱或对比结构。用相同条件拍摄测试过程，区分测量结果与主观手感，把一个实际缺点和适合的人群写进结尾。交付口播稿、拍摄清单和逐镜分镜，未实测的指标留给补拍。",
+    "category": "ecommerce",
+    "repo": "xianyu110/ecommerce-video-skills",
+    "ref": "main",
+    "subdir": "skills/unboxing-comparison-review",
+    "commit": "96c49b349b7d975bda8f05ce6669c1d33500c269",
+    "license": "MIT"
+  },
+  {
+    "key": "commerce-live-clips",
+    "name": "电商直播复剪 · 演示与问答切片",
+    "description": "将自有或已授权直播的带时码转写整理成独立短片。找出能看懂来龙去脉的产品演示、对比或买家问答，把切点放在完整句边界，并核对片中优惠是否还有效。影策内交付每段的起止时间、开场与标题；要批量导出竖屏视频，可从来源下载脚本，在有原片和 FFmpeg 的本地运行。",
+    "category": "ecommerce",
+    "repo": "xianyu110/ecommerce-video-skills",
+    "ref": "main",
+    "subdir": "skills/live-stream-clips",
+    "commit": "96c49b349b7d975bda8f05ce6669c1d33500c269",
+    "license": "MIT"
+  }
+]

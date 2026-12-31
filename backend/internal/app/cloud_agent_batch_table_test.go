@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 )
 
 func TestCloudAgentBatchTableReferenceLimit(t *testing.T) {
@@ -117,7 +117,7 @@ func TestCloudAgentBatchTableToolsAreScopedAndStructured(t *testing.T) {
 	if properties["globalPrompt"] == nil {
 		t.Fatal("batch table edit schema missing globalPrompt")
 	}
-	actionEnum, _ := properties["action"].(map[string]any)["enum"].([]string)
+	actionEnum, _ := properties["action"].(map[string]any)["enum"].([]any)
 	foundGlobalPrompt := false
 	for _, action := range actionEnum {
 		if action == "set_global_prompt" {
@@ -156,13 +156,19 @@ func TestCloudAgentCanReadAndEditBatchTableRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := applyCloudAgentBatchTableMutation(s.repo, "user", canvas.ID, call, policy)
+	recorder, recordedPreview := cloudAgentCaptureMutationPreview()
+	result, err := applyCloudAgentBatchTableMutation(s.repo, "user", canvas.ID, call, policy, recorder)
 	if err != nil {
 		t.Fatal(err)
 	}
 	resultMap := result.(map[string]any)
 	if resultMap["snapshotHash"] == "" {
 		t.Fatal("batch table edit did not return a new snapshot")
+	}
+	appliedPreview := resultMap["preview"].(cloudAgentApprovalPreview)
+	assertCloudAgentAppliedPreview(t, appliedPreview, appliedPreview.Items[0].Summary)
+	if recorded, ok := recordedPreview(); !ok || recorded.Description != appliedPreview.Description || recorded.Status != appliedPreview.Status {
+		t.Fatalf("batch table mutation event preview diverged from tool result: result=%+v recorded=%+v", appliedPreview, recorded)
 	}
 
 	state := &cloudAgentRuntime{Request: CloudAgentRequest{CanvasID: canvas.ID}}
@@ -321,7 +327,7 @@ func TestCloudAgentBatchTableRejectsUnsafeAndStaleEdits(t *testing.T) {
 	stale := cloudAgentBatchTableCall(t, "canvas_edit_batch_table", "stale-row", map[string]any{
 		"snapshotHash": "stale", "nodeId": "batch-1", "action": "set_concurrency", "concurrency": 5,
 	})
-	if _, err := prepareCloudAgentBatchTableEdit(s.repo, "user", canvas.ID, stale); err == nil || !strings.Contains(err.Error(), "画布已变化") {
+	if _, err := prepareCloudAgentBatchTableEdit(s.repo, "user", canvas.ID, stale); err == nil || !strings.Contains(err.Error(), "被修改过") {
 		t.Fatalf("stale snapshot was not rejected: %v", err)
 	}
 }

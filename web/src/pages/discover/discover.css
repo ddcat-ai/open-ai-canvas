@@ -1,0 +1,466 @@
+/* 创作首页「发现广场」：沿用灵感大厅视觉节奏与胶囊工具栏，提供 5 列竖版画布卡与预览弹窗。 */
+.discover-hall {
+    min-width: 0;
+    width: min(1180px, 100%);
+    margin: var(--space-8) auto 0;
+    scroll-margin-block-start: var(--space-24);
+    color: var(--user-ink);
+}
+
+.discover-hall-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-3);
+}
+
+.discover-hall-lead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.discover-hall-lead h2 {
+    margin: 0;
+    color: var(--user-ink);
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.35;
+}
+
+.discover-hall-subtitle {
+    color: var(--user-ink-soft);
+    font-size: var(--fs-caption);
+}
+
+.discover-hall-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.discover-hall-search.ant-input-affix-wrapper {
+    width: clamp(190px, 22vw, 240px);
+    height: var(--user-control-height);
+    min-width: 0;
+    background: color-mix(in srgb, var(--user-ink) 5%, transparent);
+    border: 0 !important;
+    border-radius: 999px;
+    padding-inline: 14px;
+    color: var(--user-ink);
+    font-size: var(--fs-caption);
+}
+
+.discover-hall-categories {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    overflow-x: auto;
+    padding-bottom: var(--space-3);
+    scrollbar-width: none;
+}
+
+.discover-hall-categories::-webkit-scrollbar {
+    display: none;
+}
+
+.discover-cat-chip {
+    flex: 0 0 auto;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--user-ink) 10%, transparent);
+    background: color-mix(in srgb, var(--user-ink) 4%, transparent);
+    color: var(--user-ink-soft);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+        background 160ms ease,
+        color 160ms ease,
+        border-color 160ms ease;
+}
+
+.discover-cat-chip:hover {
+    color: var(--user-ink);
+    background: color-mix(in srgb, var(--user-ink) 8%, transparent);
+}
+
+.discover-cat-chip.is-active {
+    background: var(--control-selected-bg);
+    color: var(--control-selected-fg);
+    border-color: var(--control-selected-border);
+    font-weight: 600;
+}
+
+.discover-cat-chip.is-active:hover {
+    background: var(--control-selected-hover-bg);
+    color: var(--control-selected-fg);
+}
+
+.discover-hall-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--space-4);
+}
+
+@media (max-width: 1120px) {
+    .discover-hall-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 860px) {
+    .discover-hall-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 580px) {
+    .discover-hall-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-3);
+    }
+}
+
+.discover-card {
+    position: relative;
+    border-radius: var(--radius-lg, 14px);
+    overflow: hidden;
+    background: color-mix(in srgb, var(--user-ink) 4%, transparent);
+    border: 1px solid color-mix(in srgb, var(--user-ink) 8%, transparent);
+    transition:
+        transform 180ms ease,
+        border-color 180ms ease;
+}
+
+.discover-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--user-ink) 22%, transparent);
+}
+
+.discover-card-cover-btn {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    overflow: hidden;
+}
+
+.discover-card-cover {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.discover-card-fallback {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: var(--user-ink-soft);
+    background: linear-gradient(145deg, color-mix(in srgb, var(--user-ink) 6%, transparent), color-mix(in srgb, var(--user-ink) 2%, transparent));
+    font-size: 12px;
+}
+
+.discover-card-top-badges {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    pointer-events: none;
+}
+
+.discover-card-badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 500;
+    color: #fff;
+    background: rgba(15, 23, 42, 0.56);
+    backdrop-filter: blur(8px);
+}
+
+.discover-card-overlay {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    padding: 28px 10px 10px;
+    background: linear-gradient(to top, rgba(10, 12, 18, 0.86), rgba(10, 12, 18, 0.35) 60%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    color: #fff;
+}
+
+.discover-card-title-btn {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    line-height: 1.35;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.discover-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.discover-card-stats {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-variant-numeric: tabular-nums;
+}
+
+.discover-card-like-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    border: 0;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.discover-card-like-btn:hover {
+    background: rgba(255, 255, 255, 0.24);
+}
+
+.discover-hall-pagination {
+    display: flex;
+    justify-content: center;
+    margin-top: var(--space-5);
+}
+
+/* 预览弹窗样式 */
+.discover-preview-modal {
+    display: flex;
+    flex-direction: column;
+    background: var(--user-surface, var(--background));
+    color: var(--user-ink, var(--foreground));
+}
+
+.discover-preview-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 12px 16px;
+    border-bottom: 1px solid color-mix(in srgb, var(--user-ink) 10%, transparent);
+}
+
+.discover-preview-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 260px;
+}
+
+.discover-preview-title-group h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.discover-preview-category {
+    flex: 0 0 auto;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    background: color-mix(in srgb, var(--user-ink) 8%, transparent);
+}
+
+.discover-preview-readonly-pill {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    color: var(--user-ink-soft);
+    background: color-mix(in srgb, var(--user-ink) 5%, transparent);
+}
+
+.discover-preview-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.discover-preview-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--user-ink-soft);
+    font-variant-numeric: tabular-nums;
+}
+
+.discover-preview-desc {
+    margin: 0;
+    padding: 8px 16px;
+    font-size: 12px;
+    color: var(--user-ink-soft);
+    border-bottom: 1px solid color-mix(in srgb, var(--user-ink) 6%, transparent);
+}
+
+.discover-preview-stage {
+    position: relative;
+    height: min(72vh, 680px);
+    min-height: 440px;
+    width: 100%;
+    overflow: hidden;
+}
+
+.discover-preview-center {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--user-ink-soft);
+}
+
+.discover-clone-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(15, 23, 42, 0.24);
+    backdrop-filter: blur(8px);
+}
+
+.dark .discover-clone-overlay {
+    background: rgba(0, 0, 0, 0.54);
+}
+
+.discover-clone-card {
+    width: min(380px, 100%);
+    padding: 22px 24px;
+    border-radius: 16px;
+    background: var(--user-surface, #ffffff);
+    color: var(--user-ink, #1d1d21);
+    border: 1px solid var(--user-border-strong, rgba(25, 25, 30, 0.14));
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.16);
+}
+
+.discover-clone-card-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.discover-clone-icon {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--user-ink, #1d1d21) 8%, transparent);
+    color: var(--user-ink, #1d1d21);
+}
+
+.discover-clone-icon.is-done {
+    background: color-mix(in srgb, #16a34a 14%, transparent);
+    color: #16a34a;
+}
+
+.discover-clone-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.discover-clone-percent {
+    flex: 0 0 auto;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--user-ink-muted, #686872);
+    font-variant-numeric: tabular-nums;
+}
+
+.discover-clone-progress-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--user-ink, #1d1d21) 10%, transparent);
+}
+
+.discover-clone-progress-bar {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--user-ink, #1d1d21);
+    transition:
+        width 240ms cubic-bezier(0.16, 1, 0.3, 1),
+        background-color 200ms ease;
+}
+
+.discover-clone-progress-bar.is-done {
+    background: #16a34a;
+}
+
+.discover-clone-stage {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--user-ink-muted, #686872);
+}
+
+.discover-clone-footer {
+    display: flex;
+    justify-content: flex-end;
+}

@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/service"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
@@ -112,7 +112,7 @@ func authorizeCustomRelay(method string, target *url.URL, apiFormat string, cont
 	if mediaType != "application/json" {
 		return errors.New("Gemini 自定义渠道生成请求必须使用 application/json")
 	}
-	if !customGeminiRelayPath.MatchString(requestPath) {
+	if !customGeminiRelayPath.MatchString(requestPath) && !strings.HasSuffix(requestPath, "/v1beta/interactions") {
 		return errors.New("自定义渠道不允许访问该上游接口")
 	}
 	if len(query) == 0 {
@@ -125,16 +125,20 @@ func authorizeCustomRelay(method string, target *url.URL, apiFormat string, cont
 }
 
 func normalizedCustomRelayPath(value string) (string, error) {
-	if len(value) > 2048 {
-		return "", errors.New("自定义渠道请求路径过长")
+	return cleanRelayPath(value, 2048, "自定义渠道请求路径无效", "自定义渠道请求路径过长")
+}
+
+func cleanRelayPath(value string, maxLen int, invalidMsg, tooLongMsg string) (string, error) {
+	if maxLen > 0 && len(value) > maxLen {
+		return "", errors.New(tooLongMsg)
 	}
 	decoded, err := url.PathUnescape(value)
 	if err != nil || strings.Contains(decoded, "\\") || strings.Contains(decoded, "\x00") {
-		return "", errors.New("自定义渠道请求路径无效")
+		return "", errors.New(invalidMsg)
 	}
 	cleaned := path.Clean("/" + strings.TrimPrefix(decoded, "/"))
 	if cleaned != decoded && cleaned != "/"+strings.TrimPrefix(decoded, "/") {
-		return "", errors.New("自定义渠道请求路径无效")
+		return "", errors.New(invalidMsg)
 	}
 	return cleaned, nil
 }
@@ -168,7 +172,9 @@ func loadRuntimePolicy(c *gin.Context, svc *service.Service) (service.RuntimePol
 	return policy, true
 }
 
-func authorizeSystemProxy(channel *model.ModelChannel, protocol model.ChannelInterfaceType, method string, requestPath string, contentType string, body []byte) error {
+// authorizeSystemProxy 校验系统代理请求。declaredPaths 是已安装插件声明的 POST 路径
+// （见 SystemProxyDeclaredPostPaths），只用于内置合同之外的协议。
+func authorizeSystemProxy(channel *model.ModelChannel, protocol model.ChannelInterfaceType, declaredPaths []string, method string, requestPath string, contentType string, body []byte) error {
 	requestPath, err := normalizedProxyPath(requestPath)
 	if err != nil {
 		return err
@@ -224,7 +230,7 @@ func authorizeSystemProxy(channel *model.ModelChannel, protocol model.ChannelInt
 	if method != http.MethodPost || !openAIPostEndpoints[requestPath] {
 		return errors.New("系统渠道不允许访问该上游接口")
 	}
-	if protocol != "" && !interfaceAllowsProxyPath(protocol, requestPath) {
+	if protocol != "" && !interfaceAllowsProxyPath(protocol, requestPath, declaredPaths) {
 		return errors.New("当前接口类型不允许访问该上游接口")
 	}
 	modelName := proxyRequestModel(contentType, body)
@@ -234,7 +240,7 @@ func authorizeSystemProxy(channel *model.ModelChannel, protocol model.ChannelInt
 	return nil
 }
 
-func interfaceAllowsProxyPath(interfaceType model.ChannelInterfaceType, requestPath string) bool {
+func interfaceAllowsProxyPath(interfaceType model.ChannelInterfaceType, requestPath string, declaredPaths []string) bool {
 	switch interfaceType {
 	case model.ChannelInterfaceChatCompletion:
 		return requestPath == "/chat/completions"
@@ -248,23 +254,21 @@ func interfaceAllowsProxyPath(interfaceType model.ChannelInterfaceType, requestP
 		return requestPath == "/images/generations"
 	case model.ChannelInterfaceOpenAIAudio:
 		return requestPath == "/audio/speech"
-	case model.ChannelInterfaceAsyncAudio, model.ChannelInterfaceNewAPIVideo, model.ChannelInterfaceNewAPIChannel1, model.ChannelInterfaceNewAPIChannel2, model.ChannelInterfaceXAIVideo, model.ChannelInterfaceVolcengineArkVideo, model.ChannelInterfaceVolcengineArkAgentPlanVideo, model.ChannelInterfaceVolcengineJiMengImage, model.ChannelInterfaceVolcengineJiMengVideo, model.ChannelInterfaceGeminiVeo, model.ChannelInterfaceGeminiImage, model.ChannelInterfaceNovitaVideo, model.ChannelInterfaceMiniMaxVideo:
+	case model.ChannelInterfaceAsyncAudio, model.ChannelInterfaceNewAPIVideo, model.ChannelInterfaceNewAPIChannel1, model.ChannelInterfaceNewAPIChannel2, model.ChannelInterfaceXAIVideo, model.ChannelInterfaceVolcengineArkVideo, model.ChannelInterfaceVolcengineArkSeedance25, model.ChannelInterfaceVolcengineArkAgentPlanVideo, model.ChannelInterfaceVolcengineJiMengImage, model.ChannelInterfaceVolcengineJiMengVideo, model.ChannelInterfaceGeminiVeo, model.ChannelInterfaceGeminiImage, model.ChannelInterfaceNovitaVideo, model.ChannelInterfaceMiniMaxVideo:
 		return false
 	default:
-		return true
+		// 内置合同之外的协议只能访问插件自己声明的 create / agent 路径；未安装插件时失败关闭。
+		for _, declared := range declaredPaths {
+			if declared == requestPath {
+				return true
+			}
+		}
+		return false
 	}
 }
 
 func normalizedProxyPath(value string) (string, error) {
-	decoded, err := url.PathUnescape(value)
-	if err != nil || strings.Contains(decoded, "\\") || strings.Contains(decoded, "\x00") {
-		return "", errors.New("系统渠道请求路径无效")
-	}
-	cleaned := path.Clean("/" + strings.TrimPrefix(decoded, "/"))
-	if cleaned != decoded && cleaned != "/"+strings.TrimPrefix(decoded, "/") {
-		return "", errors.New("系统渠道请求路径无效")
-	}
-	return cleaned, nil
+	return cleanRelayPath(value, 0, "系统渠道请求路径无效", "系统渠道请求路径过长")
 }
 
 func channelAllowsModel(channel *model.ModelChannel, requested string) bool {

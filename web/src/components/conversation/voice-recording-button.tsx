@@ -1,11 +1,11 @@
 import { Button } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import { Mic } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { VoiceRecordingInline } from "./voice-recording-inline";
+const VoiceRecordingInline = lazy(() => import("./voice-recording-inline").then((module) => ({ default: module.VoiceRecordingInline })));
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 
@@ -24,10 +24,13 @@ type VoiceRecordingButtonProps = {
 export function VoiceRecordingButton({ onTranscribed, disabled, className }: VoiceRecordingButtonProps) {
     const theme = canvasThemes[useActiveTheme()];
     const [open, setOpen] = useState(false);
+    useEffect(() => {
+        if (disabled) setOpen(false);
+    }, [disabled]);
 
     return (
         <>
-            <Tooltip title="实时对话">
+            <Tooltip title="语音输入">
                 <Button
                     type="text"
                     shape="circle"
@@ -36,17 +39,19 @@ export function VoiceRecordingButton({ onTranscribed, disabled, className }: Voi
                     style={className ? undefined : { color: theme.node.muted }}
                     icon={<Mic className="size-4" />}
                     onClick={() => setOpen(true)}
-                    aria-label="实时对话"
+                    aria-label="语音输入"
                 />
             </Tooltip>
-            {open ? (
-                <VoiceRecordingInline
-                    onTranscribed={(text) => {
-                        setOpen(false);
-                        onTranscribed(text);
-                    }}
-                    onCancel={() => setOpen(false)}
-                />
+            {open && !disabled ? (
+                <Suspense fallback={<span role="status">正在打开语音输入…</span>}>
+                    <VoiceRecordingInline
+                        onTranscribed={(text) => {
+                            setOpen(false);
+                            onTranscribed(text);
+                        }}
+                        onCancel={() => setOpen(false)}
+                    />
+                </Suspense>
             ) : null}
         </>
     );

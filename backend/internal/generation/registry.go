@@ -3,13 +3,14 @@ package generation
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/protocol"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
 )
 
 type protocolRegistryContextKey struct{}
@@ -70,8 +71,10 @@ func OfficialDeclarativeVideoInterface(interfaceType string) (string, bool) {
 		return "NewAPI 媒体任务", true
 	case string(model.ChannelInterfaceXAIVideo):
 		return "xAI", true
-	case string(model.ChannelInterfaceVolcengineArkVideo), string(model.ChannelInterfaceVolcengineArkAgentPlanVideo):
+	case string(model.ChannelInterfaceVolcengineArkVideo), string(model.ChannelInterfaceVolcengineArkAgentPlanVideo), "volcengine-ark-seedance-25":
 		return "火山方舟", true
+	case "wenew-h3-video":
+		return "WeNew H3", true
 	case string(model.ChannelInterfaceVolcengineJiMengVideo):
 		return "即梦", true
 	case string(model.ChannelInterfaceNewAPIVideo):
@@ -104,6 +107,14 @@ func OfficialDeclarativeAudioInterface(interfaceType string) (string, bool) {
 	switch strings.TrimSpace(interfaceType) {
 	case string(model.ChannelInterfaceOpenAIAudio):
 		return "OpenAI Audio", true
+	case string(model.ChannelInterfaceMiniMaxSpeech):
+		return "MiniMax Speech", true
+	case string(model.ChannelInterfaceEvoLinkSeedAudio):
+		return "EvoLink 豆包 Seed Audio", true
+	case string(model.ChannelInterfaceEvoLinkQwenAudioTTS):
+		return "EvoLink Qwen Audio 3.1 TTS Flash", true
+	case string(model.ChannelInterfaceDoubaoStreamingTTS):
+		return "豆包流式语音", true
 	case string(model.ChannelInterfaceAsyncAudio):
 		return "异步音频", true
 	default:
@@ -142,42 +153,49 @@ func LoadOfficialFallbackRegistry() *protocol.Registry {
 	if officialFallbackRegistryLoaded {
 		return officialFallbackRegistry
 	}
-	load := func() {
-		directory, err := OfficialPluginPackageDir()
-		if err != nil {
-			return
-		}
-		entries, err := os.ReadDir(directory)
-		if err != nil {
-			return
-		}
-		adapters := make([]protocol.Adapter, 0, len(entries))
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".yingce-plugin") {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(directory, entry.Name()))
-			if err != nil {
-				return
-			}
-			pkg, err := protocol.ParsePluginPackage(data)
-			if err != nil {
-				return
-			}
-			providers, err := protocol.LoadInstalledProviders(pkg.ManifestRaw, nil)
-			if err != nil {
-				return
-			}
-			adapters = append(adapters, providers...)
-		}
-		registry, err := protocol.NewRegistry(adapters...)
-		if err == nil {
-			officialFallbackRegistry = registry
-			officialFallbackRegistryLoaded = true
-		}
+	officialFallbackRegistryLoaded = true
+	directory, err := OfficialPluginPackageDir()
+	if err != nil {
+		slog.Warn("official plugin directory unavailable", "error", err)
+		return officialFallbackRegistry
 	}
-	load()
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		slog.Warn("official plugin directory read failed", "directory", directory, "error", err)
+		return officialFallbackRegistry
+	}
+	adapters := make([]protocol.Adapter, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".yingce-plugin") {
+			continue
+		}
+		providers, loadErr := loadOfficialPluginProviders(filepath.Join(directory, entry.Name()))
+		if loadErr != nil {
+			// 单个损坏的官方包不能拖垮其余插件；记录后继续加载。
+			slog.Warn("official plugin skipped", "file", entry.Name(), "error", loadErr)
+			continue
+		}
+		adapters = append(adapters, providers...)
+	}
+	registry, err := protocol.NewRegistry(adapters...)
+	if err != nil {
+		slog.Warn("official plugin registry invalid", "error", err)
+		return officialFallbackRegistry
+	}
+	officialFallbackRegistry = registry
 	return officialFallbackRegistry
+}
+
+func loadOfficialPluginProviders(path string) ([]protocol.Adapter, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	pkg, err := protocol.ParsePluginPackage(data)
+	if err != nil {
+		return nil, err
+	}
+	return protocol.LoadInstalledProviders(pkg.ManifestRaw, nil)
 }
 
 func OfficialPluginPackageDir() (string, error) {
@@ -210,34 +228,6 @@ func OfficialPluginPackageDir() (string, error) {
 	return "", fmt.Errorf("未找到官方插件目录 plugin-packages")
 }
 
-// 兼容包内未导出旧名（service 薄包装与未改调用点）。
-func withProtocolRegistry(ctx context.Context, registry *protocol.Registry) context.Context {
-	return WithProtocolRegistry(ctx, registry)
-}
-func protocolRegistryFromContext(ctx context.Context) (*protocol.Registry, bool) {
-	return ProtocolRegistryFromContext(ctx)
-}
-func protocolAdapterForContext(ctx context.Context, id string) (protocol.Adapter, bool) {
-	return ProtocolAdapterForContext(ctx, id)
-}
-func ensureOfficialProtocolAdapter(ctx context.Context, interfaceType string) context.Context {
-	return EnsureOfficialProtocolAdapter(ctx, interfaceType)
-}
-func officialDeclarativeVideoInterface(interfaceType string) (string, bool) {
-	return OfficialDeclarativeVideoInterface(interfaceType)
-}
-func officialDeclarativeImageInterface(interfaceType string) (string, bool) {
-	return OfficialDeclarativeImageInterface(interfaceType)
-}
-func officialDeclarativeAudioInterface(interfaceType string) (string, bool) {
-	return OfficialDeclarativeAudioInterface(interfaceType)
-}
-func declarativeProtocolAdapterForContext(ctx context.Context, id string) (protocol.Adapter, bool) {
-	return DeclarativeProtocolAdapterForContext(ctx, id)
-}
-func agentProtocolAdapterForContext(ctx context.Context, id string) (protocol.AgentAdapter, bool) {
-	return AgentProtocolAdapterForContext(ctx, id)
-}
 func loadOfficialFallbackRegistry() *protocol.Registry {
 	return LoadOfficialFallbackRegistry()
 }

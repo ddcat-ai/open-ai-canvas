@@ -1,0 +1,350 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "xindu-responses",
+  "name": "Xindu Responses",
+  "version": "2.0.0",
+  "author": "Xindu",
+  "description": "Xindu Responses 声明式请求协议插件。",
+  "documentation": "# Xindu Responses\n\n在「AI 渠道」中选择 Xindu，可为文本创作和 Agent 配置 OpenAI Responses 接口。\n\n1. 在 Xindu [获取 API Key](https://xindu.xyz)，填入渠道的 API Key 字段。\n2. 保留默认地址 `https://xindu.xyz/v1`，拉取模型列表。\n3. 从当前密钥可用的模型中选择支持 Responses 的模型，例如 `gpt-6.3-astra`。\n\n完整接口见 [docs/interface.md](docs/interface.md)。\n\n---\n\n# Xindu Responses 接口字段\n\n## 协议身份\n\n- 插件 ID：`xindu-responses`。\n- Provider ID：`xindu`。\n- 能力：`text`。\n- 默认 Base URL：`https://xindu.xyz/v1`。\n- 鉴权驱动：`bearer`。\n- 创建：`POST /responses`。\n- Agent：`POST /responses`。\n- 生命周期：同步响应。\n\n## 配置字段\n\n| 字段 | 类型 | 必填 | 含义 |\n| --- | --- | --- | --- |\n| `apiKey` | secret | 是 | API Key |\n\n## 统一字段映射\n\n| 统一字段 | 类型 | 必填 | 上游映射 | 说明 |\n| --- | --- | --- | --- | --- |\n| `model` | string | 是 | `model` | 上游模型 ID。 |\n| `messages` | message[] | 是 | `provider message container` | 包含历史消息和当前用户输入。 |\n| `instructions` | string | 否 | `system/instructions` | 系统指令。 |\n| `temperature` | number | 否 | `temperature` | 采样温度。 |\n| `top_p` | number | 否 | `top_p` | 核采样参数。 |\n| `max_tokens` | integer | 否 | `max_tokens/max_output_tokens` | 最大输出 token。 |\n| `tools` | array | 否 | `tools/toolConfig` | 工具定义。 |\n| `tool_choice` | object|string | 否 | `tool_choice` | 工具选择策略。 |\n| `response_format` | object | 否 | `response_format/text` | 结构化输出配置。 |\n| `stream` | boolean | 否 | `stream` | 流式开关；后台任务当前以最终响应归一。 |\n\n## 上游请求模板逐字段清单\n\n下表由插件请求模板生成，覆盖 body、query、headers 和 multipart 文件声明中的每个字段。\n\n| 上游位置 | 值或转换表达式 |\n| --- | --- |\n| `create.method` | `\"POST\"` |\n| `create.path` | `\"/responses\"` |\n| `create.contentType` | `\"application/json\"` |\n| `create.body.model` | `{\"$ref\":\"request.model\"}` |\n| `create.body.input` | `{\"$map\":{\"from\":{\"$filter\":{\"from\":{\"$ref\":\"request.messages\"},\"as\":\"message\",\"where\":{\"$ne\":[{\"$ref\":\"message.role\"},\"system\"]}}},\"as\":\"message\",\"in\":{\"$merge\":[{\"$ref\":\"message\"},{\"content\":{\"$if\":{\"condition\":{\"$ref\":\"message.content.0.type\"},\"then\":{\"$map\":{\"from\":{\"$ref\":\"message.content\"},\"as\":\"part\",\"in\":{\"$switch\":{\"cases\":[{\"when\":{\"$eq\":[{\"$ref\":\"part.type\"},\"text\"]},\"then\":{\"type\":\"input_text\",\"text\":{\"$ref\":\"part.text\"}}},{\"when\":{\"$eq\":[{\"$ref\":\"part.type\"},\"image_url\"]},\"then\":{\"type\":\"input_image\",\"image_url\":{\"$ref\":\"part.image_url.url\"}}}],\"default\":{\"$ref\":\"part\"}}}}},\"else\":{\"$ref\":\"message.content\"}}}}]}}}` |\n| `create.body.instructions` | `{\"$omitEmpty\":{\"$ref\":\"request.instructions\"}}` |\n| `create.body.temperature` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.xindu.temperature\"}}` |\n| `create.body.top_p` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.xindu.top_p\"}}` |\n| `create.body.max_output_tokens` | `{\"$omitEmpty\":{\"$coalesce\":[{\"$ref\":\"request.extra.max_output_tokens\"},{\"$ref\":\"request.providerOptions.xindu.max_output_tokens\"}]}}` |\n| `create.body.tools` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.xindu.tools\"}}` |\n| `create.body.tool_choice` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.xindu.tool_choice\"}}` |\n| `create.body.text` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.xindu.text\"}}` |\n| `create.body.reasoning` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.xindu.reasoning\"}}` |\n| `create.body.previous_response_id` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.xindu.previous_response_id\"}}` |\n| `create.body.store` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.xindu.store\"}}` |\n| `create.body.metadata` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.xindu.metadata\"}}` |\n| `create.body.stream` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.xindu.stream\"}}` |\n| `create.body.truncation` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.xindu.truncation\"}}` |\n| `create.body.user` | `{\"$omitEmpty\":{\"$ref\":\"request.providerOptions.xindu.user\"}}` |\n| `agent.method` | `\"POST\"` |\n| `agent.path` | `\"/responses\"` |\n| `agent.contentType` | `\"application/json\"` |\n| `agent.body` | `{\"$merge\":[{\"$ref\":\"request.extra.agent.responses\"},{\"model\":{\"$ref\":\"request.model\"}}]}` |\n\n## Provider 扩展键\n\n- `providerOptions.xindu.max_output_tokens`\n- `providerOptions.xindu.metadata`\n- `providerOptions.xindu.previous_response_id`\n- `providerOptions.xindu.reasoning`\n- `providerOptions.xindu.store`\n- `providerOptions.xindu.stream`\n- `providerOptions.xindu.temperature`\n- `providerOptions.xindu.text`\n- `providerOptions.xindu.tool_choice`\n- `providerOptions.xindu.tools`\n- `providerOptions.xindu.top_p`\n- `providerOptions.xindu.truncation`\n- `providerOptions.xindu.user`\n\n流式传输由当前任务控制。非流式任务会忽略已保存的 `stream: true`。\n\n## 响应映射逐字段清单\n\n| 映射位置 | 上游路径或转换表达式 |\n| --- | --- |\n| `response.status` | `\"succeeded\"` |\n| `response.textPaths[0]` | `\"output_text\"` |\n| `response.reasoningPaths[0]` | `\"reasoning.summary.0.text\"` |\n| `response.usage` | `{\"$ref\":\"response.usage\"}` |\n| `response.errorPaths[0]` | `\"error.code\"` |\n| `response.errorPaths[1]` | `\"error.message\"` |\n| `response.messagePaths[0]` | `\"error.message\"` |\n| `agentResponse.textPaths[0]` | `\"output_text\"` |\n| `agentResponse.reasoningPaths[0]` | `\"reasoning.summary.0.text\"` |\n| `agentResponse.toolCallsPath` | `\"output\"` |\n| `agentResponse.toolCallIdPaths[0]` | `\"call_id\"` |\n| `agentResponse.toolCallIdPaths[1]` | `\"id\"` |\n| `agentResponse.toolCallNamePaths[0]` | `\"name\"` |\n| `agentResponse.toolCallArgumentsPaths[0]` | `\"arguments\"` |\n\n## 响应与错误\n\n文本创作和 Agent 优先读取 `output_text`。标准 Responses 返回 `output` 数组时，影策按顺序拼接消息中的正文，单独解析工具调用。错误信息取自 `error.message`。\n\n## 兼容边界\n\n影策使用渠道密钥请求 `GET /v1/models`。可用模型因密钥而异。此插件只调用 `POST /v1/responses`，选择模型时请确认它支持该接口。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、Agent、查询、取消、结果下载、响应和 Agent 响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"xindu-responses\",\n  \"name\": \"Xindu Responses\",\n  \"version\": \"2.0.0\",\n  \"author\": \"Xindu\",\n  \"description\": \"Xindu Responses 声明式请求协议插件。\",\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"API Key\",\n        \"required\": true\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"xindu\",\n        \"label\": \"Xindu\",\n        \"capabilities\": [\n          \"text\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"https://xindu.xyz/v1\",\n        \"requiresPublicMediaUrls\": false,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"上游模型 ID。\"\n          },\n          {\n            \"name\": \"messages\",\n            \"type\": \"message[]\",\n            \"required\": true,\n            \"mapping\": \"provider message container\",\n            \"description\": \"包含历史消息和当前用户输入。\"\n          },\n          {\n            \"name\": \"instructions\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"system/instructions\",\n            \"description\": \"系统指令。\"\n          },\n          {\n            \"name\": \"temperature\",\n            \"type\": \"number\",\n            \"required\": false,\n            \"mapping\": \"temperature\",\n            \"description\": \"采样温度。\"\n          },\n          {\n            \"name\": \"top_p\",\n            \"type\": \"number\",\n            \"required\": false,\n            \"mapping\": \"top_p\",\n            \"description\": \"核采样参数。\"\n          },\n          {\n            \"name\": \"max_tokens\",\n            \"type\": \"integer\",\n            \"required\": false,\n            \"mapping\": \"max_tokens/max_output_tokens\",\n            \"description\": \"最大输出 token。\"\n          },\n          {\n            \"name\": \"tools\",\n            \"type\": \"array\",\n            \"required\": false,\n            \"mapping\": \"tools/toolConfig\",\n            \"description\": \"工具定义。\"\n          },\n          {\n            \"name\": \"tool_choice\",\n            \"type\": \"object|string\",\n            \"required\": false,\n            \"mapping\": \"tool_choice\",\n            \"description\": \"工具选择策略。\"\n          },\n          {\n            \"name\": \"response_format\",\n            \"type\": \"object\",\n            \"required\": false,\n            \"mapping\": \"response_format/text\",\n            \"description\": \"结构化输出配置。\"\n          },\n          {\n            \"name\": \"stream\",\n            \"type\": \"boolean\",\n            \"required\": false,\n            \"mapping\": \"stream\",\n            \"description\": \"流式开关；后台任务当前以最终响应归一。\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/responses\",\n          \"contentType\": \"application/json\",\n          \"body\": {\n            \"model\": {\n              \"$ref\": \"request.model\"\n            },\n            \"input\": {\n              \"$map\": {\n                \"from\": {\n                  \"$filter\": {\n                    \"from\": {\n                      \"$ref\": \"request.messages\"\n                    },\n                    \"as\": \"message\",\n                    \"where\": {\n                      \"$ne\": [\n                        {\n                          \"$ref\": \"message.role\"\n                        },\n                        \"system\"\n                      ]\n                    }\n                  }\n                },\n                \"as\": \"message\",\n                \"in\": {\n                  \"$merge\": [\n                    {\n                      \"$ref\": \"message\"\n                    },\n                    {\n                      \"content\": {\n                        \"$if\": {\n                          \"condition\": {\n                            \"$ref\": \"message.content.0.type\"\n                          },\n                          \"then\": {\n                            \"$map\": {\n                              \"from\": {\n                                \"$ref\": \"message.content\"\n                              },\n                              \"as\": \"part\",\n                              \"in\": {\n                                \"$switch\": {\n                                  \"cases\": [\n                                    {\n                                      \"when\": {\n                                        \"$eq\": [\n                                          {\n                                            \"$ref\": \"part.type\"\n                                          },\n                                          \"text\"\n                                        ]\n                                      },\n                                      \"then\": {\n                                        \"type\": \"input_text\",\n                                        \"text\": {\n                                          \"$ref\": \"part.text\"\n                                        }\n                                      }\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$eq\": [\n                                          {\n                                            \"$ref\": \"part.type\"\n                                          },\n                                          \"image_url\"\n                                        ]\n                                      },\n                                      \"then\": {\n                                        \"type\": \"input_image\",\n                                        \"image_url\": {\n                                          \"$ref\": \"part.image_url.url\"\n                                        }\n                                      }\n                                    }\n                                  ],\n                                  \"default\": {\n                                    \"$ref\": \"part\"\n                                  }\n                                }\n                              }\n                            }\n                          },\n                          \"else\": {\n                            \"$ref\": \"message.content\"\n                          }\n                        }\n                      }\n                    }\n                  ]\n                }\n              }\n            },\n            \"instructions\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.instructions\"\n              }\n            },\n            \"temperature\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.xindu.temperature\"\n              }\n            },\n            \"top_p\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.xindu.top_p\"\n              }\n            },\n            \"max_output_tokens\": {\n              \"$omitEmpty\": {\n                \"$coalesce\": [\n                  {\n                    \"$ref\": \"request.extra.max_output_tokens\"\n                  },\n                  {\n                    \"$ref\": \"request.providerOptions.xindu.max_output_tokens\"\n                  }\n                ]\n              }\n            },\n            \"tools\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.xindu.tools\"\n              }\n            },\n            \"tool_choice\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.xindu.tool_choice\"\n              }\n            },\n            \"text\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.xindu.text\"\n              }\n            },\n            \"reasoning\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.xindu.reasoning\"\n              }\n            },\n            \"previous_response_id\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.xindu.previous_response_id\"\n              }\n            },\n            \"store\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.xindu.store\"\n              }\n            },\n            \"metadata\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.xindu.metadata\"\n              }\n            },\n            \"stream\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.xindu.stream\"\n              }\n            },\n            \"truncation\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.xindu.truncation\"\n              }\n            },\n            \"user\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.providerOptions.xindu.user\"\n              }\n            }\n          }\n        },\n        \"agent\": {\n          \"method\": \"POST\",\n          \"path\": \"/responses\",\n          \"contentType\": \"application/json\",\n          \"body\": {\n            \"$merge\": [\n              {\n                \"$ref\": \"request.extra.agent.responses\"\n              },\n              {\n                \"model\": {\n                  \"$ref\": \"request.model\"\n                }\n              }\n            ]\n          }\n        },\n        \"response\": {\n          \"status\": \"succeeded\",\n          \"textPaths\": [\n            \"output_text\"\n          ],\n          \"reasoningPaths\": [\n            \"reasoning.summary.0.text\"\n          ],\n          \"usage\": {\n            \"$ref\": \"response.usage\"\n          },\n          \"errorPaths\": [\n            \"error.code\",\n            \"error.message\"\n          ],\n          \"messagePaths\": [\n            \"error.message\"\n          ]\n        },\n        \"agentResponse\": {\n          \"textPaths\": [\n            \"output_text\"\n          ],\n          \"reasoningPaths\": [\n            \"reasoning.summary.0.text\"\n          ],\n          \"toolCallsPath\": \"output\",\n          \"toolCallIdPaths\": [\n            \"call_id\",\n            \"id\"\n          ],\n          \"toolCallNamePaths\": [\n            \"name\"\n          ],\n          \"toolCallArgumentsPaths\": [\n            \"arguments\"\n          ]\n        }\n      }\n    ]\n  }\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "xindu",
+        "label": "Xindu",
+        "capabilities": [
+          "text"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://xindu.xyz/v1",
+        "requiresPublicMediaUrls": false,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "上游模型 ID。"
+          },
+          {
+            "name": "messages",
+            "type": "message[]",
+            "required": true,
+            "mapping": "provider message container",
+            "description": "包含历史消息和当前用户输入。"
+          },
+          {
+            "name": "instructions",
+            "type": "string",
+            "required": false,
+            "mapping": "system/instructions",
+            "description": "系统指令。"
+          },
+          {
+            "name": "temperature",
+            "type": "number",
+            "required": false,
+            "mapping": "temperature",
+            "description": "采样温度。"
+          },
+          {
+            "name": "top_p",
+            "type": "number",
+            "required": false,
+            "mapping": "top_p",
+            "description": "核采样参数。"
+          },
+          {
+            "name": "max_tokens",
+            "type": "integer",
+            "required": false,
+            "mapping": "max_tokens/max_output_tokens",
+            "description": "最大输出 token。"
+          },
+          {
+            "name": "tools",
+            "type": "array",
+            "required": false,
+            "mapping": "tools/toolConfig",
+            "description": "工具定义。"
+          },
+          {
+            "name": "tool_choice",
+            "type": "object|string",
+            "required": false,
+            "mapping": "tool_choice",
+            "description": "工具选择策略。"
+          },
+          {
+            "name": "response_format",
+            "type": "object",
+            "required": false,
+            "mapping": "response_format/text",
+            "description": "结构化输出配置。"
+          },
+          {
+            "name": "stream",
+            "type": "boolean",
+            "required": false,
+            "mapping": "stream",
+            "description": "流式开关；后台任务当前以最终响应归一。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/responses",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "input": {
+              "$map": {
+                "from": {
+                  "$filter": {
+                    "from": {
+                      "$ref": "request.messages"
+                    },
+                    "as": "message",
+                    "where": {
+                      "$ne": [
+                        {
+                          "$ref": "message.role"
+                        },
+                        "system"
+                      ]
+                    }
+                  }
+                },
+                "as": "message",
+                "in": {
+                  "$merge": [
+                    {
+                      "$ref": "message"
+                    },
+                    {
+                      "content": {
+                        "$if": {
+                          "condition": {
+                            "$ref": "message.content.0.type"
+                          },
+                          "then": {
+                            "$map": {
+                              "from": {
+                                "$ref": "message.content"
+                              },
+                              "as": "part",
+                              "in": {
+                                "$switch": {
+                                  "cases": [
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "part.type"
+                                          },
+                                          "text"
+                                        ]
+                                      },
+                                      "then": {
+                                        "type": "input_text",
+                                        "text": {
+                                          "$ref": "part.text"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "part.type"
+                                          },
+                                          "image_url"
+                                        ]
+                                      },
+                                      "then": {
+                                        "type": "input_image",
+                                        "image_url": {
+                                          "$ref": "part.image_url.url"
+                                        }
+                                      }
+                                    }
+                                  ],
+                                  "default": {
+                                    "$ref": "part"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "else": {
+                            "$ref": "message.content"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "instructions": {
+              "$omitEmpty": {
+                "$ref": "request.instructions"
+              }
+            },
+            "temperature": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.xindu.temperature"
+              }
+            },
+            "top_p": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.xindu.top_p"
+              }
+            },
+            "max_output_tokens": {
+              "$omitEmpty": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.extra.max_output_tokens"
+                  },
+                  {
+                    "$ref": "request.providerOptions.xindu.max_output_tokens"
+                  }
+                ]
+              }
+            },
+            "tools": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.xindu.tools"
+              }
+            },
+            "tool_choice": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.xindu.tool_choice"
+              }
+            },
+            "text": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.xindu.text"
+              }
+            },
+            "reasoning": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.xindu.reasoning"
+              }
+            },
+            "previous_response_id": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.xindu.previous_response_id"
+              }
+            },
+            "store": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.xindu.store"
+              }
+            },
+            "metadata": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.xindu.metadata"
+              }
+            },
+            "stream": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.xindu.stream"
+              }
+            },
+            "truncation": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.xindu.truncation"
+              }
+            },
+            "user": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.xindu.user"
+              }
+            }
+          }
+        },
+        "agent": {
+          "method": "POST",
+          "path": "/responses",
+          "contentType": "application/json",
+          "body": {
+            "$merge": [
+              {
+                "$ref": "request.extra.agent.responses"
+              },
+              {
+                "model": {
+                  "$ref": "request.model"
+                }
+              }
+            ]
+          }
+        },
+        "response": {
+          "status": "succeeded",
+          "textPaths": [
+            "output_text"
+          ],
+          "reasoningPaths": [
+            "reasoning.summary.0.text"
+          ],
+          "usage": {
+            "$ref": "response.usage"
+          },
+          "errorPaths": [
+            "error.code",
+            "error.message"
+          ],
+          "messagePaths": [
+            "error.message"
+          ]
+        },
+        "agentResponse": {
+          "textPaths": [
+            "output_text"
+          ],
+          "reasoningPaths": [
+            "reasoning.summary.0.text"
+          ],
+          "toolCallsPath": "output",
+          "toolCallIdPaths": [
+            "call_id",
+            "id"
+          ],
+          "toolCallNamePaths": [
+            "name"
+          ],
+          "toolCallArgumentsPaths": [
+            "arguments"
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -57,6 +57,9 @@ type CloudAgentSkillCardUsage struct {
 
 // CloudAgentSkillUsage reports how the caller's skills were actually used.
 func (s *Service) CloudAgentSkillUsage(userID string) (*CloudAgentSkillUsage, error) {
+	if err := s.RequireSkillAccess(userID); err != nil {
+		return nil, err
+	}
 	records, err := s.repo.RecentCloudAgentEventsForUser(userID, cloudAgentSkillUsageRunWindow)
 	if err != nil {
 		return nil, err
@@ -80,6 +83,7 @@ func cloudAgentSkillUsageFromEvents(events []CloudAgentEvent) *CloudAgentSkillUs
 	entries := map[string]*CloudAgentSkillUsageEntry{}
 	cardCounts := map[string]map[string]int{}
 	scannedRuns := map[string]bool{}
+	enabled := map[[2]string]bool{}
 
 	entry := func(skillID string) *CloudAgentSkillUsageEntry {
 		if existing, ok := entries[skillID]; ok {
@@ -89,6 +93,13 @@ func cloudAgentSkillUsageFromEvents(events []CloudAgentEvent) *CloudAgentSkillUs
 		entries[skillID] = created
 		return created
 	}
+	markEnabled := func(runID, skillID string) {
+		key := [2]string{runID, skillID}
+		if !enabled[key] {
+			enabled[key] = true
+			entry(skillID).RunsEnabled++
+		}
+	}
 
 	for _, event := range events {
 		if event.Type != "tool_completed" && event.Type != "tool_failed" {
@@ -96,13 +107,27 @@ func cloudAgentSkillUsageFromEvents(events []CloudAgentEvent) *CloudAgentSkillUs
 		}
 		payload := event.Payload
 		name, _ := payload["toolName"].(string)
+		readFailed := event.Type == "tool_failed"
+		if name == "drama_get_context" || name == "model_list" {
+			result, _ := payload["result"].(map[string]any)
+			card, _ := result["projectWorkflow"].(map[string]any)
+			if card["source"] != "installed_project_skill" || (card["status"] != "read" && card["status"] != "unavailable") {
+				continue
+			}
+			name, payload = "skill_read_file", card
+			readFailed = card["status"] == "unavailable"
+			if !readFailed {
+				markEnabled(event.RunID, cloudAgentEventString(card["skillId"]))
+			}
+		}
 		switch name {
 		case "skills_load":
 			scannedRuns[event.RunID] = true
 			for _, id := range cloudAgentEventStringSlice(payload["skillIds"]) {
-				entry(id).RunsEnabled++
+				markEnabled(event.RunID, id)
 			}
 		case "skill_search":
+			scannedRuns[event.RunID] = true
 			usage.SearchCalls++
 			result, _ := payload["result"].(map[string]any)
 			matches, _ := result["matches"].([]any)
@@ -118,12 +143,13 @@ func cloudAgentSkillUsageFromEvents(events []CloudAgentEvent) *CloudAgentSkillUs
 				entry(id).SearchHits++
 			}
 		case "skill_read_file":
+			scannedRuns[event.RunID] = true
 			id, _ := payload["skillId"].(string)
 			if strings.TrimSpace(id) == "" {
 				continue
 			}
 			target := entry(id)
-			if event.Type == "tool_failed" {
+			if readFailed {
 				target.ReadFailures++
 				continue
 			}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/binary"
 	"os"
 	"os/exec"
@@ -10,7 +11,7 @@ import (
 
 	"errors"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 )
 
 // stsdBox 构造仅含 first-sample-entry fourcc 的最小 stsd box（置于 moov 切片内）。
@@ -109,7 +110,7 @@ func TestBackfillRejudgesLegacyNoneVideos(t *testing.T) {
 	seedLegacy("legacy-h264", "avc1")
 	seedLegacy("legacy-mpeg4", "mp4v")
 
-	service.BackfillPlaybackTranscodes()
+	service.BackfillPlaybackTranscodes(context.Background())
 
 	var h264 model.Resource
 	if err := db.First(&h264, "id = ?", "legacy-h264").Error; err != nil {
@@ -149,7 +150,7 @@ type failingResourceSaver struct {
 	calls     int
 }
 
-func (s *failingResourceSaver) SaveResource(*model.Resource) error {
+func (s *failingResourceSaver) SaveResourcePlayback(*model.Resource) error {
 	s.calls++
 	if s.calls <= s.failTimes {
 		return errors.New("db busy")

@@ -46,6 +46,22 @@ func TestParseAlipayTradeBillArchiveSkipsRefundRows(t *testing.T) {
 	}
 }
 
+func TestParseAlipayTradeBillKeepsInvalidRowsAndConflictingTrades(t *testing.T) {
+	raw := []byte("支付宝交易号,商户订单号,业务类型,完成时间,订单金额（元）\n" +
+		"trade-one,order-one,交易,2026-09-01 12:00:00,1.00\n" +
+		"trade-two,order-one,交易,2026-09-01 12:02:00,1.00\n" +
+		"trade-three,order-three,交易,2026-09-01 12:04:00,坏金额\n" +
+		"#共3笔\n")
+	records, err := parseAlipayTradeBill(raw)
+	if err != nil || len(records) != 3 || records[0].ProviderTradeNo != "trade-one" ||
+		records[1].ProviderTradeNo != "trade-two" || records[2].InvalidReason == "" {
+		t.Fatalf("records = %+v, err = %v", records, err)
+	}
+	if _, err := parseAlipayTradeBill([]byte("支付宝交易号,商户订单号\ntrade,order\n")); err == nil {
+		t.Fatal("a missing amount column must fail bill import")
+	}
+}
+
 func TestTrustedDownloadURLRejectsUnrelatedHosts(t *testing.T) {
 	if _, err := trustedDownloadURL("https://evil.example/bill.csv", "https://openapi.alipay.com", "alipay.com"); err == nil {
 		t.Fatal("expected untrusted host error")

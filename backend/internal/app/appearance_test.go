@@ -10,13 +10,14 @@ import (
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
-	"infinite-canvas/backend/internal/database"
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/database"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -45,8 +46,88 @@ func TestAppearanceDefaultsPreserveBuiltInBrand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(adminAppearance.SkinThemes) != 4 || !adminAppearance.SkinThemes[0].Locked {
+	if len(adminAppearance.SkinThemes) != 6 || !adminAppearance.SkinThemes[0].Locked {
 		t.Fatalf("AdminAppearance() skin library = %#v", adminAppearance.SkinThemes)
+	}
+	if adminAppearance.SkinThemes[4].ID != "longying-ink" || adminAppearance.SkinThemes[5].ID != "yunhe-xianguan" {
+		t.Fatal("default skin library is missing the bundled theme packs")
+	}
+	if err := validateAppearanceSkinThemes(adminAppearance.SkinThemes, defaultAppearanceSkinID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAppearanceAddsBundledSkinsToLegacyLibrary(t *testing.T) {
+	svc, db, _, admin := newAppearanceTestService(t)
+	installed := appearanceThemePackSkins[0]
+	installed.Name = "自定义水墨"
+	installed.Tokens.Light.Primary = "#123456"
+	legacy := defaultAppearanceSetting()
+	legacy.SchemaVersion = 11
+	legacy.SkinID = installed.ID
+	legacy.SkinThemes = []AppearanceSkinTheme{defaultClassicAppearanceSkin(), installed}
+	encoded, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := model.SystemSetting{Key: appearanceSettingKey, ValueJSON: string(encoded)}
+	if err := db.Create(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := svc.AdminAppearance(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(legacy.SkinThemes, appearanceThemePackSkins[1])
+	if !slices.Equal(loaded.SkinThemes, want) || loaded.Public.ActiveSkin != installed {
+		t.Fatal("upgrade must append only the missing skin and keep the existing selection")
+	}
+	loaded.SkinThemes = loaded.SkinThemes[:2]
+	if _, err := svc.UpdateAppearance(admin, loaded.AppearanceSetting); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := svc.AdminAppearance(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(reloaded.SkinThemes, legacy.SkinThemes) {
+		t.Fatal("a skin removed after upgrade must stay removed")
+	}
+}
+
+func TestAppearanceBundledSkinsRespectLibraryLimit(t *testing.T) {
+	existing := []AppearanceSkinTheme{defaultClassicAppearanceSkin()}
+	for index := 1; index < maxAppearanceSkinThemes-1; index++ {
+		existing = append(existing, cloneAppearanceSkin(existing[0], "custom-"+strconv.Itoa(index), "自定义皮肤", ""))
+	}
+	got := appendMissingAppearanceThemePackSkins(slices.Clone(existing))
+	if len(got) != maxAppearanceSkinThemes || !slices.Equal(got[:len(existing)], existing) || got[len(existing)].ID != "longying-ink" {
+		t.Fatal("only the available library slot may be used")
+	}
+	if !slices.Equal(appendMissingAppearanceThemePackSkins(slices.Clone(got)), got) {
+		t.Fatal("a full library must stay intact")
+	}
+}
+
+func TestBuiltInAppearanceSkinAuthPalettesFollowMode(t *testing.T) {
+	for _, skin := range defaultAppearanceSkinThemes() {
+		if skin.Tokens.Light.AuthBackground == skin.Tokens.Dark.AuthBackground || skin.Tokens.Light.AuthCard == skin.Tokens.Dark.AuthCard {
+			t.Errorf("skin %s reuses dark auth surfaces in light mode", skin.ID)
+		}
+		for _, mode := range []struct {
+			name   string
+			tokens AppearanceSkinModeTokens
+		}{
+			{name: "light", tokens: skin.Tokens.Light},
+			{name: "dark", tokens: skin.Tokens.Dark},
+		} {
+			for label, foreground := range map[string]string{"text": mode.tokens.Text, "muted": mode.tokens.AuthMuted, "accent": mode.tokens.AuthAccent} {
+				if ratio := appearanceColorContrastRatio(t, foreground, mode.tokens.AuthCard); ratio < 4.5 {
+					t.Errorf("skin %s %s auth %s contrast = %.2f, want at least 4.5", skin.ID, mode.name, label, ratio)
+				}
+			}
+		}
 	}
 }
 
@@ -415,8 +496,15 @@ func TestAppearanceSkinLibrarySupportsEditableCopiesAndProtectsClassic(t *testin
 	legacyCustom.Tokens.Light.DangerHover = ""
 	legacyCustom.Tokens.Light.DangerActive = ""
 	legacyCustom.Tokens.Light.DangerForeground = ""
-	backfilled := normalizeAppearanceSkinThemes([]AppearanceSkinTheme{legacyCustom})[0]
-	if backfilled.Tokens.Light.SwitchChecked != "#123456" || backfilled.Tokens.Light.SwitchCheckedHover != "#234567" || backfilled.Tokens.Light.SwitchUnchecked != legacyCustom.Tokens.Light.ControlBorder || backfilled.Tokens.Light.DangerHover != legacyCustom.Tokens.Light.Danger {
+	backfilledThemes := normalizeAppearanceSkinThemes([]AppearanceSkinTheme{legacyCustom})
+	var backfilled AppearanceSkinTheme
+	for _, theme := range backfilledThemes {
+		if theme.ID == legacyCustom.ID {
+			backfilled = theme
+			break
+		}
+	}
+	if backfilled.ID != legacyCustom.ID || backfilled.Tokens.Light.SwitchChecked != "#123456" || backfilled.Tokens.Light.SwitchCheckedHover != "#234567" || backfilled.Tokens.Light.SwitchUnchecked != legacyCustom.Tokens.Light.ControlBorder || backfilled.Tokens.Light.DangerHover != legacyCustom.Tokens.Light.Danger {
 		t.Fatalf("legacy skin state backfill = %#v", backfilled.Tokens.Light)
 	}
 
@@ -427,21 +515,29 @@ func TestAppearanceSkinLibrarySupportsEditableCopiesAndProtectsClassic(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.Public.ActiveSkin.ID != custom.ID || updated.Public.ActiveSkin.Tokens.Light.Primary != "#123456" || updated.Public.ActiveSkin.Tokens.Components.ButtonRadius != 14 || len(updated.SkinThemes) != 5 {
+	if updated.Public.ActiveSkin.ID != custom.ID || updated.Public.ActiveSkin.Tokens.Light.Primary != "#123456" || updated.Public.ActiveSkin.Tokens.Components.ButtonRadius != 14 || len(updated.SkinThemes) != len(themes) {
 		t.Fatalf("custom skin round trip = %#v", updated)
 	}
 
+	classic := defaultClassicAppearanceSkin()
 	withoutClassic := append([]AppearanceSkinTheme(nil), themes[1:]...)
-	_, err = svc.UpdateAppearance(admin, AppearanceSetting{BrandName: "HIMA Studio", BrandSlug: "hima-studio", AuthHeroTitle: defaultAppearanceHeroTitle, SkinID: custom.ID, SkinThemes: withoutClassic})
-	if err == nil || !strings.Contains(err.Error(), "不能修改或删除") {
-		t.Fatalf("missing classic error = %v", err)
+	restored, err := svc.UpdateAppearance(admin, AppearanceSetting{BrandName: "HIMA Studio", BrandSlug: "hima-studio", AuthHeroTitle: defaultAppearanceHeroTitle, SkinID: custom.ID, SkinThemes: withoutClassic})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.SkinThemes[0] != classic {
+		t.Fatalf("missing classic was not restored = %#v", restored.SkinThemes[0])
 	}
 
 	mutatedClassic := append([]AppearanceSkinTheme(nil), themes...)
 	mutatedClassic[0].Name = "改名"
-	_, err = svc.UpdateAppearance(admin, AppearanceSetting{BrandName: "HIMA Studio", BrandSlug: "hima-studio", AuthHeroTitle: defaultAppearanceHeroTitle, SkinID: custom.ID, SkinThemes: mutatedClassic})
-	if err == nil || !strings.Contains(err.Error(), "不能修改或删除") {
-		t.Fatalf("mutated classic error = %v", err)
+	mutatedClassic[0].Tokens.Light.Primary = "#000000"
+	overwritten, err := svc.UpdateAppearance(admin, AppearanceSetting{BrandName: "HIMA Studio", BrandSlug: "hima-studio", AuthHeroTitle: defaultAppearanceHeroTitle, SkinID: custom.ID, SkinThemes: mutatedClassic})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overwritten.SkinThemes[0] != classic || overwritten.Public.ActiveSkin.ID != custom.ID {
+		t.Fatalf("mutated classic was not overwritten = %#v", overwritten.SkinThemes[0])
 	}
 
 	invalidColor := append([]AppearanceSkinTheme(nil), themes...)

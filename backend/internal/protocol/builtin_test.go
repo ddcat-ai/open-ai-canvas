@@ -269,6 +269,19 @@ func TestAsyncVideoResponseNormalizesStatusAndResult(t *testing.T) {
 	}
 }
 
+func TestNormalizeStatusCoversNovitaTerminalValues(t *testing.T) {
+	// Novita 统一任务查询返回 TASK_STATUS_* 枚举；漏掉 FAILED 会让失败任务一直轮询到超时。
+	for raw, want := range map[string]Status{
+		"TASK_STATUS_QUEUED": StatusPending, "TASK_STATUS_PROCESSING": StatusProcessing,
+		"TASK_STATUS_SUCCEED": StatusSucceeded, "TASK_STATUS_FAILED": StatusFailed,
+		" FAILURE ": StatusFailed, "Canceled": StatusCancelled,
+	} {
+		if got := NormalizeStatus(raw); got != want {
+			t.Errorf("NormalizeStatus(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestAgnesMapsOfficialCreateAndPollContracts(t *testing.T) {
 	adapter, _ := Builtins().Get("agnes-video")
 	create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
@@ -448,6 +461,26 @@ func TestDeclarativeManifestRequiresDocumentation(t *testing.T) {
 	}
 }
 
+func TestManifestPollIntervalValidation(t *testing.T) {
+	const source = `{"apiVersion":"yingce.plugin/v2","id":"test-poll","name":"Poll","version":"1.0.0","contributes":{"providers":[{"id":"test-poll","label":"Video","capabilities":["video"],"scopes":["canvas"],"create":{"method":"POST","path":"/tasks"},"poll":{"method":"GET","path":"/tasks/{{taskId}}","intervalSeconds":5}}]}}`
+	for _, test := range []struct{ name, old, replacement string }{
+		{"zero", `"intervalSeconds":5`, `"intervalSeconds":0`},
+		{"too frequent", `"intervalSeconds":5`, `"intervalSeconds":4`},
+		{"too slow", `"intervalSeconds":5`, `"intervalSeconds":301`},
+		{"fraction", `"intervalSeconds":5`, `"intervalSeconds":5.5`},
+		{"create", `"method":"POST"`, `"method":"POST","intervalSeconds":5`},
+		{"image", `["video"]`, `["image"]`},
+		{"detached", `"poll":`, `"detachedPolling":true,"poll":`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := LoadManifest([]byte(strings.Replace(source, test.old, test.replacement, 1)))
+			if err == nil || !strings.Contains(err.Error(), "intervalSeconds") {
+				t.Fatalf("manifest error = %v, want invalid intervalSeconds", err)
+			}
+		})
+	}
+}
+
 func TestBuiltinDocumentationMatchesTextRequestShape(t *testing.T) {
 	cases := []struct {
 		id, mapping, requestField string
@@ -514,16 +547,16 @@ func TestImageResponseKeepsBase64AsDataURL(t *testing.T) {
 	}
 }
 
-func TestOpenAIImagesEditUsesJSONImageReferences(t *testing.T) {
+func TestOpenAIImagesEditUsesMultipartFiles(t *testing.T) {
 	adapter := officialPackageAdapter(t, "openai-images.yingce-plugin", "openai-image")
-	if !adapter.Metadata().RequiresPublicMediaURLs {
-		t.Fatal("OpenAI Images reference inputs must be hydrated as public URLs")
+	if adapter.Metadata().RequiresPublicMediaURLs {
+		t.Fatal("OpenAI Images must accept inline image data without a public storage URL")
 	}
 	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Model:  "gpt-image-2.5",
 		Prompt: "combine both references",
 		Images: []MediaReference{
-			{URL: "https://cdn.example/reference-1.png", Role: "edit_source", Order: 0},
+			{DataURL: "data:image/png;base64,aW1hZ2U=", Role: "edit_source", Order: 0},
 			{URL: "https://cdn.example/reference-2.png", Role: "edit_source", Order: 1},
 			{URL: "https://cdn.example/mask.png", Role: "mask", Order: 2},
 		},
@@ -531,29 +564,45 @@ func TestOpenAIImagesEditUsesJSONImageReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec.Path != "/v1/images/edits" || spec.ContentType != "application/json" || len(spec.Files) != 0 {
-		t.Fatalf("edit request = path:%q contentType:%q files:%#v", spec.Path, spec.ContentType, spec.Files)
+	if spec.Path != "/v1/images/edits" || spec.ContentType != "multipart/form-data" {
+		t.Fatalf("edit request = path:%q contentType:%q", spec.Path, spec.ContentType)
+	}
+	var images, masks int
+	for _, file := range spec.Files {
+		switch file.Name {
+		case "image[]":
+			images++
+		case "mask":
+			masks++
+		default:
+			t.Fatalf("unexpected multipart file %q", file.Name)
+		}
+	}
+	if images != 2 || masks != 1 {
+		t.Fatalf("files = %#v, want 2 image[] and 1 mask", spec.Files)
 	}
 	body, ok := spec.Body.(map[string]any)
 	if !ok {
 		t.Fatalf("body = %#v", spec.Body)
 	}
-	images, ok := body["images"].([]any)
-	if !ok || len(images) != 2 {
-		t.Fatalf("images = %#v", body["images"])
-	}
-	for index, want := range []string{"https://cdn.example/reference-1.png", "https://cdn.example/reference-2.png"} {
-		image, ok := images[index].(map[string]any)
-		if !ok || image["image_url"] != want {
-			t.Fatalf("images[%d] = %#v, want image_url %q", index, images[index], want)
+	for _, key := range []string{"images", "mask", "image", "response_format"} {
+		if _, exists := body[key]; exists {
+			t.Fatalf("multipart body must not carry %q: %#v", key, body[key])
 		}
 	}
-	mask, ok := body["mask"].(map[string]any)
-	if !ok || mask["image_url"] != "https://cdn.example/mask.png" {
-		t.Fatalf("mask = %#v", body["mask"])
+	if body["model"] != "gpt-image-2.5" || body["prompt"] != "combine both references" {
+		t.Fatalf("body = %#v", body)
 	}
-	if _, exists := body["response_format"]; exists {
-		t.Fatalf("response_format should not be sent by default: %#v", body["response_format"])
+}
+
+func TestOpenAIImagesGenerationStaysJSONWithoutReferences(t *testing.T) {
+	adapter := officialPackageAdapter(t, "openai-images.yingce-plugin", "openai-image")
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Model: "gpt-image-2.5", Prompt: "a red apple"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Path != "/v1/images/generations" || spec.ContentType != "application/json" || len(spec.Files) != 0 {
+		t.Fatalf("generation request = path:%q contentType:%q files:%#v", spec.Path, spec.ContentType, spec.Files)
 	}
 }
 

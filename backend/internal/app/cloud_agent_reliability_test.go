@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 func reliableAgentRoot(t *testing.T) (*Service, *gorm.DB, *CloudAgentRun) {
@@ -32,12 +32,15 @@ func TestCloudAgentReliabilitySchedulerHeadOfLine500(t *testing.T) {
 	now := time.Now().Add(-time.Hour)
 	var tailID, tailUser string
 	profile := cloudAgentProfileSnapshot{Revision: agentProfileRevision(nil), Hash: agentProfileHash("")}
-	_, policy, err := compileCloudAgentPolicies(agentTestRequest(), nil, "", profile)
+	_, policy, err := compileCloudAgentPolicies(agentTestRequest(), defaultCanvasAppearance().AgentName, "", profile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 500; i++ {
 		user := fmt.Sprintf("audit-user-%03d", i)
+		if err := db.Create(&model.User{ID: user, Username: user, Role: model.UserRoleUser, Status: model.UserStatusActive}).Error; err != nil {
+			t.Fatal(err)
+		}
 		req := agentTestRequest()
 		req.IdempotencyKey = fmt.Sprintf("audit-key-%03d", i)
 		id := cloudAgentID(user, req.IdempotencyKey)
@@ -307,6 +310,9 @@ func TestCloudAgentReliabilityCancelReplayInterrupted(t *testing.T) {
 func TestCloudAgentReliabilityFailedContinuation(t *testing.T) {
 	s, db, root := reliableAgentRoot(t)
 	if err := db.Model(&model.Task{}).Where("id = ?", root.ID).Updates(map[string]any{"status": model.TaskStatusFailed, "error": "mock failure"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.advanceCloudAgentByID("user", root.ID); err != nil {
 		t.Fatal(err)
 	}
 	req := agentTestRequest()

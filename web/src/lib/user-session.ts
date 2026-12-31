@@ -1,93 +1,216 @@
 import { getFeatureAvailability, type AuthSessionPayload } from "@/services/api/auth";
-import { getModelCatalog, type CapabilitySpec, type ModelCatalogResponse, type OptionConstraint, type PublicChannelCatalog } from "@/services/api/logical-models";
+import { projectImageParameters, imageParametersForSpec } from "./image-parameters";
+import { getModelCatalog, type CapabilitySpec, type ModelCatalogResponse, type OptionConstraint, type PublicChannelCatalog, type PublicLogicalModel } from "@/services/api/logical-models";
 import { localForageStorage } from "@/lib/localforage-storage";
 import { appQueryClient } from "@/lib/query-client";
-import { scopedLocalStorage, setActiveUserScope } from "@/lib/user-scope";
-import { CANVAS_STORE_KEY, flushCanvasStorePersistence, useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { assertCurrentUserSession, captureUserSession, isUserSessionInvalidated, scopedLocalStorage, setActiveUserScope, withUserScopedPersistenceSuppressed, type UserSessionSnapshot } from "@/lib/user-scope";
+import { CANVAS_STORE_KEY, flushCanvasStorePersistence, useCanvasStore, withCanvasStorePersistenceSuppressed } from "@/stores/canvas/use-canvas-store";
 import { CANVAS_HISTORY_STORE_KEY, useCanvasHistoryStore } from "@/stores/canvas/use-canvas-history-store";
-import { ASSET_STORE_KEY, flushAssetStorePersistence, useAssetStore } from "@/stores/use-asset-store";
+import { ASSET_STORE_KEY, flushAssetStorePersistence, useAssetStore, withAssetStorePersistenceSuppressed } from "@/stores/use-asset-store";
 import { CONFIG_STORE_KEY, defaultConfig, normalizeConfigSnapshot, useConfigStore, type ModelCapability, type ModelChannel } from "@/stores/use-config-store";
 import { CREATION_PREFERENCES_STORE_KEY, useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
 import { defaultModelCapabilityConfig, STANDARD_IMAGE_SIZE_VALUES, type ModelCapabilityConfig } from "@/lib/model-capabilities";
+import { isTextWire } from "@/lib/model-protocols";
 import { imageSizeConfigWithPresets } from "@/lib/image-size-presets";
 import { useUserStore } from "@/stores/use-user-store";
 import { PLUGIN_STORE_KEY, usePluginStore } from "@/stores/use-plugin-store";
+import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { initializeRemoteUserDataSession, installRemoteUserDataAutoSync, resetRemoteUserDataSync, withRemoteUserDataSyncExclusive } from "@/services/user-data-sync";
+import { clearResourceAccessCache } from "@/services/api/resources";
+import { clearResourceBlobCache } from "@/services/resource-blob-cache";
 import { withGenerationConsumersPaused } from "@/services/generation-consumer-lifecycle";
+import { recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
+import { useModelCatalogStore } from "@/stores/use-model-catalog-store";
 
-export async function switchUserStorageScope(userId?: string | null) {
-    await withGenerationConsumersPaused(async () => {
-        await withRemoteUserDataSyncExclusive(async () => {
+export async function switchUserStorageScope(userId?: string | null, expectedSession = captureUserSession(true), isCurrent = () => true) {
+    return withGenerationConsumersPaused(async () => {
+        return withRemoteUserDataSyncExclusive(async () => {
             await Promise.all([flushCanvasStorePersistence(), flushAssetStorePersistence()]);
+            assertCurrentUserSession(expectedSession, true);
+            if (!isCurrent()) return false;
             resetRemoteUserDataSync();
-            setActiveUserScope(userId);
+            clearResourceAccessCache();
+            clearResourceBlobCache();
+            setActiveUserScope(userId, expectedSession);
+            return true;
         });
     });
 }
 
-export async function applyUserSession(payload: AuthSessionPayload) {
+let sessionGeneration = 0;
+let catalogRequest: { generation: number; revision: number; promise: Promise<void> } | undefined;
+let catalogRevision = 0;
+let catalogInitialConfig: typeof defaultConfig | undefined;
+
+function resetModelCatalog() {
+    catalogRequest = undefined;
+    catalogInitialConfig = undefined;
+    useModelCatalogStore.setState({ status: "idle" });
+}
+
+export function suspendUserSession() {
+    sessionGeneration += 1;
+    resetModelCatalog();
+    useUserStore.getState().setHydrated(false);
+    appQueryClient.clear();
+    resetRemoteUserDataSync();
+    clearResourceAccessCache();
+    clearResourceBlobCache();
+}
+
+export async function applyUserSession(payload: AuthSessionPayload, expectedSession: UserSessionSnapshot = captureUserSession(true)) {
+    const generation = ++sessionGeneration;
+    resetModelCatalog();
     const previousUserId = useUserStore.getState().user?.id || "";
     const nextUserId = payload.user?.id || "";
     useUserStore.getState().setHydrated(false);
+    // Query key 不携带用户 ID；身份变化时必须取消并清空旧账号请求，避免跨账号复用内存数据。
+    if (previousUserId !== nextUserId) appQueryClient.clear();
+    if (!(await switchUserStorageScope(payload.user?.id, expectedSession, () => isCurrentGeneration(generation)))) return;
+    // 切换存储 scope 时 user store 仍保留旧身份；此处只能先检查 generation。
+    if (!isCurrentGeneration(generation)) return;
+    withCanvasStorePersistenceSuppressed(() =>
+        withAssetStorePersistenceSuppressed(() =>
+            withUserScopedPersistenceSuppressed(() => {
+                resetUserScopedMemory();
+            }),
+        ),
+    );
+    useUserStore.getState().setUser(payload.user);
+    useUserStore.getState().setRuntimeLimits(payload.runtimeLimits);
+    useUserStore.getState().setDrawingEngine(payload.drawingEngine);
+    useUserStore.getState().setFeatures(payload.features);
+    useUserStore.getState().setReferralAvailable(payload.referralAvailable);
+    useUserStore.getState().setUserGroup(payload.userGroup);
+    installRemoteUserDataAutoSync();
     try {
-        // Query key 不携带用户 ID；身份变化时必须取消并清空旧账号请求，避免跨账号复用内存数据。
-        if (previousUserId !== nextUserId) appQueryClient.clear();
-        await switchUserStorageScope(payload.user?.id);
-        const [persistedCanvas, persistedCanvasHistory, persistedAssets, persistedPlugins] = await Promise.all([
-            localForageStorage.getItem(CANVAS_STORE_KEY),
-            localForageStorage.getItem(CANVAS_HISTORY_STORE_KEY),
-            localForageStorage.getItem(ASSET_STORE_KEY),
-            localForageStorage.getItem(PLUGIN_STORE_KEY),
-        ]);
-        const persistedConfig = scopedLocalStorage.getItem(CONFIG_STORE_KEY);
-        const persistedCreationPreferences = scopedLocalStorage.getItem(CREATION_PREFERENCES_STORE_KEY);
-        usePluginStore.setState({ hydrated: false, runtimeStatuses: {}, pluginStates: {} });
-        useUserStore.getState().setUser(payload.user);
-        useUserStore.getState().setRuntimeLimits(payload.runtimeLimits);
-        useUserStore.getState().setDrawingEngine(payload.drawingEngine);
-        useUserStore.getState().setFeatures(payload.features);
-        await Promise.all([
-            useCanvasStore.persist.rehydrate(),
-            useCanvasHistoryStore.persist.rehydrate(),
-            useAssetStore.persist.rehydrate(),
-            useConfigStore.persist.rehydrate(),
-            usePluginStore.persist.rehydrate(),
-            useCreationPreferencesStore.persist.rehydrate(),
-        ]);
-        // Zustand 在目标 scope 没有快照时会保留旧内存，必须显式恢复该 scope 的空状态。
-        if (!persistedCanvas) useCanvasStore.setState({ projects: [] });
-        if (!persistedCanvasHistory) useCanvasHistoryStore.setState({ deletedProjects: [] });
-        if (!persistedAssets) useAssetStore.setState({ assets: [] });
-        if (!persistedPlugins) usePluginStore.setState({ installations: [], runtimeStatuses: {}, pluginStates: {} });
-        if (!persistedCreationPreferences) useCreationPreferencesStore.setState({ preferences: {} });
-        if (!persistedConfig) {
-            // 只有首次配置缺失时才生成能力推荐；已有配置中的空数组代表用户明确清空。
-            const catalog = await getModelCatalog();
-            const initialSystemConfig = {
-                ...defaultConfig,
-                channels: modelCatalogChannels(catalog),
-                imageModels: undefined,
-                videoModels: undefined,
-                textModels: undefined,
-                audioModels: undefined,
-            };
-            useConfigStore.getState().replaceConfig(normalizeConfigSnapshot({ config: initialSystemConfig }).config);
-        } else {
-            const catalog = await getModelCatalog();
-            useConfigStore.getState().mergeSystemChannels(modelCatalogChannels(catalog));
-        }
-        installRemoteUserDataAutoSync();
-        if (payload.user?.id) {
-            await initializeRemoteUserDataSession(payload.user.id);
-        } else resetRemoteUserDataSync();
+        // 缓存恢复和同步基线必须先于工作区开放，防止生成/编辑抢跑，或被初始化误记为已同步。
+        await hydrateUserSessionData(payload, generation);
+    } catch (error) {
+        if (isCurrentSession(generation, nextUserId)) console.warn("用户工作区后台初始化失败，基础页面仍可继续", error);
     } finally {
-        useUserStore.getState().setHydrated(true);
+        if (isCurrentSession(generation, nextUserId)) useUserStore.getState().setHydrated(true);
     }
 }
 
-export async function refreshSystemChannels() {
-    const catalog = await getModelCatalog();
-    useConfigStore.getState().mergeSystemChannels(modelCatalogChannels(catalog));
+function resetUserScopedMemory() {
+    useCanvasStore.setState({ projects: [], hydrated: false });
+    useCanvasHistoryStore.setState({ deletedProjects: [] });
+    useAssetStore.setState({ assets: [], hydrated: false });
+    useConfigStore.setState({ config: normalizeConfigSnapshot({ config: defaultConfig }).config });
+    usePluginStore.setState({ hydrated: false, installations: [], runtimeStatuses: {}, pluginStates: {} });
+    useCreationPreferencesStore.setState({ hydrated: false, preferences: {} });
+    // 全局 Agent 的开合与待投递消息属于账号会话，切换账号必须清空。
+    useGlobalAgentStore.getState().reset();
+}
+
+async function hydrateUserSessionData(payload: AuthSessionPayload, generation: number) {
+    const startedAt = performance.now();
+    const userId = payload.user?.id || "";
+    const [canvas, canvasHistory, assets, plugins] = await Promise.allSettled([
+        localForageStorage.getItem(CANVAS_STORE_KEY),
+        localForageStorage.getItem(CANVAS_HISTORY_STORE_KEY),
+        localForageStorage.getItem(ASSET_STORE_KEY),
+        localForageStorage.getItem(PLUGIN_STORE_KEY),
+    ]);
+    if (!isCurrentSession(generation, userId)) return;
+    const persistedConfig = safeScopedStorageGet(CONFIG_STORE_KEY);
+    const persistedCreationPreferences = safeScopedStorageGet(CREATION_PREFERENCES_STORE_KEY);
+    await Promise.allSettled([
+        useCanvasStore.persist.rehydrate(),
+        useCanvasHistoryStore.persist.rehydrate(),
+        useAssetStore.persist.rehydrate(),
+        useConfigStore.persist.rehydrate(),
+        usePluginStore.persist.rehydrate(),
+        useCreationPreferencesStore.persist.rehydrate(),
+    ]);
+    if (!isCurrentSession(generation, userId)) return;
+    // Zustand 在目标 scope 没有快照时会保留旧内存，必须显式恢复该 scope 的空状态。
+    if (!hasPersistedValue(canvas)) useCanvasStore.setState({ projects: [] });
+    if (!hasPersistedValue(canvasHistory)) useCanvasHistoryStore.setState({ deletedProjects: [] });
+    if (!hasPersistedValue(assets)) useAssetStore.setState({ assets: [] });
+    if (!hasPersistedValue(plugins)) usePluginStore.setState({ installations: [], runtimeStatuses: {}, pluginStates: {} });
+    if (!persistedCreationPreferences) useCreationPreferencesStore.setState({ preferences: {} });
+
+    if (userId) {
+        await initializeRemoteUserDataSession(userId);
+    } else {
+        resetRemoteUserDataSync();
+    }
+
+    if (isCurrentSession(generation, userId)) {
+        catalogInitialConfig = persistedConfig ? undefined : useConfigStore.getState().config;
+        // 失败状态保留给页面重试，不把网络故障当成空模型目录。
+        void refreshSystemChannels().catch(() => {});
+        recordDiagnosticEvent({
+            category: "navigation",
+            level: "info",
+            code: "startup.workspace_background_ready",
+            message: "工作区后台状态初始化完成",
+            durationMs: performance.now() - startedAt,
+        });
+    }
+}
+
+function isCurrentSession(generation: number, userId: string) {
+    return !isUserSessionInvalidated() && generation === sessionGeneration && (useUserStore.getState().user?.id || "") === userId;
+}
+
+function isCurrentGeneration(generation: number) {
+    return generation === sessionGeneration;
+}
+
+function hasPersistedValue(result: PromiseSettledResult<unknown>) {
+    return result.status === "fulfilled" && result.value !== null && result.value !== undefined;
+}
+
+function safeScopedStorageGet(key: string) {
+    try {
+        return scopedLocalStorage.getItem(key);
+    } catch (error) {
+        console.warn("读取用户本地配置失败", { key, error });
+        return null;
+    }
+}
+
+export function refreshSystemChannels({ invalidate = false }: { invalidate?: boolean } = {}): Promise<void> {
+    const generation = sessionGeneration;
+    const userId = useUserStore.getState().user?.id || "";
+    if (!isCurrentSession(generation, userId)) return Promise.reject(new DOMException("账号已切换，请重新加载", "AbortError"));
+    if (!invalidate && catalogRequest?.generation === generation) return catalogRequest.promise;
+    // 保存前发起的读取可能仍携带旧模型目录；它不能覆盖新结果或状态。
+    const revision = ++catalogRevision;
+    useModelCatalogStore.setState({ status: "loading" });
+    const promise = (async () => {
+        try {
+            const catalog = await getModelCatalog();
+            if (!isCurrentSession(generation, userId)) throw new DOMException("账号已切换，请重新加载", "AbortError");
+            if (revision !== catalogRevision) return catalogRequest?.promise;
+            const channels = modelCatalogChannels(catalog);
+            if (catalogInitialConfig && useConfigStore.getState().config === catalogInitialConfig) {
+                // 重试仍可初始化首次配置，但不能覆盖等待期间用户做过的编辑。
+                const initialSystemConfig = { ...defaultConfig, channels, imageModels: undefined, videoModels: undefined, textModels: undefined, audioModels: undefined };
+                useConfigStore.getState().replaceConfig(normalizeConfigSnapshot({ config: initialSystemConfig }).config);
+            } else {
+                useConfigStore.getState().mergeSystemChannels(channels);
+            }
+            if (Array.isArray(catalog.displayGroupOrder)) {
+                useConfigStore.getState().updateConfig("displayGroupOrder", catalog.displayGroupOrder);
+            }
+            catalogInitialConfig = undefined;
+            useModelCatalogStore.setState({ status: "ready" });
+        } catch (error) {
+            if (isCurrentSession(generation, userId)) {
+                if (revision !== catalogRevision) return catalogRequest?.promise;
+                useModelCatalogStore.setState({ status: "error" });
+            }
+            throw error;
+        } finally {
+            if (catalogRequest?.revision === revision) catalogRequest = undefined;
+        }
+    })();
+    catalogRequest = { generation, revision, promise };
+    return promise;
 }
 
 // 目录仅接受系统渠道模型，避免畸形响应被当成空目录写入配置。
@@ -128,11 +251,16 @@ export function systemChannelModelChannels(channels: PublicChannelCatalog[]): Mo
                     selector: tier.selector || {},
                     resolution: tier.resolution || "*",
                     videoSeconds: tier.videoSeconds || 0,
-                    billingMode: tier.billingMode as "fixed_request" | "per_second" | "token",
+                    billingMode: tier.billingMode as "fixed_request" | "per_second" | "token" | "image_usage",
+                    imagePricing: tier.imagePricing,
                     unitPriceMicrocredits: tier.unitPriceMicrocredits || 0,
                     inputTokenPriceMicrocredits: tier.inputTokenPriceMicrocredits || 0,
                     outputTokenPriceMicrocredits: tier.outputTokenPriceMicrocredits || 0,
                     cachedTokenPriceMicrocredits: tier.cachedTokenPriceMicrocredits || 0,
+                    cacheWriteTokenPriceMicrocredits: tier.cacheWriteTokenPriceMicrocredits || 0,
+                    ...(tier.tokenPriceRules?.length ? { tokenPriceRules: tier.tokenPriceRules } : {}),
+                    referenceVideoUnitPriceMicrocredits: tier.referenceVideoUnitPriceMicrocredits || 0,
+                    referenceVideoOutputTokenPriceMicrocredits: tier.referenceVideoOutputTokenPriceMicrocredits || 0,
                 }));
 
                 return {
@@ -144,17 +272,23 @@ export function systemChannelModelChannels(channels: PublicChannelCatalog[]): Mo
                     icon: model.icon || "",
                     capability: model.capability as ModelCapability,
                     protocol: model.protocol as any,
+                    textWire: isTextWire(model.textWire) ? model.textWire : undefined,
                     pricePolicy: "channel" as const,
                     billingMode: billingMode as any,
                     unitPriceMicrocredits: unitPrice,
                     inputTokenPriceMicrocredits: inputPrice,
                     outputTokenPriceMicrocredits: outputPrice,
                     cachedTokenPriceMicrocredits: cachedPrice,
+                    cacheWriteTokenPriceMicrocredits: firstTier?.cacheWriteTokenPriceMicrocredits || 0,
                     capabilityConfig: (model.capabilityConfig as ModelCapabilityConfig | undefined) || defaultModelCapabilityConfig(),
                     channelModelId: model.id,
                     channelId: channel.id,
                     modelKey: model.modelKey,
+                    sortOrder: model.sortOrder ?? 0,
                     logicalPriceTiers,
+                    availability: model.availability,
+                    available: model.available,
+                    referenceVideoBilling: model.capability === "video" && model.referenceVideoBilling === true,
                 };
             }),
         };
@@ -176,7 +310,9 @@ export function projectLogicalCapability(spec: CapabilitySpec, defaults: Record<
         const sizePresets = concreteSizeValues.length ? concreteSizeValues : sizeAllowsCustom ? [...STANDARD_IMAGE_SIZE_VALUES] : [];
         if (sizePresets.length || sizeAllowsCustom || spec.imageSize?.presets?.length) {
             const parameter = spec.imageSize?.parameter === "aspect_ratio" || spec.imageSize?.parameter === "size" ? spec.imageSize.parameter : "size";
-            projected.image.size = { parameter, values: sizePresets, default: concreteDefault(defaults.size, sizePresets, "1:1"), allowCustom: sizeAllowsCustom };
+            const sourceSize = String(spec.imageParameters?.find((field) => field.name === "size")?.default ?? "");
+            const defaultRatio = sourceSize.includes(":") ? sourceSize : spec.imageSize?.presets?.find((preset) => preset.size === sourceSize)?.ratio;
+            projected.image.size = { parameter, values: sizePresets, default: concreteDefault(defaults.size, sizePresets, "1:1"), allowCustom: sizeAllowsCustom, defaultTier: spec.imageSize?.defaultTier, defaultRatio };
             if (spec.imageSize?.presets?.length) projected.image.size = imageSizeConfigWithPresets(projected.image, spec.imageSize.presets);
         }
         applyStringOption(spec.options?.quality, defaults.quality, (values, initial) => {
@@ -184,6 +320,11 @@ export function projectLogicalCapability(spec: CapabilitySpec, defaults: Record<
         });
         projected.image.maxOutputs = maxNumericOption(spec.options?.count, 1);
         projected.image.transparentBackground = booleanOption(spec.options?.transparentBackground, defaults.transparentBackground);
+        if (spec.imageParameters)
+            projected.image = projectImageParameters(
+                projected.image,
+                imageParametersForSpec(spec).map((field) => ({ ...field, default: (defaults[field.name] as import("./image-parameters").ImageParameterValue | undefined) ?? field.default })),
+            );
     }
     if (spec.capability === "video" && projected.video) {
         projected.video.references.minImages = spec.inputs?.image?.min ?? 0;

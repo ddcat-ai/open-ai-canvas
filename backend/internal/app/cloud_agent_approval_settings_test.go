@@ -1,13 +1,30 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
-	"infinite-canvas/backend/internal/model"
+	"gorm.io/gorm"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
+
+// 模拟所有其他连接都在排队等待 Agent 写锁。持锁者只能使用当前事务的连接。
+func limitApprovalConnections(t *testing.T, s *Service, db *gorm.DB) {
+	t.Helper()
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	s.repo = s.repo.WithContext(ctx)
+}
 
 func TestCloudAgentMediaReadHashSurvivesMoveBeforeDraft(t *testing.T) {
 	s, db, args := agentMediaFixture(t)
@@ -24,7 +41,7 @@ func TestCloudAgentMediaReadHashSurvivesMoveBeforeDraft(t *testing.T) {
 	if err := db.Model(canvas).Update("payload_json", string(raw)).Error; err != nil {
 		t.Fatal(err)
 	}
-	run, _ := agentMediaRun(t, s, args, "auto")
+	run, _ := agentMediaRun(t, s, args, "request_approval")
 	if err := s.advanceCloudAgentByID("user", run.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +56,7 @@ func TestCloudAgentMediaApprovalAllowsMovesButRejectsContentChanges(t *testing.T
 	for _, change := range []string{"move", "presentation", "prompt", "resource", "connection", "locked", "task", "unknown_metadata"} {
 		t.Run(change, func(t *testing.T) {
 			s, db, a := agentMediaFixture(t)
-			run, _ := agentMediaRun(t, s, a, "auto")
+			run, _ := agentMediaRun(t, s, a, "request_approval")
 			if err := s.advanceCloudAgentByID("user", run.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -112,7 +129,7 @@ func TestCloudAgentMediaApprovalAllowsMovesButRejectsContentChanges(t *testing.T
 
 func TestCloudAgentMediaApprovalReusesPreparedInputsAfterModelRetry(t *testing.T) {
 	s, db, a := agentMediaFixture(t)
-	run, _ := agentMediaRun(t, s, a, "auto")
+	run, _ := agentMediaRun(t, s, a, "request_approval")
 	if err := s.advanceCloudAgentByID("user", run.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +187,7 @@ func TestCloudAgentImageApprovalEditsAreValidatedAndIdempotent(t *testing.T) {
 	a.Mode, a.ChannelModelKey, a.Duration, a.VideoGenerateAudio = "image", "grok-image", 0, nil
 	a.Size, a.Quality, a.NodeID = "1:1", "2k", "image-shot-1"
 	a.ReferenceNodeIDs = []string{"cat"}
-	run, _ := agentMediaRun(t, s, a, "auto")
+	run, _ := agentMediaRun(t, s, a, "request_approval")
 	if err := s.advanceCloudAgentByID("user", run.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -184,12 +201,12 @@ func TestCloudAgentImageApprovalEditsAreValidatedAndIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := state.Approval.ID
-	settings := CloudAgentMediaSettings{ChannelID: "channel", ChannelModelKey: "grok-image-alternative", Size: "16:9", Quality: "1k"}
+	settings := CloudAgentMediaSettings{ChannelID: "channel", ChannelModelKey: "grok-image-alternative", Size: "16:9", ImageResolution: "1k"}
 	for _, invalid := range []CloudAgentMediaSettings{
-		{ChannelID: "channel", ChannelModelKey: "missing", Size: "16:9", Quality: "1k"},
-		{ChannelID: "channel", ChannelModelKey: "text-test", Size: "16:9", Quality: "1k"},
+		{ChannelID: "channel", ChannelModelKey: "missing", Size: "16:9", ImageResolution: "1k"},
+		{ChannelID: "channel", ChannelModelKey: "text-test", Size: "16:9", ImageResolution: "1k"},
 		{LogicalModelID: "mixed", ChannelID: "channel", ChannelModelKey: settings.ChannelModelKey, Size: "16:9"},
-		{ChannelID: "channel", ChannelModelKey: settings.ChannelModelKey, Size: "invalid-size", Quality: "1k"},
+		{ChannelID: "channel", ChannelModelKey: settings.ChannelModelKey, Size: "invalid-size", ImageResolution: "1k"},
 		{ChannelID: "channel", ChannelModelKey: settings.ChannelModelKey, Size: "16:9", Quality: "invalid-quality"},
 	} {
 		if err := s.DecideCloudAgentApproval("user", run.ID, id, "approve", "", &invalid); err == nil {
@@ -204,16 +221,43 @@ func TestCloudAgentImageApprovalEditsAreValidatedAndIdempotent(t *testing.T) {
 		t.Fatal("invalid settings consumed approval")
 	}
 	var before int64
-	db.Model(&model.BillingOrder{}).Count(&before)
-	for range 2 {
-		if err := s.DecideCloudAgentApproval("user", run.ID, id, "approve", "", &settings); err != nil {
-			t.Fatal(err)
-		}
+	if err := db.Model(&model.BillingOrder{}).Count(&before).Error; err != nil {
+		t.Fatal(err)
 	}
-	var orders int64
-	db.Model(&model.BillingOrder{}).Count(&orders)
-	if orders != before {
-		t.Fatal("editing approval charged before task submission")
+	full := &model.Resource{ID: "approval-full", UserID: "user", Status: model.ResourceStatusReady, Provider: "local", ObjectKey: "approval-full", Size: gigabytes(defaultRuntimePolicy().Resource.StoredFileGB)}
+	if err := db.Create(full).Error; err != nil {
+		t.Fatal(err)
+	}
+	err = s.DecideCloudAgentApproval("user", run.ID, id, "approve", "", &settings)
+	if appErr, ok := err.(*AppError); !ok || appErr.Reason != ReasonStorageCapacity {
+		t.Fatalf("approval at capacity: %v", err)
+	}
+	blocked, err := s.repo.CloudAgent("user", run.ID)
+	if err != nil || blocked.Status != "waiting_approval" || blocked.Revision != run.Revision {
+		t.Fatalf("capacity rejection changed approval: %v", err)
+	}
+	var afterRejection int64
+	if err := db.Model(&model.BillingOrder{}).Count(&afterRejection).Error; err != nil || afterRejection != before {
+		t.Fatalf("orders before=%d after rejection=%d err=%v", before, afterRejection, err)
+	}
+	if err := db.Delete(full).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DecideCloudAgentApproval("user", run.ID, id, "approve", "", &settings); err != nil {
+		t.Fatal(err)
+	}
+	var afterFirstApproval int64
+	db.Model(&model.BillingOrder{}).Count(&afterFirstApproval)
+	if afterFirstApproval <= before {
+		t.Fatal("approval did not submit the approved media task")
+	}
+	if err := s.DecideCloudAgentApproval("user", run.ID, id, "approve", "", &settings); err != nil {
+		t.Fatal(err)
+	}
+	var afterRetry int64
+	db.Model(&model.BillingOrder{}).Count(&afterRetry)
+	if afterRetry != afterFirstApproval {
+		t.Fatalf("idempotent approval created another billing order: first=%d retry=%d", afterFirstApproval, afterRetry)
 	}
 	changed := settings
 	changed.Size = "1:1"
@@ -236,13 +280,95 @@ func TestCloudAgentImageApprovalEditsAreValidatedAndIdempotent(t *testing.T) {
 	if err := json.Unmarshal([]byte(task.InputJSON), &input); err != nil {
 		t.Fatal(err)
 	}
-	if input.Config.Model != settings.ChannelModelKey || input.Config.Size != settings.Size || input.Config.Quality != settings.Quality || task.Prompt != approvedArgs.Prompt || len(input.ReferenceImages) != 1 {
+	if input.Config.Model != settings.ChannelModelKey || input.Config.Size != settings.Size || input.Config.ImageResolution != settings.ImageResolution || input.Config.Quality != settings.Quality || task.Prompt != approvedArgs.Prompt || len(input.ReferenceImages) != 1 {
 		t.Fatalf("approved inputs were lost: %+v", input.Config)
 	}
 	var count int64
 	db.Model(&model.Task{}).Where("type = ?", "canvas_image").Count(&count)
 	if count != 1 {
 		t.Fatalf("expected exactly one image task, got %d", count)
+	}
+}
+
+func TestCloudAgentApprovalEditDetectsCanvasChangeAfterQuote(t *testing.T) {
+	s, db, args := agentMediaFixture(t)
+	run, _ := waitingAgentMediaApproval(t, s, args)
+	state, err := cloudAgentDecode(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seconds := 8
+	edit, err := s.prepareCloudAgentMediaApprovalEdit(run, &state, CloudAgentMediaSettings{
+		ChannelID: args.ChannelID, ChannelModelKey: args.ChannelModelKey, Size: args.Size, DurationSeconds: &seconds,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	canvas, err := s.repo.CanvasProjectForUser(run.UserID, state.Request.CanvasID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.Replace(canvas.PayloadJSON, "resource:ref-one", "resource:ref-two", 1)
+	if err := db.Model(canvas).Update("payload_json", changed).Error; err != nil {
+		t.Fatal(err)
+	}
+	err = s.mutateCloudAgentWithStorageLock(run, func(_ *model.CloudAgentExecution, repo *repository.Repository) error {
+		return edit(repo)
+	})
+	if appErr, ok := err.(*AppError); !ok || appErr.Status != 409 {
+		t.Fatalf("edited approval after a changed reference: %v", err)
+	}
+	current, err := s.repo.CloudAgent(run.UserID, run.ID)
+	if err != nil || current.Revision != run.Revision || current.Status != "waiting_approval" {
+		t.Fatalf("approval changed despite conflict: %v", err)
+	}
+}
+
+func TestCloudAgentVideoApprovalEditsAreValidatedAndApplied(t *testing.T) {
+	s, db, args := agentMediaFixture(t)
+	limitApprovalConnections(t, s, db)
+	run, _ := agentMediaRun(t, s, args, "request_approval")
+	if err := s.advanceCloudAgentByID("user", run.ID); err != nil {
+		t.Fatal(err)
+	}
+	run, _ = s.repo.CloudAgent("user", run.ID)
+	state, err := cloudAgentDecode(run)
+	if err != nil || state.Approval == nil {
+		t.Fatalf("missing video approval: %v", err)
+	}
+	seconds := 8
+	audio := false
+	watermark := false
+	settings := CloudAgentMediaSettings{ChannelID: args.ChannelID, ChannelModelKey: args.ChannelModelKey, Size: args.Size, Quality: args.Quality, DurationSeconds: &seconds, VideoGenerateAudio: &audio, VideoWatermark: &watermark}
+	if err := s.DecideCloudAgentApproval("user", run.ID, state.Approval.ID, "approve", "", &settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.advanceCloudAgentByID("user", run.ID); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := s.repo.CloudAgent("user", run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err = cloudAgentDecode(updated)
+	if err != nil || state.MediaTaskID == "" {
+		t.Fatalf("edited video approval did not submit: %v", err)
+	}
+	task, err := s.repo.TaskForUser("user", state.MediaTaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input canvasGenerationInput
+	if err := json.Unmarshal([]byte(task.InputJSON), &input); err != nil {
+		t.Fatal(err)
+	}
+	if input.Config.VideoSeconds != "8" || input.Config.VideoGenerateAudio != "false" || input.Config.VideoWatermark != "false" {
+		t.Fatalf("approved video options were not applied: %+v", input.Config)
+	}
+	var count int64
+	db.Model(&model.Task{}).Where("type = ?", "canvas_video").Count(&count)
+	if count != 1 {
+		t.Fatalf("expected exactly one video task, got %d", count)
 	}
 }
 

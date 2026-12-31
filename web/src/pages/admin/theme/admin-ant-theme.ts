@@ -5,12 +5,12 @@ import { getSkinAntOverrides } from "@/lib/skin-themes";
 /** 后台保留独立密度与表面，主操作颜色继承站点皮肤。 */
 export function getIsolatedAdminAntTheme(dark: boolean, skinID: unknown = "classic"): ThemeConfig {
     const skin = getSkinAntOverrides(skinID, dark ? "dark" : "light");
-    const text = dark ? "#f5f5f5" : "#111111";
-    const textSecondary = dark ? "#c4c4c4" : "#525252";
+    const text = dark ? "#fafafa" : "#09090b";
+    const textSecondary = dark ? "#d4d4d8" : "#52525b";
     const canvas = dark ? "#111317" : "#f7f8fa";
-    const surface = dark ? "#191c21" : "#ffffff";
-    const surfaceMuted = dark ? "#23272e" : "#f2f4f7";
-    const border = dark ? "rgba(245, 245, 245, 0.12)" : "rgba(17, 17, 17, 0.12)";
+    const surface = dark ? "#171a20" : "#ffffff";
+    const surfaceMuted = dark ? "#20242c" : "#f4f4f5";
+    const border = dark ? "rgba(255, 255, 255, 0.1)" : "#e4e4e7";
     const primary = skin.primary || (dark ? "#f5f5f5" : "#171717");
     const primaryFg = skin.primaryForeground || (dark ? "#171717" : "#ffffff");
     const hover = skin.primaryHover || (dark ? "#ffffff" : "#303030");
@@ -29,8 +29,8 @@ export function getIsolatedAdminAntTheme(dark: boolean, skinID: unknown = "class
             fontFamily: 'ui-sans-serif, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif',
             fontSize: 13,
             fontSizeSM: 12,
-            borderRadius: 6,
-            borderRadiusLG: 8,
+            borderRadius: 8,
+            borderRadiusLG: 12,
             borderRadiusSM: 4,
             controlHeight: 32,
             controlHeightSM: 28,
@@ -57,45 +57,67 @@ export function getIsolatedAdminAntTheme(dark: boolean, skinID: unknown = "class
             colorLinkHover: hover,
             boxShadow: "none",
             boxShadowSecondary: dark ? "0 22px 56px rgba(0, 0, 0, 0.48)" : "0 16px 40px rgba(15, 23, 42, 0.16)",
-            motionDurationFast: "0.12s",
-            motionDurationMid: "0.12s",
+            motionDurationFast: "0.15s",
+            motionDurationMid: "0.15s",
             motionDurationSlow: "0.18s",
         },
         components: {
+            // 后台只保留更高的密度（32 / 28 / 36px），圆角、字号、内边距、图标间距与配色沿用
+            // docs/ui-design-system.md §3.0 的统一按钮规范；主按钮实底由 primary-buttons.css 接管。
             Button: {
-                borderRadius: 6,
-                fontWeight: 550,
+                borderRadius: 8,
+                borderRadiusSM: 8,
+                borderRadiusLG: 8,
+                fontWeight: 500,
+                contentFontSize: 13,
+                contentFontSizeSM: 12,
+                contentFontSizeLG: 14,
                 paddingInline: 12,
                 paddingInlineSM: 8,
+                paddingInlineLG: 16,
+                iconGap: 6,
+                onlyIconSize: 16,
+                onlyIconSizeSM: 14,
+                onlyIconSizeLG: 16,
                 primaryShadow: "none",
                 defaultShadow: "none",
                 dangerShadow: "none",
+                dangerColor: "var(--button-danger-fg)",
                 colorPrimary: primary,
                 colorPrimaryHover: hover,
                 colorPrimaryActive: active,
-                defaultBg: surface,
-                defaultColor: text,
-                defaultBorderColor: border,
-                defaultHoverBg: surfaceMuted,
-                defaultHoverColor: text,
-                defaultHoverBorderColor: border,
+                defaultBg: "var(--button-secondary-bg)",
+                defaultColor: "var(--button-secondary-fg)",
+                defaultBorderColor: "var(--button-secondary-border)",
+                defaultHoverBg: "var(--button-secondary-hover-bg)",
+                defaultHoverColor: "var(--button-secondary-fg)",
+                defaultHoverBorderColor: "var(--button-secondary-hover-border)",
+                defaultActiveBg: "var(--button-secondary-active-bg)",
+                defaultActiveColor: "var(--button-secondary-fg)",
+                defaultActiveBorderColor: "var(--button-secondary-hover-border)",
+                defaultBgDisabled: "var(--button-secondary-bg)",
+                textTextColor: "var(--button-ghost-fg)",
+                textTextHoverColor: "var(--button-ghost-hover-fg)",
+                textTextActiveColor: "var(--button-ghost-hover-fg)",
+                textHoverBg: "var(--button-ghost-hover-bg)",
+                colorFill: "var(--button-ghost-active-bg)",
                 primaryColor: primaryFg,
             },
             Input: {
-                borderRadius: 6,
+                borderRadius: 8,
                 activeShadow: "none",
-                paddingInline: 10,
+                paddingInline: 12,
                 activeBg: surface,
                 hoverBg: surface,
             },
             InputNumber: {
-                borderRadius: 6,
+                borderRadius: 8,
                 activeShadow: "none",
                 activeBg: surface,
                 hoverBg: surface,
             },
             Select: {
-                borderRadius: 6,
+                borderRadius: 8,
                 activeOutlineColor: "transparent",
                 optionPadding: "7px 10px",
                 optionSelectedBg: surfaceMuted,
@@ -133,17 +155,17 @@ export function getIsolatedAdminAntTheme(dark: boolean, skinID: unknown = "class
                 paddingLG: 16,
             },
             Modal: {
-                borderRadiusLG: 8,
+                borderRadiusLG: 12,
                 contentBg: surface,
                 headerBg: surface,
             },
             Tooltip: {
-                borderRadius: 6,
+                borderRadius: 8,
                 colorBgSpotlight: dark ? "#f5f5f5" : "#111111",
                 colorTextLightSolid: dark ? "#0f0f0f" : "#ffffff",
             },
             Dropdown: {
-                borderRadiusLG: 8,
+                borderRadiusLG: 12,
                 controlItemBgHover: surfaceMuted,
                 paddingBlock: 4,
             },
@@ -159,7 +181,7 @@ export function getIsolatedAdminAntTheme(dark: boolean, skinID: unknown = "class
                 boxShadowTertiary: "none",
             },
             Message: {
-                borderRadiusLG: 8,
+                borderRadiusLG: 12,
                 contentPadding: "8px 14px",
             },
         },

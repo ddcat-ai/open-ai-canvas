@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AdminAnalytics, AnalyticsFinance } from "../src/services/api/auth";
+import { AdminAnalytics, AnalyticsFinance } from "../src/services/api/admin-analytics";
 import { analyticsFinanceColumns } from "../src/pages/admin/components/analytics-finance";
 
 function renderFinanceCells(finance?: AnalyticsFinance | null) {

@@ -1,0 +1,45 @@
+---
+title: 火山方舟音频生成
+description: 火山方舟 Seed-Audio 1.5 在影策中的渠道与音频节点配置
+---
+
+# 火山方舟音频生成
+
+影策通过 `volcengine-ark-audio` 声明式插件接入火山方舟 Seed-Audio 的同步音频生成接口。它与 `doubao-streaming-tts` 不是同一条线：前者走方舟 Ark（`ark.cn-beijing.volces.com`），使用 Ark API Key；后者走 openspeech（`openspeech.bytedance.com`），使用语音控制台的 Key。
+
+## 配置
+
+管理员在「渠道与模型」使用现有的火山方舟渠道即可，Base URL 为 `https://ark.cn-beijing.volces.com`（已带 `/api/v3` 的地址也可以，宿主会去重版本前缀），API Key 填 Ark 的 Key。新增模型时填写：
+
+| 项目 | 值 |
+| --- | --- |
+| 产品模型标识、上游模型 ID | 方舟控制台的音频模型 ID，例如 `doubao-seed-audio-1-5-261128`（以控制台为准） |
+| 模型能力 | 音频 |
+| 调用协议 | `volcengine-ark-audio` |
+| 价格档 | 按实际运营价格设置并启用；没有可用价格档时短剧配音和画布不会显示模型 |
+
+## 调用与参数
+
+创建请求为同步 `POST /api/v3/contents/generations`，请求体由插件生成：
+
+```json
+{
+  "model": "doubao-seed-audio-1-5-261128",
+  "content": [{ "type": "text", "text": "女声清晰自然地说道：欢迎体验音频生成。" }],
+  "output_format": "wav"
+}
+```
+
+- 提示词只写要生成的文本或声音描述，最多 10000 字符。Seed-Audio 没有独立音色 ID，音色、情绪和风格写在提示词里。
+- 连接参考音频节点时，插件把每段音频写成 `{"type":"audio_url","audio_url":{"url":"..."},"role":"reference_audio"}`；公网 URL 和 data URL 都可以放在 `audio_url.url`。
+- 输出格式支持 WAV、MP3、PCM、OGG Opus，默认 WAV；语速 0.5–2 会换算为 `audio_config.speech_rate` 的 -50 到 100。
+- 同步响应的音频在 `content.audios[0].url`，链接 24 小时有效；影策后端会立即下载并保存为账号资源，不把临时链接写进任务结果。
+- `usage.final_duration_ms` 只用于排查，按秒计费仍以影策实测的成品音频时长结算。
+
+## 边界
+
+- 这是文本转音频与参考音频生成；方舟同一接口的音频分轨、视频翻配、字幕等高级 `content` 类型尚未在画布暴露，需要单独协议能力。
+- 模型 ID、地域 Endpoint 和 Key 必须属于同一个方舟业务空间；不要把 openspeech 的语音 Key 填到 Ark 渠道。
+- 价格由管理员在价格档中维护，插件不会根据模型名推断计费价格。
+
+接口依据：[火山方舟音频生成 API](https://docs.volcengine.com/docs/ark/generate-audio-api)。插件字段与响应映射见 `plugin-packages/volcengine-ark-audio/docs/interface.md`。

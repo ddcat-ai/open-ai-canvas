@@ -4,7 +4,7 @@
 
 本模块让部署方在不修改源码的前提下管理站点身份、登录页内容、搜索摘要、首页收尾信息与全站皮肤。默认 `classic` 皮肤采用黑白基础配色与紫蓝渐变主按钮；自定义品牌不得在首次渲染、邮件、诊断包、素材插件或后台说明中短暂或持续露出内置品牌。
 
-技术兼容标识不属于品牌文案：仓库名、容器/升级器路径、剪贴板协议、localStorage key、插件 API version、数据库基线校验值和 User-Agent 可以继续使用 `open-ai-canvas` 或 `infinite-canvas`。英文品牌标识只用于新资源路径建议，不能自动改写已有对象存储前缀或历史资源。
+技术兼容标识不属于品牌文案：仓库名、容器/升级器路径、剪贴板协议、localStorage key、插件 API version、数据库基线校验值和 User-Agent 可以继续使用 `open-ai-canvas` 或 `yingce`。英文品牌标识只用于新资源路径建议，不能自动改写已有对象存储前缀或历史资源。
 
 ## 2. 领域模型
 
@@ -21,18 +21,18 @@
 
 ## 3. 皮肤架构
 
-皮肤采用三层令牌和一个受控运行时适配层：
+皮肤采用三层令牌和一个受控运行时适配层（后续收敛方案见 [UI 皮肤库架构设计](./ui-skin-library.mdx)）：
 
 1. Primitive：色值、透明度、圆角数值。
 2. Semantic：`background`、`foreground`、`surface`、`workspace-accent`、`danger`、`border` 等用途。
 3. Component：按钮、输入、卡片、弹层、菜单与复选框圆角，以及控件高度、描边、焦点环、图标、字重、悬停抬升、动效和阴影。
 4. Adapter：将同一份语义令牌同时映射到 CSS Custom Properties 和 Ant Design 全局/组件 token。
 
-皮肤合同位于 `backend/internal/app/appearance_skins.go`，前端映射位于 `web/src/lib/skin-themes.ts`。页面不得按皮肤 ID 写条件样式；业务组件只能消费语义 token。`classic` 只注入主按钮填充变量，基础表面继续由 `globals.css` 与 `app-theme.ts` 提供；服务端会逐字段比对经典主题，任何删除或伪造修改都会被拒绝。其他主题均为可编辑数据，用根节点 CSS 变量覆盖自研组件语义层，并向 Ant Design `ConfigProvider` 提供同一套颜色、交互状态、圆角、尺寸、动效和阴影值。
+皮肤合同位于 `backend/internal/app/appearance_skins.go`，前端映射位于 `web/src/lib/skin-themes.ts`。页面不得按皮肤 ID 写条件样式；业务组件只能消费语义 token。`classic` 不注入任何行内变量，基础表面与墨色主按钮都由 `globals.css`（按钮 token 在 `button-tokens.css`）与 `app-theme.ts` 提供；服务端会逐字段比对经典主题，任何删除或伪造修改都会被拒绝。其他主题均为可编辑数据，用根节点 CSS 变量覆盖自研组件语义层，并向 Ant Design `ConfigProvider` 提供同一套颜色、交互状态、圆角、尺寸、动效和阴影值。
 
-`tokens.buttons.light/dark` 分别配置主按钮填充：`mode` 为 `solid` 或 `gradient`，`angle` 为 0–360 的整数；`start/end`、`hoverStart/hoverEnd`、`activeStart/activeEnd` 和 `foreground` 为 HEX 色值。纯色模式消费原有 `primary/primaryHover/primaryActive/primaryForeground`，渐变模式使用独立参数，不改变链接、选中态、开关或危险操作。经典默认角度为 115°，常态 `#6554df → #386fbc`，悬停 `#5744cf → #356bbb`，按下 `#4938b8 → #2c5da5`，文字为白色。后台可复制经典主题后调整两种模式的全部参数。
+`tokens.buttons.light/dark` 分别配置主按钮填充：`mode` 为 `solid` 或 `gradient`，`angle` 为 0–360 的整数；`start/end`、`hoverStart/hoverEnd`、`activeStart/activeEnd` 和 `foreground` 为 HEX 色值。纯色模式消费原有 `primary/primaryHover/primaryActive/primaryForeground`，渐变模式使用独立参数，不改变链接、选中态、开关或危险操作。经典与内置主题默认均为纯色（墨色主按钮），前端不读取经典主题的填充参数。渐变参数只是管理员切到“渐变”时的初始值：同色系上亮下暗、角度 180°，不预置彩色渐变。后台可复制经典主题后调整两种模式的全部参数。
 
-旧数据整块缺少 `buttons` 时，经典主题补入默认渐变，其余主题保留纯色；局部缺失或非法写入被拒绝。读取补齐不自动写库，保存后写入版本 8；回退旧版本前应备份外观 JSON，旧版本不会呈现新渐变配置。
+旧数据整块缺少 `buttons` 时一律补入默认纯色，已保存为渐变的自定义主题保持原设置；局部缺失或非法写入被拒绝。读取补齐不自动写库，保存后写入版本 8；回退旧版本前应备份外观 JSON，旧版本不会呈现新渐变配置。
 
 主题库初始包含：
 
@@ -66,6 +66,17 @@
 
 SEO 标题建议控制在 70 字符内，描述 200 字符内，关键词 300 字符内。Google 支持 title 与 description，但忽略 `meta keywords`；界面必须如实说明关键词不保证影响 Google 排名。客户端路由切换后 canonical 使用当前 origin 与 path，不包含查询串或 hash。
 
+### 5.1 首页 HTML 与图标的服务端渲染
+
+搜索引擎爬虫不执行前端 JS，所以 title、description、keywords、Open Graph、Twitter Card、canonical、theme-color 和站点图标必须出现在静态 HTML 中；前端只在客户端路由切换后写 DOM，覆盖不到首次抓取。
+
+- `web/index.html` 保留 `<!--site-metadata:start-->` 与 `<!--site-metadata:end-->` 包裹的标记块，块内是内置「影策」默认值。`vite build` 原样输出该块，后端不可用或直接预览 `dist` 时它仍是可抓取的降级页面。
+- 后端 `handler/site_index.go` 在 `GET /` 与 `GET /index.html` 读取模板，把标记块替换为当前「站点及外观」：品牌名称、SEO 标题/描述/关键词、按请求 Host 与转发协议生成的 canonical 与 `og:url`、当前皮肤的 `theme-color`，以及图标链接。
+- 已上传自定义 Logo 时图标指向 `/brand-icon?v=<配置版本>`，由后端从外观资源输出 PNG / JPEG / WebP；未配置时使用内置 `favicon.ico`、`favicon-32x32.png` 与 `apple-touch-icon.png`。图标不能落在 `/api/` 下，`robots.txt` 只放行页面路径。
+- 管理员文案写入 HTML 前统一转义，品牌名或 SEO 文案不能破坏 head 结构。
+- 模板读取失败时返回 503，由 nginx 回落到磁盘上的静态 `index.html`；HTML 响应使用 `Cache-Control: no-cache, must-revalidate`，修改配置后无需重新构建前端。
+- 生产编排把前端产物卷同时挂载给 nginx（`/usr/share/nginx/html`）和后端（只读 `/srv/web`）。模板位置可用 `CANVAS_WEB_INDEX_PATH` 覆盖，默认 `/srv/web/index.html`。
+
 备案展示默认关闭。开启时必须填写备案号，页脚显示原样备案号并使用 `https://beian.miit.gov.cn/`，新窗口打开且设置 `noopener noreferrer`。不自动补造省份、序号或公安备案；版权和备案独立控制。
 
 参考：
@@ -97,7 +108,21 @@ SEO 标题建议控制在 70 字符内，描述 200 字符内，关键词 300 �
 - 备案开关关闭时不渲染链接；开启且有号时链接只指向工信部备案系统。
 - 亮暗主题、1600×1000 与 1278×900 后台视口无横向溢出，键盘焦点、hover、active 与减少动画偏好可用。
 
-## 8. 主题研究参考
+## 8. 单个画布的外观
+
+画布配色与管理员的站点皮肤、工作台日夜模式分开管理。新画布优先使用当前账号在本浏览器保存的画布默认值；未设置时，按工作台明暗选择经典浅色或经典深色，网格使用线。创建后将实际配色保存在画布中，工作台主题切换不覆盖它。
+
+面板顶部保留“浅色／深色／自定义”三个入口。浅色、深色切换完整配色并恢复该色调最近使用的预设或微调；当前色调再次点击不改变画面。“自定义”独立控制预设和微调的展开、收起，本身不改配色或触发保存。浅色预设为经典浅灰、粉色、米色、浅绿；深色为经典深色与柔和深灰。两组分开展示，不在一排混放明暗色块。预设同时确定背景、网格颜色与强度、节点和面板明暗。现有画布的点、线、空白选择独立保存，切换色调或预设不会重置网格样式。
+
+自定义区域只显示当前色调的预设、明亮度和网格强度，不再重复提供浅深选择；“更多颜色”展开背景和网格 HEX。展开状态独立于配色：浅深切换、预设选择及微调均保持当前展开状态；预设与恢复操作的行高保持一致。重新打开外观面板默认折叠，已保存配色继续生效。浅、深色各记住一份最近选择及微调，保存重开后继续沿用；旧固定主题首次往返保留原有可见参数。选择预设后可恢复同基调的最近微调。没有节点和面板的独立颜色编辑。
+
+每次修改沿用画布已有的自动保存与同步状态。`appearance.preset` 保存预设 ID 和应用时的参数快照，后续修改内置预设不会重绘已经保存的画布；`appearance.custom` 保存当前基调的最近自定义参数，`appearance.themeMemory` 按浅、深色保留选择和参数快照。旧画布不强制重写，原有显式颜色和网格强度继续读取，首次切换时才补充两组记忆。只有新建画布改用线网格，历史缺省仍按原点网格处理。网格透明度继续沿用既有渲染系数，避免旧自定义强度变样。
+
+“设为新画布默认”是独立动作，只写当前账号、当前浏览器和站点范围内的小型偏好，不影响现有画布，也不宣称跨设备同步。单个画布外观则随画布正文同步；同步失败继续使用画布现有的未同步状态提示。
+
+外观面板宽度为 296px，常用区域保持紧凑；外观与添加节点浮层按窗口高度限制内容区并允许内部纵向滚动，滚轮不会穿透到画布缩放。未改动节点、连线与视口的渲染算法。
+
+## 9. 主题研究参考
 
 - [Design Tokens Community Group 格式规范](https://www.designtokens.org/tr/2025.10/format/)
 - [Style Dictionary：Design tokens](https://styledictionary.com/info/tokens/)

@@ -6,14 +6,15 @@ import (
 	"strconv"
 	"strings"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/protocol"
-	"infinite-canvas/backend/internal/service"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
+	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
 
 func RegisterPluginRoutes(r *gin.RouterGroup, svc *service.Service) {
+	registerRequestProtocolRoutes(r, svc)
 	statusRoutes := r.Group("/plugins")
 	statusRoutes.GET("/status", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
@@ -57,7 +58,7 @@ func RegisterPluginRoutes(r *gin.RouterGroup, svc *service.Service) {
 			Available bool `json:"available"`
 		}
 		if err := c.ShouldBindJSON(&request); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		state, err := svc.SetPluginPlatformAvailability(user, c.Param("id"), request.Available)
@@ -180,7 +181,7 @@ func RegisterPluginRoutes(r *gin.RouterGroup, svc *service.Service) {
 			Enabled bool `json:"enabled"`
 		}
 		if err := c.ShouldBindJSON(&request); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		state, err := svc.SetUserPluginEnabled(user, c.Param("id"), request.Enabled)
@@ -268,7 +269,7 @@ func RegisterPluginRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 160<<20)
 		var request service.EagleAddItemRequest
 		if err := c.ShouldBindJSON(&request); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		item, err := svc.AddEagleItem(c.Query("baseUrl"), request)
@@ -288,7 +289,7 @@ func RegisterPluginRoutes(r *gin.RouterGroup, svc *service.Service) {
 			ParentID string `json:"parentId"`
 		}
 		if err := c.ShouldBindJSON(&request); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		if err := svc.CreateEagleFolder(c.Query("baseUrl"), request.Name, request.ParentID); err != nil {

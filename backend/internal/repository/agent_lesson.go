@@ -4,79 +4,10 @@ import (
 	"strings"
 	"time"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 
 	"gorm.io/gorm"
 )
-
-type AgentLessonCategoryCount struct {
-	Category string
-	Count    int64
-}
-
-func (r *Repository) ApprovedAgentLessonCategoryCounts(userID string) ([]AgentLessonCategoryCount, error) {
-	var rows []AgentLessonCategoryCount
-	err := r.db.Model(&model.AgentLesson{}).
-		Select("category, count(1) as count").
-		Where("author_user_id = ? AND status = ?", strings.TrimSpace(userID), model.AgentLessonStatusApproved).
-		Group("category").
-		Find(&rows).Error
-	return rows, err
-}
-
-type AgentLessonCandidate struct {
-	ID        string
-	Topic     string
-	Category  string
-	StepsJSON string
-}
-
-func (r *Repository) ApprovedAgentLessonCandidates(userID string, limit int) ([]AgentLessonCandidate, error) {
-	if limit <= 0 || limit > 2000 {
-		limit = 2000
-	}
-	var rows []AgentLessonCandidate
-	err := r.db.Model(&model.AgentLesson{}).
-		Select("id, topic, category, steps_json").
-		Where("author_user_id = ? AND status = ?", strings.TrimSpace(userID), model.AgentLessonStatusApproved).
-		Order("hits DESC, updated_at DESC").
-		Limit(limit).
-		Find(&rows).Error
-	return rows, err
-}
-
-func (r *Repository) AgentLessonsByIDs(userID string, ids []string) ([]model.AgentLesson, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	query := r.db.Where("id IN ? AND status = ?", ids, model.AgentLessonStatusApproved)
-	if trimmed := strings.TrimSpace(userID); trimmed != "" {
-		query = query.Where("author_user_id = ?", trimmed)
-	}
-	var lessons []model.AgentLesson
-	err := query.Find(&lessons).Error
-	return lessons, err
-}
-
-func (r *Repository) AgentLessonsByCategory(userID, category string, limit int) ([]model.AgentLesson, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 500
-	}
-	var lessons []model.AgentLesson
-	err := r.db.Where("author_user_id = ? AND status = ? AND category = ?", strings.TrimSpace(userID), model.AgentLessonStatusApproved, category).
-		Order("hits DESC, updated_at DESC").Limit(limit).Find(&lessons).Error
-	return lessons, err
-}
-
-func (r *Repository) AgentLessonByTopic(userID, topic string) (*model.AgentLesson, error) {
-	var lesson model.AgentLesson
-	err := r.db.Where("author_user_id = ? AND status = ? AND topic = ?", strings.TrimSpace(userID), model.AgentLessonStatusApproved, topic).
-		Order("updated_at DESC").First(&lesson).Error
-	if err != nil {
-		return nil, err
-	}
-	return &lesson, nil
-}
 
 func (r *Repository) UserAgentLessons(userID, status string, limit int) ([]model.AgentLesson, error) {
 	query := r.db.Model(&model.AgentLesson{}).Where("author_user_id = ?", strings.TrimSpace(userID))
@@ -88,6 +19,20 @@ func (r *Repository) UserAgentLessons(userID, status string, limit int) ([]model
 	}
 	var lessons []model.AgentLesson
 	err := query.Order("updated_at DESC").Limit(limit).Find(&lessons).Error
+	return lessons, err
+}
+
+// UserAgentLessonsPage 按 id 游标升序翻页读取用户全部条目，不受单页 500 条上限截断。
+func (r *Repository) UserAgentLessonsPage(userID, afterID string, limit int) ([]model.AgentLesson, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	query := r.db.Model(&model.AgentLesson{}).Where("author_user_id = ?", strings.TrimSpace(userID))
+	if strings.TrimSpace(afterID) != "" {
+		query = query.Where("id > ?", strings.TrimSpace(afterID))
+	}
+	var lessons []model.AgentLesson
+	err := query.Order("id ASC").Limit(limit).Find(&lessons).Error
 	return lessons, err
 }
 
@@ -123,6 +68,28 @@ func (r *Repository) CountAgentLessonsByAuthor(userID, status string) (int64, er
 	var count int64
 	err := query.Count(&count).Error
 	return count, err
+}
+
+func (r *Repository) ExpirePendingAgentLessons(userID string, createdBefore, updatedAt time.Time, limit int) (int64, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 500
+	}
+	query := r.db.Model(&model.AgentLesson{}).Select("id").
+		Where("status = ? AND created_at <= ?", model.AgentLessonStatusPending, createdBefore)
+	if userID = strings.TrimSpace(userID); userID != "" {
+		query = query.Where("author_user_id = ?", userID)
+	}
+	var ids []string
+	if err := query.Order("created_at ASC").Limit(limit).Pluck("id", &ids).Error; err != nil {
+		return 0, err
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	update := r.db.Model(&model.AgentLesson{}).
+		Where("id IN ? AND status = ?", ids, model.AgentLessonStatusPending).
+		Updates(map[string]any{"status": model.AgentLessonStatusExpired, "updated_at": updatedAt})
+	return update.RowsAffected, update.Error
 }
 
 func (r *Repository) AdminAgentLessons(status, userID, keyword string, limit int) ([]model.AgentLesson, error) {
@@ -178,6 +145,22 @@ func (r *Repository) DeleteAgentLesson(userID, id string) error {
 	return nil
 }
 
+// DeleteAgentLessonByID removes a lesson regardless of author for admin moderation.
+func (r *Repository) DeleteAgentLessonByID(id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return gorm.ErrRecordNotFound
+	}
+	result := r.db.Where("id = ?", id).Delete(&model.AgentLesson{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
 func (r *Repository) SaveAgentLesson(lesson *model.AgentLesson) error {
 	return r.db.Save(lesson).Error
 }
@@ -193,45 +176,16 @@ func (r *Repository) BumpAgentLessonHits(userID string, ids []string) error {
 	return query.UpdateColumn("hits", gorm.Expr("hits + 1")).Error
 }
 
-func (r *Repository) TouchAgentLesson(userID, id string, verifiedAt time.Time) error {
-	query := r.db.Model(&model.AgentLesson{}).Where("id = ?", strings.TrimSpace(id))
-	if trimmed := strings.TrimSpace(userID); trimmed != "" {
-		query = query.Where("author_user_id = ?", trimmed)
-	}
-	return query.Updates(map[string]any{"last_verified_at": verifiedAt, "updated_at": verifiedAt}).Error
-}
-
 func (r *Repository) BumpAgentLessonInjected(userID string, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	query := r.db.Model(&model.AgentLesson{}).Where("id IN ?", ids)
-	if trimmed := strings.TrimSpace(userID); trimmed != "" {
-		query = query.Where("author_user_id = ?", trimmed)
-	}
-	return query.UpdateColumn("injected", gorm.Expr("injected + 1")).Error
-}
-
-func (r *Repository) ApplyUserAgentMemoryCompact(userID string, updates []model.AgentLesson, deleteIDs []string) error {
-	userID = strings.TrimSpace(userID)
-	if userID == "" {
+	if strings.TrimSpace(userID) == "" {
 		return gorm.ErrRecordNotFound
 	}
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		for index := range updates {
-			lesson := updates[index]
-			if strings.TrimSpace(lesson.AuthorUserID) != userID {
-				return gorm.ErrRecordNotFound
-			}
-			if err := tx.Save(&lesson).Error; err != nil {
-				return err
-			}
-		}
-		if len(deleteIDs) == 0 {
-			return nil
-		}
-		return tx.Where("author_user_id = ? AND id IN ?", userID, deleteIDs).Delete(&model.AgentLesson{}).Error
-	})
+	return r.db.Model(&model.AgentLesson{}).
+		Where("author_user_id = ? AND id IN ? AND status = ?", strings.TrimSpace(userID), ids, model.AgentLessonStatusApproved).
+		UpdateColumn("injected", gorm.Expr("injected + 1")).Error
 }
 
 func (r *Repository) AgentMemorySetting(userID string) (*model.AgentMemorySetting, error) {
@@ -256,6 +210,6 @@ func (r *Repository) ScheduledAgentMemorySettings(limit int) ([]model.AgentMemor
 		model.AgentMemoryCompactIntervalDaily,
 		model.AgentMemoryCompactIntervalWeekly,
 		model.AgentMemoryCompactIntervalMonthly,
-	}).Order("last_compact_at ASC").Limit(limit).Find(&rows).Error
+	}).Order("last_compact_at IS NULL DESC, last_compact_at ASC").Limit(limit).Find(&rows).Error
 	return rows, err
 }

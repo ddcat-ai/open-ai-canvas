@@ -1,8 +1,10 @@
-import { Button, Checkbox as AntCheckbox, Segmented, Select as AntSelect, Switch as AntSwitch, Tooltip as AntTooltip } from "antd";
+import { Button, Checkbox as AntCheckbox, Segmented, Switch as AntSwitch, Tooltip as AntTooltip } from "antd";
 import type { CheckboxChangeEvent } from "antd/es/checkbox";
 import type { ButtonProps } from "antd";
 import type { LucideIcon } from "lucide-react";
 import type { CSSProperties, InputHTMLAttributes, ReactNode } from "react";
+
+import { Select as UnifiedSelect } from "@/components/ui/base/select";
 
 import { cn } from "@/lib/utils";
 
@@ -22,7 +24,7 @@ export function AdminSwitch({
     className?: string;
     "aria-label"?: string;
 }) {
-    return <AntSwitch {...props} size={size === "sm" ? "small" : "default"} className={cn("admin-switch", className)} onChange={(checked) => props.onChange?.(checked)} />;
+    return <AntSwitch {...props} aria-busy={props.loading || undefined} size={size === "sm" ? "small" : "default"} className={cn("admin-switch", className)} />;
 }
 
 export function Switch(props: Parameters<typeof AdminSwitch>[0]) {
@@ -46,7 +48,7 @@ export function AdminSelect<V extends string = string>({
     ariaLabel?: string;
     className?: string;
 }) {
-    return <AntSelect {...props} size={size === "sm" ? "small" : "middle"} className={cn("admin-select", className)} aria-label={ariaLabel} onChange={(value) => onChange?.(value as V)} />;
+    return <UnifiedSelect {...props} size={size === "sm" ? "small" : "middle"} className={cn("admin-select", className)} aria-label={ariaLabel} onChange={(value) => onChange?.(value as V)} />;
 }
 
 export function Select<V extends string = string>(props: Parameters<typeof AdminSelect<V>>[0]) {
@@ -78,7 +80,7 @@ export function Checkbox(props: Parameters<typeof AdminCheckbox>[0]) {
     return <AdminCheckbox {...props} />;
 }
 
-export function AdminTooltip({ title, placement = "top", delay = 80, children }: { title?: ReactNode; placement?: "top" | "right" | "bottom" | "left"; delay?: number; children: ReactNode }) {
+export function AdminTooltip({ title, placement = "top", delay = 500, children }: { title?: ReactNode; placement?: "top" | "right" | "bottom" | "left"; delay?: number; children: ReactNode }) {
     if (!title) return <>{children}</>;
     return (
         <AntTooltip title={title} placement={placement} mouseEnterDelay={delay / 1000}>

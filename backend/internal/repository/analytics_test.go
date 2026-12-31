@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
@@ -57,6 +57,44 @@ func TestAPICallLogRecordTypeFiltersListAndExport(t *testing.T) {
 		if err != nil || len(exported) != tc.count {
 			t.Fatalf("kind=%s: export count=%d err=%v", tc.kind, len(exported), err)
 		}
+	}
+}
+
+func TestSQLiteAPICallLogRangeUsesInstantNotOffsetText(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:api-log-utc-range?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.ApiCallLog{}); err != nil {
+		t.Fatal(err)
+	}
+	local := time.FixedZone("CST", 8*3600)
+	inside := time.Date(2026, 10, 1, 2, 2, 34, 0, local) // 2026-09-30 18:02 UTC
+	outside := time.Date(2026, 10, 1, 9, 0, 0, 0, local) // 2026-10-01 01:00 UTC
+	for _, item := range []model.ApiCallLog{
+		{ID: "inside-local-midnight", Capability: "audio", RequestKind: "create", CreatedAt: inside},
+		{ID: "outside-utc-day", Capability: "audio", RequestKind: "create", CreatedAt: outside},
+	} {
+		if err := db.Create(&item).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	logs, total, err := New(db).QueryAPICallLogs(APICallLogFilter{
+		AnalyticsFilter: AnalyticsFilter{
+			From: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC),
+			To:   time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+		},
+		RecordType: "request",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(logs) != 1 || logs[0].ID != "inside-local-midnight" {
+		ids := make([]string, 0, len(logs))
+		for _, log := range logs {
+			ids = append(ids, log.ID)
+		}
+		t.Fatalf("total=%d ids=%v, want only the 02:02+08 record inside the UTC day", total, ids)
 	}
 }
 
@@ -201,10 +239,12 @@ func TestLatestProviderRequestIDsForTasksReturnsNewestPerTask(t *testing.T) {
 	}
 	base := time.Now().Add(-time.Hour)
 	for _, log := range []model.ApiCallLog{
-		{ID: "old-task-1", TaskID: "task-1", ProviderRequestID: "provider-old", CreatedAt: base},
-		{ID: "new-task-1", TaskID: "task-1", ProviderRequestID: "provider-new", CreatedAt: base.Add(2 * time.Minute)},
-		{ID: "task-2", TaskID: "task-2", ProviderRequestID: "provider-2", CreatedAt: base.Add(time.Minute)},
-		{ID: "empty", TaskID: "task-3", ProviderRequestID: "", CreatedAt: base.Add(3 * time.Minute)},
+		{ID: "old-task-1", TaskID: "task-1", RequestKind: "create", ProviderRequestID: "provider-old", CreatedAt: base},
+		{ID: "new-task-1", TaskID: "task-1", RequestKind: "create", ProviderRequestID: "provider-new", CreatedAt: base.Add(2 * time.Minute)},
+		{ID: "task-2", TaskID: "task-2", RequestKind: "create", ProviderRequestID: "provider-2", CreatedAt: base.Add(time.Minute)},
+		{ID: "empty", TaskID: "task-3", RequestKind: "create", CreatedAt: base},
+		{ID: "poll", TaskID: "task-1", RequestKind: "poll", ProviderRequestID: "trace", CreatedAt: base.Add(3 * time.Minute)},
+		{ID: "upload", TaskID: "task-3", RequestKind: "upload", ProviderRequestID: "asset", CreatedAt: base.Add(time.Minute)},
 	} {
 		if err := db.Create(&log).Error; err != nil {
 			t.Fatal(err)
@@ -219,5 +259,8 @@ func TestLatestProviderRequestIDsForTasksReturnsNewestPerTask(t *testing.T) {
 	}
 	if _, ok := ids["task-3"]; ok {
 		t.Fatalf("empty provider ID should be omitted: %#v", ids)
+	}
+	if id, err := New(db).LatestProviderRequestIDForTask("task-1"); err != nil || id != ids["task-1"] {
+		t.Fatalf("single recovery ID = %q, err=%v", id, err)
 	}
 }

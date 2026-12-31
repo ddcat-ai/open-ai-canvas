@@ -3,59 +3,48 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"yingce/backend/internal/model"
 
-	"infinite-canvas/backend/internal/service"
+	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
 
 func RegisterLogicalModelRoutes(r *gin.RouterGroup, svc *service.Service) {
-	r.GET("/models", func(c *gin.Context) {
-		if _, err := currentUser(c, svc); err != nil {
-			failService(c, err)
-			return
-		}
-		models, err := svc.PublicLogicalModels(nil)
+	r.GET("/models", withUser(svc, func(c *gin.Context, user *model.User) {
+		models, err := svc.PublicLogicalModelsForUser(user, nil)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"models": models})
-	})
-	r.POST("/models/available", func(c *gin.Context) {
-		if _, err := currentUser(c, svc); err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/models/available", withUser(svc, func(c *gin.Context, user *model.User) {
 		var intent service.ModelRequestIntent
 		if err := c.ShouldBindJSON(&intent); err != nil {
 			fail(c, http.StatusBadRequest, errors.New("模型能力请求格式错误"))
 			return
 		}
-		models, err := svc.PublicLogicalModels(&intent)
+		models, err := svc.PublicLogicalModelsForUser(user, &intent)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"models": models})
-	})
-	r.POST("/models/:id/quote", func(c *gin.Context) {
-		if _, err := currentUser(c, svc); err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/models/:id/quote", withUser(svc, func(c *gin.Context, user *model.User) {
 		var intent service.ModelRequestIntent
 		if err := c.ShouldBindJSON(&intent); err != nil {
 			fail(c, http.StatusBadRequest, errors.New("模型报价请求格式错误"))
 			return
 		}
-		quote, err := svc.QuoteLogicalModel(c.Param("id"), intent)
+		quote, err := svc.QuoteLogicalModel(user.ID, c.Param("id"), intent)
 		if err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"quote": quote})
-	})
+	}))
 	r.GET("/admin/logical-models", func(c *gin.Context) {
 		actor, err := currentUser(c, svc)
 		if err != nil {

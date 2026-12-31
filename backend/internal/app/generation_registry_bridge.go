@@ -3,8 +3,8 @@ package app
 import (
 	"context"
 
-	"infinite-canvas/backend/internal/generation"
-	"infinite-canvas/backend/internal/protocol"
+	"yingce/backend/internal/generation"
+	"yingce/backend/internal/protocol"
 )
 
 // 协议注册表运行时已迁到 internal/generation；此处保留未导出包装以兼容 service 内大量调用点。
@@ -14,10 +14,6 @@ var emptyProtocolRegistry, _ = protocol.NewRegistry()
 
 func withProtocolRegistry(ctx context.Context, registry *protocol.Registry) context.Context {
 	return generation.WithProtocolRegistry(ctx, registry)
-}
-
-func protocolRegistryFromContext(ctx context.Context) (*protocol.Registry, bool) {
-	return generation.ProtocolRegistryFromContext(ctx)
 }
 
 func protocolAdapterForContext(ctx context.Context, id string) (protocol.Adapter, bool) {
@@ -30,14 +26,6 @@ func ensureOfficialProtocolAdapter(ctx context.Context, interfaceType string) co
 
 func officialDeclarativeVideoInterface(interfaceType string) (string, bool) {
 	return generation.OfficialDeclarativeVideoInterface(interfaceType)
-}
-
-func officialDeclarativeImageInterface(interfaceType string) (string, bool) {
-	return generation.OfficialDeclarativeImageInterface(interfaceType)
-}
-
-func officialDeclarativeAudioInterface(interfaceType string) (string, bool) {
-	return generation.OfficialDeclarativeAudioInterface(interfaceType)
 }
 
 func declarativeProtocolAdapterForContext(ctx context.Context, id string) (protocol.Adapter, bool) {

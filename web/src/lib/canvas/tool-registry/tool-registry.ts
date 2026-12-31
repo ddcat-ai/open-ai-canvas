@@ -1,7 +1,7 @@
-import { ScanSearch, Sparkles } from "lucide-react";
+import { ScanSearch, Shapes } from "lucide-react";
 import { createElement } from "react";
 
-import type { FloatingDockEntry } from "@/components/ui/aceternity/floating-dock";
+import type { FloatingDockCommand, FloatingDockEntry, FloatingDockSwitch } from "@/components/ui/aceternity/floating-dock";
 import { ART_CRITIQUE_NODE_TYPE } from "@/lib/art-critique/contracts";
 import { listCreatableNodeDefinitions } from "@/lib/canvas/node-registry";
 
@@ -15,14 +15,20 @@ const addNodeMenuRegistry: AddNodeMenuCommand[] = [];
 export function registerToolbarTools(tools: ToolDefinition[]) {
     for (const tool of tools) {
         const list = registry.get(tool.toolbar) ?? [];
-        list.push(tool);
+        const index = list.findIndex((registered) => registered.id === tool.id);
+        if (index >= 0) list[index] = tool;
+        else list.push(tool);
         registry.set(tool.toolbar, list);
     }
 }
 
 /** 注册添加节点菜单命令 */
 export function registerAddNodeMenuCommands(commands: AddNodeMenuCommand[]) {
-    addNodeMenuRegistry.push(...commands);
+    for (const command of commands) {
+        const index = addNodeMenuRegistry.findIndex((registered) => registered.id === command.id);
+        if (index >= 0) addNodeMenuRegistry[index] = command;
+        else addNodeMenuRegistry.push(command);
+    }
 }
 
 /** 获取某工具栏全部已注册工具（按 defaultOrder 升序） */
@@ -45,7 +51,7 @@ function getPluginNodeMenuCommands(): AddNodeMenuCommand[] {
         .filter((definition) => Boolean(definition.plugin))
         .map((definition, index) => {
             const pluginId = definition.plugin!.pluginId;
-            const FallbackIcon = definition.type === ART_CRITIQUE_NODE_TYPE ? ScanSearch : Sparkles;
+            const FallbackIcon = definition.type === ART_CRITIQUE_NODE_TYPE ? ScanSearch : Shapes;
             return {
                 id: definition.type,
                 label: definition.label,
@@ -77,6 +83,33 @@ export function resolveToolbarEntries(toolbar: ToolbarId, ctx: ToolContext, pref
     return buildEntriesWithSeparators(tools, ctx);
 }
 
+export function resolveMainToolbarLayout(ctx: ToolContext, prefs: ToolbarPrefs | null, quickCommandLimit = 4) {
+    const dock: FloatingDockEntry[] = [];
+    const more: FloatingDockCommand[] = [];
+    const destructive: FloatingDockCommand[] = [];
+    let quickCommands = 0;
+    let previousGroup: string | undefined;
+    for (const tool of resolveToolbarTools("main", ctx, prefs)) {
+        const entry = toolToEntry(tool, ctx);
+        if (entry.kind !== "switch") {
+            if (entry.danger) {
+                destructive.push(entry);
+                continue;
+            }
+            if (quickCommands >= quickCommandLimit) {
+                more.push(entry);
+                continue;
+            }
+            quickCommands++;
+        }
+        const group = entry.kind === "switch" ? "mode" : tool.category === "history" ? "history" : "action";
+        if (previousGroup && group !== previousGroup) dock.push({ kind: "separator", id: `before-${entry.id}` });
+        dock.push(entry);
+        previousGroup = group;
+    }
+    return { dock, more, destructive };
+}
+
 /**
  * 解析工具栏工具——返回过滤排序后的 ToolDefinition[]（不含 separator）。
  * 供需要后处理工具列表的场景使用（如节点悬停工具栏合并图片工具）。
@@ -101,7 +134,7 @@ export function resolveNodeToolbarPlacement(tool: ToolDefinition, ctx: ToolConte
     const placement = tool.nodeToolbar;
     return {
         group: typeof placement?.group === "function" ? placement.group(ctx) : placement?.group || "more",
-        order: typeof placement?.order === "function" ? placement.order(ctx) : placement?.order ?? tool.defaultOrder,
+        order: typeof placement?.order === "function" ? placement.order(ctx) : (placement?.order ?? tool.defaultOrder),
     };
 }
 
@@ -129,7 +162,7 @@ function buildEntriesWithSeparators(tools: ToolDefinition[], ctx: ToolContext): 
     return entries;
 }
 
-function toolToEntry(tool: ToolDefinition, ctx: ToolContext): FloatingDockEntry {
+function toolToEntry(tool: ToolDefinition, ctx: ToolContext): FloatingDockCommand | FloatingDockSwitch {
     if (tool.switchGroup) {
         return {
             kind: "switch",

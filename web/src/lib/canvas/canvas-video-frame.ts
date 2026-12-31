@@ -24,7 +24,7 @@ export function normalizeVideoFrameTimes(timesMs: number[], durationMs: number) 
     return Array.from(new Set(timesMs.filter(Number.isFinite).map((timeMs) => Math.min(lastFrameMs, Math.max(0, Math.round(timeMs)))))).sort((left, right) => left - right);
 }
 
-export async function captureVideoFrames(source: Blob | string, timesMs: number[]): Promise<VideoFrameCaptureResult> {
+export async function captureVideoFrames(source: Blob | string, timesMs: number[], maxWidth?: number): Promise<VideoFrameCaptureResult> {
     const blob = await readVideoBlob(source);
     const objectUrl = URL.createObjectURL(blob);
     const video = document.createElement("video");
@@ -43,8 +43,8 @@ export async function captureVideoFrames(source: Blob | string, timesMs: number[
         const normalizedTimes = normalizeVideoFrameTimes(timesMs, video.duration * 1000);
         if (!normalizedTimes.length) throw new Error("请至少选择一个有效时间点");
         const canvas = document.createElement("canvas");
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
+        canvas.width = Math.min(video.videoWidth, maxWidth ?? video.videoWidth);
+        canvas.height = Math.max(1, Math.round((video.videoHeight * canvas.width) / video.videoWidth));
         const context = canvas.getContext("2d");
         if (!context) throw new Error("浏览器无法创建图片画布");
         const frames: CapturedVideoFrame[] = [];

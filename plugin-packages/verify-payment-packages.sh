@@ -3,17 +3,22 @@ set -eu
 
 root_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 require_all=false
+compare_build=false
 
-if [ "${1:-}" = "--all" ]; then
-  require_all=true
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --all) require_all=true ;;
+    --compare-build) compare_build=true ;;
+    *) break ;;
+  esac
   shift
-fi
+done
 
 expected_goos=${1:-}
 expected_goarch=${2:-}
 
-if [ -z "$expected_goos" ] || [ -z "$expected_goarch" ]; then
-  echo "usage: $0 [--all] <goos> <goarch>" >&2
+if [ "$#" -ne 2 ] || [ -z "$expected_goos" ] || [ -z "$expected_goarch" ]; then
+  echo "usage: $0 [--all] [--compare-build] <goos> <goarch>" >&2
   exit 2
 fi
 
@@ -96,18 +101,6 @@ verify_platform_magic() {
   esac
 }
 
-verify_packaged_file() {
-  package_file=$1
-  relative_path=$2
-  source_file=$3
-  archived_file=$4
-  unzip -p "$package_file" "$relative_path" >"$archived_file"
-  if ! cmp -s "$source_file" "$archived_file"; then
-    echo "$relative_path in $package_file differs from the directory file" >&2
-    return 1
-  fi
-}
-
 all_targets="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64"
 verify_targets="$expected_goos/$expected_goarch"
 if [ "$require_all" = true ]; then
@@ -118,50 +111,63 @@ if [ "$require_all" = true ]; then
   fi
 fi
 
-for package_id in official-payment-wechat-native official-payment-alipay-page official-payment-xunhupay official-payment-zhifufm official-payment-epay; do
-  backend_dir="$root_dir/$package_id/backend"
-  provider="$backend_dir/provider"
-  package_file="$root_dir/$package_id.yingce-plugin"
-  expected_artifact=$(payment_artifact_name "$expected_goos" "$expected_goarch")
+set -- backend/provider
+for target in $verify_targets; do
+  set -- "$@" "backend/$(payment_artifact_name "${target%/*}" "${target#*/}")"
+done
 
-  test -f "$provider"
-  test -f "$package_file"
-  if [ "$(uname -s)" = "Linux" ] || [ "$(uname -s)" = "Darwin" ]; then
-    test -x "$provider"
+smoke_artifact=''
+if [ "${PAYMENT_PLUGIN_SMOKE_TEST:-0}" = 1 ]; then
+  case "$(uname -s)" in
+    Linux) smoke_goos=linux ;;
+    Darwin) smoke_goos=darwin ;;
+    MINGW*|MSYS*|CYGWIN*) smoke_goos=windows ;;
+    *) echo "unsupported smoke test host: $(uname -s)" >&2; exit 1 ;;
+  esac
+  case "$(uname -m)" in
+    x86_64|amd64) smoke_goarch=amd64 ;;
+    arm64|aarch64) smoke_goarch=arm64 ;;
+    *) echo "unsupported smoke test architecture: $(uname -m)" >&2; exit 1 ;;
+  esac
+  if [ "$require_all" = false ] && [ "$expected_goos/$expected_goarch" != "$smoke_goos/$smoke_goarch" ]; then
+    echo "cannot smoke test $expected_goos/$expected_goarch on $smoke_goos/$smoke_goarch" >&2
+    exit 1
   fi
+  smoke_artifact=$(payment_artifact_name "$smoke_goos" "$smoke_goarch")
+fi
 
-  verify_platform_magic "$provider" "$expected_goos" "$expected_goarch"
-  verify_packaged_file "$package_file" backend/provider "$provider" "$temporary_dir/$package_id-provider"
+for package_id in official-payment-wechat-native official-payment-alipay-page official-payment-xunhupay official-payment-zhifufm official-payment-epay; do
+  package_file="$root_dir/$package_id.yingce-plugin"
+  extracted="$temporary_dir/$package_id"
+  mkdir -p "$extracted"
+  unzip -q "$package_file" "$@" -d "$extracted"
+  for entry in "$@"; do
+    if [ ! -x "$extracted/$entry" ]; then
+      echo "$entry in $package_file is not executable" >&2
+      exit 1
+    fi
+    if [ "$compare_build" = true ] && ! cmp -s "$extracted/$entry" "$root_dir/$package_id/$entry"; then
+      echo "$entry in $package_file differs from the built executable" >&2
+      exit 1
+    fi
+  done
 
-  test -f "$backend_dir/$expected_artifact"
-  if ! cmp -s "$provider" "$backend_dir/$expected_artifact"; then
+  backend_dir="$extracted/backend"
+  expected_artifact=$(payment_artifact_name "$expected_goos" "$expected_goarch")
+  if ! cmp -s "$backend_dir/provider" "$backend_dir/$expected_artifact"; then
     echo "$package_id backend/provider does not match $expected_artifact" >&2
     exit 1
   fi
-  verify_packaged_file "$package_file" "backend/$expected_artifact" "$backend_dir/$expected_artifact" "$temporary_dir/$package_id-$expected_artifact"
 
   for target in $verify_targets; do
     target_goos=${target%/*}
     target_goarch=${target#*/}
     artifact_name=$(payment_artifact_name "$target_goos" "$target_goarch")
-    artifact_path="$backend_dir/$artifact_name"
-    test -f "$artifact_path"
-    verify_platform_magic "$artifact_path" "$target_goos" "$target_goarch"
-    verify_packaged_file "$package_file" "backend/$artifact_name" "$artifact_path" "$temporary_dir/$package_id-$artifact_name"
+    verify_platform_magic "$backend_dir/$artifact_name" "$target_goos" "$target_goarch"
   done
 
-  if [ "${PAYMENT_PLUGIN_SMOKE_TEST:-0}" = "1" ]; then
-    current_sys=$(uname -s)
-    can_smoke=0
-    if [ "$expected_goos" = "linux" ] && [ "$current_sys" = "Linux" ]; then
-      can_smoke=1
-    fi
-    if [ "$expected_goos" = "darwin" ] && [ "$current_sys" = "Darwin" ]; then
-      can_smoke=1
-    fi
-    if [ "$can_smoke" = "1" ]; then
-      response=$(printf 'invalid-json\n' | "$provider")
-      printf '%s\n' "$response" | grep -F '"code":"invalid_request"' >/dev/null
-    fi
+  if [ -n "$smoke_artifact" ]; then
+    response=$(printf 'invalid-json\n' | "$backend_dir/$smoke_artifact")
+    printf '%s\n' "$response" | grep -F '"code":"invalid_request"' >/dev/null
   fi
 done

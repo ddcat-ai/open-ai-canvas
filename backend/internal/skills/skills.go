@@ -10,17 +10,19 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"infinite-canvas/backend/internal/kernel"
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/kernel"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 
 	"gorm.io/gorm"
 )
 
 const (
-	skillStatusEnabled = 1
+	skillStatusEnabled = model.SkillStatusEnabled
 	skillSourceUser    = 1
 )
+
+var ErrNotBuiltinSkill = errors.New("target is not a builtin skill")
 
 var skillCategoryLabels = map[string]string{
 	"drama":     "短剧影视",
@@ -43,44 +45,64 @@ type SkillEffectiveUser struct {
 }
 
 type SkillItem struct {
-	SkillID         string               `json:"skillId"`
-	SkillName       string               `json:"skillName"`
-	Description     string               `json:"description"`
-	Instruction     string               `json:"instruction,omitempty"`
-	VersionID       string               `json:"versionId"`
-	Version         string               `json:"version"`
-	ContentHash     string               `json:"contentHash"`
-	FileCount       int                  `json:"fileCount"`
-	TotalBytes      int64                `json:"totalBytes"`
-	SourceType      string               `json:"sourceType"`
-	SourceURL       string               `json:"sourceUrl"`
-	SourceRef       string               `json:"sourceRef"`
-	SourceSubdir    string               `json:"sourceSubdir"`
-	SourceCommit    string               `json:"sourceCommit"`
-	SyncStatus      string               `json:"syncStatus"`
-	SyncError       string               `json:"syncError,omitempty"`
-	AutoUpdate      bool                 `json:"autoUpdate"`
-	LastCheckedAt   *time.Time           `json:"lastCheckedAt,omitempty"`
-	LastSyncedAt    *time.Time           `json:"lastSyncedAt,omitempty"`
-	Status          int                  `json:"status"`
-	MarkdownURL     string               `json:"markdownUrl"`
-	CreatedAt       time.Time            `json:"createdAt"`
-	UpdatedAt       time.Time            `json:"updatedAt"`
-	Source          int                  `json:"source"`
-	Tag             string               `json:"tag"`
-	SortWeight      int                  `json:"sortWeight"`
-	IsPrivate       bool                 `json:"isPrivate"`
-	LikeCount       int64                `json:"likeCount"`
-	IsLike          bool                 `json:"isLike"`
-	OwnerUID        string               `json:"ownerUid"`
-	EffectiveUser   SkillEffectiveUser   `json:"effectiveUser"`
-	OriginalSkillID *string              `json:"originalSkillId"`
-	ShowcaseMedia   []SkillShowcaseMedia `json:"showcaseMedia"`
-	AddedCount      int64                `json:"addedCount"`
-	IsTest          bool                 `json:"isTest"`
-	ExtraInfo       string               `json:"extraInfo"`
-	IsAdded         bool                 `json:"isAdded"`
-	IsOwner         bool                 `json:"isOwner"`
+	SkillID           string               `json:"skillId"`
+	SkillName         string               `json:"skillName"`
+	Description       string               `json:"description"`
+	Instruction       string               `json:"instruction,omitempty"`
+	VersionID         string               `json:"versionId"`
+	Version           string               `json:"version"`
+	ContentHash       string               `json:"contentHash"`
+	FileCount         int                  `json:"fileCount"`
+	TotalBytes        int64                `json:"totalBytes"`
+	SourceType        string               `json:"sourceType"`
+	SourceURL         string               `json:"sourceUrl"`
+	SourceRef         string               `json:"sourceRef"`
+	SourceSubdir      string               `json:"sourceSubdir"`
+	SourceCommit      string               `json:"sourceCommit"`
+	SyncStatus        string               `json:"syncStatus"`
+	SyncError         string               `json:"syncError,omitempty"`
+	AutoUpdate        bool                 `json:"autoUpdate"`
+	LastCheckedAt     *time.Time           `json:"lastCheckedAt,omitempty"`
+	LastSyncedAt      *time.Time           `json:"lastSyncedAt,omitempty"`
+	Status            int                  `json:"status"`
+	MarkdownURL       string               `json:"markdownUrl"`
+	CreatedAt         time.Time            `json:"createdAt"`
+	UpdatedAt         time.Time            `json:"updatedAt"`
+	Source            int                  `json:"source"`
+	Tag               string               `json:"tag"`
+	SortWeight        int                  `json:"sortWeight"`
+	IsPrivate         bool                 `json:"isPrivate"`
+	LikeCount         int64                `json:"likeCount"`
+	IsLike            bool                 `json:"isLike"`
+	OwnerUID          string               `json:"ownerUid"`
+	EffectiveUser     SkillEffectiveUser   `json:"effectiveUser"`
+	OriginalSkillID   *string              `json:"originalSkillId"`
+	ShowcaseMedia     []SkillShowcaseMedia `json:"showcaseMedia"`
+	AddedCount        int64                `json:"addedCount"`
+	IsTest            bool                 `json:"isTest"`
+	ExtraInfo         string               `json:"extraInfo"`
+	IsAdded           bool                 `json:"isAdded"`
+	IsOwner           bool                 `json:"isOwner"`
+	LibraryCategoryID string               `json:"libraryCategoryId,omitempty"`
+	// AgentMode 只对已安装或自建的技能有意义：auto 允许 Agent 自动发现，manual 只在点名或固定时使用。
+	AgentMode string `json:"agentMode,omitempty"`
+}
+
+// AddedSkillReference is the small contract used by the runtime catalog.
+// The full SkillItem contains editor, sync, author and showcase fields that
+// are only needed by the skill detail/market pages, not when selecting an
+// installed skill for a generation request.
+type AddedSkillReference struct {
+	SkillID     string `json:"skillId"`
+	SkillName   string `json:"skillName"`
+	Description string `json:"description"`
+	VersionID   string `json:"versionId"`
+	Version     string `json:"version"`
+	Tag         string `json:"tag"`
+	IsLike      bool   `json:"isLike"`
+	IsAdded     bool   `json:"isAdded"`
+	IsOwner     bool   `json:"isOwner"`
+	AgentMode   string `json:"agentMode,omitempty"`
 }
 
 type SkillCategory struct {
@@ -89,12 +111,17 @@ type SkillCategory struct {
 }
 
 type SkillListRequest struct {
-	Page     int
-	PageSize int
-	Scope    string
-	Search   string
-	Tag      string
-	Sort     string
+	PlatformRootID        string
+	PlatformCategoryID    string
+	PlatformUncategorized bool
+	Page                  int
+	PageSize              int
+	Scope                 string
+	Search                string
+	Tag                   string
+	LibraryCategoryID     string
+	LibraryUncategorized  bool
+	Sort                  string
 }
 
 type SkillList struct {
@@ -119,15 +146,38 @@ type SkillMutationRequest struct {
 }
 
 func (s *Service) Skills(userID string, req SkillListRequest) (*SkillList, error) {
+	if err := s.RequireSkillAccess(userID); err != nil {
+		return nil, err
+	}
 	req = normalizeSkillListRequest(req)
+	categoryID, uncategorized, err := s.curationFilter(req)
+	if err != nil {
+		return nil, err
+	}
+	rootID, err := s.curationRootFilter(req.PlatformRootID)
+	if err != nil {
+		return nil, err
+	}
+	if req.LibraryCategoryID != "" && req.LibraryUncategorized {
+		return nil, kernel.BadAuthRequest("技能库分类与未分类筛选不能同时使用")
+	}
+	if req.LibraryCategoryID != "" || req.LibraryUncategorized {
+		if req.Scope != "mine" && req.Scope != "created" {
+			return nil, kernel.BadAuthRequest("用户技能分类仅支持筛选我的技能或我创建的技能")
+		}
+	}
 	rows, total, err := s.repo.Skills(repository.SkillListFilter{
-		UserID: userID,
-		Scope:  req.Scope,
-		Search: req.Search,
-		Tag:    req.Tag,
-		Sort:   req.Sort,
-		Limit:  req.PageSize,
-		Offset: (req.Page - 1) * req.PageSize,
+		PlatformRootID:     rootID,
+		PlatformCategoryID: categoryID, PlatformUncategorized: uncategorized,
+		UserID:               userID,
+		Scope:                req.Scope,
+		Search:               req.Search,
+		Tag:                  req.Tag,
+		LibraryCategoryID:    req.LibraryCategoryID,
+		LibraryUncategorized: req.LibraryUncategorized,
+		Sort:                 req.Sort,
+		Limit:                req.PageSize,
+		Offset:               (req.Page - 1) * req.PageSize,
 	})
 	if err != nil {
 		return nil, err
@@ -151,12 +201,27 @@ func (s *Service) Skills(userID string, req SkillListRequest) (*SkillList, error
 	}, nil
 }
 
-func (s *Service) AddedSkills(userID string) ([]SkillItem, error) {
+func (s *Service) AddedSkills(userID string) ([]AddedSkillReference, error) {
+	if err := s.RequireSkillAccess(userID); err != nil {
+		return nil, err
+	}
 	rows, _, err := s.repo.Skills(repository.SkillListFilter{UserID: userID, Scope: "mine", Sort: "updated", Limit: -1})
 	if err != nil {
 		return nil, err
 	}
-	return s.skillItems(userID, rows, false)
+	items, err := s.skillItems(userID, rows, false)
+	if err != nil {
+		return nil, err
+	}
+	references := make([]AddedSkillReference, 0, len(items))
+	for _, item := range items {
+		references = append(references, AddedSkillReference{
+			SkillID: item.SkillID, SkillName: item.SkillName, Description: item.Description,
+			VersionID: item.VersionID, Version: item.Version, Tag: item.Tag,
+			IsLike: item.IsLike, IsAdded: item.IsAdded, IsOwner: item.IsOwner, AgentMode: item.AgentMode,
+		})
+	}
+	return references, nil
 }
 
 func (s *Service) SkillDetail(userID string, id string) (*SkillItem, error) {
@@ -172,6 +237,9 @@ func (s *Service) SkillDetail(userID string, id string) (*SkillItem, error) {
 }
 
 func (s *Service) CreateSkill(userID string, req SkillMutationRequest) (*SkillItem, error) {
+	if err := s.RequireAdministrator(userID); err != nil {
+		return nil, err
+	}
 	normalized, mediaJSON, err := normalizeSkillMutationRequest(req, true)
 	if err != nil {
 		return nil, err
@@ -193,6 +261,9 @@ func (s *Service) CreateSkill(userID string, req SkillMutationRequest) (*SkillIt
 }
 
 func (s *Service) UpdateSkill(userID string, id string, req SkillMutationRequest) (*SkillItem, error) {
+	if err := s.RequireAdministrator(userID); err != nil {
+		return nil, err
+	}
 	skill, err := s.ownedSkill(userID, id)
 	if err != nil {
 		return nil, err
@@ -220,6 +291,9 @@ func (s *Service) UpdateSkill(userID string, id string, req SkillMutationRequest
 }
 
 func (s *Service) DeleteSkill(userID string, id string) error {
+	if err := s.RequireAdministrator(userID); err != nil {
+		return err
+	}
 	skill, err := s.ownedSkill(userID, id)
 	if err != nil {
 		return err
@@ -228,6 +302,37 @@ func (s *Service) DeleteSkill(userID string, id string) error {
 		return err
 	}
 	return os.RemoveAll(filepath.Join(s.dataDir, "skill-packages", skill.ID))
+}
+
+func (s *Service) DeleteBuiltinSkill(actor *model.User, id string) error {
+	if err := s.requireSkillAdmin(actor); err != nil {
+		return err
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return kernel.BadAuthRequest("技能 ID 不能为空")
+	}
+	skill, err := s.repo.Skill(id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		deleted, tombstoneErr := s.repo.BuiltinSkillTombstoned(id)
+		if tombstoneErr != nil {
+			return tombstoneErr
+		}
+		if deleted {
+			return nil
+		}
+		return kernel.NotFound("技能不存在")
+	}
+	if err != nil {
+		return err
+	}
+	if skill.SourceType != "builtin" && skill.Source != 3 {
+		return ErrNotBuiltinSkill
+	}
+	if err := s.repo.DeleteBuiltinSkill(id, actor.ID); err != nil {
+		return err
+	}
+	return os.RemoveAll(filepath.Join(s.dataDir, "skill-packages", id))
 }
 
 func (s *Service) SetSkillAdded(userID string, id string, added bool) (*SkillItem, error) {
@@ -321,6 +426,10 @@ func (s *Service) skillItems(userID string, skills []model.Skill, includeInstruc
 		if includeInstruction {
 			instruction = skill.Instruction
 		}
+		agentMode := ""
+		if state.Added || skill.OwnerID == userID {
+			agentMode = NormalizeSkillAgentMode(state.AgentMode)
+		}
 		items = append(items, SkillItem{
 			SkillID: skill.ID, SkillName: skill.Name, Description: skill.Description, Instruction: instruction,
 			VersionID: skill.CurrentVersionID, Version: skill.VersionLabel, ContentHash: skill.ContentHash, FileCount: skill.FileCount, TotalBytes: skill.TotalBytes,
@@ -331,6 +440,7 @@ func (s *Service) skillItems(userID string, skills []model.Skill, includeInstruc
 			LikeCount: metric.LikeCount, IsLike: state.Liked, OwnerUID: skill.OwnerID,
 			EffectiveUser: SkillEffectiveUser{Name: ownerName, AvatarURL: ownerAvatarURL, UID: skill.OwnerID}, ShowcaseMedia: showcaseMedia,
 			AddedCount: metric.AddedCount, ExtraInfo: skill.ExtraInfo, IsAdded: state.Added || skill.OwnerID == userID, IsOwner: skill.OwnerID == userID,
+			LibraryCategoryID: state.LibraryCategoryID, AgentMode: agentMode,
 		})
 	}
 	return items, nil
@@ -338,6 +448,9 @@ func (s *Service) skillItems(userID string, skills []model.Skill, includeInstruc
 
 // 所有详情和关系写入都先经过同一可见性边界，避免私有技能通过加入、收藏或画布接口泄露正文。
 func (s *Service) visibleSkill(userID string, id string) (*model.Skill, error) {
+	if err := s.RequireSkillAccess(userID); err != nil {
+		return nil, err
+	}
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, kernel.BadAuthRequest("技能 ID 不能为空")
@@ -388,7 +501,7 @@ func normalizeSkillListRequest(req SkillListRequest) SkillListRequest {
 		req.PageSize = 80
 	}
 	switch req.Scope {
-	case "public", "mine", "created", "favorites":
+	case "public", "available", "mine", "created", "favorites":
 	default:
 		req.Scope = "public"
 	}
@@ -443,8 +556,8 @@ func normalizeSkillMutationRequest(req SkillMutationRequest, requireInstruction 
 		if media.Type != "image" && media.Type != "video" {
 			return req, "", kernel.BadAuthRequest("展示媒体类型仅支持图片或视频")
 		}
-		if !validSkillURL(media.ShowcaseURL) {
-			return req, "", kernel.BadAuthRequest("展示媒体必须填写有效的 HTTP(S) 链接")
+		if err := validateSkillShowcaseURL(*media); err != nil {
+			return req, "", err
 		}
 		if utf8.RuneCountInString(media.ShowcaseURI) > 500 || utf8.RuneCountInString(media.ShowcaseURL) > 2000 {
 			return req, "", kernel.BadAuthRequest("展示媒体地址过长")
@@ -460,6 +573,24 @@ func normalizeSkillMutationRequest(req SkillMutationRequest, requireInstruction 
 func validSkillURL(value string) bool {
 	target, err := url.ParseRequestURI(value)
 	return err == nil && (target.Scheme == "http" || target.Scheme == "https") && target.Host != ""
+}
+
+func validateSkillShowcaseURL(media SkillShowcaseMedia) error {
+	if validSkillURL(media.ShowcaseURL) {
+		return nil
+	}
+	if media.Type == "image" && strings.HasPrefix(media.ShowcaseURL, "/") {
+		covers, err := builtinSkillCovers()
+		if err != nil {
+			return err
+		}
+		for _, cover := range covers {
+			if media.ShowcaseURL == cover {
+				return nil
+			}
+		}
+	}
+	return kernel.BadAuthRequest("展示媒体需要使用内置展示图或有效的 HTTP(S) 链接")
 }
 
 func skillCategories() []SkillCategory {

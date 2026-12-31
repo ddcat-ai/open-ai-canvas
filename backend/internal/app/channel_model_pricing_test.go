@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 
 	"gorm.io/gorm"
 )
@@ -32,6 +32,63 @@ func seedRepricingModels(t *testing.T) (*Service, *gorm.DB, *model.User) {
 
 func repricingRequest(id string, price int64) ChannelModelRepriceRequest {
 	return ChannelModelRepriceRequest{ModelID: id, PriceVersion: 1, PriceTiers: []ChannelModelTierRepriceRequest{{ID: "tier-" + id, PriceVersion: 1, Prices: map[string]*int64{"unitPriceMicrocredits": &price}}}}
+}
+
+func TestRepriceReferenceVideoPricesAreAtomicAndPreserveCosts(t *testing.T) {
+	for _, mode := range []string{"per_second", "token"} {
+		t.Run(mode, func(t *testing.T) {
+			svc, db, admin := seedRepricingModels(t)
+			if err := db.Model(&model.ChannelModel{}).Where("id = ?", "b").Updates(map[string]any{"capability": "video", "protocol": model.ChannelInterfaceNewAPIVideo, "reference_video_billing": true}).Error; err != nil {
+				t.Fatal(err)
+			}
+			cost := model.CreditCostPricing{Configured: true}
+			var storedTier model.ChannelModelPriceTier
+			if err := db.First(&storedTier, "id = ?", "tier-b").Error; err != nil {
+				t.Fatal(err)
+			}
+			storedTier.BillingMode, storedTier.UnitPriceMicrocredits, storedTier.CostPricing = mode, 0, cost
+			if err := db.Save(&storedTier).Error; err != nil {
+				t.Fatal(err)
+			}
+			baseKey, refKey := "unitPriceMicrocredits", "referenceVideoUnitPriceMicrocredits"
+			if mode == "token" {
+				baseKey, refKey = "outputTokenPriceMicrocredits", "referenceVideoOutputTokenPriceMicrocredits"
+			}
+			zero, paid, reference := int64(0), int64(20), int64(30)
+			req := repricingRequest("b", 0)
+			req.PriceTiers[0].Prices = map[string]*int64{baseKey: &paid, refKey: &zero}
+			if n, err := svc.RepriceAdminChannelModels(admin, "channel", []ChannelModelRepriceRequest{repricingRequest("a", 42), req}); err == nil || n != 0 {
+				t.Fatalf("paid base without reference accepted: %d %v", n, err)
+			}
+			a, _ := svc.repo.ChannelModelByID("channel", "a")
+			if a.UnitPriceMicrocredits != 9 || a.PriceVersion != 1 {
+				t.Fatal("failed batch partially wrote sibling")
+			}
+			req.PriceTiers[0].Prices[baseKey] = &zero
+			if _, err := svc.RepriceAdminChannelModels(admin, "channel", []ChannelModelRepriceRequest{req}); err != nil {
+				t.Fatalf("free reference rejected: %v", err)
+			}
+			req.PriceVersion, req.PriceTiers[0].PriceVersion = 2, 2
+			req.PriceTiers[0].Prices = map[string]*int64{baseKey: &paid, refKey: &reference}
+			if _, err := svc.RepriceAdminChannelModels(admin, "channel", []ChannelModelRepriceRequest{req}); err != nil {
+				t.Fatal(err)
+			}
+			item, err := svc.repo.ChannelModelByID("channel", "b")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tier := item.PriceTiers[0]
+			if tier.CostPricing != cost || tier.PriceVersion != 3 || item.PriceVersion != 3 {
+				t.Fatalf("cost/version changed unexpectedly: %#v", tier)
+			}
+			if (mode == "per_second" && (tier.UnitPriceMicrocredits != paid || tier.ReferenceVideoUnitPriceMicrocredits != reference)) || (mode == "token" && (tier.OutputTokenPriceMicrocredits != paid || tier.ReferenceVideoOutputTokenPriceMicrocredits != reference)) {
+				t.Fatalf("reference price not persisted: %#v", tier)
+			}
+			if _, err := svc.RepriceAdminChannelModels(admin, "channel", []ChannelModelRepriceRequest{req}); err == nil {
+				t.Fatal("stale reprice accepted")
+			}
+		})
+	}
 }
 
 func TestRepriceAdminChannelModelsPreservesFinalManualPrices(t *testing.T) {
@@ -205,17 +262,45 @@ func TestRepriceTierFieldValidation(t *testing.T) {
 			protocol = model.ChannelInterfaceChatCompletion
 			prices["inputTokenPriceMicrocredits"] = &input
 			prices["cachedTokenPriceMicrocredits"] = &zero
+			prices["cacheWriteTokenPriceMicrocredits"] = &input
 		}
-		if err := applyChannelModelTierPrices(&tier, capability, protocol, prices); err != nil {
+		if err := applyChannelModelTierPrices(&tier, capability, protocol, false, prices); err != nil {
 			t.Fatal(err)
 		}
-		if tier.OutputTokenPriceMicrocredits != output || tier.CachedTokenPriceMicrocredits != 0 {
+		wantCacheWrite := int64(0)
+		if capability == "text" {
+			wantCacheWrite = input
+		}
+		if tier.OutputTokenPriceMicrocredits != output || tier.CachedTokenPriceMicrocredits != 0 || tier.CacheWriteTokenPriceMicrocredits != wantCacheWrite {
 			t.Fatalf("tier=%+v", tier)
 		}
 		output = 1_000_000_000_001
-		if err := applyChannelModelTierPrices(&tier, capability, protocol, prices); err == nil {
+		if err := applyChannelModelTierPrices(&tier, capability, protocol, false, prices); err == nil {
 			t.Fatal("token price limit missing")
 		}
+	}
+}
+
+func TestNormalizeChannelModelTierSelectorAcceptsLegacyTypoWithoutCollidingWithPixelTier(t *testing.T) {
+	for _, key := range []string{"resoluton"} {
+		t.Run(key, func(t *testing.T) {
+			selector, resolution, videoSeconds, err := normalizeChannelModelTierSelector("image", ChannelModelPriceTierRequest{
+				Selector: map[string]string{key: "2K"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if selector["imageResolution"] != "2k" || selector[key] != "" || resolution != "*" || videoSeconds != 0 {
+				t.Fatalf("selector=%v resolution=%q videoSeconds=%d", selector, resolution, videoSeconds)
+			}
+		})
+	}
+}
+
+func TestImageTierSelectorDoesNotOverwriteIndependentResolution(t *testing.T) {
+	selector, _, _, err := normalizeChannelModelTierSelector("image", ChannelModelPriceTierRequest{Selector: map[string]string{"imageResolution": "1k", "resolution": "2k"}})
+	if err != nil || selector["imageResolution"] != "1k" || selector["resolution"] != "2k" {
+		t.Fatalf("selector = %#v, err=%v", selector, err)
 	}
 }
 
@@ -242,7 +327,7 @@ func TestBatchRepricingRollsBackOnConcurrentChange(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := svc.repo.UpdateChannelModelSalePrices("channel", items); !errors.Is(err, repository.ErrChannelModelPriceConflict) {
+			if err := svc.repo.UpdateChannelModelSalePrices(items); !errors.Is(err, repository.ErrChannelModelPriceConflict) {
 				t.Fatalf("error=%v", err)
 			}
 			item, err := svc.repo.ChannelModelByID("channel", "a")
@@ -253,5 +338,17 @@ func TestBatchRepricingRollsBackOnConcurrentChange(t *testing.T) {
 				t.Fatal("transaction not rolled back")
 			}
 		})
+	}
+}
+
+func TestNormalizeChannelModelTierSelectorAcceptsResolutionTypo(t *testing.T) {
+	selector, resolution, videoSeconds, err := normalizeChannelModelTierSelector("image", ChannelModelPriceTierRequest{
+		Selector: map[string]string{"resoluton": "2K"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selector["imageResolution"] != "2k" || selector["resoluton"] != "" || resolution != "*" || videoSeconds != 0 {
+		t.Fatalf("selector=%v resolution=%q videoSeconds=%d", selector, resolution, videoSeconds)
 	}
 }

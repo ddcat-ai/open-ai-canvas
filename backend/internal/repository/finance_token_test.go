@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
 func TestTokenUsageAmountSettlesArkVideoCompletionTokens(t *testing.T) {
-	amount, err := tokenUsageAmount(model.BillingOrder{
+	amount, _, err := tokenUsageAmount(model.BillingOrder{
 		Capability:                   "video",
 		OutputTokenPriceMicrocredits: 16_000_000,
 		MultiplierBasisPoints:        10_000,
@@ -22,6 +22,16 @@ func TestTokenUsageAmountSettlesArkVideoCompletionTokens(t *testing.T) {
 	}
 	if amount != 1_742_400 {
 		t.Fatalf("tokenUsageAmount() = %d", amount)
+	}
+}
+
+func TestTokenUsageAmountSettlesQwenAudioInputAndOutput(t *testing.T) {
+	amount, _, err := tokenUsageAmount(model.BillingOrder{
+		Capability: "audio", InputTokenPriceMicrocredits: 15_000_000,
+		OutputTokenPriceMicrocredits: 120_000_000, MultiplierBasisPoints: 10_000,
+	}, &BillingUsage{InputTokens: 47, OutputTokens: 122})
+	if err != nil || amount != 15_345 {
+		t.Fatalf("Qwen audio token charge = %d, %v", amount, err)
 	}
 }
 
@@ -49,7 +59,7 @@ func TestBillingUsageReadsAsyncVideoPollUsage(t *testing.T) {
 }
 
 func TestTokenUsageAmountRejectsVideoWithoutOutputUsage(t *testing.T) {
-	_, err := tokenUsageAmount(model.BillingOrder{Capability: "video", OutputTokenPriceMicrocredits: 16_000_000, MultiplierBasisPoints: 10_000}, &BillingUsage{})
+	_, _, err := tokenUsageAmount(model.BillingOrder{Capability: "video", OutputTokenPriceMicrocredits: 16_000_000, MultiplierBasisPoints: 10_000}, &BillingUsage{})
 	if !errors.Is(err, ErrBillingUsageUnavailable) {
 		t.Fatalf("tokenUsageAmount() error = %v", err)
 	}

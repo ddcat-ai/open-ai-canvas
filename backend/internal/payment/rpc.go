@@ -25,10 +25,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
-	"infinite-canvas/backend/internal/protocol"
+	"yingce/backend/internal/protocol"
+	paymentsdk "yingce/backend/payment-sdk"
 )
 
 const (
@@ -40,6 +42,7 @@ const (
 type RPCProvider struct {
 	descriptor Descriptor
 	entry      string
+	mu         sync.Mutex
 	command    string
 	dir        string
 }
@@ -116,15 +119,13 @@ func (p *RPCProvider) call(ctx context.Context, request rpcRequest, output any) 
 	if err != nil {
 		return err
 	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return err
-	}
+	// 交给 exec 的独立 goroutine 并发排空 stderr，避免子进程写满 stderr 管道后阻塞 stdout。
+	// 只丢弃不落日志，既不消耗内存也不向错误信息泄露 stderr 内容。
+	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
 		return p.startError(err)
 	}
 	data, readErr := io.ReadAll(io.LimitReader(stdout, pluginRPCMaxOutput+1))
-	_, _ = io.ReadAll(io.LimitReader(stderr, 64<<10))
 	waitErr := cmd.Wait()
 	if readErr != nil {
 		return &ProviderError{Code: "plugin_read_failed", Message: "读取支付插件响应失败", Temporary: true, Cause: readErr}
@@ -150,7 +151,16 @@ func (p *RPCProvider) call(ctx context.Context, request rpcRequest, output any) 
 		if message == "" {
 			message = "支付插件返回失败"
 		}
-		return &ProviderError{Code: response.Code, Message: message}
+		providerErr := &ProviderError{Code: response.Code, Message: message}
+		switch response.Code {
+		case paymentsdk.RPCCodeOrderNotFound:
+			providerErr.Cause = ErrOrderNotFound
+		case paymentsdk.RPCCodeOrderNotPaid:
+			providerErr.Cause = ErrOrderNotPaid
+		case paymentsdk.RPCCodeTradeBillNotFound:
+			providerErr.Cause = ErrTradeBillNotFound
+		}
+		return providerErr
 	}
 	if output == nil || len(response.Data) == 0 {
 		return nil
@@ -165,6 +175,8 @@ func (p *RPCProvider) executable() (string, error) {
 	if p == nil {
 		return "", errors.New("payment plugin runtime is unavailable")
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if strings.TrimSpace(p.command) != "" {
 		return p.command, nil
 	}
@@ -182,7 +194,9 @@ func (p *RPCProvider) executable() (string, error) {
 
 func (p *RPCProvider) startError(cause error) error {
 	providerErr := classifyPaymentPluginStartError(cause)
+	p.mu.Lock()
 	command := strings.TrimSpace(p.command)
+	p.mu.Unlock()
 	if command == "" {
 		command, _ = ResolveRPCBackendPath(p.dir, p.entry)
 	}

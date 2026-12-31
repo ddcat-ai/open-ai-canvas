@@ -11,50 +11,44 @@ import (
 	"strconv"
 	"strings"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
 )
 
-func (s *Service) validateResolvedVideoCapability(input *canvasGenerationInput) error {
-	channelID := strings.TrimSpace(input.Config.ChannelID)
-	if channelID == "" {
-		profile := input.Config.CapabilityConfig
-		if profile == nil || profile.Video == nil {
-			if input.Config.InterfaceType != string(model.ChannelInterfaceAgnesVideo) {
-				return nil
-			}
-			profile = DefaultModelCapabilityConfigForModel(input.Config.InterfaceType, input.Config.Model)
-		}
-		normalized, err := NormalizeModelCapabilityConfigForModel("video", input.Config.InterfaceType, input.Config.Model, profile)
-		if err != nil || normalized == nil || normalized.Video == nil {
-			return errors.New("当前视频模型能力参数无效")
-		}
-		input.Config.CapabilityConfig = normalized
-		input.VideoCapability = normalized.Video
-		applyFixedVideoResolution(input, normalized.Video)
-		return validateVideoTask(normalized.Video, *input)
+const (
+	defaultOpenAIVideoSeconds  = "6"
+	defaultOpenAIVideoDuration = 6
+)
+
+func videoTaskResult(mimeType string, data []byte) map[string]interface{} {
+	return map[string]interface{}{
+		"mode": "video",
+		"video": map[string]interface{}{
+			"dataUrl":  dataURL(mimeType, data),
+			"mimeType": mimeType,
+		},
 	}
-	item, err := s.repo.ChannelModelByKey(channelID, providerChannelModelKey(input.Config))
-	if err != nil {
-		return errors.New("当前系统渠道模型未配置或已停用")
+}
+
+func validateResolvedVideoCapability(input *canvasGenerationInput) error {
+	profile := input.Config.CapabilityConfig
+	if profile == nil && input.Config.ChannelID == "" {
+		return nil
 	}
-	profile, err := DecodeModelCapabilityConfig(item.CapabilityConfigJSON)
-	if err != nil || profile == nil || profile.Video == nil {
+	if profile == nil || profile.Video == nil {
 		return errors.New("当前视频模型尚未配置能力参数")
 	}
-	normalized, err := NormalizeModelCapabilityConfigForModel("video", string(item.Protocol), firstNonEmpty(item.ProviderModelKey, item.ModelKey), profile)
-	if err != nil || normalized == nil || normalized.Video == nil {
-		return errors.New("当前视频模型能力参数无效")
-	}
-	input.VideoCapability = normalized.Video
-	applyFixedVideoResolution(input, normalized.Video)
-	return validateVideoTask(normalized.Video, *input)
+	input.VideoCapability = profile.Video
+	applyAutoDLVideoScreenSpec(input, profile.Video)
+	applyFixedVideoResolution(input, profile.Video)
+	return validateVideoTask(profile.Video, *input)
 }
 
 func runVideoTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
-	return runVideoTaskWithPolicy(ctx, input, defaultVideoPollPolicy())
+	return runVideoTaskWithPolicy(ctx, input, nil)
 }
 
-func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, pollPolicy videoPollPolicy) (map[string]interface{}, error) {
+func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, override *videoPollPolicy) (map[string]interface{}, error) {
 	// 路由顺序是协议边界，不是“哪个请求先试”：官方声明式接口必须由已注册适配器执行，
 	// 缺少适配器时直接失败，不能偷偷退回遗留手写协议；只有未声明为官方插件的旧渠道才继续走兼容分支。
 	if strings.TrimSpace(input.Mode) == "" {
@@ -64,10 +58,17 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, po
 	// 显式空 registry 则报“插件未安装”，不再回退到手写协议。
 	ctx = ensureOfficialProtocolAdapter(ctx, input.Config.InterfaceType)
 	if adapter, ok := declarativeProtocolAdapterForContext(ctx, input.Config.InterfaceType); ok {
-		return runProtocolAdapterTaskWithPolicy(ctx, input, adapter, pollPolicy)
+		if override != nil {
+			return runProtocolAdapterTaskWithPolicy(ctx, input, adapter, *override)
+		}
+		return runProtocolAdapterTask(ctx, input, adapter)
 	}
 	if label, official := officialDeclarativeVideoInterface(input.Config.InterfaceType); official {
 		return nil, fmt.Errorf("%s 视频插件未安装", label)
+	}
+	pollPolicy := defaultVideoPollPolicy()
+	if override != nil {
+		pollPolicy = *override
 	}
 	if isArkPlanVideoConfig(input.Config) {
 		return runSeedanceAgentPlanVideoTask(ctx, input, pollPolicy)
@@ -79,6 +80,11 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, po
 		return nil, errors.New("OpenAI 风格视频接口不支持参考视频或参考音频，请切换到 Seedance / Agent Plan 渠道")
 	}
 	id := resumedProviderRequestID(ctx)
+	if id == "" {
+		if _, err := prepareDramaReferencePlan(input, protocolRequestFromInput(input), protocol.Metadata{ID: input.Config.InterfaceType}); err != nil {
+			return nil, err
+		}
+	}
 	var created map[string]interface{}
 	if id == "" && isGrokVideoConfig(input.Config) {
 		requestBody, err := grokVideoBody(input)
@@ -93,7 +99,7 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, po
 		writer := multipart.NewWriter(body)
 		writeField(writer, "model", input.Config.Model)
 		writeField(writer, "prompt", newAPIVideoPromptText(input))
-		writeField(writer, "seconds", defaultString(input.Config.VideoSeconds, "6"))
+		writeField(writer, "seconds", defaultString(input.Config.VideoSeconds, defaultOpenAIVideoSeconds))
 		if size := normalizeVideoSize(input.Config.Size); size != "" {
 			writeField(writer, "size", size)
 		}
@@ -116,20 +122,11 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, po
 		}
 	}
 	if id == "" {
-		extracted, err := firstJSONString(created, "id", "request_id", "task_id")
+		extracted, err := extractJSONTaskID(created, "id", "request_id", "task_id")
 		if err != nil {
 			return nil, fmt.Errorf("视频接口任务 ID 无效：%w", err)
 		}
 		id = extracted
-	}
-	if id == "" {
-		if data, ok := created["data"].(map[string]interface{}); ok {
-			extracted, err := firstJSONString(data, "id", "request_id", "task_id")
-			if err != nil {
-				return nil, fmt.Errorf("视频接口任务 ID 无效：%w", err)
-			}
-			id = extracted
-		}
 	}
 	if id == "" {
 		return nil, errors.New("视频接口没有返回任务 ID")
@@ -139,9 +136,7 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, po
 		if err := getJSON(ctx, input.Config, "/videos/"+id, &state); err != nil {
 			return videoPollOutcome{}, err
 		}
-		if data, ok := state["data"].(map[string]interface{}); ok {
-			state = data
-		}
+		state = unwrapDataObject(state)
 		status := strings.ToLower(stringField(state, "status"))
 		if status == "completed" || status == "succeeded" || status == "success" || status == "done" {
 			if videoURL := newAPIVideoResultURL(state); videoURL != "" {
@@ -152,7 +147,7 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, po
 					return videoPollOutcome{}, fmt.Errorf("视频结果下载失败（任务 %s）：%w", id, err)
 				}
 				mimeType = normalizedMediaMimeType(mimeType, data)
-				return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+				return videoPollOutcome{Done: true, Result: videoTaskResult(mimeType, data)}, nil
 			}
 			data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
 				return getBinary(withProviderRequestKind(ctx, "download"), input.Config, "/videos/"+id+"/content")
@@ -160,7 +155,7 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, po
 			if err != nil {
 				return videoPollOutcome{}, err
 			}
-			return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+			return videoPollOutcome{Done: true, Result: videoTaskResult(mimeType, data)}, nil
 		}
 		if status == "failed" || status == "cancelled" {
 			return videoPollOutcome{}, errors.New("视频生成失败")
@@ -196,10 +191,10 @@ func nestedNewAPIVideoResultURL(payload map[string]interface{}, allowResultURL b
 }
 
 func grokVideoBody(input canvasGenerationInput) (map[string]interface{}, error) {
-	seconds := defaultString(input.Config.VideoSeconds, "6")
+	seconds := defaultString(input.Config.VideoSeconds, defaultOpenAIVideoSeconds)
 	duration, err := strconv.Atoi(seconds)
 	if err != nil || duration <= 0 {
-		duration = 6
+		duration = defaultOpenAIVideoDuration
 	}
 	body := map[string]interface{}{
 		"model":    input.Config.Model,
@@ -211,13 +206,9 @@ func grokVideoBody(input canvasGenerationInput) (map[string]interface{}, error) 
 		body["size"] = size
 	}
 	if shouldSendNewAPIVideoImages(input) && len(input.ReferenceImages) > 0 {
-		images := make([]string, 0, len(input.ReferenceImages))
-		for _, image := range input.ReferenceImages {
-			url, err := openAIImageInputURL(image)
-			if err != nil {
-				return nil, err
-			}
-			images = append(images, url)
+		images, err := collectOpenAIImageInputURLs(input.ReferenceImages)
+		if err != nil {
+			return nil, err
 		}
 		body["image"] = images[0]
 		body["images"] = images
@@ -238,9 +229,7 @@ func runSeedanceVideosTask(ctx context.Context, input canvasGenerationInput, pol
 		if err := postJSON(ctx, input.Config, "/videos", body, &created); err != nil {
 			return nil, err
 		}
-		if data, ok := created["data"].(map[string]interface{}); ok {
-			created = data
-		}
+		created = unwrapDataObject(created)
 		extracted, err := firstJSONString(created, "id", "task_id")
 		if err != nil {
 			return nil, fmt.Errorf("Seedance 接口任务 ID 无效：%w", err)
@@ -255,9 +244,7 @@ func runSeedanceVideosTask(ctx context.Context, input canvasGenerationInput, pol
 		if err := getJSON(ctx, input.Config, "/videos/"+id, &state); err != nil {
 			return videoPollOutcome{}, err
 		}
-		if data, ok := state["data"].(map[string]interface{}); ok {
-			state = data
-		}
+		state = unwrapDataObject(state)
 		status := strings.ToLower(stringField(state, "status"))
 		if status == "completed" || status == "succeeded" {
 			videoURL := stringField(state, "video_url")
@@ -268,7 +255,7 @@ func runSeedanceVideosTask(ctx context.Context, input canvasGenerationInput, pol
 				if err != nil {
 					return videoPollOutcome{}, fmt.Errorf("视频结果下载失败：%w", err)
 				}
-				return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+				return videoPollOutcome{Done: true, Result: videoTaskResult(mimeType, data)}, nil
 			}
 			data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
 				return getBinary(withProviderRequestKind(ctx, "download"), input.Config, "/videos/"+id+"/content")
@@ -276,7 +263,7 @@ func runSeedanceVideosTask(ctx context.Context, input canvasGenerationInput, pol
 			if err != nil {
 				return videoPollOutcome{}, fmt.Errorf("Seedance 任务成功但未返回视频 URL，备用内容下载失败：%w", err)
 			}
-			return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+			return videoPollOutcome{Done: true, Result: videoTaskResult(mimeType, data)}, nil
 		}
 		if status == "failed" || status == "cancelled" || status == "expired" {
 			return videoPollOutcome{}, errors.New(defaultString(seedanceErrorMessage(state), "Seedance 视频生成失败"))
@@ -321,12 +308,14 @@ func runSeedanceAgentPlanVideoTask(ctx context.Context, input canvasGenerationIn
 			value := parseBool(input.Config.VideoWatermark, false)
 			body.Watermark = &value
 		}
-		if err := postJSON(ctx, input.Config, "/contents/generations/tasks", body, &created); err != nil {
+		payload, err := compileLegacyDramaReferences(input, body, "content")
+		if err != nil {
 			return nil, err
 		}
-		if data, ok := created["data"].(map[string]interface{}); ok {
-			created = data
+		if err := postJSON(ctx, input.Config, "/contents/generations/tasks", payload, &created); err != nil {
+			return nil, err
 		}
+		created = unwrapDataObject(created)
 		extracted, err := firstJSONString(created, "id")
 		if err != nil {
 			return nil, fmt.Errorf("%s接口任务 ID 无效：%w", providerName, err)
@@ -341,9 +330,7 @@ func runSeedanceAgentPlanVideoTask(ctx context.Context, input canvasGenerationIn
 		if err := getJSON(ctx, input.Config, "/contents/generations/tasks/"+id, &state); err != nil {
 			return videoPollOutcome{}, err
 		}
-		if data, ok := state["data"].(map[string]interface{}); ok {
-			state = data
-		}
+		state = unwrapDataObject(state)
 		status := strings.ToLower(strings.TrimSpace(stringField(state, "status")))
 		if status == "succeeded" {
 			content, _ := state["content"].(map[string]interface{})
@@ -357,7 +344,7 @@ func runSeedanceAgentPlanVideoTask(ctx context.Context, input canvasGenerationIn
 			if err != nil {
 				return videoPollOutcome{}, fmt.Errorf("视频结果下载失败：%w", err)
 			}
-			return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+			return videoPollOutcome{Done: true, Result: videoTaskResult(mimeType, data)}, nil
 		}
 		if status == "failed" || status == "cancelled" || status == "expired" {
 			return videoPollOutcome{}, fmt.Errorf("%s视频生成失败", providerName)
@@ -400,11 +387,7 @@ func seedanceContent(input canvasGenerationInput) ([]map[string]interface{}, err
 }
 
 func shouldSendNewAPIVideoImages(input canvasGenerationInput) bool {
-	if input.Metadata == nil {
-		return true
-	}
-	operation, _ := input.Metadata["videoEditOperation"].(string)
-	return strings.TrimSpace(operation) != "text_to_video"
+	return input.resolvedSettingsValue().Video.EditOperation != "text_to_video"
 }
 
 // 本地测试 helper 没有能力配置时保留历史协议字段；真实系统任务会携带已解析的模型能力。
@@ -428,25 +411,21 @@ func seedanceVideosRequestBody(input canvasGenerationInput) (seedanceVideosReque
 		Model:       input.Config.Model,
 		Prompt:      seedanceVideosPromptText(input),
 		AspectRatio: normalizeSeedanceVideosRatio(input.Config.Size),
-		Duration:    normalizeSeedanceVideosDuration(input.Config.VideoSeconds),
+		Duration:    normalizeSeedanceDuration(input.Config.VideoSeconds),
 	}
 	if videoCapabilitySupportsAudio(input) {
 		value := parseBool(input.Config.VideoGenerateAudio, true)
 		body.GenerateAudio = &value
 	}
-	imageURLs := make([]string, 0, len(input.ReferenceImages))
-	for _, image := range input.ReferenceImages {
-		url, err := openAIImageInputURL(image)
-		if err != nil {
-			return seedanceVideosRequest{}, err
-		}
-		imageURLs = append(imageURLs, url)
+	imageURLs, err := collectOpenAIImageInputURLs(input.ReferenceImages)
+	if err != nil {
+		return seedanceVideosRequest{}, err
 	}
 	frameImageURLs, err := videoFrameImageURLs(input, imageURLs)
 	if err != nil {
 		return seedanceVideosRequest{}, err
 	}
-	if metadataString(input.Metadata, "videoEditOperation") == "reference_to_video" {
+	if input.videoOperation() == "reference_to_video" {
 		body.ReferenceImageURLs = imageURLs
 	} else if len(frameImageURLs) > 0 {
 		body.ImageURLs = frameImageURLs
@@ -478,6 +457,17 @@ func seedanceVideosRequestBody(input canvasGenerationInput) (seedanceVideosReque
 	if len(audioURLs) > 0 {
 		body.ReferenceAudios = audioURLs
 	}
+	layout := "image-urls"
+	if len(body.ImageURLs) == 0 {
+		layout = "legacy-reference-image-urls"
+	}
+	payload, err := compileLegacyDramaReferences(input, body, layout)
+	if err != nil {
+		return seedanceVideosRequest{}, err
+	}
+	if compiled, ok := payload.(map[string]any); ok {
+		body.Prompt = stringField(compiled, "prompt")
+	}
 	return body, nil
 }
 
@@ -498,29 +488,42 @@ func seedanceVideosPromptText(input canvasGenerationInput) string {
 	return strings.TrimSpace(input.Prompt)
 }
 
+func (input *canvasGenerationInput) videoOperation() string {
+	video := input.resolvedSettingsValue().Video
+	return firstNonEmpty(video.EditOperation, video.Operation)
+}
+
 func videoImageRole(input canvasGenerationInput, image providerMedia) string {
 	return videoImageRoleOrDefault(input, image, "reference_image")
 }
 
 func videoImageRoleOrDefault(input canvasGenerationInput, image providerMedia, fallback string) string {
-	if metadataString(input.Metadata, "videoEditOperation") == "reference_to_video" {
+	if image.Role == "first_frame" || image.Role == "last_frame" {
+		return image.Role
+	}
+	video := input.resolvedSettingsValue().Video
+	if firstNonEmpty(video.EditOperation, video.Operation) == "reference_to_video" {
 		return "reference_image"
 	}
-	if id := metadataString(input.Metadata, "videoStartFrameNodeId"); id != "" && image.ID == id {
+	if video.StartFrameNodeID != "" && image.ID == video.StartFrameNodeID {
 		return "first_frame"
 	}
-	if id := metadataString(input.Metadata, "videoEndFrameNodeId"); id != "" && image.ID == id {
+	if video.EndFrameNodeID != "" && image.ID == video.EndFrameNodeID {
 		return "last_frame"
 	}
 	return fallback
 }
 
 func videoFrameImageURLs(input canvasGenerationInput, imageURLs []string) ([]string, error) {
-	if metadataString(input.Metadata, "videoEditOperation") == "reference_to_video" {
+	settings, err := input.parsedSettings()
+	if err != nil {
+		return nil, fmt.Errorf("读取视频生成 metadata 失败：%w", err)
+	}
+	if firstNonEmpty(settings.Video.EditOperation, settings.Video.Operation) == "reference_to_video" {
 		return nil, nil
 	}
-	startFrameID := metadataString(input.Metadata, "videoStartFrameNodeId")
-	endFrameID := metadataString(input.Metadata, "videoEndFrameNodeId")
+	startFrameID := settings.Video.StartFrameNodeID
+	endFrameID := settings.Video.EndFrameNodeID
 	if startFrameID == "" && endFrameID == "" {
 		return nil, nil
 	}
@@ -560,8 +563,9 @@ func mediaReferenceURL(media providerMedia) (string, error) {
 	if isPublicMediaURL(value) || strings.HasPrefix(value, "asset://") || strings.HasPrefix(value, "data:") {
 		return value, nil
 	}
+	// DataURL 只接受 data: 前缀，不能把任意字符串（包括内网地址）当图片 URL 转发给上游。
 	value = strings.TrimSpace(media.DataURL)
-	if value != "" {
+	if strings.HasPrefix(value, "data:") {
 		return value, nil
 	}
 	return "", errors.New("参考素材需要公网 URL、asset:// 素材 ID 或 data URL")
@@ -580,19 +584,20 @@ func seedanceVideosMediaURL(media providerMedia) (string, error) {
 }
 
 func seedanceErrorMessage(state map[string]interface{}) string {
+	message, code := "", ""
 	if errorValue, ok := state["error"].(map[string]interface{}); ok {
-		message := stringField(errorValue, "message")
-		code := stringField(errorValue, "code")
-		if message != "" && code != "" {
-			return code + "：" + message
-		}
-		if message != "" {
-			return message
-		}
+		message = stringField(errorValue, "message")
+		code = stringField(errorValue, "code")
 	}
-	code := stringField(state, "error_code")
-	if code != "" {
-		return code
+	code = firstNonEmpty(code, stringField(state, "error_code"))
+	raw := message
+	switch {
+	case message != "" && code != "":
+		raw = code + "：" + message
+	case message == "":
+		raw = code
 	}
-	return ""
+	// 上游失败文本可能包含余额、密钥、tenant、request id 等敏感诊断，统一走
+	// providerErrorDetail 过滤；为空时由调用方使用固定文案。
+	return providerErrorDetail(raw)
 }

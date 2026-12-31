@@ -8,18 +8,41 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"math"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/imagelimit"
+	"yingce/backend/internal/model"
+)
+
+const (
+	layeredImageMaxSinglePixels     = 16_777_216
+	layeredImageMaxTotalPixels      = 67_108_864
+	layeredLayerDescriptionMaxRunes = 80
+	layeredTransparentPixelDivisor  = 1000
+	ddcatImageMaxDimension          = 4096
 )
 
 func runImageTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
-	if input.Config.InterfaceType == string(model.ChannelInterfaceOpenAIImage) {
+	layering, layered, err := layeredGenerationRequest(input)
+	if err != nil {
+		return nil, err
+	}
+	if layered {
+		input.Prompt = layeredGenerationPrompt(input.Prompt, layering.LayerCount, layering.LayerDescriptions)
+	}
+	if err := validateSeedream55Input(input); err != nil {
+		return nil, err
+	}
+	iface := model.ChannelInterfaceType(input.Config.InterfaceType)
+	if iface == model.ChannelInterfaceOpenAIImage {
 		if err := validateOpenAIImageInput(input); err != nil {
 			return nil, err
 		}
@@ -27,19 +50,46 @@ func runImageTask(ctx context.Context, input canvasGenerationInput) (map[string]
 	if _, ok := declarativeProtocolAdapterForContext(ctx, input.Config.InterfaceType); ok {
 		return runDeclarativeProtocolTask(ctx, input)
 	}
-	if input.Config.InterfaceType == string(model.ChannelInterfaceGrokImage) {
+	switch {
+	case iface == model.ChannelInterfaceGrokImage:
 		return runGrokImageTask(ctx, input)
-	}
-	if input.Config.InterfaceType == string(model.ChannelInterfaceVolcengineJiMengImage) {
+	case iface == model.ChannelInterfaceVolcengineJiMengImage:
 		return runVolcengineJiMengImageTask(ctx, input)
-	}
-	if model.IsVolcengineArkImageProtocol(model.ChannelInterfaceType(input.Config.InterfaceType)) {
+	case model.IsVolcengineArkImageProtocol(iface):
 		return runVolcengineArkImageTask(ctx, input)
-	}
-	if input.Config.InterfaceType == string(model.ChannelInterfaceGeminiImage) {
+	case iface == model.ChannelInterfaceGeminiImage:
 		return runGeminiImageTask(ctx, input)
+	default:
+		return runOpenAIImageTask(ctx, input)
 	}
-	var payload imageResponse
+}
+
+type openAIImageField struct {
+	key   string
+	value string
+}
+
+func openAIImageOptionalFields(input canvasGenerationInput) []openAIImageField {
+	fields := make([]openAIImageField, 0, 5)
+	if responseFormat := configuredImageResponseFormat(input.ImageCapability); responseFormat != "" {
+		fields = append(fields, openAIImageField{"response_format", responseFormat})
+	}
+	if imageParameterSupported(input.ImageCapability, "output_format") {
+		fields = append(fields, openAIImageField{"output_format", "png"})
+	}
+	if imageTransparentBackgroundSupported(input.ImageCapability) && input.Config.TransparentBackground == "true" {
+		fields = append(fields, openAIImageField{"background", "transparent"})
+	}
+	if imageQualitySupported(input.ImageCapability) && input.Config.Quality != "" && !strings.EqualFold(strings.TrimSpace(input.Config.Quality), "auto") {
+		fields = append(fields, openAIImageField{"quality", normalizeImageQuality(input.Config.Quality)})
+	}
+	if key, value := imageSizeParameter(input.ImageCapability, input.Config.Size); value != "" {
+		fields = append(fields, openAIImageField{key, value})
+	}
+	return fields
+}
+
+func runOpenAIImageTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
 	if input.Mask != nil {
 		// 蒙版编辑是强校验写路径：协议能力不明确时必须失败，不能静默退化为整图重绘。
 		if strings.TrimSpace(input.Config.InterfaceType) != string(model.ChannelInterfaceOpenAIImage) {
@@ -49,26 +99,16 @@ func runImageTask(ctx context.Context, input canvasGenerationInput) (map[string]
 			return nil, errors.New("蒙版编辑必须提供与蒙版同尺寸的源图片")
 		}
 	}
+	optionalFields := openAIImageOptionalFields(input)
+	var payload imageResponse
 	if len(input.ReferenceImages) > 0 || input.Mask != nil {
 		body := &bytes.Buffer{}
 		writer := multipart.NewWriter(body)
 		writeField(writer, "model", input.Config.Model)
 		writeField(writer, "prompt", withSystemPrompt(input.Config, input.Prompt))
 		writeField(writer, "n", "1")
-		if imageParameterSupported(input.ImageCapability, "response_format") {
-			writeField(writer, "response_format", "b64_json")
-		}
-		if imageParameterSupported(input.ImageCapability, "output_format") {
-			writeField(writer, "output_format", "png")
-		}
-		if imageTransparentBackgroundSupported(input.ImageCapability) && input.Config.TransparentBackground == "true" {
-			writeField(writer, "background", "transparent")
-		}
-		if imageQualitySupported(input.ImageCapability) && input.Config.Quality != "" && !strings.EqualFold(strings.TrimSpace(input.Config.Quality), "auto") {
-			writeField(writer, "quality", normalizeImageQuality(input.Config.Quality))
-		}
-		if key, value := imageSizeParameter(input.ImageCapability, input.Config.Size); value != "" {
-			writeField(writer, key, value)
+		for _, field := range optionalFields {
+			writeField(writer, field.key, field.value)
 		}
 		for _, image := range input.ReferenceImages {
 			if err := writeMediaPart(writer, "image", image); err != nil {
@@ -92,20 +132,8 @@ func runImageTask(ctx context.Context, input canvasGenerationInput) (map[string]
 			"prompt": withSystemPrompt(input.Config, input.Prompt),
 			"n":      1,
 		}
-		if imageParameterSupported(input.ImageCapability, "response_format") {
-			body["response_format"] = "b64_json"
-		}
-		if imageParameterSupported(input.ImageCapability, "output_format") {
-			body["output_format"] = "png"
-		}
-		if imageTransparentBackgroundSupported(input.ImageCapability) && input.Config.TransparentBackground == "true" {
-			body["background"] = "transparent"
-		}
-		if imageQualitySupported(input.ImageCapability) && input.Config.Quality != "" && !strings.EqualFold(strings.TrimSpace(input.Config.Quality), "auto") {
-			body["quality"] = normalizeImageQuality(input.Config.Quality)
-		}
-		if key, value := imageSizeParameter(input.ImageCapability, input.Config.Size); value != "" {
-			body[key] = value
+		for _, field := range optionalFields {
+			body[field.key] = field.value
 		}
 		if err := postJSON(ctx, input.Config, "/images/generations", body, &payload); err != nil {
 			return nil, err
@@ -116,6 +144,192 @@ func runImageTask(ctx context.Context, input canvasGenerationInput) (map[string]
 		return nil, err
 	}
 	return map[string]interface{}{"mode": "image", "images": images}, nil
+}
+
+type layeredGenerationPlan struct {
+	LayerCount        int
+	LayerDescriptions []string
+}
+
+func hasLayeredGenerationInput(input canvasGenerationInput) bool {
+	if input.Layering != nil {
+		return true
+	}
+	settings, err := input.parsedSettings()
+	if err != nil {
+		// 解析错误由 layeredGenerationRequest 作为显式输入错误返回，不能在这里被吞成“未开启”。
+		return true
+	}
+	return settings.LayeredGeneration.Enabled
+}
+
+func layeredGenerationRequest(input canvasGenerationInput) (layeredGenerationPlan, bool, error) {
+	settings, err := input.parsedSettings()
+	if err != nil {
+		return layeredGenerationPlan{}, false, err
+	}
+	if input.Layering == nil && !settings.LayeredGeneration.Enabled {
+		return layeredGenerationPlan{}, false, nil
+	}
+	if input.ImageCapability == nil || !input.ImageCapability.LayeredGeneration.Supported {
+		return layeredGenerationPlan{}, false, errors.New("当前图片模型未启用分层生成")
+	}
+	layerCount := settings.LayeredGeneration.LayerCount
+	descriptions := settings.LayeredGeneration.LayerDescriptions
+	if input.Layering != nil {
+		layerCount = input.Layering.LayerCount
+		descriptions = input.Layering.LayerDescriptions
+	}
+	capability := input.ImageCapability.LayeredGeneration
+	if layerCount < capability.MinLayers || layerCount > capability.MaxLayers {
+		return layeredGenerationPlan{}, false, errors.New("分层生成图层数超出当前模型能力范围")
+	}
+	normalized, err := normalizeLayerDescriptions(descriptions, layerCount)
+	if err != nil {
+		return layeredGenerationPlan{}, false, err
+	}
+	return layeredGenerationPlan{LayerCount: layerCount, LayerDescriptions: normalized}, true, nil
+}
+
+// normalizeLayerDescriptions 校验并清理分层描述；nil 表示未指定，返回 nil 由模型自动规划。
+func normalizeLayerDescriptions(values []string, layerCount int) ([]string, error) {
+	if values == nil {
+		return nil, nil
+	}
+	if len(values) != layerCount {
+		return nil, fmt.Errorf("指定图层须按背景到前景填写 %d 项", layerCount)
+	}
+	descriptions := make([]string, layerCount)
+	hasDescription := false
+	for index, value := range values {
+		description := strings.Join(strings.Fields(value), " ")
+		if utf8.RuneCountInString(description) > layeredLayerDescriptionMaxRunes {
+			return nil, fmt.Errorf("第 %d 层描述不能超过 %d 个字符", index+1, layeredLayerDescriptionMaxRunes)
+		}
+		descriptions[index] = description
+		hasDescription = hasDescription || description != ""
+	}
+	if !hasDescription {
+		return nil, nil
+	}
+	return descriptions, nil
+}
+
+func layeredGenerationPrompt(prompt string, layerCount int, descriptions []string) string {
+	layerLines := make([]string, 0, layerCount)
+	for index := 0; index < layerCount; index++ {
+		role := fmt.Sprintf("前景 %d", index)
+		if index == 0 {
+			role = "背景"
+		}
+		description := "由你根据完整画面自动规划"
+		if index < len(descriptions) && strings.TrimSpace(descriptions[index]) != "" {
+			description = strings.TrimSpace(descriptions[index])
+		}
+		layerLines = append(layerLines, fmt.Sprintf("%d. %s：%s", index+1, role, description))
+	}
+	instructions := fmt.Sprintf("\n\n分层生成要求：一次返回恰好 %d 张独立 PNG 图片，严格按以下从底到顶的图层顺序排列：\n%s\n每张图片都必须覆盖完整画布，宽高、画幅、缩放比例及所有对象的像素坐标严格一致，不裁切、不重排、不分别居中。第 1 张是完整且完全不透明的背景底图，填满被前景遮挡的区域。其余图片各自只包含对应前景元素，非元素区域使用真实 alpha=0 透明像素，保留自然边缘和必要阴影。用户已命名的图层必须按名称和角色拆分；未命名的图层由你根据提示词中的主体、道具、文字和装饰按画面深度合理规划，允许同一深度的元素共用一层。必须返回多张独立图片，禁止把多层拼成一张图、绘制棋盘格或添加编号和图层标签。", layerCount, strings.Join(layerLines, "\n"))
+	if prompt = strings.TrimSpace(prompt); prompt != "" {
+		return prompt + instructions
+	}
+	return strings.TrimSpace(instructions)
+}
+
+func validateLayeredImageResult(input canvasGenerationInput, result map[string]interface{}) error {
+	layering, layered, err := layeredGenerationRequest(input)
+	if err != nil || !layered {
+		return err
+	}
+	layerCount := layering.LayerCount
+	images := layeredResultImages(result)
+	if len(images) != layerCount {
+		return fmt.Errorf("分层生成应返回 %d 张独立图片，实际收到 %d 张", layerCount, len(images))
+	}
+	var canvas image.Rectangle
+	var totalPixels int64
+	for index, item := range images {
+		dataURL := strings.TrimSpace(stringField(item, "dataUrl"))
+		metadata, encoded, found := strings.Cut(dataURL, ",")
+		if !found || !strings.EqualFold(metadata, "data:image/png;base64") {
+			return fmt.Errorf("第 %d 张图层不是 PNG Data URL", index+1)
+		}
+		raw, decodeErr := base64.StdEncoding.DecodeString(encoded)
+		if decodeErr != nil {
+			return fmt.Errorf("第 %d 张图层数据无效", index+1)
+		}
+		config, configErr := png.DecodeConfig(bytes.NewReader(raw))
+		if configErr != nil {
+			return fmt.Errorf("第 %d 张图层不是有效 PNG", index+1)
+		}
+		if err := imagelimit.ValidateConfig(config.Width, config.Height, layeredImageMaxSinglePixels); err != nil {
+			return errors.New("分层图片像素量超过处理上限")
+		}
+		pixels := int64(config.Width) * int64(config.Height)
+		if totalPixels+pixels > layeredImageMaxTotalPixels {
+			return errors.New("分层图片像素量超过处理上限")
+		}
+		decoded, decodeErr := png.Decode(bytes.NewReader(raw))
+		if decodeErr != nil {
+			return fmt.Errorf("第 %d 张图层不是有效 PNG", index+1)
+		}
+		bounds := decoded.Bounds()
+		if bounds.Dx() != config.Width || bounds.Dy() != config.Height {
+			return fmt.Errorf("第 %d 张图层不是有效 PNG", index+1)
+		}
+		totalPixels += pixels
+		if index == 0 {
+			canvas = bounds
+		} else if bounds.Dx() != canvas.Dx() || bounds.Dy() != canvas.Dy() {
+			return errors.New("分层图片尺寸不一致")
+		}
+		transparentPixels := int64(0)
+		visiblePixels := int64(0)
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			for x := bounds.Min.X; x < bounds.Max.X; x++ {
+				_, _, _, alpha := decoded.At(x, y).RGBA()
+				if alpha == 0 {
+					transparentPixels++
+				} else {
+					visiblePixels++
+					if index == 0 && alpha != 0xffff {
+						return errors.New("分层生成的背景底图含透明或半透明像素")
+					}
+				}
+			}
+		}
+		if visiblePixels == 0 {
+			return fmt.Errorf("第 %d 张图层为空", index+1)
+		}
+		if index > 0 && transparentPixels < max(int64(1), (pixels+layeredTransparentPixelDivisor-1)/layeredTransparentPixelDivisor) {
+			return fmt.Errorf("第 %d 张前景图层没有足够的真实透明像素", index+1)
+		}
+	}
+	return nil
+}
+
+// layeredResultImages 归一化各图片协议返回的 images 容器，避免按单一具体类型断言。
+// 手写协议返回 []map[string]string，声明式协议返回 []map[string]interface{} 或 []interface{}。
+func layeredResultImages(result map[string]interface{}) []map[string]interface{} {
+	items := make([]map[string]interface{}, 0)
+	switch raw := result["images"].(type) {
+	case []map[string]string:
+		for _, item := range raw {
+			converted := make(map[string]interface{}, len(item))
+			for key, value := range item {
+				converted[key] = value
+			}
+			items = append(items, converted)
+		}
+	case []map[string]interface{}:
+		items = raw
+	case []interface{}:
+		for _, value := range raw {
+			if item, ok := value.(map[string]interface{}); ok {
+				items = append(items, item)
+			}
+		}
+	}
+	return items
 }
 
 // Validate before selecting the plugin so declarative and handwritten paths share
@@ -136,8 +350,8 @@ func validateOpenAIImageInput(input canvasGenerationInput) error {
 		return errors.New("图片尺寸无效：请选择支持的宽高比或填写正整数像素尺寸，如 1024x1024")
 	}
 	base, err := url.Parse(input.Config.BaseURL)
-	if err == nil && strings.EqualFold(base.Hostname(), "api.ddcat.pronhubcn.com") && (width > 4096 || height > 4096) {
-		return errors.New("ddcat 图片尺寸超过上游限制：宽和高均不得超过 4096 像素")
+	if err == nil && strings.EqualFold(base.Hostname(), "api.ddcat.pronhubcn.com") && (width > ddcatImageMaxDimension || height > ddcatImageMaxDimension) {
+		return fmt.Errorf("ddcat 图片尺寸超过上游限制：宽和高均不得超过 %d 像素", ddcatImageMaxDimension)
 	}
 	return nil
 }
@@ -170,6 +384,7 @@ func runGeminiImageTask(ctx context.Context, input canvasGenerationInput) (map[s
 		GenerationConfig: geminiImageGenerationConfig{
 			ResponseModalities: []string{"TEXT", "IMAGE"},
 			ImageConfig:        geminiImageConfigFor(input.Config),
+			ThinkingConfig:     geminiThinkingConfigFor(input.Config),
 		},
 	}
 	if systemPrompt := strings.TrimSpace(input.Config.SystemPrompt); systemPrompt != "" {
@@ -193,18 +408,49 @@ func geminiImageConfigFor(config providerConfig) *geminiImageConfig {
 	if size != "" && size != "auto" && strings.Count(size, ":") == 1 {
 		imageConfig.AspectRatio = size
 	}
-	switch strings.ToLower(strings.TrimSpace(config.Quality)) {
-	case "low", "1k":
+	res := strings.ToLower(strings.TrimSpace(config.ImageResolution))
+	if res == "" || res == "auto" {
+		res = strings.ToLower(strings.TrimSpace(config.Quality))
+	}
+	switch res {
+	case "1k", "low":
 		imageConfig.ImageSize = "1K"
-	case "medium", "2k":
+	case "2k", "medium":
 		imageConfig.ImageSize = "2K"
-	case "high", "4k":
+	case "4k", "high":
 		imageConfig.ImageSize = "4K"
 	}
 	if imageConfig.AspectRatio == "" && imageConfig.ImageSize == "" {
 		return nil
 	}
 	return imageConfig
+}
+
+func geminiThinkingConfigFor(config providerConfig) *geminiThinkingConfig {
+	if config.ImageParameters == nil {
+		return nil
+	}
+	var level string
+	if raw, ok := config.ImageParameters["thinkingLevel"]; ok && strings.TrimSpace(fmt.Sprint(raw)) != "" {
+		level = fmt.Sprint(raw)
+	} else if raw, ok := config.ImageParameters["thinking_level"]; ok && strings.TrimSpace(fmt.Sprint(raw)) != "" {
+		level = fmt.Sprint(raw)
+	}
+	if level == "" {
+		return nil
+	}
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "low":
+		return &geminiThinkingConfig{ThinkingLevel: "LOW"}
+	case "medium", "med":
+		return &geminiThinkingConfig{ThinkingLevel: "MEDIUM"}
+	case "minimal", "min":
+		return &geminiThinkingConfig{ThinkingLevel: "MINIMAL"}
+	case "high":
+		return &geminiThinkingConfig{ThinkingLevel: "HIGH"}
+	default:
+		return nil
+	}
 }
 
 func geminiImageBytes(media providerMedia) ([]byte, string, error) {
@@ -229,11 +475,7 @@ func geminiImageBytes(media providerMedia) ([]byte, string, error) {
 }
 
 func geminiImageDataURLs(payload map[string]interface{}) ([]map[string]string, error) {
-	if errorValue, ok := payload["error"].(map[string]interface{}); ok {
-		if message := stringField(errorValue, "message"); message != "" {
-			return nil, errors.New(message)
-		}
-	}
+	// 上游 error.message 已由 doJSON 统一归一为脱敏后的 providerPayloadError，不再读取原文。
 	candidates, _ := payload["candidates"].([]interface{})
 	images := make([]map[string]string, 0)
 	for _, candidateValue := range candidates {
@@ -248,7 +490,7 @@ func geminiImageDataURLs(payload map[string]interface{}) ([]map[string]string, e
 			}
 			if inlineData != nil {
 				data := strings.TrimSpace(stringField(inlineData, "data"))
-				mimeType := firstNonEmptyString(stringField(inlineData, "mimeType"), stringField(inlineData, "mime_type"))
+				mimeType := firstNonEmpty(stringField(inlineData, "mimeType"), stringField(inlineData, "mime_type"))
 				if data == "" {
 					continue
 				}
@@ -267,7 +509,7 @@ func geminiImageDataURLs(payload map[string]interface{}) ([]map[string]string, e
 			}
 			fileData, _ := part["fileData"].(map[string]interface{})
 			if fileData != nil {
-				if fileURL := firstNonEmptyString(stringField(fileData, "fileUri"), stringField(fileData, "file_uri")); fileURL != "" {
+				if fileURL := firstNonEmpty(stringField(fileData, "fileUri"), stringField(fileData, "file_uri")); fileURL != "" {
 					images = append(images, map[string]string{"dataUrl": fileURL})
 				}
 			}
@@ -303,10 +545,10 @@ func grokImageRequestBody(input canvasGenerationInput) (grokImageRequest, string
 		Model:          input.Config.Model,
 		Prompt:         withSystemPrompt(input.Config, input.Prompt),
 		N:              1,
-		ResponseFormat: "url",
+		ResponseFormat: grokImageResponseFormat(input.ImageCapability),
 		// Grok 图片协议用 aspect_ratio 表达画布比例；同时发送 size 会被上游按 OpenAI 枚举校验并拒绝。
 		AspectRatio: normalizeGrokImageAspectRatio(input.Config.Size),
-		Resolution:  normalizeGrokImageResolution(input.Config.Quality),
+		Resolution:  normalizeGrokImageResolution(firstNonEmpty(input.Config.ImageResolution, input.Config.Quality)),
 	}
 	if len(input.ReferenceImages) == 0 {
 		return body, "/images/generations", nil
@@ -320,6 +562,16 @@ func grokImageRequestBody(input canvasGenerationInput) (grokImageRequest, string
 	}
 	body.Image = &grokImageInput{URL: imageURL}
 	return body, "/images/edits", nil
+}
+
+func grokImageResponseFormat(profile *ImageCapabilityConfig) string {
+	if profile == nil {
+		return "b64_json"
+	}
+	if !profile.ResponseFormat.Supported {
+		return "url"
+	}
+	return configuredImageResponseFormat(profile)
 }
 
 // normalizeGrokImageResolution 把画布 quality（1k/2k/high…）映射为 grok2api / xAI 的 resolution。
@@ -460,7 +712,7 @@ func volcengineArkImageBody(input canvasGenerationInput) (map[string]interface{}
 		"watermark":       false,
 	}
 	if key, value := imageSizeParameter(input.ImageCapability, input.Config.Size); value != "" {
-		if key == "size" {
+		if key == "size" && input.Config.Model != seedream55Model {
 			value = normalizeVolcengineArkImageSize(value)
 		}
 		body[key] = value
@@ -468,13 +720,9 @@ func volcengineArkImageBody(input canvasGenerationInput) (map[string]interface{}
 	if len(input.ReferenceImages) == 0 {
 		return body, nil
 	}
-	images := make([]string, 0, len(input.ReferenceImages))
-	for _, image := range input.ReferenceImages {
-		url, err := openAIImageInputURL(image)
-		if err != nil {
-			return nil, err
-		}
-		images = append(images, url)
+	images, err := collectOpenAIImageInputURLs(input.ReferenceImages)
+	if err != nil {
+		return nil, err
 	}
 	if len(images) == 1 {
 		body["image"] = images[0]

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/repository"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 type CreationGuard struct {
@@ -108,6 +108,10 @@ func validateCreationJSON(value any) error {
 	}
 	var decoded any
 	_ = json.Unmarshal(b, &decoded)
+	return validateCreationContent(decoded)
+}
+
+func validateCreationContent(decoded any) error {
 	var visit func(any) bool
 	visit = func(v any) bool {
 		switch item := v.(type) {

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"infinite-canvas/backend/internal/model"
+	"yingce/backend/internal/model"
 )
 
 func mustEncodeModelCapabilityConfig(t *testing.T, config *ModelCapabilityConfig) string {
@@ -193,7 +193,7 @@ func TestPublicSystemChannelCatalogIsolatesCorruptModel(t *testing.T) {
 		}
 	}
 
-	catalog, err := svc.publicSystemChannelCatalog(nil)
+	catalog, err := svc.publicSystemChannelCatalog(testGroupAccess(svc), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,6 @@ func TestImageTestDefaultsUseModelCapability(t *testing.T) {
 		wantSize    string
 		wantQuality string
 	}{
-		{name: "legacy fallback", wantSize: "1024x1024", wantQuality: "auto"},
 		{
 			name: "fixed 2k model",
 			profile: &ImageCapabilityConfig{

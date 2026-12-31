@@ -1,114 +1,161 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
-import { createPortal } from "react-dom";
-import { Settings2 } from "lucide-react";
-import { Button } from "antd";
-
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Button, Select } from "antd";
+import { useTranslation } from "react-i18next";
 import { AudioSettingsPanel } from "@/components/audio-settings-panel";
-import { audioFormatLabel, audioSpeedLabel, audioVoiceLabel } from "@/lib/audio-generation";
+import { audioFormatLabelForConfig, audioSpeedLabel, canvasAudioSource, normalizeAudioVoiceForConfig } from "@/lib/audio-generation";
+import { getActiveUserScope } from "@/lib/user-scope";
+import { workspaceTeamId } from "@/lib/workspace-routes";
+import { getVoiceLibrary, type VoiceSelection } from "@/services/api/voice-library";
+import { VoiceLibraryDrawer } from "./voice-library-drawer";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
-import type { AiConfig } from "@/stores/use-config-store";
+import { logicalModelIDForConfig, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
+import { CanvasSettingsPopover, type CanvasSettingsPlacement } from "./canvas-settings-popover";
+import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
+import type { CanvasAudioVoiceBinding } from "@/lib/canvas/canvas-audio-voice-bindings";
 
-export type CanvasAudioSettingKey = "audioVoice" | "audioFormat" | "audioSpeed" | "audioInstructions";
-
-type CanvasAudioSettingsPopoverProps = {
-    config: AiConfig;
+export type CanvasAudioSettingKey =
+    | "audioMode"
+    | "audioVoice"
+    | "audioFormat"
+    | "audioSpeed"
+    | "audioLanguage"
+    | "audioDialect"
+    | "audioInstructions"
+    | "audioEmotionControlMethod"
+    | "audioEmotionRandom"
+    | "audioEmotionHappy"
+    | "audioEmotionAngry"
+    | "audioEmotionSad"
+    | "audioEmotionAfraid"
+    | "audioEmotionDisgusted"
+    | "audioEmotionMelancholic"
+    | "audioEmotionSurprised"
+    | "audioEmotionCalm";
+type AudioPopoverProps = {
+    config: AiConfig & { audioVoiceBindings?: CanvasAudioVoiceBinding[] };
+    referenceAudioLabels?: string[];
+    references?: CanvasResourceReference[];
+    onBindingsChange?: (bindings: CanvasAudioVoiceBinding[]) => void;
     onConfigChange: (key: CanvasAudioSettingKey, value: string) => void;
     buttonClassName?: string;
-    placement?: "topLeft" | "top" | "topRight" | "bottomLeft" | "bottom" | "bottomRight";
+    placement?: CanvasSettingsPlacement;
+    autoAdjustOverflow?: boolean;
+    getPopupContainer?: (triggerNode: HTMLElement) => HTMLElement;
 };
 
-export function CanvasAudioSettingsPopover({ config, onConfigChange, buttonClassName, placement = "topLeft" }: CanvasAudioSettingsPopoverProps) {
-    const theme = canvasThemes[useActiveTheme()];
-    const buttonRef = useRef<HTMLSpanElement>(null);
-    const panelRef = useRef<HTMLDivElement>(null);
-    const [open, setOpen] = useState(false);
-    const [buttonRect, setButtonRect] = useState<DOMRect | null>(null);
-    const summary = `${audioVoiceLabel(config.audioVoice)} · ${audioFormatLabel(config.audioFormat)} · ${audioSpeedLabel(config.audioSpeed)}`;
-
-    useEffect(() => {
-        if (!open) return;
-        const syncPosition = () => setButtonRect(buttonRef.current?.getBoundingClientRect() || null);
-        const closeOnOutsidePointer = (event: PointerEvent) => {
-            const target = event.target;
-            if (!(target instanceof Node)) return;
-            if (buttonRef.current?.contains(target) || panelRef.current?.contains(target)) return;
-            setOpen(false);
-        };
-
-        syncPosition();
-        window.addEventListener("resize", syncPosition);
-        window.addEventListener("scroll", syncPosition, true);
-        window.addEventListener("pointerdown", closeOnOutsidePointer, true);
-        return () => {
-            window.removeEventListener("resize", syncPosition);
-            window.removeEventListener("scroll", syncPosition, true);
-            window.removeEventListener("pointerdown", closeOnOutsidePointer, true);
-        };
-    }, [open]);
-
-    const panel = open && buttonRect ? <AudioSettingsPortal buttonRect={buttonRect} panelRef={panelRef} placement={placement} theme={theme} config={config} onConfigChange={onConfigChange} /> : null;
-
-    return (
-        <>
-            <span ref={buttonRef} className="inline-flex min-w-0">
-                <Button size="small" type="text" className={`canvas-generation-settings-trigger ${buttonClassName || "!h-8 !max-w-[170px] !justify-start !rounded-full !px-2.5"}`} style={{ background: theme.node.fill, color: theme.node.text }} icon={<Settings2 className="size-3.5" />} aria-expanded={open} aria-label={`音频设置：${summary}`} title={`音频设置 · ${summary}`} onClick={() => setOpen((current) => !current)}>
-                    <span className="truncate">{summary}</span>
-                </Button>
-            </span>
-            {panel}
-        </>
-    );
+function voiceSelection(config: AiConfig): VoiceSelection | undefined {
+    if (workspaceTeamId) return;
+    const logicalModelId = logicalModelIDForConfig(config);
+    if (logicalModelId) return { logicalModelId };
+    const { channelId, model } = resolveModelRequestConfig(config, config.model);
+    if (channelId && model) return { channelId, model };
 }
 
-function AudioSettingsPortal({
-    buttonRect,
-    panelRef,
-    placement,
-    theme,
-    config,
-    onConfigChange,
-}: {
-    buttonRect: DOMRect;
-    panelRef: RefObject<HTMLDivElement | null>;
-    placement: CanvasAudioSettingsPopoverProps["placement"];
-    theme: (typeof canvasThemes)[keyof typeof canvasThemes];
-    config: AiConfig;
-    onConfigChange: (key: CanvasAudioSettingKey, value: string) => void;
-}) {
-    const width = 356;
-    const gap = 8;
-    const margin = 12;
-    const alignRight = placement?.endsWith("Right");
-    const alignCenter = placement === "top" || placement === "bottom";
-    const left = alignCenter ? buttonRect.left + buttonRect.width / 2 - width / 2 : alignRight ? buttonRect.right - width : buttonRect.left;
-    const topPlacement = placement?.startsWith("top");
-    const style = {
-        position: "fixed",
-        zIndex: "var(--z-dialog-popover)",
-        width,
-        left: Math.max(margin, Math.min(window.innerWidth - width - margin, left)),
-        ...(topPlacement ? { bottom: window.innerHeight - buttonRect.top + gap, maxHeight: Math.max(260, buttonRect.top - margin * 2) } : { top: buttonRect.bottom + gap, maxHeight: Math.max(260, window.innerHeight - buttonRect.bottom - margin * 2) }),
-        background: theme.spatial.elevated,
-        border: `1px solid ${theme.toolbar.border}`,
-        borderRadius: 10,
-        boxShadow: `0 24px 72px ${theme.spatial.shadow}, inset 0 1px 0 rgba(255,255,255,.08)`,
-        padding: 12,
-        overflowY: "auto",
-        color: theme.node.text,
-    } as const;
-
-    return createPortal(
-        <div
-            ref={panelRef}
-            className="canvas-image-settings-popover aceternity-floating-panel backdrop-blur-2xl"
-            style={style}
-            onPointerDown={(event) => event.stopPropagation()}
-            onMouseDown={(event) => event.stopPropagation()}
-            onClick={(event) => event.stopPropagation()}
-        >
-            <AudioSettingsPanel config={config} onConfigChange={(key, value) => onConfigChange(key, value)} theme={theme} className="space-y-4" />
-        </div>,
-        document.body,
+export function CanvasAudioSettingsPopover({ config, referenceAudioLabels = [], references, onBindingsChange, onConfigChange, ...popover }: AudioPopoverProps) {
+    const { t } = useTranslation();
+    const theme = canvasThemes[useActiveTheme()];
+    const source = canvasAudioSource(config, referenceAudioLabels);
+    const referenceVoice = source.mode === "unified_edit" && referenceAudioLabels.length > 0;
+    const [open, setOpen] = useState(false);
+    const [manager, setManager] = useState(false);
+    const selection = source.mode === "tts" ? voiceSelection(config) : undefined;
+    const value = normalizeAudioVoiceForConfig(config, config.audioVoice);
+    const saved = value.startsWith("profile:");
+    const library = useQuery({
+        queryKey: ["voice-profiles", getActiveUserScope(), selection],
+        queryFn: ({ signal }) => getVoiceLibrary(selection!, signal),
+        enabled: !!selection && (open || manager || saved),
+        staleTime: 30000,
+        retry: false,
+    });
+    const view = library.data;
+    const selected = view?.profiles.find((row) => "profile:" + row.id === value);
+    const system = view?.system || {};
+    const label = selected?.name || system[value];
+    const parts = [label ? "音色：" + label : source.label, audioFormatLabelForConfig(config, config.audioFormat), ...(referenceVoice ? [] : [audioSpeedLabel(config.audioSpeed)])];
+    const select = (key: string) => onConfigChange("audioVoice", key);
+    let picker;
+    if (selection && library.isPending) picker = <span className="text-xs">正在读取音色…</span>;
+    else if (selection && library.isError)
+        picker = (
+            <div role="alert" className="text-xs">
+                {library.error.message}{" "}
+                <Button size="small" onClick={() => void library.refetch()}>
+                    重试
+                </Button>
+            </div>
+        );
+    else if (view?.targetId)
+        picker = (
+            <>
+                <div className="flex items-center gap-2">
+                    <Select
+                        className="min-w-0 flex-1"
+                        aria-label="朗读音色"
+                        showSearch={{ optionFilterProp: "label" }}
+                        placeholder="选择音色"
+                        value={label ? value : undefined}
+                        onChange={select}
+                        options={[
+                            { label: "我的音色", options: view.profiles.map((row) => ({ value: "profile:" + row.id, label: row.name, disabled: row.expired })) },
+                            { label: "系统音色", options: Object.entries(system).map(([value, label]) => ({ value, label })) },
+                        ]}
+                    />
+                    <Button
+                        onClick={() => {
+                            setOpen(false);
+                            setManager(true);
+                        }}
+                    >
+                        管理音色
+                    </Button>
+                </div>
+                <p className="text-xs" style={{ color: theme.node.muted }}>
+                    {view.label} · 自定义音色仅限此渠道
+                </p>
+                {!label || selected?.expired ? (
+                    <p className="text-xs" role="alert">
+                        当前音色不可用，请重新选择。
+                    </p>
+                ) : null}
+            </>
+        );
+    else if (saved)
+        picker = (
+            <Button size="small" onClick={() => select("")}>
+                音色与模式或渠道不匹配，清除选择
+            </Button>
+        );
+    return (
+        <>
+            <CanvasSettingsPopover {...popover} open={open} onOpenChange={setOpen} label={t("canvasA.audioSettings.label")} summary={parts.join(" · ")}>
+                <AudioSettingsPanel
+                    voicePicker={picker}
+                    config={{ ...config, audioMode: source.mode }}
+                    referenceAudioLabels={referenceAudioLabels}
+                    references={references}
+                    onBindingsChange={onBindingsChange}
+                    onConfigChange={onConfigChange}
+                    theme={theme}
+                    className="space-y-4"
+                />
+            </CanvasSettingsPopover>
+            {manager && selection && view?.targetId ? (
+                <VoiceLibraryDrawer
+                    key={view.targetId}
+                    selection={selection}
+                    view={view}
+                    targetId={view.targetId}
+                    selectedId={selected?.id}
+                    onClose={() => setManager(false)}
+                    onSelect={(id) => {
+                        select("profile:" + id);
+                        setManager(false);
+                    }}
+                />
+            ) : null}
+        </>
     );
 }

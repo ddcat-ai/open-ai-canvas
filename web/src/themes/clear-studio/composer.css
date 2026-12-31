@@ -1,0 +1,208 @@
+html[data-skin="clear-studio"] .creation-home .studio-composer {
+    --creation-panel-min-height: 156px;
+    position: relative;
+    isolation: isolate;
+    padding: 0;
+    background: var(--studio-editor);
+    border-radius: 22px;
+    border: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    &::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        border-radius: inherit;
+        opacity: 0.24;
+        background: radial-gradient(ellipse at 24% 20%, var(--studio-glow), transparent 65%), radial-gradient(ellipse at 78% 90%, var(--studio-glow-edge), transparent 70%);
+        background-size: 150% 150%;
+    }
+    .creation-chat-composer.is-empty .creation-chat-writing-surface {
+        display: flex;
+        align-items: flex-start;
+        gap: 20px;
+        min-height: 104px !important;
+        padding: 16px 28px 8px !important;
+    }
+    .creation-chat-editor {
+        min-width: 0;
+        flex: 1;
+    }
+    .creation-chat-composer.is-empty .creation-chat-mention-editor {
+        min-height: 48px !important;
+        padding: 0 !important;
+        font-size: 14px !important;
+        line-height: 1.6 !important;
+    }
+    .studio-reference {
+        display: grid;
+        place-items: center;
+        width: 48px;
+        flex: none;
+        height: 64px;
+        margin-top: 6px;
+        padding: 0;
+        background: color-mix(in srgb, var(--studio-ink) 8%, transparent) !important;
+        color: var(--studio-ink);
+        border: 0;
+        border-radius: 2px;
+        transform: rotate(-8deg);
+        cursor: pointer;
+    }
+    .studio-reference:disabled {
+        cursor: wait;
+        opacity: 0.5;
+    }
+    .studio-reference svg {
+        width: 16px;
+        height: 16px;
+    }
+    .studio-reference:focus-visible {
+        outline: 2px solid var(--studio-accent);
+        outline-offset: 3px;
+    }
+    .creation-chat-composer.is-empty .creation-chat-dock,
+    .studio-agent-dock {
+        display: flex;
+        align-items: center;
+        min-height: 52px !important;
+        gap: 4px;
+        padding: 4px 16px 12px !important;
+    }
+    .creation-chat-composer.is-empty .creation-chat-controls {
+        gap: 2px !important;
+    }
+    .creation-chat-control,
+    .creation-model-picker.canvas-composer-model-picker,
+    .creation-history-entry {
+        border-radius: 8px !important;
+        padding-inline: 8px !important;
+        background: transparent !important;
+        height: 32px !important;
+        min-height: 32px !important;
+        font-size: 14px;
+        color: var(--studio-ink) !important;
+    }
+    .creation-model-picker.canvas-composer-model-picker {
+        flex: 0 1 auto !important;
+        min-width: 0 !important;
+    }
+    .creation-chat-control:not(:disabled):hover,
+    .creation-model-picker.canvas-composer-model-picker:hover,
+    .creation-history-entry:hover {
+        background: color-mix(in srgb, var(--studio-ink) 8%, transparent) !important;
+    }
+    .creation-chat-control.studio-mode-picker {
+        color: var(--studio-accent) !important;
+        gap: 6px;
+    }
+    .studio-mode-picker svg:last-child {
+        width: 12px;
+        opacity: 0.72;
+    }
+    .creation-history-entry {
+        width: 32px;
+        justify-content: center;
+        border: 0;
+        box-shadow: none;
+        flex: none;
+    }
+    .creation-history-entry span,
+    .is-clear span,
+    .creation-submit.ant-btn .creation-submit-action span {
+        display: none;
+    }
+    .creation-submit.ant-btn {
+        margin-left: 4px;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+    }
+    .creation-submit.ant-btn .creation-submit-action {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        padding: 0 !important;
+        border-radius: 50% !important;
+        color: var(--studio-side);
+        background: var(--studio-ink);
+    }
+    .creation-submit.ant-btn:disabled .creation-submit-action {
+        background: color-mix(in srgb, var(--studio-ink) 8%, transparent);
+        opacity: 0.75 !important;
+        color: var(--studio-ink);
+    }
+    .creation-submit-action svg {
+        height: 16px;
+        width: 16px;
+    }
+    .studio-agent-dock {
+        justify-content: space-between;
+    }
+    .creation-agent-entry {
+        padding: 18px 24px;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        &::before {
+            animation: studio-ambient 9s ease-in-out alternate infinite;
+        }
+        .studio-reference,
+        .creation-submit-action {
+            transition:
+                transform 240ms cubic-bezier(0.2, 0.75, 0.3, 1),
+                background-color 200ms;
+        }
+        .studio-reference:is(:hover, :focus-visible):not(:disabled):not(:active) {
+            transform: translateY(-8px) scale(1.125) rotate(-8deg) !important;
+        }
+        .creation-submit.ant-btn:not(:disabled):hover .creation-submit-action {
+            transform: scale(1.06);
+        }
+        .creation-submit.ant-btn:not(:disabled):active .creation-submit-action {
+            transform: scale(0.96);
+        }
+    }
+    @container (max-width:720px) {
+        .creation-chat-composer.is-empty .creation-chat-writing-surface {
+            gap: 14px;
+            padding-inline: 16px !important;
+        }
+        .creation-chat-composer.is-empty .creation-chat-dock {
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            padding: 4px 10px 10px !important;
+        }
+        .creation-chat-composer.is-empty .creation-chat-controls {
+            flex: 1 0 100%;
+            row-gap: 4px !important;
+        }
+        .creation-chat-control,
+        .creation-model-picker.canvas-composer-model-picker {
+            padding-inline: 6px !important;
+            font-size: 13px;
+        }
+        .creation-model-picker.canvas-composer-model-picker {
+            max-width: 148px !important;
+        }
+        .studio-reference {
+            width: 38px;
+            height: 52px;
+        }
+        .creation-agent-entry {
+            padding: 12px;
+        }
+    }
+}
+@keyframes studio-ambient {
+    from {
+        background-position: 0 0;
+    }
+    to {
+        background-position: 100% 100%;
+    }
+}

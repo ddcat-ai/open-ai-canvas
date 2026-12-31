@@ -91,6 +91,11 @@ export type GeminiPart = {
     thought_signature?: string;
 };
 export type GeminiContent = { role?: "user" | "model"; parts: GeminiPart[] };
+export type GeminiInteractionPayload = {
+    status?: string;
+    error?: { message?: string };
+    steps?: Array<{ type: string; content?: Array<{ type: string; mime_type?: string; data?: string; uri?: string }> }>;
+};
 export type GeminiPayload = {
     candidates?: Array<{ content?: { parts?: GeminiPart[] }; finishReason?: string }>;
     models?: Array<{ name?: string }>;

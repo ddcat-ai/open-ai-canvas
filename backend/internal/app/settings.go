@@ -15,10 +15,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
-	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/storage"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/storage"
 
 	"gorm.io/gorm"
 )
@@ -28,11 +29,18 @@ const encryptedSettingPrefix = "enc:v1:"
 const defaultOSSPathPrefix = "open-ai-canvas"
 
 const (
-	aliyunOSSProvider  = "aliyun"
-	tencentCOSProvider = "tencent"
-	qiniuKodoProvider  = "qiniu"
-	s3Provider         = "s3"
+	aliyunOSSProvider     = "aliyun"
+	tencentCOSProvider    = "tencent"
+	qiniuKodoProvider     = "qiniu"
+	volcengineTOSProvider = "volcengine"
+	s3Provider            = "s3"
 )
+
+const unsupportedOSSProviderMessage = "仅支持阿里云 OSS、腾讯云 COS、七牛云 Kodo、火山引擎 TOS 和通用 S3"
+
+func supportedOSSProvider(provider string) bool {
+	return oneOf(provider, aliyunOSSProvider, tencentCOSProvider, qiniuKodoProvider, volcengineTOSProvider, s3Provider)
+}
 
 type OSSSettingRequest struct {
 	Enabled           bool   `json:"enabled"`
@@ -197,8 +205,8 @@ func (s *Service) UpdateUserOSSSetting(actor *model.User, req OSSSettingRequest)
 	if err != nil {
 		return nil, err
 	}
-	if next.Enabled && next.Provider == s3Provider && !platform.AllowUserS3 {
-		return nil, Forbidden("平台管理员尚未允许个人 S3 兼容存储")
+	if next.Enabled && !platform.AllowUserS3 {
+		return nil, Forbidden("平台管理员尚未允许个人对象存储")
 	}
 	if next.Provider == s3Provider && next.Enabled {
 		location, err := s.requireTestedS3Location("user", actor.ID, next)
@@ -423,28 +431,76 @@ func (s *Service) settingsEncryptionKey() ([]byte, error) {
 	if _, err := io.ReadFull(rand.Reader, key); err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, os.ErrExist) {
+	if err := publishSettingsKey(path, key, os.Link); errors.Is(err, os.ErrExist) {
+		return readExistingSettingsKey(path)
+	} else if err != nil {
+		return nil, err
+	}
+	return key, nil
+}
+
+func readExistingSettingsKey(path string) ([]byte, error) {
+	// An older process or the exclusive-create fallback may still be writing.
+	for attempt := 0; attempt < 11; attempt++ {
 		data, readErr := os.ReadFile(path)
 		if readErr != nil {
 			return nil, fmt.Errorf("读取存储加密密钥失败：%w", readErr)
 		}
-		if len(data) != 32 {
-			return nil, errors.New("存储加密密钥长度无效")
+		if len(data) == 32 {
+			return data, nil
 		}
-		return data, nil
+		if attempt < 10 {
+			time.Sleep(5 * time.Millisecond)
+		}
 	}
+	return nil, errors.New("存储加密密钥长度无效")
+}
+
+func publishSettingsKey(path string, key []byte, link func(string, string) error) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".settings-key-*")
 	if err != nil {
-		return nil, err
+		return err
 	}
+	defer os.Remove(file.Name())
+	defer file.Close()
 	if _, err := file.Write(key); err != nil {
-		_ = file.Close()
-		return nil, err
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
 	}
 	if err := file.Close(); err != nil {
-		return nil, err
+		return err
 	}
-	return key, nil
+	// Link publishes complete bytes without replacing another process's key.
+	if err := link(file.Name(), path); err != nil {
+		if !errors.Is(err, syscall.ENOTSUP) && !errors.Is(err, syscall.EPERM) {
+			return err
+		}
+		// Some filesystems prohibit hard links. O_EXCL still prevents replacement,
+		// but readers may see an incomplete file and a crash may leave it invalid.
+		fallback, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		defer fallback.Close()
+		if _, err := fallback.Write(key); err != nil {
+			return err
+		}
+		if err := fallback.Sync(); err != nil {
+			return err
+		}
+		if err := fallback.Close(); err != nil {
+			return err
+		}
+	}
+	// Persist the published name, not only the inode's contents.
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }
 
 func (s *Service) protectTaskSecrets(value interface{}) error {
@@ -550,8 +606,8 @@ func ossSettingFromRequest(req OSSSettingRequest, current ossSettingValue) (ossS
 	if next.Delivery.CDNAuthMode != "" && next.Delivery.CDNAuthMode != "public" && next.Delivery.CDNAuthMode != "qiniu" {
 		return next, BadAuthRequest("CDN 鉴权方式无效，仅支持 public 或 qiniu")
 	}
-	if next.Provider != aliyunOSSProvider && next.Provider != tencentCOSProvider && next.Provider != qiniuKodoProvider && next.Provider != s3Provider {
-		return next, BadAuthRequest("仅支持阿里云 OSS、腾讯云 COS、七牛云 Kodo 和通用 S3")
+	if !supportedOSSProvider(next.Provider) {
+		return next, BadAuthRequest(unsupportedOSSProviderMessage)
 	}
 	if next.Provider == s3Provider {
 		switch next.S3Preset {
@@ -568,6 +624,11 @@ func ossSettingFromRequest(req OSSSettingRequest, current ossSettingValue) (ossS
 	if next.SessionToken == "" && next.Provider == current.Provider {
 		next.SessionToken = current.SessionToken
 	}
+	if next.Provider == volcengineTOSProvider {
+		// 火山引擎 TOS 固定使用长期 AK/SK 和 virtual-hosted 访问，不保存 S3 专用选项。
+		next.SessionToken = ""
+		next.PathStyle = false
+	}
 	if next.Enabled {
 		if next.Bucket == "" {
 			return next, BadAuthRequest("请填写对象存储 Bucket")
@@ -579,6 +640,9 @@ func ossSettingFromRequest(req OSSSettingRequest, current ossSettingValue) (ossS
 			if next.Provider == qiniuKodoProvider {
 				return next, BadAuthRequest("请填写七牛云 Kodo 上传 Endpoint")
 			}
+			if next.Provider == volcengineTOSProvider {
+				return next, BadAuthRequest("请填写火山引擎 TOS Region 或 Endpoint")
+			}
 			if next.Provider == s3Provider {
 				return next, BadAuthRequest("请填写 S3 Endpoint 服务根 URL")
 			}
@@ -587,8 +651,13 @@ func ossSettingFromRequest(req OSSSettingRequest, current ossSettingValue) (ossS
 		if next.Provider == s3Provider && next.Region == "" {
 			return next, BadAuthRequest("请填写 S3 Region")
 		}
+		if next.Provider == volcengineTOSProvider {
+			if err := validateTOSLocation(next); err != nil {
+				return next, err
+			}
+		}
 		var endpointErr error
-		if next.Provider == s3Provider {
+		if next.Provider == s3Provider || next.Provider == volcengineTOSProvider {
 			_, endpointErr = validateStorageEndpoint(next.Endpoint)
 		} else {
 			_, endpointErr = ValidateOutboundURL(next.Endpoint)
@@ -662,7 +731,7 @@ func (s *Service) publicOSSSetting(setting *model.SystemSetting, value ossSettin
 	return result, nil
 }
 
-func (s *Service) publicUserOSSSetting(setting *model.UserOSSSetting, value ossSettingValue, ownerID string, allowUserS3 bool) (PublicOSSSetting, error) {
+func (s *Service) publicUserOSSSetting(setting *model.UserOSSSetting, value ossSettingValue, ownerID string, allowUserOSS bool) (PublicOSSSetting, error) {
 	result := PublicOSSSetting{
 		Enabled:            value.Enabled,
 		Provider:           value.Provider,
@@ -678,12 +747,12 @@ func (s *Service) publicUserOSSSetting(setting *model.UserOSSSetting, value ossS
 		PathStyle:          value.PathStyle,
 		HasSessionToken:    value.SessionToken != "",
 		StorageLocationID:  value.StorageLocationID,
-		AllowUserS3:        allowUserS3,
+		AllowUserS3:        allowUserOSS,
 		CDNAuthMode:        value.Delivery.CDNAuthMode,
 		RequireCDN:         value.Delivery.RequireCDN,
 		AllowPrivateProxy:  value.Delivery.AllowPrivateProxy,
 	}
-	if value.Provider == s3Provider && !allowUserS3 {
+	if !allowUserOSS {
 		result.Enabled = false
 	}
 	if setting != nil {

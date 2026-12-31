@@ -1,0 +1,253 @@
+/* 按素材区的实际宽度布局，侧栏折叠或展开时也能选择合适的筛选方式。 */
+.asset-browser > div {
+    container: asset-browser / inline-size;
+}
+
+.asset-browser .assets-library-header {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.asset-browser .collection-toolbar-controls {
+    flex-basis: min(100%, 248px);
+}
+
+.asset-browser .assets-header-action-buttons,
+.asset-browser .collection-toolbar-actions {
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* 将用量和进度各自成组，小空间下进度、比例、购买入口一起移到第二行。 */
+.asset-storage-facts,
+.asset-storage-level {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--space-2);
+    line-height: var(--lh-heading);
+}
+
+.asset-storage-facts {
+    flex-wrap: wrap;
+}
+
+.asset-storage-level {
+    flex: 1 1 164px;
+}
+
+.asset-storage-level .assets-storage-usage-track {
+    min-width: var(--space-6);
+    flex: 1 1 auto;
+}
+
+.asset-storage-level[data-tone="warn"] .assets-storage-usage-track > span {
+    background: var(--status-warning);
+}
+
+.asset-storage-level[data-tone="critical"] .assets-storage-usage-track > span {
+    background: var(--progress-bar-fill-error);
+}
+
+.asset-filter-toggle {
+    display: none;
+}
+
+.asset-browser .asset-folder-choice {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 0%;
+}
+
+.asset-browser .assets-filter-count {
+    flex: none;
+}
+
+.asset-browser .assets-filter-item {
+    font-size: var(--fs-caption);
+}
+
+.asset-browser-results {
+    min-width: 0;
+}
+
+.asset-browser-results > :is(.workspace-state, .workspace-loading-state) {
+    padding-inline: var(--space-4);
+    border-radius: var(--user-radius-card);
+    background: var(--workspace-panel-bg);
+    overflow-wrap: anywhere;
+}
+
+.asset-browser .assets-batch-count {
+    min-width: 0;
+    flex-wrap: wrap;
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+}
+
+.asset-selection-help {
+    color: var(--user-ink-soft);
+}
+
+.asset-selection-help kbd {
+    border-radius: var(--r-sm);
+    padding: 0 var(--space-1);
+    background: var(--user-surface-muted);
+    font: inherit;
+}
+
+.asset-card-details {
+    position: relative;
+    min-width: 0;
+    flex: 1;
+}
+
+.asset-card-details .asset-collection-body {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    padding: var(--space-3) var(--space-2) var(--space-2);
+    border-radius: var(--user-radius-media);
+    color: var(--user-ink);
+    text-align: left;
+    cursor: pointer;
+}
+
+.asset-card-details .asset-collection-body:focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: -2px;
+}
+
+.asset-card-details:has(.asset-card-rename) h2 {
+    padding-inline-end: var(--user-control-height-sm);
+}
+
+.asset-card-rename {
+    position: absolute;
+    top: var(--space-2);
+    inset-inline-end: var(--space-1);
+    color: var(--user-ink-soft);
+}
+
+.asset-library-card:is(:hover, :focus-within) .asset-card-rename {
+    color: var(--user-ink-muted);
+}
+
+.asset-card-spec {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+.asset-card-spec .asset-collection-date {
+    max-width: 50%;
+    flex: none;
+}
+
+.asset-browser .is-selecting .assets-select-check {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .asset-browser .assets-cover-more,
+    .asset-browser .assets-select-check {
+        opacity: 1;
+    }
+    .asset-selection-help {
+        display: none;
+    }
+}
+
+@container asset-browser (max-width: 760px) {
+    .asset-browser .assets-collection-layout {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-3);
+    }
+    .asset-filter-toggle {
+        display: flex;
+        min-width: 0;
+        min-height: var(--user-control-height);
+        align-items: center;
+        gap: var(--space-2);
+        border-radius: var(--user-radius-button);
+        padding-inline: var(--space-3);
+        background: var(--workspace-panel-bg);
+        color: var(--user-ink);
+        font-size: var(--fs-ui);
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color var(--user-motion);
+    }
+    .asset-filter-toggle span {
+        color: var(--user-ink-muted);
+        font-size: var(--fs-caption);
+        font-weight: 400;
+    }
+    .asset-filter-toggle:hover {
+        background: var(--workspace-panel-hover-bg);
+    }
+    .asset-filter-toggle:focus-visible {
+        outline: var(--focus-ring-width) solid var(--ring);
+        outline-offset: 2px;
+    }
+    .asset-filter-toggle[aria-expanded="false"] + .assets-collection-filters {
+        display: none;
+    }
+    .asset-filter-toggle[aria-expanded="true"] > svg:last-child {
+        rotate: 180deg;
+    }
+    .asset-browser .assets-collection-filters {
+        position: static;
+        max-height: none;
+    }
+    .asset-browser .assets-collection-filter-scroll {
+        flex: auto;
+        max-height: 46dvh;
+        overflow: auto;
+        overscroll-behavior: contain;
+    }
+    .asset-browser :is(.collection-filter-options, .collection-folder-list) {
+        flex-flow: row wrap;
+        gap: var(--space-1);
+    }
+    .asset-browser .assets-collection-filters .assets-filter-item:not(.asset-folder-choice),
+    .asset-browser .assets-collection-filters .assets-folder-row {
+        width: auto;
+        max-width: 100%;
+    }
+    .asset-browser .assets-collection-filters .assets-folder-row {
+        flex: 1 1 204px;
+    }
+    .asset-browser .assets-header-action-buttons {
+        justify-content: flex-start;
+    }
+}
+
+@container asset-browser (max-width: 560px) {
+    .asset-browser .collection-toolbar-controls,
+    .asset-browser .collection-toolbar-actions {
+        flex-basis: 100%;
+    }
+    .asset-browser .collection-toolbar-controls > .ant-input-affix-wrapper {
+        width: 100%;
+    }
+    .asset-browser .assets-empty-cards {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .asset-filter-toggle > svg:last-child {
+        transition: rotate var(--user-motion);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .asset-browser .assets-select-check::after,
+    .asset-storage-level .assets-storage-usage-track > span {
+        transition: none;
+    }
+}

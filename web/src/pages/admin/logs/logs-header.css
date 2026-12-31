@@ -1,0 +1,29 @@
+.admin-log-range,
+.admin-log-total,
+.admin-log-commands {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.admin-log-range svg {
+    color: var(--admin-text-muted);
+}
+
+.admin-log-total::before {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--admin-text-muted);
+    content: "";
+}
+
+@media (max-width: 767px) {
+    [data-admin-root] .admin-log-page .admin-page-frame {
+        padding: var(--space-3);
+    }
+
+    .admin-log-commands {
+        gap: var(--space-1);
+    }
+}

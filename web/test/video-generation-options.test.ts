@@ -37,6 +37,7 @@ describe("video generation resolution options", () => {
     });
 
     test("火山方舟默认开启全模态参考模式", () => {
-        expect(defaultModelCapabilityConfig("volcengine-ark-video").video?.operations).toEqual(expect.arrayContaining(["reference_to_video", "audio_to_video"]));
+        expect(defaultModelCapabilityConfig("volcengine-ark-video").video?.operations).toEqual(["text_to_video", "image_to_video", "reference_to_video"]);
+        expect(defaultModelCapabilityConfig("volcengine-ark-seedance-25").video?.operations).toEqual(expect.arrayContaining(["reference_to_video", "audio_to_video"]));
     });
 });

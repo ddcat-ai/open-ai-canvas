@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"reflect"
 	"strconv"
 	"strings"
@@ -32,18 +33,23 @@ type ModelSelection struct {
 // Options contains public user choices, not resolved provider configuration.
 // node/task tags are the only mapping between the persisted canvas and task wire names.
 type Options struct {
-	Size                  *string `json:"size,omitempty" node:"size" task:"size" modes:"image,video"`
-	Quality               *string `json:"quality,omitempty" node:"quality" task:"quality" modes:"image"`
-	Count                 *int    `json:"count,omitempty" node:"count" task:"count" modes:"image"`
-	TransparentBackground *bool   `json:"transparentBackground,omitempty" node:"transparentBackground" task:"transparentBackground" modes:"image"`
-	DurationSeconds       *int    `json:"durationSeconds,omitempty" node:"seconds" task:"videoSeconds" modes:"video"`
-	Resolution            *string `json:"resolution,omitempty" node:"vquality" task:"vquality" modes:"video"`
-	GenerateAudio         *bool   `json:"generateAudio,omitempty" node:"generateAudio" task:"videoGenerateAudio" modes:"video"`
-	Watermark             *bool   `json:"watermark,omitempty" node:"watermark" task:"videoWatermark" modes:"video"`
-	AudioVoice            *string `json:"audioVoice,omitempty" node:"audioVoice" task:"audioVoice" modes:"audio"`
-	AudioFormat           *string `json:"audioFormat,omitempty" node:"audioFormat" task:"audioFormat" modes:"audio"`
-	AudioSpeed            *string `json:"audioSpeed,omitempty" node:"audioSpeed" task:"audioSpeed" modes:"audio"`
-	AudioInstructions     *string `json:"audioInstructions,omitempty" node:"audioInstructions" task:"audioInstructions" modes:"audio"`
+	Size                  *string  `json:"size,omitempty" node:"size" task:"size" modes:"image,video"`
+	ImageResolution       *string  `json:"imageResolution,omitempty" node:"imageResolution" task:"imageResolution" modes:"image"`
+	ImageParameters       *string  `json:"imageParameters,omitempty" node:"imageParameters" task:"imageParameters" modes:"image"`
+	Quality               *string  `json:"quality,omitempty" node:"quality" task:"quality" modes:"image"`
+	Count                 *int     `json:"count,omitempty" node:"count" task:"count" modes:"image"`
+	TransparentBackground *bool    `json:"transparentBackground,omitempty" node:"transparentBackground" task:"transparentBackground" modes:"image"`
+	DurationSeconds       *float64 `json:"durationSeconds,omitempty" node:"seconds" task:"videoSeconds" modes:"video"`
+	Resolution            *string  `json:"resolution,omitempty" node:"vquality" task:"vquality" modes:"video"`
+	GenerateAudio         *bool    `json:"generateAudio,omitempty" node:"generateAudio" task:"videoGenerateAudio" modes:"video"`
+	Watermark             *bool    `json:"watermark,omitempty" node:"watermark" task:"videoWatermark" modes:"video"`
+	AudioVoice            *string  `json:"audioVoice,omitempty" node:"audioVoice" task:"audioVoice" modes:"audio"`
+	AudioMode             *string  `json:"audioMode,omitempty" node:"audioMode" task:"audioMode" modes:"audio"`
+	AudioFormat           *string  `json:"audioFormat,omitempty" node:"audioFormat" task:"audioFormat" modes:"audio"`
+	AudioSpeed            *string  `json:"audioSpeed,omitempty" node:"audioSpeed" task:"audioSpeed" modes:"audio"`
+	AudioLanguage         *string  `json:"audioLanguage,omitempty" node:"audioLanguage" task:"audioLanguage" modes:"audio"`
+	AudioDialect          *string  `json:"audioDialect,omitempty" node:"audioDialect" task:"audioDialect" modes:"audio"`
+	AudioInstructions     *string  `json:"audioInstructions,omitempty" node:"audioInstructions" task:"audioInstructions" modes:"audio"`
 }
 
 type ReferenceBinding struct {
@@ -122,6 +128,19 @@ func (s GenerationSpec) Validate() error {
 	if s.Options.Count != nil && *s.Options.Count < 1 {
 		return invalid("options.count", "数量必须为正整数")
 	}
+	if s.Options.ImageParameters != nil {
+		var parameters map[string]any
+		if err := json.Unmarshal([]byte(*s.Options.ImageParameters), &parameters); err != nil || parameters == nil {
+			return invalid("options.imageParameters", "图片参数必须为有效对象")
+		}
+		for _, value := range parameters {
+			switch value.(type) {
+			case string, bool, float64:
+			default:
+				return invalid("options.imageParameters", "图片参数仅支持文本、数字或布尔值")
+			}
+		}
+	}
 	ids := map[string]bool{}
 	orders := map[int]bool{}
 	for i, binding := range s.ReferenceBindings {
@@ -169,6 +188,24 @@ func Decode(data []byte) (GenerationSpec, error) {
 	return spec, spec.Validate()
 }
 
+// DecodeCanvasGenerationSpec accepts the string form written by older canvas
+// clients, while keeping the execution contract strict for every other field.
+func DecodeCanvasGenerationSpec(data []byte) (GenerationSpec, error) {
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return Decode(data)
+	}
+	if version, ok := raw["version"].(string); ok {
+		if parsed, err := strconv.Atoi(strings.TrimSpace(version)); err == nil {
+			raw["version"] = parsed
+			if normalized, err := json.Marshal(raw); err == nil {
+				return Decode(normalized)
+			}
+		}
+	}
+	return Decode(data)
+}
+
 // OptionsFromTaskConfig only copies public fields declared above. Credentials and
 // provider routing fields cannot be admitted by adding a task config key.
 func OptionsFromTaskConfig(mode string, config map[string]any) (Options, error) {
@@ -187,6 +224,15 @@ func OptionsFromTaskConfig(mode string, config map[string]any) (Options, error) 
 		switch field.Type.Elem().Kind() {
 		case reflect.String:
 			text, ok := raw.(string)
+			if !ok && field.Tag.Get("task") == "imageParameters" {
+				if parameters, object := raw.(map[string]any); object {
+					encoded, err := json.Marshal(parameters)
+					if err != nil {
+						return options, invalid("options.imageParameters", "参数无法序列化")
+					}
+					text, ok = string(encoded), true
+				}
+			}
 			if !ok {
 				return options, invalid("options."+field.Tag.Get("task"), "必须是字符串")
 			}
@@ -203,6 +249,12 @@ func OptionsFromTaskConfig(mode string, config map[string]any) (Options, error) 
 				return options, invalid("options."+field.Tag.Get("task"), "必须是整数")
 			}
 			parsed.Elem().SetInt(int64(number))
+		case reflect.Float64:
+			number, err := strconv.ParseFloat(fmt.Sprint(raw), 64)
+			if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
+				return options, invalid("options."+field.Tag.Get("task"), "必须是有限数值")
+			}
+			parsed.Elem().SetFloat(number)
 		}
 		value.Field(i).Set(parsed)
 	}
@@ -215,6 +267,12 @@ func (o Options) TaskConfig() map[string]any {
 	for i := 0; i < typ.NumField(); i++ {
 		if !value.Field(i).IsNil() {
 			result[typ.Field(i).Tag.Get("task")] = fmt.Sprint(value.Field(i).Elem().Interface())
+		}
+	}
+	if o.ImageParameters != nil {
+		var parameters map[string]any
+		if json.Unmarshal([]byte(*o.ImageParameters), &parameters) == nil && parameters != nil {
+			result["imageParameters"] = parameters
 		}
 	}
 	return result
@@ -271,11 +329,12 @@ func NodeGenerationProjection(metadata map[string]any) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		spec, err := Decode(encoded)
-		if err != nil {
+		spec, err := DecodeCanvasGenerationSpec(encoded)
+		if err == nil {
+			result["generationSpec"] = spec
+		} else if !strings.HasPrefix(err.Error(), "generationSpec.version:") {
 			return nil, err
 		}
-		result["generationSpec"] = spec
 	}
 	known := map[string]struct{}{
 		"generationSpec": {}, "prompt": {}, "composerContent": {}, "model": {},

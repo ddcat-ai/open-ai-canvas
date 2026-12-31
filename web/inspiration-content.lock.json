@@ -1,0 +1,14 @@
+{
+    "schemaVersion": 1,
+    "version": "2026.10.13",
+    "repository": "ddcat-ai/open-ai-canvas",
+    "file": "inspiration-content-v1.zip",
+    "sha256": "21bf4cfb600ef7fb0c9ffdbbb2ab54abe9437cfcbfb3994c3a3f9372b185bd70",
+    "sizeBytes": 12699732,
+    "sources": { "seedance": 767, "haohaoxue": 297, "youmind": 255 },
+    "thumbnails": 355,
+    "baseline": {
+        "repository": "https://github.com/ddcat-ai/open-ai-canvas.git",
+        "commit": "88de4ce422c91b35ea298270fd70fb1226ee794a"
+    }
+}

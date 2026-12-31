@@ -3,12 +3,44 @@ package handler
 import (
 	"net/http"
 
-	"infinite-canvas/backend/internal/service"
+	"yingce/backend/internal/hostupdate"
+	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
 
 func RegisterAdminUpdateRoutes(r *gin.RouterGroup, svc *service.Service) {
+	r.PUT("/admin/system-update/sources", func(c *gin.Context) {
+		actor, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		var sources hostupdate.Sources
+		if err := decodeStrictJSON(c, &sources, 16<<10); err != nil {
+			failBind(c, err)
+			return
+		}
+		status, err := svc.AdminSaveUpdateSources(c.Request.Context(), actor, sources)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, status)
+	})
+	r.POST("/admin/system-update/sources/test", func(c *gin.Context) {
+		actor, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		status, err := svc.AdminTestUpdateSources(c.Request.Context(), actor)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, status)
+	})
 	r.GET("/admin/system-update", func(c *gin.Context) {
 		actor, err := currentUser(c, svc)
 		if err != nil {
@@ -46,7 +78,7 @@ func RegisterAdminUpdateRoutes(r *gin.RouterGroup, svc *service.Service) {
 			TargetVersion string `json:"targetVersion" binding:"required"`
 		}
 		if err := c.ShouldBindJSON(&request); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		status, err := svc.AdminStartUpdate(c.Request.Context(), actor, request.TargetVersion)
@@ -67,7 +99,7 @@ func RegisterAdminUpdateRoutes(r *gin.RouterGroup, svc *service.Service) {
 			Reason string `json:"reason" binding:"required"`
 		}
 		if err := c.ShouldBindJSON(&request); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 		status, err := svc.AdminRollbackUpdate(c.Request.Context(), actor, request.Reason)

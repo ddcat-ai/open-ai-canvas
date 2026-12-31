@@ -7,13 +7,13 @@ import { parseAssetRecord } from "@/lib/asset-record";
 import { parseAssetStorageDocumentRecovering, rebaseAssetSnapshot, serializeAssetStorageDocument, type AssetStorageDocument } from "@/lib/asset-storage-revision";
 import { parseCanvasStorageDocument } from "@/lib/canvas/canvas-storage-revision";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
+import { sha256Hex } from "@/lib/sha256";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { resourceFileUrl, resourceIdFromStorageKey } from "@/services/api/resources";
 import { cleanupUnusedImages, collectImageStorageKeys, resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { cleanupUnusedMedia, collectMediaStorageKeys, resolveMediaUrl } from "@/services/file-storage";
 import { flushGenerationAssetStorageLocks, insertOrReturnGenerationAsset, withGenerationArtifactCommitLock, withGenerationAssetStorageLock } from "@/services/generation-asset-repository";
 import { CANVAS_STORE_KEY, commitPendingCanvasStorePersistenceLocked, pendingCanvasStorePersistence, withCanvasStorePersistenceLock } from "@/stores/canvas/use-canvas-store";
-import { readAllCanvasSyncDrafts } from "@/services/canvas-sync-drafts";
 
 export type AssetKind = "text" | "image" | "video" | "audio" | "model" | "entity";
 export type { AssetCategory } from "@/lib/asset-category";
@@ -23,7 +23,18 @@ export type ImageAsset = AssetBase<"image"> & { data: { dataUrl: string; storage
 export type VideoAsset = AssetBase<"video"> & { data: { url: string; storageKey?: string; width: number; height: number; durationMs?: number; hasAudio?: boolean; bytes: number; mimeType: string } };
 export type AudioAsset = AssetBase<"audio"> & { data: { url: string; storageKey?: string; durationMs?: number; bytes: number; mimeType: string } };
 export type ModelAsset = AssetBase<"model"> & { data: { url: string; storageKey?: string; bytes: number; mimeType: string; fileName: string } };
-export type EntityAsset = AssetBase<"entity"> & { data: { definition: Record<string, unknown> } };
+/** 角色卡：设定来自版本；列表接口会补上当前版本的形象/声音存储键与状态（只读展示字段）。 */
+export type EntityAsset = AssetBase<"entity"> & {
+    data: {
+        definition: Record<string, unknown>;
+        version?: number;
+        coverStorageKey?: string;
+        voiceName?: string;
+        voiceSampleStorageKey?: string;
+        visualStatus?: string;
+        voiceStatus?: string;
+    };
+};
 export type Asset = TextAsset | ImageAsset | VideoAsset | AudioAsset | ModelAsset | EntityAsset;
 export type NewAsset =
     | Omit<TextAsset, "id" | "createdAt" | "updatedAt">
@@ -32,6 +43,21 @@ export type NewAsset =
     | Omit<AudioAsset, "id" | "createdAt" | "updatedAt">
     | Omit<ModelAsset, "id" | "createdAt" | "updatedAt">
     | Omit<EntityAsset, "id" | "createdAt" | "updatedAt">;
+
+export type ArkCertificationKind = "real" | "virtual" | "ip";
+
+/** 方舟素材组审核通过后由服务端写入；previousCategory 是认证前的业务分类，取消认证时据此恢复。 */
+export type ArkCertification = {
+    kind: ArkCertificationKind;
+    scope?: "user" | "platform";
+    portraitAssetId?: string;
+    groupId?: string;
+    groupName?: string;
+    arkGroupId?: string;
+    certifiedAt?: string;
+    expiresAt?: string;
+    previousCategory?: AssetCategory;
+};
 
 type AssetBase<T extends AssetKind> = {
     id: string;
@@ -45,8 +71,9 @@ type AssetBase<T extends AssetKind> = {
     primaryVersionId?: string;
     source?: string;
     note?: string;
+    /** 方舟素材 ID：认证通过时由服务端写入，也可手填方舟预置虚拟人像等外部 ID。 */
     arkAssetId?: string;
-    portraitCertified?: boolean;
+    arkCertification?: ArkCertification;
     createdAt: string;
     updatedAt: string;
     metadata?: Record<string, unknown>;
@@ -64,7 +91,7 @@ type AssetStore = {
     cleanupImages: (extra?: unknown) => Promise<void>;
 };
 
-export const ASSET_STORE_KEY = "infinite-canvas:asset_store";
+export const ASSET_STORE_KEY = "yingce:asset_store";
 
 type PersistedAssetState = Pick<AssetStore, "assets">;
 type ObservedAssetPersist = {
@@ -88,6 +115,14 @@ const queuedAssetPersists = new Map<string, QueuedAssetPersist>();
 const assetPersistTokens = new Map<string, number>();
 const assetOperations = new Set<Promise<unknown>>();
 const generationAssetFailures = new Map<string, unknown>();
+const generationAssetDefaults = new Map<string, Map<string, Asset>>();
+const legacyAssetMigrations = new Map<string, Promise<void>>();
+const pendingLegacyAssetMigrations = new Map<string, Asset[]>();
+
+// 只记录本次实际创建的生成输入，不能把重读的缓存（可能已编辑）当作默认值。
+export function getGenerationAssetDefaults(id: string): Asset | undefined {
+    return generationAssetDefaults.get(getActiveUserScope())?.get(id);
+}
 
 function recordAssetStorageDocument(scope: string, document: AssetStorageDocument) {
     observedAssetPersists.set(scope, {
@@ -96,7 +131,7 @@ function recordAssetStorageDocument(scope: string, document: AssetStorageDocumen
     });
 }
 
-function withAssetStorePersistenceSuppressed<T>(operation: () => T) {
+export function withAssetStorePersistenceSuppressed<T>(operation: () => T) {
     suppressAssetStorePersistence += 1;
     try {
         return operation();
@@ -258,6 +293,7 @@ const assetStorage: PersistStorage<AssetStore> = {
         const hydratedDocument = { ...document, state: { assets } };
         assetMemoryStates.set(scope, { assets });
         recordAssetStorageDocument(scope, hydratedDocument);
+        if (assets.some(isLegacyDataUrlImage)) pendingLegacyAssetMigrations.set(scope, assets);
         return hydratedDocument as unknown as StorageValue<AssetStore>;
     },
     setItem: persistAssetState,
@@ -290,12 +326,47 @@ async function normalizePersistedAsset(asset: Asset): Promise<Asset> {
             data: { ...asset.data, dataUrl: await resolveImageUrl(storageKey, asset.data.dataUrl) },
         };
     }
-    if (!asset.data.dataUrl.startsWith("data:image/")) return asset;
-    const image = await uploadImage(asset.data.dataUrl);
-    return { ...asset, coverUrl: asset.coverUrl.startsWith("data:image/") ? image.url : asset.coverUrl, data: { ...asset.data, dataUrl: image.url, storageKey: image.storageKey, bytes: image.bytes, mimeType: image.mimeType } };
+    return asset;
 }
 
-async function generationAssetId(effectKey: string) {
+function isLegacyDataUrlImage(asset: Asset): asset is ImageAsset {
+    return asset.kind === "image" && !asset.data.storageKey && asset.data.dataUrl.startsWith("data:image/");
+}
+
+function scheduleLegacyDataUrlMigration(scope: string, assets: Asset[]) {
+    if (!assets.some(isLegacyDataUrlImage) || legacyAssetMigrations.has(scope)) return;
+    const migration = trackAssetOperation(
+        (async () => {
+            let changed = false;
+            const migrated = await Promise.all(
+                assets.map(async (asset) => {
+                    if (!isLegacyDataUrlImage(asset)) return asset;
+                    try {
+                        const image = await uploadImage(asset.data.dataUrl);
+                        changed = true;
+                        return {
+                            ...asset,
+                            coverUrl: asset.coverUrl.startsWith("data:image/") ? image.url : asset.coverUrl,
+                            data: { ...asset.data, dataUrl: image.url, storageKey: image.storageKey, bytes: image.bytes, mimeType: image.mimeType },
+                        };
+                    } catch (error) {
+                        console.warn("素材本地缓存迁移失败，已保留原始记录", { scope, assetId: asset.id, error });
+                        return asset;
+                    }
+                }),
+            );
+            if (!changed) return;
+            persistAssetState(ASSET_STORE_KEY, { state: { assets: migrated } as StorageValue<AssetStore>["state"], version: 0 });
+        })(),
+    );
+    legacyAssetMigrations.set(scope, migration);
+    const cleanup = () => {
+        if (legacyAssetMigrations.get(scope) === migration) legacyAssetMigrations.delete(scope);
+    };
+    void migration.then(cleanup, cleanup);
+}
+
+export async function generationAssetId(effectKey: string) {
     return `generation_${await sha256Hex(effectKey)}`;
 }
 
@@ -325,13 +396,17 @@ export const useAssetStore = create<AssetStore>()(
                             assetId: id,
                             createAsset: () => {
                                 const now = new Date().toISOString();
-                                return parseAssetRecord({
+                                const created = parseAssetRecord({
                                     ...asset,
                                     id,
                                     createdAt: now,
                                     updatedAt: now,
                                     metadata: { ...asset.metadata, generationEffectKey: effectKey },
                                 });
+                                const defaults = generationAssetDefaults.get(scope) ?? new Map<string, Asset>();
+                                defaults.set(id, structuredClone(created));
+                                generationAssetDefaults.set(scope, defaults);
+                                return created;
                             },
                             updateAssets: (updater) => {
                                 withAssetStorePersistenceSuppressed(() => {
@@ -395,6 +470,7 @@ export const useAssetStore = create<AssetStore>()(
             removeAsset: async (id) => get().removeAssets([id]),
             removeAssets: async (ids) => {
                 const removedIds = new Set(ids);
+                for (const id of ids) generationAssetDefaults.get(getActiveUserScope())?.delete(id);
                 let remainingAssets: Asset[] = [];
                 let hasLocalMedia = false;
                 set((state) => {
@@ -419,7 +495,6 @@ export const useAssetStore = create<AssetStore>()(
                 await new Promise<void>((resolve, reject) => {
                     window.setTimeout(() =>
                         withGenerationArtifactCommitLock(scope, async () => {
-                            const syncDrafts = await readAllCanvasSyncDrafts(scope);
                             // 固定锁序：artifact -> Canvas（释放）-> Asset，避免跨 store 锁重入。
                             const canvasProjects = await withCanvasStorePersistenceLock(scope, async () => {
                                 await commitPendingCanvasStorePersistenceLocked(scope);
@@ -429,7 +504,7 @@ export const useAssetStore = create<AssetStore>()(
                             await withGenerationAssetStorageLock(scope, async () => {
                                 await commitPendingAssetStorePersistenceLocked(scope);
                                 const durableAssets = (await readPersistedAssetDocumentForScope(scope)).state.assets;
-                                const references = { projects: canvasProjects, assets: durableAssets, syncDrafts };
+                                const references = { projects: canvasProjects, assets: durableAssets };
                                 const imageKeys = new Set([...frozenExtraImageKeys, ...collectImageStorageKeys(references)]);
                                 const mediaKeys = new Set([...frozenExtraMediaKeys, ...collectMediaStorageKeys(references)]);
                                 await cleanupUnusedImages(
@@ -452,8 +527,13 @@ export const useAssetStore = create<AssetStore>()(
             partialize: (state) => ({ assets: state.assets }) as StorageValue<AssetStore>["state"],
             onRehydrateStorage: () => () => {
                 useAssetStore.setState({ hydrated: true });
+                const scope = getActiveUserScope();
+                const pending = pendingLegacyAssetMigrations.get(scope);
+                if (pending) {
+                    pendingLegacyAssetMigrations.delete(scope);
+                    scheduleLegacyDataUrlMigration(scope, pending);
+                }
             },
         },
     ),
 );
-import { sha256Hex } from "@/lib/sha256";
