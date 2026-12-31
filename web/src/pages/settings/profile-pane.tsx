@@ -370,7 +370,9 @@ export function ProfilePane() {
                                 ? t("account.settings.profile.verified", { seconds: profileSecondsRemaining(Date.parse(profile.reauthenticatedUntil!), now) })
                                 : (profile.wechatEnabled && profile.wechatBound) || (profile.linuxdoEnabled && profile.linuxdoBound)
                                   ? t("auth.wechat.verifyHint")
-                                  : t("account.settings.profile.verifyUnavailable")}
+                                  : profile.user.role === "user" && !profile.user.identityProvider && (profile.user.phoneVerifiedAt || profile.user.emailVerifiedAt)
+                                    ? t("auth.login.reverifyCode")
+                                    : t("account.settings.profile.verifyUnavailable")}
                             {reauthResult === "error" && !reauthReady ? (
                                 <p className="profile-reauth-error" role="alert">
                                     {t("account.settings.profile.verifyFailed")}

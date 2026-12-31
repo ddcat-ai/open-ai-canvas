@@ -213,11 +213,11 @@ test("后台可在同一页查看三种登录入口并独立保存短信找回�
     }
 });
 
-test("短信、邮箱和微信可同时登录，手机号注册使用独立票据并接受协议", async () => {
+test("短信、邮箱和微信可同时登录，新手机号同意协议并验证后直接注册登录", async () => {
     const writes: { path: string; body: unknown }[] = [];
     post.mockImplementation(async (path, body) => {
         writes.push({ path: String(path), body });
-        return path === "/auth/verification" ? { ticket: "signup-ticket", retryAfter: 60, expiresIn: 600 } : { user };
+        return path === "/auth/verification" ? { ticket: "signup-ticket", retryAfter: 60, expiresIn: 600 } : { user, registered: true };
     });
     document.body.innerHTML = "<main></main>";
     root = createRoot(document.querySelector("main")!);
@@ -243,19 +243,20 @@ test("短信、邮箱和微信可同时登录，手机号注册使用独立票�
     await act(async () => emailTab!.click());
     expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
     expect(document.querySelector('input[type="email"]')).toBeTruthy();
-    await act(async () => buttonByText("手机号注册").click());
+    await act(async () => buttonByText("手机号登录").click());
     expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
-    await input("用户名 / 邮箱", "phone-user");
-    await input("密码", "local-test-password");
-    await input("确认密码", "local-test-password");
+    expect(document.querySelector('input[type="password"]')).toBeNull();
+    expect(document.body.textContent).toContain("未注册的手机号验证通过后将自动注册并登录");
+    expect(buttonByText("登录 / 注册")).toBeTruthy();
     await input("手机号", "13800138000");
     await act(async () => buttonByText("获取验证码").click());
     await input("短信验证码", "123456");
     await act(async () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
     await submit();
-    expect(writes.map((w) => w.path)).toEqual(["/auth/verification", "/auth/register"]);
-    expect(writes[0].body).toMatchObject({ purpose: "register", method: "sms", phone: "13800138000" });
-    expect(writes[1].body).toMatchObject({ ticket: "signup-ticket", smsCode: "123456", acceptedTerms: true, username: "phone-user" });
+    expect(writes.map((w) => w.path)).toEqual(["/auth/verification", "/auth/verification/login"]);
+    expect(writes[0].body).toMatchObject({ purpose: "login", method: "sms", autoRegister: true, phone: "13800138000" });
+    expect(writes[1].body).toMatchObject({ ticket: "signup-ticket", smsCode: "123456", acceptedTerms: true });
+    expect(authenticated).toBe(1);
 });
 
 test("邮箱关闭时，手机找回密码仍可发码并重置", async () => {

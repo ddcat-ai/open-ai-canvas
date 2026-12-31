@@ -79,7 +79,7 @@ func authorizeProfileChange(user *model.User, session *model.AuthSession, passwo
 	}
 	now := time.Now()
 	if session.ReauthenticatedAt == nil || session.ReauthenticatedAt.After(now) || !session.ReauthenticatedAt.Add(repository.ProfileReauthenticationTTL).After(now) {
-		return kernel.Unauthorized("请先通过已绑定的第三方账号重新验证身份")
+		return kernel.Unauthorized("请先重新验证身份")
 	}
 	return nil
 }

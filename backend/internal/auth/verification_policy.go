@@ -96,6 +96,9 @@ func (p VerificationPolicy) allows(purpose, method string) bool {
 	if purpose == "login" {
 		return (method == "sms" && p.SMSLogin) || (method == "email" && p.EmailLogin)
 	}
+	if purpose == registrationExtra {
+		return p.SMSAndEmailRegistration && (method == "sms" || method == "email")
+	}
 	if purpose == "register" {
 		if p.SMSAndEmailRegistration {
 			return method == "sms_email"

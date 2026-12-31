@@ -23,7 +23,7 @@ function methodStatus(key: keyof VerificationPolicy, enabled: boolean, channels:
     if (!enabled) return "已关闭";
     if (key.endsWith("Registration")) {
         if (!settings.registrationEnabled) return "注册总开关已关闭";
-        if (key === "emailRegistration" && settings.emailVerificationRequired === false) return "注册未要求验证联系方式";
+        if (key === "emailRegistration" && settings.emailVerificationRequired === false && !settings.emailLogin) return "密码注册未要求验证联系方式";
     }
     if ((key === "emailLogin" || key === "emailRegistration" || key === "smsAndEmailRegistration") && !settings.emailEnabled) return "邮件服务未启用";
     if (key in scenesByPolicy) {
@@ -139,7 +139,7 @@ export default function SMSSettingsPanel() {
                 ))}
                 <Button onClick={() => setEditor(null)}>新增渠道</Button>
             </SettingsSectionCard>
-            <SettingsSectionCard title="认证策略" description="可同时开放短信、邮箱和微信登录。右侧状态反映已保存配置。" layout="stacked">
+            <SettingsSectionCard title="认证策略" description="开放注册后，同时启用同一渠道的验证码登录和注册，新用户验证通过后即可自动注册并登录。开启双重验证时，新用户还需验证另一种联系方式。右侧状态反映已保存配置。" layout="stacked">
                 {(policy.isError || effective.isError) && <p role="alert">{describeError(policy.error ?? effective.error)}</p>}
                 {selected && policy.data && effective.data && channels.data && (
                     <>

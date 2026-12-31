@@ -80,7 +80,12 @@ func (s *Service) UpdateVerificationPolicy(actor *model.User, p VerificationPoli
 func (s *Service) StartVerification(ctx context.Context, actor *model.User, req VerificationRequest) (*auth.VerificationTicket, error) {
 	return s.authDomain().StartVerification(ctx, actor, req)
 }
-func (s *Service) LoginVerification(req VerificationConfirm) (*AuthSessionResult, error) {
+func (s *Service) LoginVerification(req VerificationConfirm) (*auth.VerificationLoginResult, error) {
+	policy, err := s.RuntimePolicy()
+	if err != nil {
+		return nil, err
+	}
+	req.RegisterPerHour = policy.Request.RegisterPerHour
 	return s.authDomain().LoginVerification(req)
 }
 func (s *Service) BindVerification(actor *model.User, req VerificationConfirm) (*AuthUser, error) {

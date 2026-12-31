@@ -11,8 +11,10 @@ export type VerificationPolicy = {
     smsAndEmailRegistration: boolean;
 };
 export type VerificationMethod = "sms" | "email" | "sms_email";
-export type VerificationPurpose = "login" | "register" | "bind" | "password_reset";
-export type VerificationDraft = { ticket: string; email: string; phone: string; emailCode: string; smsCode: string };
+export type VerificationPurpose = "login" | "register" | "register_extra" | "bind" | "password_reset";
+export type VerificationDraft = { ticket: string; email: string; phone: string; emailCode: string; smsCode: string; registrationTicket?: string; referralCode?: string };
+export type RegistrationChallenge = { registrationStep: "sms" | "email" | "email_address"; registrationTicket: string };
+type VerificationLoginResult = { user: LocalUser; registered: boolean } | RegistrationChallenge;
 export const emptyVerification: VerificationDraft = { ticket: "", email: "", phone: "", emailCode: "", smsCode: "" };
 export const methodLabels: Record<VerificationMethod, string> = { sms: "短信验证码", email: "邮件验证码", sms_email: "短信 + 邮箱双重验证" };
 
@@ -26,11 +28,11 @@ export function verificationMethods(policy: VerificationPolicy, purpose: "login"
     if (policy.smsAndEmailRegistration) return ["sms_email"];
     return [...(policy.smsRegistration ? ["sms" as const] : []), ...(policy.emailRegistration ? ["email" as const] : [])];
 }
-export const startVerification = (input: { purpose: VerificationPurpose; method: VerificationMethod; email?: string; phone?: string; password?: string } & CaptchaProof) =>
-    http.post<{ ticket: string; expiresIn: number; retryAfter: number }>("/auth/verification", input, input.purpose === "bind" ? undefined : { session: "public" });
+export const startVerification = (input: { purpose: VerificationPurpose; method: VerificationMethod; email?: string; phone?: string; password?: string; autoRegister?: boolean; registrationTicket?: string } & CaptchaProof) =>
+    http.post<{ ticket: string; expiresIn: number; retryAfter: number; loginOnly?: boolean }>("/auth/verification", input, input.purpose === "bind" ? undefined : { session: "public" });
 export async function loginVerification(input: VerificationDraft & { acceptedTerms: boolean } & CaptchaProof) {
-    const result = await http.post<{ user: LocalUser }>("/auth/verification/login", input, { session: "public" });
-    invalidateAuthSessionCache();
+    const result = await http.post<VerificationLoginResult>("/auth/verification/login", input, { session: "public" });
+    if ("user" in result) invalidateAuthSessionCache();
     return result;
 }
 export async function bindVerification(input: VerificationDraft) {

@@ -58,8 +58,12 @@ func registerNotificationRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
+		if result.RegistrationStep != "" {
+			ok(c, gin.H{"registrationStep": result.RegistrationStep, "registrationTicket": result.RegistrationTicket})
+			return
+		}
 		setSessionCookie(c, result.Session, result.MaxAgeSecs)
-		ok(c, gin.H{"user": result.User})
+		ok(c, gin.H{"user": result.User, "registered": result.Registered})
 	})
 	r.POST("/auth/verification/bind", func(c *gin.Context) {
 		actor, err := currentUser(c, svc)

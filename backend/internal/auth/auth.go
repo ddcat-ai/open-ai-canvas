@@ -206,6 +206,24 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 			return nil, err
 		}
 	}
+	user, err := s.createRegistration(req, username, email, phone, verification, verifiedCode, count == 0, "")
+	if err != nil {
+		return nil, err
+	}
+	method := "password"
+	if req.wechatRegistration != nil {
+		method = "wechat"
+	}
+	event := NewLoginLog(method, "registration", req.LoginContext)
+	result, err := s.createAuthSession(user, event)
+	if err != nil {
+		return nil, s.recordLoginFailure(event, err)
+	}
+	return result, nil
+}
+
+// 调用方持有 registrationMu，并已校验当前注册策略及相应凭证。
+func (s *Service) createRegistration(req RegisterRequest, username, email, phone string, verification *model.AuthVerification, verifiedCode *model.EmailVerificationCode, firstUser bool, extraVerificationID string) (*model.User, error) {
 	displayName := NormalizeDisplayName(req.DisplayName, username)
 	if _, err := s.repo.UserByUsername(username); err == nil {
 		return nil, kernel.BadAuthRequest("用户名已存在")
@@ -219,6 +237,7 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	}
 	passwordHash := ""
 	if req.Password != "" {
+		var err error
 		passwordHash, err = HashPassword(req.Password)
 		if err != nil {
 			return nil, err
@@ -237,31 +256,30 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
-	if count == 0 && req.wechatRegistration == nil {
+	allowInitialAdmin := firstUser && req.wechatRegistration == nil
+	if allowInitialAdmin {
 		user.Role = model.UserRoleAdmin
 	}
-	allowInitialAdmin := count == 0 && req.wechatRegistration == nil
 	if err := s.repo.Transaction(func(txRepo *repository.Repository) error {
-		if err := s.persistRegistration(txRepo, req, &user, verification, verifiedCode, now, count, allowInitialAdmin); err != nil {
+		if extraVerificationID != "" {
+			if err := txRepo.ConsumeRegistrationExtra(extraVerificationID, now); err != nil {
+				if errors.Is(err, repository.ErrVerificationInvalid) {
+					return invalidVerification()
+				}
+				return err
+			}
+		}
+		if err := s.persistRegistration(txRepo, req, &user, verification, verifiedCode, now, firstUser); err != nil {
 			return err
 		}
 		return s.host.EnsureSignupBonus(txRepo, user.ID)
 	}); err != nil {
 		return nil, err
 	}
-	if count > 0 {
+	if !firstUser {
 		s.host.BindReferral(user.ID, req.ReferralCode)
 	}
-	method := "password"
-	if req.wechatRegistration != nil {
-		method = "wechat"
-	}
-	event := NewLoginLog(method, "registration", req.LoginContext)
-	result, err := s.createAuthSession(&user, event)
-	if err != nil {
-		return nil, s.recordLoginFailure(event, err)
-	}
-	return result, nil
+	return &user, nil
 }
 
 func (s *Service) validateRegisterInput(req RegisterRequest) (username, email string, generateUsername bool, err error) {
@@ -367,9 +385,9 @@ func registerTicketContactMatches(verification *model.AuthVerification, email, r
 	return true
 }
 
-func (s *Service) persistRegistration(repo *repository.Repository, req RegisterRequest, user *model.User, verification *model.AuthVerification, verifiedCode *model.EmailVerificationCode, now time.Time, count int64, allowInitialAdmin bool) error {
+func (s *Service) persistRegistration(repo *repository.Repository, req RegisterRequest, user *model.User, verification *model.AuthVerification, verifiedCode *model.EmailVerificationCode, now time.Time, firstUser bool) error {
 	if pending := req.wechatRegistration; pending != nil {
-		if count == 0 {
+		if firstUser {
 			return kernel.Forbidden("请先创建本地管理员账号")
 		}
 		state, err := repo.ConsumeOAuthState(wechatRegistrationProvider, pending.StateHash)
@@ -388,7 +406,7 @@ func (s *Service) persistRegistration(repo *repository.Repository, req RegisterR
 		}
 		return repo.CreateUserIdentity(&model.UserIdentity{ID: kernel.NewID(), UserID: user.ID, Provider: "wechat", Subject: profile.Subject, ProviderUsername: profile.Name, AvatarURL: profile.AvatarURL})
 	}
-	return persistRegisteredUser(repo, user, verification, verifiedCode, now, allowInitialAdmin)
+	return persistRegisteredUser(repo, user, verification, verifiedCode, now, firstUser)
 }
 
 func persistRegisteredUser(repo *repository.Repository, user *model.User, verification *model.AuthVerification, verifiedCode *model.EmailVerificationCode, now time.Time, allowInitialAdmin bool) error {
@@ -628,6 +646,13 @@ func (s *Service) createAuthSession(user *model.User, event *model.LoginLog) (*A
 		ExpiresAt: now.Add(sessionMaxAge),
 		CreatedAt: now,
 		UpdatedAt: now,
+	}
+	// 无密码且未绑定第三方身份的普通用户，刚验证过的登录码可用于本会话首次设置密码。
+	if user.Role == model.UserRoleUser && user.PasswordHash == "" && publicUser.IdentityProvider == "" && (event.Method == "sms" || event.Method == "email") {
+		// PublicAuthUser 仅展示微信与 Linux.do 身份，OIDC 需单独排除。
+		if _, err := s.repo.UserIdentityForUser(user.ID, oidcProvider); errors.Is(err, gorm.ErrRecordNotFound) {
+			session.ReauthenticatedAt = &now
+		}
 	}
 	event.SessionRef = HashToken(session.ID)
 	event.CreatedAt = now.UTC()
