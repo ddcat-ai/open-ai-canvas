@@ -94,6 +94,7 @@ export function generationErrorMessage(error: unknown) {
     if (!providerMessage && !keepsProviderDetail(displayMessage)) {
         if (hasHttpStatus(raw, 429)) return "服务当前繁忙，请稍后重试。";
         if (hasHttpStatus(raw, 401, 403)) return "生成服务鉴权失败，请检查渠道配置。";
+        if (hasHttpStatus(raw, 402)) return "模型服务余额不足，请到渠道供应商充值或更换渠道后重试。";
         if (hasHttpStatus(raw, 404)) return "生成服务地址不可用，请检查渠道配置。";
         if (hasHttpStatus(raw, 500, 502, 503, 504)) return REASON_MESSAGES.unavailable;
         if (containsInfrastructureDetails(raw)) return NETWORK_ERROR_MESSAGE;
