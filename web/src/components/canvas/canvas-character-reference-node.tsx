@@ -44,7 +44,7 @@ export function characterInitial(name: string) {
 }
 
 /** 画布上的角色卡：海报式主视觉，底部压名字与形象/声音状态。 */
-export function CanvasCharacterReferenceNodeContent({ node, onSelectOutfit }: { node: CanvasNodeData; onSelectOutfit?: (outfit: CharacterOutfit) => void }) {
+export function CanvasCharacterReferenceNodeContent({ node, onSelectOutfit, dropActive = false }: { node: CanvasNodeData; onSelectOutfit?: (outfit: CharacterOutfit) => void; dropActive?: boolean }) {
     const { t } = useTranslation();
     const metadata = node.metadata;
     const name = metadata?.characterName || node.title || t("canvasA.characterNode.unnamed");
@@ -56,7 +56,7 @@ export function CanvasCharacterReferenceNodeContent({ node, onSelectOutfit }: { 
     const cover = useCharacterCoverSrc(characterOutfitCoverUrl(metadata?.characterDefinition, undefined, metadata?.selectedOutfitId, metadata?.characterCoverUrl));
 
     return (
-        <div className="relative isolate h-full w-full overflow-hidden bg-[#111114] text-white">
+        <div className={`relative isolate h-full w-full overflow-hidden bg-[#111114] text-white ${dropActive ? "ring-2 ring-emerald-400 ring-inset" : ""}`}>
             {onSelectOutfit ? <CanvasNodeOutfitSelector outfits={outfits} activeOutfitId={activeOutfit?.id} onSelect={onSelectOutfit} /> : null}
             {cover ? (
                 <>

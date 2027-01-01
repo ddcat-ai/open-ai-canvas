@@ -17,6 +17,7 @@ import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { CanvasCharacterReferenceModal } from "./canvas-character-reference-modal";
 import { useUserStore } from "@/stores/use-user-store";
 import { useAssetStore, type Asset, type AssetKind } from "@/stores/use-asset-store";
+import { CANVAS_LIBRARY_ASSET_DND_TYPE, CANVAS_OFFICIAL_ASSET_DND_TYPE } from "@/lib/canvas/canvas-library-drag";
 import { assetPickerItemsToInsertPayloads, assetPickerSelectionToInsertPayloads, officialAssetToInsertPayload, type InsertAssetPayload } from "./asset-picker-modal";
 import { CanvasWorkspacePersonalAssetPreview, personalAssetIcon } from "./canvas-workspace-personal-asset-preview";
 import { CanvasWorkspaceVideoThumbnail } from "./canvas-workspace-video-thumbnail";
@@ -347,7 +348,23 @@ function AssetGallery({ onInsert, onManage, onProjectAssets, onOpenCharacters, u
                         const info = [kinds[media], "mediaType" in asset ? "官方素材" : "storageKey" in asset.data ? resourceStorageLabel(asset.data.storageKey) : undefined, asset.tags?.[0]].filter(Boolean).join(" · ");
                         return (
                             <div className="canvas-gallery-tile" key={`${source}:${asset.id}`}>
-                                <button type="button" className="canvas-gallery-preview" aria-label={`预览素材：${asset.title}`} aria-description={info} title={`${asset.title}\n${info}`} onClick={() => setPreview(asset)}>
+                                <button
+                                    type="button"
+                                    className="canvas-gallery-preview active:cursor-grabbing"
+                                    aria-label={`预览素材：${asset.title}`}
+                                    aria-description={info}
+                                    title={`${asset.title}\n${info}`}
+                                    draggable={insertable}
+                                    onDragStart={(event) => {
+                                        event.dataTransfer.effectAllowed = "copy";
+                                        if ("mediaType" in asset) {
+                                            event.dataTransfer.setData(CANVAS_OFFICIAL_ASSET_DND_TYPE, JSON.stringify(asset));
+                                        } else {
+                                            event.dataTransfer.setData(CANVAS_LIBRARY_ASSET_DND_TYPE, asset.id);
+                                        }
+                                    }}
+                                    onClick={() => setPreview(asset)}
+                                >
                                     <span className="canvas-gallery-cover" aria-hidden>
                                         <AssetThumbnail asset={asset} />
                                     </span>

@@ -9,6 +9,8 @@ import { canvasMenuWheelBoundary, canvasWheelBelongsToViewport, canvasWheelInten
 import { createCanvasViewportIdle } from "@/lib/canvas/canvas-viewport-idle";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import { adaptiveCanvasGrid, applyCanvasLiveViewport, CANVAS_GRID_BLEED, CANVAS_NAVIGATION_START_EVENT, canvasGridMetrics, setCanvasGestureActive, subscribeCanvasGraphicsViewportPreview, type CanvasDotSpacing } from "@/lib/canvas/canvas-live-viewport";
+import { CANVAS_LIBRARY_ASSET_DND_TYPE, CANVAS_OFFICIAL_ASSET_DND_TYPE } from "@/lib/canvas/canvas-library-drag";
+import { CANVAS_IMAGE_ASSET_DND_TYPE } from "@/lib/canvas/canvas-asset-dnd";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import type { ViewportTransform } from "@/types/canvas";
 
@@ -625,6 +627,10 @@ export function CanvasViewport({
                 onContextMenu?.(event);
             }}
             onDragEnter={(event) => {
+                if (isCanvasLibraryAssetDragEvent(event)) {
+                    event.preventDefault();
+                    return;
+                }
                 if (isCanvasInternalDragEvent(event)) {
                     event.preventDefault();
                     onFileDragEnter?.(event);
@@ -633,6 +639,10 @@ export function CanvasViewport({
                 onFileDragEnter?.(event);
             }}
             onDragLeave={(event) => {
+                if (isCanvasLibraryAssetDragEvent(event)) {
+                    event.preventDefault();
+                    return;
+                }
                 if (isCanvasInternalDragEvent(event)) {
                     event.preventDefault();
                     onFileDragLeave?.(event);
@@ -641,6 +651,12 @@ export function CanvasViewport({
                 onFileDragLeave?.(event);
             }}
             onDragOver={(event) => {
+                if (isCanvasLibraryAssetDragEvent(event)) {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "copy";
+                    onFileDragOver?.(event);
+                    return;
+                }
                 if (isCanvasInternalDragEvent(event)) {
                     event.preventDefault();
                     onFileDragOver?.(event);
@@ -650,9 +666,16 @@ export function CanvasViewport({
                 onFileDragOver?.(event);
             }}
             onDrop={(event) => {
-                if (isCanvasInternalDragEvent(event)) {
-                    event.preventDefault();
+                if (isCanvasLibraryAssetDragEvent(event)) {
+                    onDrop?.(event);
                     return;
+                }
+                if (isCanvasInternalDragEvent(event)) {
+                    const types = Array.from(event.dataTransfer.types);
+                    if (!types.includes(CANVAS_IMAGE_ASSET_DND_TYPE) && !types.includes(CANVAS_LIBRARY_ASSET_DND_TYPE) && !types.includes(CANVAS_OFFICIAL_ASSET_DND_TYPE)) {
+                        event.preventDefault();
+                        return;
+                    }
                 }
                 onDrop?.(event);
             }}
@@ -680,6 +703,11 @@ function canvasPointerTarget(event: React.PointerEvent<HTMLDivElement>) {
 function isCanvasInternalDragEvent(event: React.DragEvent<HTMLDivElement>) {
     const target = event.target instanceof Element ? event.target : null;
     return Boolean(target?.closest(CANVAS_INTERNAL_DRAG_SELECTOR));
+}
+
+function isCanvasLibraryAssetDragEvent(event: React.DragEvent<HTMLDivElement>) {
+    const types = Array.from(event.dataTransfer.types);
+    return types.includes(CANVAS_IMAGE_ASSET_DND_TYPE) || types.includes(CANVAS_LIBRARY_ASSET_DND_TYPE) || types.includes(CANVAS_OFFICIAL_ASSET_DND_TYPE);
 }
 
 const CANVAS_GRID_BASE: Record<Exclude<CanvasBackgroundMode, "blank">, number> = { dots: 36, lines: 32 };

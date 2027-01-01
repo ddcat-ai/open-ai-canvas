@@ -56,6 +56,8 @@ import { CanvasCharacterLibraryModal } from "@/components/canvas/canvas-characte
 import { CanvasPoseLibraryModal } from "@/components/canvas/canvas-pose-library-modal";
 import { CanvasCharacterReferenceNodeContent } from "@/components/canvas/canvas-character-reference-node";
 import { CanvasCharacterReferenceModal } from "@/components/canvas/canvas-character-reference-modal";
+import { CanvasCharacterDropModal } from "@/components/canvas/canvas-character-drop-modal";
+import type { CharacterMediaDrop } from "@/lib/canvas/canvas-character-drop";
 import { WorkspaceState } from "@/components/layout/workspace-state";
 import { resolveProjectCanvasStyle } from "@/components/canvas/canvas-style-picker-modal";
 import { createStyleProfileSnapshot, resolveStyleProfile, serializeStyleProfile } from "@/lib/canvas/style-profile";
@@ -1511,7 +1513,8 @@ function CanvasViewportPage() {
         setVideoDraftFinalNodeId(null);
     }, []);
 
-    const { cancelSelectionBox, deselectCanvas, dragPreview, frameDropTargetId, handleCanvasMouseDown, handleNodeMouseDown, isNodeDragging, nodeDraggingRef, selectionBoundsElementRef, selectionBox } = useCanvasSelectionController({
+    const [characterMediaDrop, setCharacterMediaDrop] = useState<CharacterMediaDrop | null>(null);
+    const { cancelSelectionBox, deselectCanvas, dragPreview, frameDropTargetId, characterDropTargetId, handleCanvasMouseDown, handleNodeMouseDown, isNodeDragging, nodeDraggingRef, selectionBoundsElementRef, selectionBox } = useCanvasSelectionController({
         containerRef,
         projectId,
         enabled: projectLoaded && canvasView === "canvas" && !cutOpen && !previsNodeId && !annotationNodeId && !cropNodeId && !regionEditNodeId && !referencePickSession,
@@ -1537,6 +1540,7 @@ function CanvasViewportPage() {
         onNodeDragEnd: handleNodeDragEnd,
         onBatchConnectionTarget: handleBatchConnectionTargetClick,
         onLinkedFolderDrop: archiveNodesToLinkedFolder,
+        onCharacterMediaDrop: setCharacterMediaDrop,
         onDeselect: handleCanvasDeselect,
         onViewportChange: setViewport,
     });
@@ -2718,7 +2722,7 @@ function CanvasViewportPage() {
     const renderCanvasNodeContent = useCallback(
         (contentNode: CanvasNodeData) => {
             if (contentNode.metadata?.workflowKind === "character" && (contentNode.metadata.characterAssetId || contentNode.metadata.officialAssetId)) {
-                return <CanvasCharacterReferenceNodeContent node={contentNode} />;
+                return <CanvasCharacterReferenceNodeContent node={contentNode} dropActive={characterDropTargetId === contentNode.id} />;
             }
             if (contentNode.metadata?.workflowKind === "styleboard" && !contentNode.metadata.content) {
                 return <CanvasStylePlaceholderNodeContent onChoose={() => setStylePickerOpen(true)} />;
@@ -2841,6 +2845,7 @@ function CanvasViewportPage() {
             createScriptVideoNodes,
             currentProject?.previsScenes,
             batchReferences,
+            characterDropTargetId,
             focusCanvasImageNode,
             generateBatchRows,
             generateScriptImages,
@@ -4031,6 +4036,16 @@ function CanvasViewportPage() {
                                     config={effectiveConfig}
                                     onClose={() => setVideoProcessingDialog(null)}
                                     onConfirm={(params) => void processVideoNode(videoProcessingNode, { operation: "depth", params })}
+                                />
+                            ) : null}
+
+                            {characterMediaDrop ? (
+                                <CanvasCharacterDropModal
+                                    key={`${characterMediaDrop.target.id}:${characterMediaDrop.source.id}`}
+                                    drop={characterMediaDrop}
+                                    getNodes={() => nodesRef.current}
+                                    onClose={() => setCharacterMediaDrop(null)}
+                                    onUpdated={(detail) => setNodes((current) => refreshCanvasCharacterReferenceNodes(current, [{ ...detail.asset, character: detail.character }]))}
                                 />
                             ) : null}
 
