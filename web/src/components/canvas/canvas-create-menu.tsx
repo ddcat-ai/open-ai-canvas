@@ -1,7 +1,8 @@
-import { ChevronDown, Search, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { ChevronDown, GripHorizontal, Search, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { CANVAS_CREATE_NODE_DND_TYPE, isCanvasCreateCommandDraggable } from "@/lib/canvas/canvas-create-node-drag";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { cn } from "@/lib/utils";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
@@ -48,6 +49,8 @@ export function CanvasCreateMenu({
     initialFocus,
     onKeyDown,
     onDismiss,
+    onHeaderPointerDown,
+    isMoved = false,
 }: {
     commands: CanvasCreateCommand[];
     pinned?: readonly string[];
@@ -55,6 +58,8 @@ export function CanvasCreateMenu({
     returnFocusTo?: HTMLElement | null;
     initialFocus?: "active" | "first" | "last";
     onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+    onHeaderPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
+    isMoved?: boolean;
 }) {
     const { t } = useTranslation();
     const themeKey = useActiveTheme();
@@ -114,9 +119,16 @@ export function CanvasCreateMenu({
             }}
             role="presentation"
         >
-            <header className="canvas-create-menu__header">
-                <h2>{t("canvasA.createMenu.title")}</h2>
-                <div className="canvas-create-menu__tools">
+            <header
+                className={cn("canvas-create-menu__header", onHeaderPointerDown && "cursor-grab select-none active:cursor-grabbing")}
+                title={onHeaderPointerDown ? "按住可拖动面板；按住下方节点图标可拖入画布指定位置" : undefined}
+                onPointerDown={onHeaderPointerDown}
+            >
+                <h2 className="inline-flex items-center gap-1.5">
+                    {onHeaderPointerDown ? <GripHorizontal className="size-3.5 opacity-45" aria-hidden="true" /> : null}
+                    <span>{t("canvasA.createMenu.title")}</span>
+                </h2>
+                <div className="canvas-create-menu__tools" onPointerDown={(event) => event.stopPropagation()}>
                     {projectCommands.map((command) => (
                         <button key={command.id} type="button" role="menuitem" tabIndex={-1} className="canvas-create-menu__tool" title={command.label} aria-label={command.label} onMouseDown={(event) => event.stopPropagation()} onClick={command.onClick}>
                             {command.icon}
@@ -140,6 +152,11 @@ export function CanvasCreateMenu({
                             }}
                         >
                             <Search aria-hidden="true" />
+                        </button>
+                    ) : null}
+                    {isMoved && onDismiss ? (
+                        <button type="button" className="canvas-create-menu__tool" aria-label="关闭添加节点面板" title="关闭面板" onMouseDown={(event) => event.stopPropagation()} onClick={onDismiss}>
+                            <X aria-hidden="true" />
                         </button>
                     ) : null}
                 </div>
@@ -189,23 +206,43 @@ export function CanvasCreateMenu({
                 ) : null}
             </div>
             <div role="group" aria-label={t("canvasA.createMenu.nodesGroup")} className="canvas-create-menu__pinned grid grid-cols-4">
-                {matches.primary.map((command, index) => (
-                    <button
-                        key={command.id}
-                        type="button"
-                        role="menuitem"
-                        tabIndex={-1}
-                        data-menu-primary="true"
-                        className="canvas-command-menu__item canvas-create-pinned"
-                        style={{ "--create-index": index } as CSSProperties}
-                        title={command.badge ? t("canvasA.createMenu.commandWithBadge", { label: command.label, badge: command.badge }) : command.label}
-                        onMouseDown={(event) => event.stopPropagation()}
-                        onClick={command.onClick}
-                    >
-                        <span className="canvas-create-pinned__icon size-9 shrink-0">{command.icon}</span>
-                        <span className="canvas-create-pinned__label">{command.label}</span>
-                    </button>
-                ))}
+                {matches.primary.map((command, index) => {
+                    const draggable = isCanvasCreateCommandDraggable(command);
+                    const baseTitle = command.badge ? t("canvasA.createMenu.commandWithBadge", { label: command.label, badge: command.badge }) : command.label;
+                    return (
+                        <button
+                            key={command.id}
+                            type="button"
+                            role="menuitem"
+                            tabIndex={-1}
+                            data-menu-primary="true"
+                            draggable={draggable}
+                            className={cn("canvas-command-menu__item canvas-create-pinned", draggable && "cursor-grab active:cursor-grabbing")}
+                            style={{ "--create-index": index } as CSSProperties}
+                            title={draggable ? `${baseTitle}（点击添加，或拖入画布指定位置）` : baseTitle}
+                            onMouseDown={(event) => event.stopPropagation()}
+                            onDragStart={
+                                draggable
+                                    ? (event: DragEvent<HTMLButtonElement>) => {
+                                          event.dataTransfer.setData(CANVAS_CREATE_NODE_DND_TYPE, command.id);
+                                          event.dataTransfer.effectAllowed = "copy";
+                                      }
+                                    : undefined
+                            }
+                            onDragEnd={
+                                draggable
+                                    ? (event: DragEvent<HTMLButtonElement>) => {
+                                          if (!isMoved && event.dataTransfer.dropEffect !== "none") onDismiss?.();
+                                      }
+                                    : undefined
+                            }
+                            onClick={command.onClick}
+                        >
+                            <span className="canvas-create-pinned__icon size-9 shrink-0">{command.icon}</span>
+                            <span className="canvas-create-pinned__label">{command.label}</span>
+                        </button>
+                    );
+                })}
             </div>
             {hasOverflow ? (
                 <div id={commandsId} className="canvas-create-menu__more" data-expanded={expanded}>
@@ -233,14 +270,14 @@ export function CanvasCreateMenu({
                             {matches.moreNodes.length ? (
                                 <div className="canvas-create-menu__section" role="group" aria-label={query.trim() ? "搜索结果" : "全部节点"}>
                                     {matches.moreNodes.map((command) => (
-                                        <CanvasCreateSubItem key={command.id} command={command} />
+                                        <CanvasCreateSubItem key={command.id} command={command} isMoved={isMoved} onDismiss={onDismiss} />
                                     ))}
                                 </div>
                             ) : null}
                             {matches.secondary.length ? (
                                 <div className="canvas-create-menu__section canvas-create-menu__resources" role="group" aria-label={t("canvasA.createMenu.footerGroup")}>
                                     {matches.secondary.map((command) => (
-                                        <CanvasCreateSubItem key={command.id} command={command} />
+                                        <CanvasCreateSubItem key={command.id} command={command} isMoved={isMoved} onDismiss={onDismiss} />
                                     ))}
                                 </div>
                             ) : null}
@@ -257,9 +294,34 @@ export function CanvasCreateMenu({
     );
 }
 
-function CanvasCreateSubItem({ command }: { command: CanvasCreateCommand }) {
+function CanvasCreateSubItem({ command, isMoved, onDismiss }: { command: CanvasCreateCommand; isMoved?: boolean; onDismiss?: () => void }) {
+    const draggable = isCanvasCreateCommandDraggable(command);
     return (
-        <button type="button" role="menuitem" tabIndex={-1} className="canvas-command-menu__item" title={command.label} onMouseDown={(event) => event.stopPropagation()} onClick={command.onClick}>
+        <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            draggable={draggable}
+            className={cn("canvas-command-menu__item", draggable && "cursor-grab active:cursor-grabbing")}
+            title={draggable ? `${command.label}（点击添加，或拖入画布指定位置）` : command.label}
+            onMouseDown={(event) => event.stopPropagation()}
+            onDragStart={
+                draggable
+                    ? (event: DragEvent<HTMLButtonElement>) => {
+                          event.dataTransfer.setData(CANVAS_CREATE_NODE_DND_TYPE, command.id);
+                          event.dataTransfer.effectAllowed = "copy";
+                      }
+                    : undefined
+            }
+            onDragEnd={
+                draggable
+                    ? (event: DragEvent<HTMLButtonElement>) => {
+                          if (!isMoved && event.dataTransfer.dropEffect !== "none") onDismiss?.();
+                      }
+                    : undefined
+            }
+            onClick={command.onClick}
+        >
             <span className="canvas-command-menu__icon">{command.icon}</span>
             <span className="canvas-command-menu__label">{command.label}</span>
             {command.badge ? <span className="canvas-command-menu__shortcut">{command.badge}</span> : null}

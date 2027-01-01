@@ -1,4 +1,6 @@
+import type { DragEvent } from "react";
 import { AudioLines, Clapperboard, Folder, FolderOpen, History, Image, ListChecks, Plus, ScanSearch, Video } from "lucide-react";
+import { CANVAS_CREATE_NODE_DND_TYPE, isCanvasCreateCommandDraggable } from "@/lib/canvas/canvas-create-node-drag";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import type { CanvasCreateCommand } from "./canvas-create-menu";
 
@@ -86,13 +88,31 @@ export function CanvasWorkspaceActions({ tab, title, actions, nodes, onProjectAs
                                 <h3>添加节点</h3>
                             </>
                         )}
-                        {entries.map((command) => (
-                            <button type="button" key={command.id} onClick={() => onRun(command.onClick)}>
-                                {shots ? <Plus /> : command.icon}
-                                {shots ? "新建预演镜头" : command.label}
-                                {command.badge && <small>{command.badge}</small>}
-                            </button>
-                        ))}
+                        {entries.map((command) => {
+                            const draggable = !shots && isCanvasCreateCommandDraggable(command);
+                            return (
+                                <button
+                                    type="button"
+                                    key={command.id}
+                                    draggable={draggable}
+                                    className={draggable ? "cursor-grab active:cursor-grabbing" : undefined}
+                                    title={draggable ? `${command.label}（点击添加，或拖入画布指定位置）` : undefined}
+                                    onDragStart={
+                                        draggable
+                                            ? (event: DragEvent<HTMLButtonElement>) => {
+                                                  event.dataTransfer.setData(CANVAS_CREATE_NODE_DND_TYPE, command.id);
+                                                  event.dataTransfer.effectAllowed = "copy";
+                                              }
+                                            : undefined
+                                    }
+                                    onClick={() => onRun(command.onClick)}
+                                >
+                                    {shots ? <Plus /> : command.icon}
+                                    {shots ? "新建预演镜头" : command.label}
+                                    {command.badge && <small>{command.badge}</small>}
+                                </button>
+                            );
+                        })}
                     </>
                 )}
                 {!showCreate && (

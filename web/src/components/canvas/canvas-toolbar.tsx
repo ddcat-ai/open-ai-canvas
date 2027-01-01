@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Switch } from "@/components/ui/base/switch";
 import { Ellipsis, Palette, Info, Settings2 } from "lucide-react";
 
@@ -109,6 +109,7 @@ export function CanvasToolbar({
     const theme = canvasThemes[colorTheme];
     const [panel, setPanel] = useState<"add" | "appearance" | "more" | null>(null);
     const panelAnchor = useRef<HTMLElement | null>(null);
+    const addPanelMovedRef = useRef(false);
     const moreId = useId();
     const moreLabel = t("canvasC.toolbar.moreTools", "更多工具");
     const [settingsOpen, setSettingsOpen] = useState(false);
@@ -129,14 +130,15 @@ export function CanvasToolbar({
     const togglePanel = (next: NonNullable<typeof panel>, event: ReactMouseEvent<HTMLElement>, width: number) => {
         if (dockRef.current?.contains(event.currentTarget)) panelAnchor.current = event.currentTarget;
         if (panelAnchor.current) setPanelX(getPanelX(dockRef.current, panelAnchor.current, width));
+        if (next === "add") addPanelMovedRef.current = false;
         setPanel((current) => (current === next ? null : next));
     };
     const runAddAction = (action: () => void) => {
         action();
-        setPanel(null);
+        if (!addPanelMovedRef.current) setPanel(null);
     };
 
-    // 点击外部关闭浮层面板
+    // 点击外部关闭浮层面板（若用户已主动把「添加节点」拖成悬浮工具板，则点击画布不自动收起）
     useEffect(() => {
         if (!panel) return;
         const closeFloatingPanels = (event: PointerEvent) => {
@@ -144,6 +146,7 @@ export function CanvasToolbar({
             if (panelAnchor.current?.contains(element)) return;
             if (rootRef.current?.contains(element) && !dockRef.current?.contains(element)) return;
             if (element?.closest(".ant-color-picker,.ant-popover")) return;
+            if (panel === "add" && addPanelMovedRef.current) return;
             setPanel(null);
         };
         document.addEventListener("pointerdown", closeFloatingPanels, true);
@@ -270,7 +273,23 @@ export function CanvasToolbar({
             onPointerDownCapture={bringToFront}
             onFocusCapture={bringToFront}
         >
-            <AnimatePresence>{panel === "add" ? <AddNodeMenu x={panelX} theme={theme} commands={createCommands} returnFocusTo={panelAnchor.current} onDismiss={() => setPanel(null)} /> : null}</AnimatePresence>
+            <AnimatePresence>
+                {panel === "add" ? (
+                    <AddNodeMenu
+                        x={panelX}
+                        theme={theme}
+                        commands={createCommands}
+                        returnFocusTo={panelAnchor.current}
+                        onMovedChange={(moved) => {
+                            addPanelMovedRef.current = moved;
+                        }}
+                        onDismiss={() => {
+                            addPanelMovedRef.current = false;
+                            setPanel(null);
+                        }}
+                    />
+                ) : null}
+            </AnimatePresence>
 
             {/* canvas-zoom-controls 按底部同排规则（canvasBottomRowLayout）写入 --canvas-main-toolbar-shift。 */}
             <FloatingDock
@@ -349,7 +368,45 @@ export function CanvasToolbar({
     );
 }
 
-function AddNodeMenu({ x, theme, commands, returnFocusTo, onDismiss }: { x: string; theme: CanvasTheme; commands: CanvasCreateCommand[]; returnFocusTo: HTMLElement | null; onDismiss: () => void }) {
+function AddNodeMenu({ x, theme, commands, returnFocusTo, onMovedChange, onDismiss }: { x: string; theme: CanvasTheme; commands: CanvasCreateCommand[]; returnFocusTo: HTMLElement | null; onMovedChange?: (moved: boolean) => void; onDismiss: () => void }) {
+    const [offset, setOffset] = useState({ x: 0, y: 0 });
+    const isMoved = Math.abs(offset.x) > 4 || Math.abs(offset.y) > 4;
+    const dragCleanupRef = useRef<(() => void) | null>(null);
+
+    useEffect(
+        () => () => {
+            dragCleanupRef.current?.();
+        },
+        [],
+    );
+
+    const handleHeaderPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        dragCleanupRef.current?.();
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const baseX = offset.x;
+        const baseY = offset.y;
+        const onMove = (moveEvent: PointerEvent) => {
+            const nextX = baseX + (moveEvent.clientX - startX);
+            const nextY = baseY + (moveEvent.clientY - startY);
+            setOffset({ x: nextX, y: nextY });
+            if (Math.abs(nextX) > 4 || Math.abs(nextY) > 4) onMovedChange?.(true);
+        };
+        const cleanup = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", cleanup);
+            window.removeEventListener("pointercancel", cleanup);
+            dragCleanupRef.current = null;
+        };
+        dragCleanupRef.current = cleanup;
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", cleanup);
+        window.addEventListener("pointercancel", cleanup);
+    };
+
     return (
         <motion.div
             initial={{ opacity: 0 }}
@@ -357,7 +414,7 @@ function AddNodeMenu({ x, theme, commands, returnFocusTo, onDismiss }: { x: stri
             exit={{ opacity: 0 }}
             transition={{ duration: aceternityMotion.duration.panel, ease: aceternityMotion.easing.enter }}
             className="pointer-events-auto absolute bottom-[var(--canvas-dock-popover-offset)] z-[var(--dock-z-popover)] w-[420px] max-w-full"
-            style={{ left: x || "50%", transformOrigin: "bottom center", x: "-50%" }}
+            style={{ left: x || "50%", transformOrigin: "bottom center", x: `calc(-50% + ${offset.x}px)`, y: offset.y }}
         >
             <SpotlightSurface
                 spotlightColor={theme.toolbar.itemHover}
@@ -371,7 +428,7 @@ function AddNodeMenu({ x, theme, commands, returnFocusTo, onDismiss }: { x: stri
                 style={{ maxHeight: "calc(100dvh - var(--canvas-inset-y) - var(--canvas-dock-popover-offset) - 12px)", background: theme.spatial.elevated, borderColor: theme.toolbar.border, color: theme.node.text }}
                 onWheel={(event) => event.stopPropagation()}
             >
-                <CanvasCreateMenu commands={commands} returnFocusTo={returnFocusTo} onDismiss={onDismiss} />
+                <CanvasCreateMenu commands={commands} returnFocusTo={returnFocusTo} onDismiss={onDismiss} onHeaderPointerDown={handleHeaderPointerDown} isMoved={isMoved} />
             </SpotlightSurface>
         </motion.div>
     );
