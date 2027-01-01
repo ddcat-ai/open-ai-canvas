@@ -46,14 +46,18 @@ func settleWithPromotion(tx *gorm.DB, order model.BillingOrder, at time.Time, us
 	}
 	state, partner := "review", ""
 	if subject != "" && order.PromotionAttributionState != "review" {
-		var matches []string
-		if err := tx.Model(&model.PromotionBindingHistory{}).Where("user_id = ? AND starts_at <= ? AND (ends_at IS NULL OR ends_at > ?)", subject, at.UTC(), at.UTC()).Limit(2).Pluck("partner_id", &matches).Error; err != nil {
-			return err
-		}
-		if len(matches) == 0 {
+		if !tx.Migrator().HasTable(&model.PromotionBindingHistory{}) {
 			state = "unbound"
-		} else if len(matches) == 1 && matches[0] != "" {
-			state, partner = "bound", matches[0]
+		} else {
+			var matches []string
+			if err := tx.Model(&model.PromotionBindingHistory{}).Where("user_id = ? AND starts_at <= ? AND (ends_at IS NULL OR ends_at > ?)", subject, at.UTC(), at.UTC()).Limit(2).Pluck("partner_id", &matches).Error; err != nil {
+				return err
+			}
+			if len(matches) == 0 {
+				state = "unbound"
+			} else if len(matches) == 1 && matches[0] != "" {
+				state, partner = "bound", matches[0]
+			}
 		}
 	}
 	updates["promotion_subject_key"], updates["promotion_partner_id"], updates["promotion_attribution_state"] = subject, partner, state

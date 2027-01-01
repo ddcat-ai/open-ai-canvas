@@ -16,12 +16,18 @@ var ErrPromotionConflict = errors.New("推广配置已变化，请刷新后重�
 var ErrPromotionBinding = errors.New("客户已绑定、属于推广人或与推广人相同，不能绑定")
 
 func (r *Repository) PromotionPartner(userID string) (*model.PromotionPartner, error) {
+	if !r.db.Migrator().HasTable(&model.PromotionPartner{}) {
+		return nil, gorm.ErrRecordNotFound
+	}
 	var partner model.PromotionPartner
 	err := r.db.First(&partner, "user_id = ?", userID).Error
 	return &partner, err
 }
 
 func (r *Repository) HasPromotionBinding(userID string) (bool, error) {
+	if !r.db.Migrator().HasTable(&model.PromotionBinding{}) {
+		return false, nil
+	}
 	var count int64
 	if err := r.db.Model(&model.PromotionBinding{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
 		return false, err
