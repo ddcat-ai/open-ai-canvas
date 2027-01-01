@@ -1064,6 +1064,46 @@ add({
 });
 
 add({
+  id: "yingxi-video", version: "1.0.1", providerId: "yingxi-video", name: "应汐中转视频", vendor: "应汐 AI", capability: "video",
+  videoReferences: numberedImages("images"),
+  description: "应汐统一视频接口：公网素材、异步任务、多视频结果。",
+  readmeIntro: "对接 [应汐 AI](https://yingxi.org/docs?doc=video) 的 `/v1/videos` 统一视频接口，使用中转站 API Key 鉴权。",
+  notes: "Base URL 填 `https://yingxi.org`（不追加 `/v1`）。`duration` 转为整数 `seconds`（0 省略，负数拒绝）；`images`、`videos`、`audios` 按 Order 排序后以公网地址数组提交；可选控制字段 `generate_audio`、`watermark`、`prompt_extend`、`seed` 从 `providerOptions.yingxi-video` 读取，未配置时省略。查询在 `completed` 时从 `outputs` 过滤 `type == \"video\"` 的全部 `content_url`，结果标记为临时地址由宿主下载持久化。",
+  baseUrl: "https://yingxi.org", auth: bearer, params: videoParams, requiresPublicMediaUrls: true,
+  validations: [
+    { assert: gt(len(ref("request.model")), 0), message: "请选择应汐中转站模型" },
+    { assert: gt(len(ref("request.prompt")), 0), message: "生成提示词不能为空" },
+    { assert: gte(ref("request.duration"), 0), message: "请填写模型支持的正整数秒数，或使用 0 省略时长" }
+  ],
+  create: jsonCreate("/v1/videos", {
+    model: ref("request.model"),
+    prompt: ref("request.prompt"),
+    seconds: omit(conditional(gt(ref("request.duration"), 0), ref("request.duration"))),
+    aspect_ratio: omit(ref("request.aspectRatio")),
+    resolution: omit(ref("request.resolution")),
+    images: omit(map(sorted(ref("request.images")), "media", ref("media.value"))),
+    videos: omit(map(sorted(ref("request.videos")), "media", ref("media.value"))),
+    audios: omit(map(sorted(ref("request.audios")), "media", ref("media.value"))),
+    generate_audio: omit(ref("request.providerOptions.yingxi-video.generate_audio")),
+    watermark: omit(ref("request.providerOptions.yingxi-video.watermark")),
+    prompt_extend: omit(ref("request.providerOptions.yingxi-video.prompt_extend")),
+    seed: omit(ref("request.providerOptions.yingxi-video.seed"))
+  }, { originPath: true }),
+  poll: { method: "GET", path: "/v1/videos/{{taskId}}", originPath: true, contentType: "application/json" },
+  response: {
+    taskId: coalesce(ref("response.id"), ref("taskId")),
+    status: ref("response.status"),
+    message: ref("response.error.message"),
+    errorPaths: ["error.code", "error.message"],
+    videos: conditional(
+      eq(ref("response.status"), "completed"),
+      map(filter(ref("response.outputs"), "output", eq(ref("output.type"), "video")), "output", ref("output.content_url"))
+    ),
+    resultEphemeral: true
+  }
+});
+
+add({
   id: "volcengine-jimeng-video", version: "2.0.1", providerId: "volcengine-jimeng-video", name: "火山即梦 官方视频生成", vendor: "Volcengine", capability: "video",
   videoReferences: numberedImages("image-urls"),
   description: "火山即梦 Visual API 视频生成接口，使用 API Key 与 Secret Key；协议和凭证不同于火山方舟 Seedance。",
