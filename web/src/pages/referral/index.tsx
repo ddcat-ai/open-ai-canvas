@@ -9,6 +9,7 @@ import { ApiError } from "@/services/api/request";
 import { formatReferralCredits, formatReferralRate, formatReferralYuan, getReferralOverview, listReferralCommissions, listReferralInvitees, referralLink } from "@/services/api/referral";
 import { useUserStore } from "@/stores/use-user-store";
 import "./referral-page.css";
+import "@/pages/admin/promotion-ui.css";
 
 type RecordTab = "invitees" | "commissions";
 
@@ -75,7 +76,10 @@ export default function ReferralPage() {
                     <div className="referral-page-overview">
                         <section className="referral-page-link-card" aria-label="我的推广链接">
                             <div className="referral-page-link-heading">
-                                <h2>我的推广链接</h2>
+                                <div className="flex items-center gap-2">
+                                    <h2>我的推广链接</h2>
+                                    <span className="promo-pill promo-pill-standard">标准级</span>
+                                </div>
                                 <span>
                                     返佣比例 <strong>{formatReferralRate(data.commissionRateBasisPoints)}</strong>
                                 </span>

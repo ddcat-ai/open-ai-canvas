@@ -58,6 +58,10 @@ type yingceSchemaMigration schemaMigration
 
 func (yingceSchemaMigration) TableName() string { return "yingce_schema_migrations" }
 
+type yingxiPromotionSchemaMigration schemaMigration
+
+func (yingxiPromotionSchemaMigration) TableName() string { return "yingxi_promotion_schema_migrations" }
+
 type migration struct {
 	version  int64
 	name     string
@@ -821,6 +825,17 @@ var yingceSchemaMigrations = []migration{
 	{version: 7, name: "voice_provider_bindings", checksum: "sha256:yingce-voice-provider-bindings-v1", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.VoiceProviderBinding{}) }},
 }
 
+// yingxiPromotionSchemaMigrations 独立于官方 yingce_schema_migrations，避免未来官方新增出彩迁移版本号冲突。
+var yingxiPromotionSchemaMigrations = []migration{
+	{version: 1, name: "private_promotion_preview", checksum: "sha256:private-promotion-preview-v1-20261018", apply: migratePrivatePromotion},
+	{version: 2, name: "private_promotion_settlement", checksum: "sha256:private-promotion-settlement-v1-20261018", apply: migratePromotionSettlement},
+	{version: 3, name: "private_promotion_cap", checksum: "sha256:private-promotion-cap-v1-20261018", apply: migratePromotionCap},
+	{version: 4, name: "private_promotion_onboarding", checksum: "sha256:private-promotion-onboarding-v1-20261018", apply: migratePromotionOnboarding},
+	{version: 5, name: "private_promotion_l2", checksum: "sha256:private_promotion_l2-v1-20261101", apply: migratePromotionL2},
+	{version: 6, name: "private_promotion_daily_diagnostics", checksum: "sha256:private-promotion-daily-diagnostics-v1-20261102", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.PromotionDailyDiagnostic{}) }},
+	{version: 7, name: "promotion_company_payer", checksum: "sha256:promotion-company-payer-v1-20261122", apply: migratePromotionCompanyPayer},
+}
+
 // migrateDramaCastVoiceLooks 为短剧设定补角色声音（声音库条目与样本音频）和造型（所属角色、造型名、默认适用章节）。
 // 旧设定都是没有指定声音的角色本体，新增列写成零值。
 func migrateDramaCastVoiceLooks(tx *gorm.DB) error {
@@ -1289,7 +1304,13 @@ func MigrateSchema(db *gorm.DB) error {
 		if err := tx.AutoMigrate(&yingceSchemaMigration{}); err != nil {
 			return fmt.Errorf("初始化出彩迁移记录：%w", err)
 		}
+		if err := tx.AutoMigrate(&yingxiPromotionSchemaMigration{}); err != nil {
+			return fmt.Errorf("初始化推广迁移记录：%w", err)
+		}
 		if err := relocateLegacyOfficialMigrations(tx); err != nil {
+			return err
+		}
+		if err := relocateLegacyPromotionMigrations(tx); err != nil {
 			return err
 		}
 		if err := normalizeLegacyWorkbenchMigration(tx); err != nil {
@@ -1338,8 +1359,63 @@ func MigrateSchema(db *gorm.DB) error {
 				return err
 			}
 		}
+		for _, item := range yingxiPromotionSchemaMigrations {
+			var record yingxiPromotionSchemaMigration
+			err := tx.First(&record, "version = ?", item.version).Error
+			if err == nil {
+				if err := validateMigrationRecord(schemaMigration(record), item); err != nil {
+					return err
+				}
+				continue
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			if err := item.apply(tx); err != nil {
+				return fmt.Errorf("执行推广迁移 %d（%s）：%w", item.version, item.name, err)
+			}
+			if err := tx.Create(&yingxiPromotionSchemaMigration{Version: item.version, Name: item.name, Checksum: item.checksum, AppliedAt: time.Now().UTC()}).Error; err != nil {
+				return err
+			}
+		}
 		return RequireSchemaVersion(tx)
 	})
+}
+
+// relocateLegacyPromotionMigrations 将旧二开版（v1.8.7.1）写入 yingce_schema_migrations 5–11 的
+// 私有推广迁移记录无损迁入独立的 yingxi_promotion_schema_migrations 1–7，释放官方 5–7 版本号。
+func relocateLegacyPromotionMigrations(tx *gorm.DB) error {
+	for _, item := range yingxiPromotionSchemaMigrations {
+		legacyVersion := item.version + 4
+		var legacy yingceSchemaMigration
+		err := tx.First(&legacy, "version = ? AND name = ? AND checksum = ?", legacyVersion, item.name, item.checksum).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("检查旧推广迁移记录 %d（%s）：%w", legacyVersion, item.name, err)
+		}
+		var existing yingxiPromotionSchemaMigration
+		existsErr := tx.First(&existing, "version = ?", item.version).Error
+		if errors.Is(existsErr, gorm.ErrRecordNotFound) {
+			if err := tx.Create(&yingxiPromotionSchemaMigration{
+				Version:   item.version,
+				Name:      legacy.Name,
+				Checksum:  legacy.Checksum,
+				AppliedAt: legacy.AppliedAt,
+			}).Error; err != nil {
+				return fmt.Errorf("迁移旧推广记录 %d → %d：%w", legacyVersion, item.version, err)
+			}
+		} else if existsErr != nil {
+			return existsErr
+		} else if err := validateMigrationRecord(schemaMigration(existing), item); err != nil {
+			return err
+		}
+		if err := tx.Where("version = ? AND name = ? AND checksum = ?", legacyVersion, item.name, item.checksum).Delete(&yingceSchemaMigration{}).Error; err != nil {
+			return fmt.Errorf("清理旧推广迁移占位 %d（%s）：%w", legacyVersion, item.name, err)
+		}
+	}
+	return nil
 }
 
 // relocateLegacyOfficialMigrations recognizes only the complete released local

@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { preloadWorkspaceRoute } from "@/lib/workspace-route-modules";
 import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
+import { getPromotionAccess } from "@/services/api/promotion";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useThemePack } from "@/themes/use-theme-pack";
 import { WorkspaceAccountCard } from "./workspace-account-card";
@@ -85,7 +86,7 @@ function toolItem(slug: NavigationToolSlug, to: string, t: TFunction): Workspace
     return { id: slug, title: tool ? t(tool.labelKey) : slug, icon: tool?.icon, to };
 }
 
-function buildNav(features: FeatureAvailability, t: TFunction, canUseSkills: boolean, showParser: boolean): { groups: WorkspaceNavGroup[]; footer: WorkspaceNavItem[] } {
+function buildNav(features: FeatureAvailability, t: TFunction, canUseSkills: boolean, showParser: boolean, promotionEnabled = false): { groups: WorkspaceNavGroup[]; footer: WorkspaceNavItem[] } {
     const groups: WorkspaceNavGroup[] = [
         {
             items: [
@@ -107,6 +108,7 @@ function buildNav(features: FeatureAvailability, t: TFunction, canUseSkills: boo
                 ...(features.pluginCenterEnabled ? [{ ...toolItem("plugins", "/plugins", t), title: t("nav.sidebar.plugins") }] : []),
                 ...(features.localBridgeEnabled ? [{ id: "bridge", title: "本地连接", collapsedTitle: "本地", icon: MonitorSmartphone, to: "/bridge" }] : []),
                 ...(features.taskCenterEnabled ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: Clock3, to: "/tasks" }] : []),
+                ...(promotionEnabled ? [{ id: "promotion", title: "推广中心", collapsedTitle: "推广", icon: CircleUserRound, to: "/promotion" }] : []),
             ],
         },
     ];
@@ -396,10 +398,13 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
     const { handleLogout } = useWorkspaceLogout();
     const { t, i18n } = useTranslation();
     const canUseSkills = useSkillLibraryAccess();
+    const referralAvailable = useUserStore((state) => state.referralAvailable);
+    const promotion = useQuery({ queryKey: ["promotion-access", user?.id], queryFn: getPromotionAccess, enabled: Boolean(user), retry: false, staleTime: 30_000 });
+    const promotionEnabled = Boolean(user && ((!promotion.error && (promotion.data?.enabled || promotion.data?.pendingInvitationCount)) || referralAvailable));
     const teamId = features.teamsEnabled ? teamIdFromPath(pathname) : undefined;
     const { data: parser } = useQuery({ ...mediaParseQuery, enabled: !teamIdFromPath(pathname) });
     const showParser = parser?.enabled === true;
-    const personalNav = useMemo(() => buildNav(features, t, canUseSkills, showParser), [features, t, i18n.language, canUseSkills, showParser]);
+    const personalNav = useMemo(() => buildNav(features, t, canUseSkills, showParser, promotionEnabled), [features, t, i18n.language, canUseSkills, showParser, promotionEnabled]);
     const base = teamId ? `/teams/${encodeURIComponent(teamId)}` : "";
     const { groups, footer } = teamId
         ? {

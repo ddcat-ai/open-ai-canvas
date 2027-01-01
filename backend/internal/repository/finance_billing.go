@@ -47,6 +47,9 @@ func reserveBillingOrder(tx *gorm.DB, order *model.BillingOrder) error {
 	if err != nil {
 		return err
 	}
+	if err := snapshotPromotionPayer(tx, order, updatedAccount); err != nil {
+		return err
+	}
 	if err := tx.Create(order).Error; err != nil {
 		return err
 	}
@@ -445,7 +448,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 			if providerRequestID != "" {
 				updates["provider_request_id"] = providerRequestID
 			}
-			if err := updateBillingOrderState(tx, order, updates); err != nil {
+			if err := settleWithPromotion(tx, order, now, usage, updates); err != nil {
 				return err
 			}
 			consumeNote := ""
@@ -533,7 +536,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 			if providerRequestID != "" {
 				orderUpdates["provider_request_id"] = providerRequestID
 			}
-			if err := updateBillingOrderState(tx, order, orderUpdates); err != nil {
+			if err := settleWithPromotion(tx, order, now, nil, orderUpdates); err != nil {
 				return err
 			}
 			note := mediaLabel + "按实际输出时长结算"
@@ -567,7 +570,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 		if providerRequestID != "" {
 			orderUpdates["provider_request_id"] = providerRequestID
 		}
-		if err := updateBillingOrderState(tx, order, orderUpdates); err != nil {
+		if err := settleWithPromotion(tx, order, now, nil, orderUpdates); err != nil {
 			return err
 		}
 		return tx.Create(&model.CreditLedgerEntry{
@@ -723,14 +726,8 @@ func (r *Repository) RestoreRefundedBillingOrder(id string, providerRequestID st
 			orderUpdates["usage_source"] = usageSource
 			orderUpdates["token_price_rule"] = priceRule
 		}
-		orderUpdate := tx.Model(&model.BillingOrder{}).
-			Where("id = ? AND status = ?", order.ID, model.BillingStatusRefunded).
-			Updates(orderUpdates)
-		if orderUpdate.Error != nil {
-			return orderUpdate.Error
-		}
-		if orderUpdate.RowsAffected != 1 {
-			return ErrBillingStateConflict
+		if err := settleWithPromotion(tx, order, now, usage, orderUpdates); err != nil {
+			return err
 		}
 
 		consumeNote := "人工查询确认上游成功，退款订单重新扣费"

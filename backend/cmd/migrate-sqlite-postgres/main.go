@@ -135,7 +135,7 @@ func validateTargetTableNames(actual []string) error {
 	}
 	extra := make([]string, 0)
 	for name := range actualSet {
-		if name == "schema_migrations" {
+		if name == "schema_migrations" || name == "yingce_schema_migrations" || name == "yingxi_promotion_schema_migrations" {
 			continue
 		}
 		if _, ok := expected[name]; !ok {
@@ -618,5 +618,21 @@ func migrations() []tableMigration {
 		migrateTable[model.TaskTextDelta]("task_text_delta"),
 		migrateTable[model.TaskLog]("task_logs"),
 		migrateTable[model.Result]("results"),
+		migrateTable[model.PromotionPartner]("promotion_partners"),
+		migrateTable[model.PromotionRate]("promotion_rates"),
+		migrateTable[model.PromotionBinding]("promotion_bindings"),
+		migrateTable[model.PromotionBindingHistory]("promotion_binding_histories"),
+		migrateTable[model.PromotionAudit]("promotion_audits"),
+		migrateTable[model.PromotionStatement]("promotion_statements"),
+		migrateTable[model.PromotionSummary]("promotion_summaries"),
+		migrateTable[model.PromotionRefund]("promotion_refunds"),
+		migrateTable[model.PromotionProof]("promotion_proofs"),
+		migrateTable[model.PromotionCapPolicy]("promotion_cap_policies"),
+		migrateTable[model.PromotionPayoutAccount]("promotion_payout_accounts"),
+		migrateTable[model.PromotionNoticeAcceptance]("promotion_notice_acceptances"),
+		migrateTable[model.PromotionInvitation]("promotion_invitations"),
+		migrateTable[model.PromotionRateChangeRequest]("promotion_rate_change_requests"),
+		migrateTable[model.PromotionJob]("promotion_jobs"),
+		migrateTable[model.PromotionDailyDiagnostic]("promotion_daily_diagnostics"),
 	}
 }

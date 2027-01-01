@@ -1,0 +1,710 @@
+/* ==========================================================================
+   Promotion Center — Refined Editorial / Linear-grade Surface System
+   Light & dark mode safe via CSS variables + color-mix().
+   ========================================================================== */
+
+.promo-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding-bottom: 32px;
+}
+
+/* --- 1. Borderless Editorial Metric Strip --------------------------------- */
+.promo-hero-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px 32px;
+    padding: 4px 2px 22px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.promo-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 20px 0;
+}
+
+.promo-metric {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+    padding-right: 28px;
+}
+
+.promo-metric + .promo-metric {
+    padding-left: 28px;
+    border-left: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.promo-metric-label {
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--muted-foreground);
+}
+
+.promo-metric-value {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--foreground);
+}
+
+.promo-metric-sub {
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--muted-foreground);
+}
+
+.promo-metric-status-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--foreground);
+}
+
+.promo-quick-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.promo-ghost-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--foreground) 4.5%, transparent);
+    color: var(--foreground);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+        background-color 150ms ease,
+        transform 150ms ease;
+}
+
+.promo-ghost-pill:hover {
+    background: color-mix(in srgb, var(--foreground) 9%, transparent);
+}
+
+.promo-ghost-pill:active {
+    transform: scale(0.98);
+}
+
+.promo-ghost-pill-icon {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+}
+
+.promo-count-dot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #ef4444;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* --- 2. Filter Toolbar ---------------------------------------------------- */
+.promo-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.promo-toolbar-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+/* --- 3. Airy Editorial Member List (No Boxy Table Chrome) ----------------- */
+.promo-list-wrap {
+    display: flex;
+    flex-direction: column;
+}
+
+.promo-list-head {
+    display: grid;
+    grid-template-columns: minmax(220px, 2.2fr) minmax(170px, 1.3fr) minmax(170px, 1.3fr) 100px 84px;
+    align-items: center;
+    gap: 16px;
+    padding: 0 16px 10px;
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: var(--muted-foreground);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.promo-list-head-right {
+    text-align: right;
+}
+
+.promo-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(220px, 2.2fr) minmax(170px, 1.3fr) minmax(170px, 1.3fr) 100px 84px;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    min-height: 68px;
+    padding: 12px 16px;
+    border: none;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+    border-radius: 10px;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 150ms ease;
+}
+
+.promo-row::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 14px;
+    bottom: 14px;
+    width: 2.5px;
+    border-radius: 999px;
+    background: var(--primary);
+    opacity: 0;
+    transform: scaleY(0.5);
+    transition:
+        opacity 160ms ease,
+        transform 160ms ease;
+}
+
+.promo-row:hover {
+    background: color-mix(in srgb, var(--foreground) 3.5%, transparent);
+}
+
+.promo-row:hover::before {
+    opacity: 1;
+    transform: scaleY(1);
+}
+
+.promo-row:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--primary) 55%, transparent);
+    outline-offset: -2px;
+}
+
+.promo-identity {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.promo-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--foreground);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 16%, var(--card)) 0%, color-mix(in srgb, var(--foreground) 6%, var(--card)) 100%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.promo-avatar.is-partner {
+    color: #2563eb;
+    background: linear-gradient(135deg, rgba(59, 130, 246, 0.18) 0%, rgba(99, 102, 241, 0.1) 100%);
+    box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.22);
+}
+
+.dark .promo-avatar.is-partner {
+    color: #93c5fd;
+    background: linear-gradient(135deg, rgba(59, 130, 246, 0.26) 0%, rgba(99, 102, 241, 0.16) 100%);
+    box-shadow: inset 0 0 0 1px rgba(147, 197, 253, 0.24);
+}
+
+.promo-avatar-lg {
+    width: 48px;
+    height: 48px;
+    font-size: 18px;
+}
+
+.promo-name-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.promo-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.promo-subline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.promo-code-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--foreground) 6%, transparent);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: var(--foreground);
+}
+
+/* --- 4. Bespoke Grade & Status Pills -------------------------------------- */
+.promo-grade-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.promo-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.promo-pill-partner {
+    background: rgba(59, 130, 246, 0.11);
+    color: #1d4ed8;
+}
+
+.dark .promo-pill-partner {
+    background: rgba(59, 130, 246, 0.2);
+    color: #93c5fd;
+}
+
+.promo-pill-l2 {
+    background: rgba(139, 92, 246, 0.12);
+    color: #6d28d9;
+}
+
+.dark .promo-pill-l2 {
+    background: rgba(139, 92, 246, 0.22);
+    color: #c4b5fd;
+}
+
+.promo-pill-standard {
+    background: color-mix(in srgb, var(--foreground) 6.5%, transparent);
+    color: var(--foreground);
+}
+
+.promo-rule-hint {
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground);
+}
+
+.promo-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+}
+
+.promo-status.is-active {
+    color: var(--foreground);
+}
+
+.promo-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--muted-foreground) 50%, transparent);
+    flex-shrink: 0;
+}
+
+.promo-dot.is-active {
+    background: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+
+.promo-row-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    transition:
+        color 150ms ease,
+        transform 150ms ease;
+}
+
+.promo-row:hover .promo-row-cta {
+    color: var(--foreground);
+    transform: translateX(2px);
+}
+
+.promo-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 56px 24px;
+    text-align: center;
+    color: var(--muted-foreground);
+}
+
+.promo-empty-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--foreground);
+}
+
+/* --- 5. Settings Drawer: Visual Strategy Cards & Live Preview ------------- */
+.promo-drawer-body {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    padding-bottom: 16px;
+}
+
+.promo-section-head {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-bottom: 12px;
+}
+
+.promo-section-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--foreground);
+}
+
+.promo-section-desc {
+    font-size: 12.5px;
+    color: var(--muted-foreground);
+}
+
+.promo-strategy-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.promo-strategy-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 14px;
+    border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--card) 70%, transparent);
+    text-align: left;
+    cursor: pointer;
+    transition:
+        border-color 160ms ease,
+        background-color 160ms ease,
+        box-shadow 160ms ease;
+}
+
+.promo-strategy-card:hover {
+    border-color: color-mix(in srgb, var(--foreground) 25%, transparent);
+    background: color-mix(in srgb, var(--foreground) 2.5%, var(--card));
+}
+
+.promo-strategy-card.is-selected {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 6%, var(--card));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.promo-strategy-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--foreground) 6%, transparent);
+    color: var(--muted-foreground);
+}
+
+.promo-strategy-card.is-selected .promo-strategy-icon {
+    background: color-mix(in srgb, var(--primary) 16%, transparent);
+    color: var(--primary);
+}
+
+.promo-strategy-check {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--primary-foreground, #fff);
+}
+
+.promo-strategy-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--foreground);
+}
+
+.promo-strategy-caption {
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--muted-foreground);
+}
+
+.promo-rate-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--foreground) 3%, transparent);
+}
+
+.promo-rate-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.promo-rate-preview {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--primary) 7%, transparent);
+    font-size: 12.5px;
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+}
+
+.promo-drawer-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+/* --- 6. Member Detail Ambient Profile Header & User Calling Card ---------- */
+.promo-profile-hero {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 20px 22px;
+    border-radius: 16px;
+    background: radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--primary) 9%, transparent) 0%, transparent 55%), color-mix(in srgb, var(--foreground) 2.5%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.promo-invite-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px 22px;
+    border-radius: 16px;
+    background: radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--primary) 11%, transparent) 0%, transparent 55%), color-mix(in srgb, var(--foreground) 2.5%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.promo-invite-link-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px 8px 14px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--background) 85%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.promo-invite-url {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12.5px;
+    color: var(--foreground);
+}
+
+/* --- 7. Inner Panel Cohesion (Sync Bar, Calm Notes, Refined Tables) ------- */
+.promo-sync-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--foreground) 3%, transparent);
+    font-size: 12.5px;
+    color: var(--muted-foreground);
+}
+
+.promo-sync-bar.is-error {
+    background: rgba(239, 68, 68, 0.08);
+    color: #dc2626;
+}
+
+.dark .promo-sync-bar.is-error {
+    background: rgba(239, 68, 68, 0.14);
+    color: #fca5a5;
+}
+
+.promo-dot.is-error {
+    background: #ef4444;
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18);
+}
+
+.promo-note-bar {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--foreground) 3%, transparent);
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--muted-foreground);
+}
+
+.promo-shell .ant-table-wrapper .ant-table,
+.promotion-page .ant-table-wrapper .ant-table {
+    background: transparent;
+}
+
+.promo-shell .ant-table-wrapper .ant-table-thead > tr > th,
+.promotion-page .ant-table-wrapper .ant-table-thead > tr > th {
+    background: transparent;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    padding: 10px 12px;
+}
+
+.promo-shell .ant-table-wrapper .ant-table-thead > tr > th::before,
+.promotion-page .ant-table-wrapper .ant-table-thead > tr > th::before {
+    display: none;
+}
+
+.promo-shell .ant-table-wrapper .ant-table-tbody > tr > td,
+.promotion-page .ant-table-wrapper .ant-table-tbody > tr > td {
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 48%, transparent);
+    padding: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.promo-shell .ant-table-wrapper .ant-table-tbody > tr:hover > td,
+.promotion-page .ant-table-wrapper .ant-table-tbody > tr:hover > td {
+    background: color-mix(in srgb, var(--foreground) 2.5%, transparent);
+}
+
+.promotion-page .ant-tabs-content-holder {
+    padding: 20px;
+    border-radius: var(--user-radius-card, 16px);
+    background: var(--workspace-panel-bg, color-mix(in srgb, var(--card) 92%, transparent));
+    backdrop-filter: blur(12px);
+    border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.promotion-page .ant-tabs .ant-tabs .ant-tabs-content-holder {
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    backdrop-filter: none;
+}
+
+@media (max-width: 768px) {
+    .promo-list-head {
+        display: none;
+    }
+
+    .promo-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px 12px;
+    }
+
+    .promo-row-hide-sm {
+        display: none;
+    }
+
+    .promo-strategy-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .promo-metric + .promo-metric {
+        padding-left: 0;
+        border-left: none;
+    }
+}

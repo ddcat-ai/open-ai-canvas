@@ -166,7 +166,7 @@ func settleEcommerceAgentOrder(tx *gorm.DB, run *model.EcommerceAgentRun, succes
 	}
 	account := settlement.Account
 	now := time.Now()
-	if err := tx.Model(&order).Updates(map[string]any{"status": model.BillingStatusSettled, "quantity": successes, "actual_amount_microcredits": actual, "refunded_amount_microcredits": refund, "image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video, "settled_at": now, "updated_at": now}).Error; err != nil {
+	if err := settleWithPromotion(tx, order, now, nil, map[string]any{"status": model.BillingStatusSettled, "quantity": successes, "actual_amount_microcredits": actual, "refunded_amount_microcredits": refund, "image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video, "settled_at": now, "updated_at": now}); err != nil {
 		return err
 	}
 	entry := model.CreditLedgerEntry{ID: newRepositoryID(), UserID: run.UserID, Type: model.CreditLedgerConsume, AmountMicrocredits: -actual, ReservedDeltaMicrocredits: -settlement.OrderReserved.General.total(), AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits, BillingOrderID: order.ID, Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: fmt.Sprintf("电商出图成功 %d/%d 页", successes, run.PageCount)}

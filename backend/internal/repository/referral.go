@@ -37,6 +37,52 @@ type ReferralCommissionRow struct {
 	InviteeDisplayName string `json:"inviteeDisplayName,omitempty"`
 }
 
+type ReferralMemberRow struct {
+	UserID                 string `json:"userId"`
+	Username               string `json:"username"`
+	DisplayName            string `json:"displayName"`
+	Status                 string `json:"status"`
+	IsPromoter             bool   `json:"isPromoter"`
+	Code                   string `json:"code"`
+	InviteeCount           int64  `json:"inviteeCount"`
+	CommissionCount        int64  `json:"commissionCount"`
+	CommissionMicrocredits int64  `json:"commissionMicrocredits"`
+}
+
+func (r *Repository) AdminReferralMembers() ([]ReferralMemberRow, error) {
+	var rows []ReferralMemberRow
+	err := r.db.Raw(`
+		SELECT
+			u.id AS user_id,
+			u.username AS username,
+			u.display_name AS display_name,
+			u.status AS status,
+			u.is_promoter AS is_promoter,
+			COALESCE(rp.code, '') AS code,
+			COALESCE(rb.invitee_count, 0) AS invitee_count,
+			COALESCE(rc.commission_count, 0) AS commission_count,
+			COALESCE(rc.commission_microcredits, 0) AS commission_microcredits
+		FROM users AS u
+		LEFT JOIN referral_profiles AS rp ON rp.user_id = u.id
+		LEFT JOIN (
+			SELECT inviter_user_id, COUNT(*) AS invitee_count
+			FROM referral_bindings
+			GROUP BY inviter_user_id
+		) AS rb ON rb.inviter_user_id = u.id
+		LEFT JOIN (
+			SELECT inviter_user_id, COUNT(*) AS commission_count, COALESCE(SUM(commission_microcredits), 0) AS commission_microcredits
+			FROM referral_commissions
+			GROUP BY inviter_user_id
+		) AS rc ON rc.inviter_user_id = u.id
+		WHERE u.is_promoter = true
+			OR rp.user_id IS NOT NULL
+			OR rb.inviter_user_id IS NOT NULL
+			OR rc.inviter_user_id IS NOT NULL
+		ORDER BY COALESCE(rc.commission_microcredits, 0) DESC, COALESCE(rb.invitee_count, 0) DESC, u.created_at DESC
+	`).Scan(&rows).Error
+	return rows, err
+}
+
 func (r *Repository) ReferralProfileByUser(userID string) (*model.ReferralProfile, error) {
 	var profile model.ReferralProfile
 	if err := r.db.First(&profile, "user_id = ?", userID).Error; err != nil {

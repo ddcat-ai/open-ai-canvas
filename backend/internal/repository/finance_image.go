@@ -66,7 +66,7 @@ func settleImageBillingOrder(tx *gorm.DB, order model.BillingOrder, providerRequ
 	if providerRequestID != "" {
 		updates["provider_request_id"] = providerRequestID
 	}
-	if err := updateBillingOrderState(tx, order, updates); err != nil {
+	if err := settleWithPromotion(tx, order, now, nil, updates); err != nil {
 		return err
 	}
 	if err := tx.Create(&model.CreditLedgerEntry{ID: newRepositoryID(), UserID: order.UserID, Type: model.CreditLedgerConsume, AmountMicrocredits: -actual, ReservedDeltaMicrocredits: -settlement.OrderReserved.General.total(), AvailableAfterMicrocredits: account.AvailableMicrocredits, ReservedAfterMicrocredits: account.ReservedMicrocredits, BillingOrderID: order.ID, Model: order.Model, ChannelID: order.ChannelID, Scene: order.Scene, Note: "图片按实际输入张数及逐张输出像素结算"}).Error; err != nil {

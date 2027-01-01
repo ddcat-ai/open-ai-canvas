@@ -52,6 +52,7 @@ func wp03OpenTestDB(t *testing.T, models ...any) (*gorm.DB, *repository.Reposito
 func TestPaymentNotificationRetriesReferralCommission(t *testing.T) {
 	db, repo := wp03OpenTestDB(t,
 		&model.User{}, &model.SystemSetting{}, &model.ReferralBinding{}, &model.ReferralCommission{},
+		&model.PromotionPartner{}, &model.PromotionBinding{},
 		&model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.PaymentOrder{}, &model.PaymentNotification{},
 	)
 	if err := db.Create(&model.User{ID: "inviter", Username: "inviter", Role: model.UserRoleUser, Status: model.UserStatusActive}).Error; err != nil {
