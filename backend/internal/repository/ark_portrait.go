@@ -224,9 +224,9 @@ func settleArkGroupOrder(tx *gorm.DB, orderID string, note string) error {
 	}
 	account := settlement.Account
 	now := time.Now()
-	if err := tx.Model(&model.BillingOrder{}).Where("id = ?", order.ID).Updates(map[string]any{
+	if err := settleWithPromotion(tx, order, now, nil, map[string]any{
 		"status": model.BillingStatusSettled, "actual_amount_microcredits": order.AmountMicrocredits, "image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video, "settled_at": &now, "updated_at": now,
-	}).Error; err != nil {
+	}); err != nil {
 		return err
 	}
 	return tx.Create(&model.CreditLedgerEntry{

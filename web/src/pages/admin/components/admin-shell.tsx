@@ -157,7 +157,7 @@ const adminNavigation: AdminNavigationGroup[] = [
                 icon: <Coins className="size-4" />,
                 tabs: [
                     { path: "/admin/credit-operations", label: "积分运营", keywords: "积分 余额 账务 退款 人工调账 注册赠送 签到" },
-                    { path: "/admin/referral", label: "推广返佣", keywords: "推广 邀请 佣金 返佣 推广人" },
+                    { path: "/admin/promotion", label: "推广中心", keywords: "推广 合作人 返利 月结 二级 分销 邀请 佣金 返佣" },
                 ],
             },
         ],

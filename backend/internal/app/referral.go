@@ -150,10 +150,31 @@ func referralEligible(user *model.User, setting ReferralSetting) bool {
 	return setting.Mode == ReferralModeAll || user.IsPromoter
 }
 
+func (s *Service) isEnabledPromotionPartner(userID string) (bool, bool, error) {
+	if strings.TrimSpace(userID) == "" {
+		return false, false, nil
+	}
+	partner, err := s.repo.PromotionPartner(userID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	return true, partner.Enabled, nil
+}
+
 // ReferralAvailable 决定前端是否展示推广中心入口；会话接口每次读取最新设置。
 func (s *Service) ReferralAvailable(user *model.User) (bool, error) {
-	if user == nil {
+	if user == nil || user.Status != model.UserStatusActive {
 		return false, nil
+	}
+	exists, enabled, err := s.isEnabledPromotionPartner(user.ID)
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		return enabled, nil
 	}
 	setting, err := s.referralSetting()
 	if err != nil {
@@ -169,6 +190,18 @@ func (s *Service) requireReferralAccess(user *model.User) (ReferralSetting, erro
 	setting, err := s.referralSetting()
 	if err != nil {
 		return ReferralSetting{}, err
+	}
+	if user.Status == model.UserStatusActive {
+		exists, enabled, partnerErr := s.isEnabledPromotionPartner(user.ID)
+		if partnerErr != nil {
+			return ReferralSetting{}, partnerErr
+		}
+		if exists {
+			if !enabled {
+				return ReferralSetting{}, Forbidden("推广合作资格已停用")
+			}
+			return setting, nil
+		}
 	}
 	if !referralEligible(user, setting) {
 		return ReferralSetting{}, Forbidden("推广中心未对当前账号开放")
@@ -323,6 +356,25 @@ func (s *Service) tryBindReferral(inviteeID, code string) error {
 	if err != nil {
 		return err
 	}
+	if inviter.Status != model.UserStatusActive {
+		return nil
+	}
+	// 深度打通：若邀请人是 L1/L2 推广合作人，则直接走合作人客户绑定流程，不再回退普通全民推广。
+	hasPartner, partnerEnabled, err := s.isEnabledPromotionPartner(inviter.ID)
+	if err != nil {
+		return err
+	}
+	if hasPartner {
+		if !partnerEnabled {
+			// 已停用的合作人链接直接失效，不降级走普通全民返佣，防止绕过停用规则。
+			return nil
+		}
+		if err := s.repo.BindPromotionCustomer("system:referral", inviter.ID, inviteeID, "邀请链接注册"); err != nil && !errors.Is(err, repository.ErrPromotionBinding) {
+			return err
+		}
+		_, err = s.repo.CreateReferralBinding(&model.ReferralBinding{InviteeUserID: inviteeID, InviterUserID: inviter.ID, Code: code, CreatedAt: time.Now()})
+		return err
+	}
 	setting, err := s.referralSetting()
 	if err != nil {
 		return err
@@ -347,6 +399,14 @@ func (s *Service) grantReferralCommission(order *model.PaymentOrder) {
 }
 
 func (s *Service) tryGrantReferralCommission(order *model.PaymentOrder) error {
+	// 互斥保护：已归属 L1/L2 合作人体系的客户走消费毛利月结，绝不重复发放官方充值即时返积分。
+	boundToPartner, err := s.repo.HasPromotionBinding(order.UserID)
+	if err != nil {
+		return err
+	}
+	if boundToPartner {
+		return nil
+	}
 	binding, err := s.repo.ReferralBindingByInvitee(order.UserID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil

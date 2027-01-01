@@ -75,7 +75,7 @@ export function WorkspaceAccountCard({ onWallet, onNavigate, onSpaceCredits }: {
                     {t("shell.account.settings")}
                 </Link>
                 {referralAvailable ? (
-                    <Link to="/referral" onClick={onNavigate}>
+                    <Link to="/promotion" onClick={onNavigate}>
                         <Gift aria-hidden />
                         {t("shell.account.referral")}
                     </Link>

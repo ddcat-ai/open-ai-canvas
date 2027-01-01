@@ -90,6 +90,8 @@ const ProjectCreatePage = workspaceRoutePages.projectCreate;
 const SettingsPage = workspaceRoutePages.settings;
 const ReferralPage = workspaceRoutePages.referral;
 const AdminReferralPage = lazyAdminPage(() => import("@/pages/admin/referral/referral-admin-page"));
+const PromotionPage = preloadableLazy(() => import("@/pages/promotion"));
+const AdminPromotionPage = lazyAdminPage(() => import("@/pages/admin/promotion"));
 
 registerAdminRoutePreloaders({
     "/admin": AnalyticsPage,
@@ -309,7 +311,8 @@ const routes: RouteObject[] = [
                 element: <RequireAuth>{null}</RequireAuth>,
             },
             { path: "/settings", element: <RequireAuth>{deferred(<SettingsPage />)}</RequireAuth> },
-            { path: "/referral", element: <RequireAuth>{deferred(<ReferralPage />)}</RequireAuth> },
+            { path: "/referral", element: <Navigate to="/promotion" replace /> },
+            { path: "/promotion", element: <RequireAuth>{deferred(<PromotionPage />)}</RequireAuth> },
             {
                 path: "/projects",
                 element: (
@@ -397,7 +400,8 @@ const routes: RouteObject[] = [
                     { path: "resources", element: <StorageResourcesPage /> },
                     { path: "credit-operations", element: <CreditOperationsPage /> },
                     { path: "redemption-codes", element: <AdminPaymentsPage /> },
-                    { path: "referral", element: <AdminReferralPage /> },
+                    { path: "referral", element: <Navigate to="/admin/promotion?view=referral" replace /> },
+                    { path: "promotion", element: <AdminPromotionPage /> },
                     { path: "logs", element: <LogsPage /> },
                     { path: "settings", element: <Navigate to="runtime-policy" replace /> },
                     { path: "settings/appearance", element: <AppearanceSettingsPage /> },

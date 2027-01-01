@@ -55,6 +55,12 @@ func (order *BillingOrder) BeforeCreate(_ *gorm.DB) error {
 	if order.BillingAccountID == "" && order.UserID != "" && order.TeamID == "" {
 		order.BillingAccountID = PersonalCreditAccountID(order.UserID)
 	}
+	if order.SettledAt != nil {
+		order.SettledAtNS = order.SettledAt.UnixNano()
+	}
+	if order.UsageSpecJSON == "" || order.UsageSpecJSON == "{}" {
+		order.UsageSpecJSON = BillingUsageSpecFromSelector(order.PriceSelectorJSON)
+	}
 	return nil
 }
 

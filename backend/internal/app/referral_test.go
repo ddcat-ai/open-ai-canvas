@@ -19,7 +19,7 @@ func newReferralTestService(t *testing.T) (*Service, *gorm.DB) {
 	}
 	sqlDB, _ := db.DB()
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.User{}, &model.SystemSetting{}, &model.ReferralProfile{}, &model.ReferralBinding{}, &model.ReferralCommission{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.SystemSetting{}, &model.ReferralProfile{}, &model.ReferralBinding{}, &model.ReferralCommission{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.PromotionPartner{}, &model.PromotionRate{}, &model.PromotionBinding{}, &model.PromotionBindingHistory{}, &model.PromotionAudit{}, &model.PromotionInvitation{}); err != nil {
 		t.Fatal(err)
 	}
 	return &Service{repo: repository.New(db)}, db
