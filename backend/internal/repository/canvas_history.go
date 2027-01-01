@@ -165,7 +165,7 @@ func verifyCanvasSnapshotResources(tx *gorm.DB, repo *Repository, project *model
 	if err != nil {
 		return nil, err
 	}
-	allowDamagedPreimage := snapshot != nil && (snapshot.Reason == "before_resource_repair" || snapshot.Reason == "before_restore")
+	allowDamagedPreimage := snapshot != nil && (snapshot.Reason == "before_resource_repair" || snapshot.Reason == "before_restore" || snapshot.Reason == "before_node_remove" || snapshot.Reason == "operations")
 	missingIDs := make([]string, 0)
 	for _, id := range requiredIDs {
 		if _, exists := found[id]; exists {

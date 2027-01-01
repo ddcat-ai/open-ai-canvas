@@ -136,3 +136,64 @@ func TestCanvasHistoryRestore(t *testing.T) {
 		t.Fatal("could not undo restore")
 	}
 }
+
+func TestApplyUserCanvasOperationsCapturesPreRemoveSnapshot(t *testing.T) {
+	svc := newCanvasOperationTestService(t)
+	userID := "owner"
+	created, err := svc.ApplyUserCanvasOperations(userID, "ops-canvas", CanvasOperationsRequest{
+		MutationID: "m-create",
+		Operations: []CanvasOperation{
+			{Type: "create_canvas", ID: "ops-canvas", Patch: map[string]json.RawMessage{"title": json.RawMessage(`"初始画布"`)}},
+			{Type: "create_node", Node: json.RawMessage(`{"id":"node-1","type":"text","x":0,"y":0,"metadata":{"content":"节点一"}}`)},
+			{Type: "create_node", Node: json.RawMessage(`{"id":"node-2","type":"text","x":100,"y":0,"metadata":{"content":"节点二"}}`)},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base1 := created.Revision
+	added, err := svc.ApplyUserCanvasOperations(userID, "ops-canvas", CanvasOperationsRequest{
+		MutationID:   "m-add",
+		BaseRevision: &base1,
+		Operations: []CanvasOperation{
+			{Type: "create_node", Node: json.RawMessage(`{"id":"node-3","type":"text","x":200,"y":0,"metadata":{"content":"节点三"}}`)},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Immediately removing a node within the 5-minute window must still force a pre-remove snapshot.
+	base2 := added.Revision
+	removed, err := svc.ApplyUserCanvasOperations(userID, "ops-canvas", CanvasOperationsRequest{
+		MutationID:   "m-remove",
+		BaseRevision: &base2,
+		Operations: []CanvasOperation{
+			{Type: "remove_node", ID: "node-3", Expected: json.RawMessage(`{"id":"node-3","type":"text","x":200,"y":0,"metadata":{"content":"节点三"}}`)},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := svc.CanvasHistory(userID, "ops-canvas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var preRemove *model.CanvasSnapshot
+	for i := range history.Snapshots {
+		if history.Snapshots[i].Reason == "before_node_remove" {
+			preRemove = &history.Snapshots[i]
+			break
+		}
+	}
+	if preRemove == nil || preRemove.NodeCount != 3 {
+		t.Fatalf("expected forced before_node_remove snapshot with 3 nodes, got: %#v", history.Snapshots)
+	}
+	cur := removed.Revision
+	if _, err := svc.RestoreCanvasHistory(userID, "ops-canvas", preRemove.ID, &cur); err != nil {
+		t.Fatal(err)
+	}
+	restoredRaw, err := svc.UserCanvasProject(userID, "ops-canvas")
+	if err != nil || !strings.Contains(string(restoredRaw), "node-3") {
+		t.Fatalf("restored canvas lost removed node: %s %v", restoredRaw, err)
+	}
+}

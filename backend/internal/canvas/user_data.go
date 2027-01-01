@@ -424,11 +424,32 @@ func (s *Service) ApplyUserCanvasOperations(userID, canvasID string, req CanvasO
 			if err := quota(tx, existing == nil, int64(len(project.PayloadJSON)-len(existingPayload))); err != nil {
 				return err
 			}
-			if err := tx.UpsertCanvasProject(&project); err != nil {
-				return err
+			nodesBefore := canvasNodeCount(existingPayload)
+			nodesAfter := canvasNodeCount(project.PayloadJSON)
+			if existing != nil && !req.TrustedServerMutation {
+				hasNodeRemoval := nodesAfter < nodesBefore
+				if !hasNodeRemoval {
+					for _, operation := range operations {
+						if operation.Type == "remove_node" {
+							hasNodeRemoval = true
+							break
+						}
+					}
+				}
+				reason := "operations"
+				if hasNodeRemoval {
+					reason = "before_node_remove"
+				}
+				if err := SaveDocumentWithHistory(tx, existing, &project, reason); err != nil {
+					return err
+				}
+			} else {
+				if err := tx.UpsertCanvasProject(&project); err != nil {
+					return err
+				}
 			}
 			result = UserDataSummary{ID: project.ID, Title: project.Title, CreatedAt: project.CreatedAt, UpdatedAt: project.UpdatedAt, Revision: project.Revision,
-				SaveAudit: &CanvasSaveAudit{NodesBefore: canvasNodeCount(existingPayload), NodesAfter: canvasNodeCount(project.PayloadJSON)}}
+				SaveAudit: &CanvasSaveAudit{NodesBefore: nodesBefore, NodesAfter: nodesAfter}}
 			encoded, err := json.Marshal(canvasMutationReceiptResult{Summary: result})
 			if err != nil {
 				return err
