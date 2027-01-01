@@ -4,13 +4,7 @@ import { Check, CreditCard, Eye, EyeOff, ImageIcon, Pencil, RefreshCw, Upload as
 import { useEffect, useState } from "react";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { formatBeijingTime, maskPayoutAccount } from "@/pages/promotion/format";
-import {
-    getPromotionPayout,
-    getPromotionPayoutImage,
-    reviewPromotionPayout,
-    submitPromotionPayout,
-    type PromotionPayoutAccount,
-} from "@/services/api/promotion";
+import { getPromotionPayout, getPromotionPayoutImage, reviewPromotionPayout, submitPromotionPayout, type PromotionPayoutAccount } from "@/services/api/promotion";
 import { useUserStore } from "@/stores/use-user-store";
 
 export const payoutMethodLabels = { alipay: "支付宝", wechat: "微信", bank: "银行转账" };
@@ -62,11 +56,7 @@ export function PromotionPayoutDetails({ row, partnerId }: { row: PromotionPayou
                                   children: (
                                       <span className="inline-flex items-center gap-2">
                                           <span className="select-all break-all font-mono">{revealed ? row.account : maskPayoutAccount(row.account)}</span>
-                                          <button
-                                              type="button"
-                                              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                                              onClick={() => setRevealed((v) => !v)}
-                                          >
+                                          <button type="button" className="inline-flex items-center gap-1 text-xs text-primary hover:underline" onClick={() => setRevealed((v) => !v)}>
                                               {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                                               <span>{revealed ? "隐藏" : "查看完整"}</span>
                                           </button>
@@ -92,13 +82,7 @@ export function PromotionPayoutDetails({ row, partnerId }: { row: PromotionPayou
                 ]}
             />
             <AppModal title="收款二维码" open={open} onCancel={() => setOpen(false)} footer={null} width={480}>
-                {error ? (
-                    <Alert type="error" title={error} />
-                ) : url ? (
-                    <img src={url} alt={`${row.holder}的${payoutMethodLabels[row.method]}收款码`} className="max-h-[65vh] w-full object-contain" />
-                ) : (
-                    <Skeleton active paragraph={{ rows: 4 }} />
-                )}
+                {error ? <Alert type="error" title={error} /> : url ? <img src={url} alt={`${row.holder}的${payoutMethodLabels[row.method]}收款码`} className="max-h-[65vh] w-full object-contain" /> : <Skeleton active paragraph={{ rows: 4 }} />}
             </AppModal>
         </>
     );
@@ -201,12 +185,7 @@ export function PromotionPayoutPanel({ partnerId }: { partnerId?: string }) {
             </div>
 
             {query.isError ? (
-                <Alert
-                    type="error"
-                    showIcon
-                    title={query.error instanceof Error ? query.error.message : "读取收款资料失败"}
-                    action={<Button onClick={() => void query.refetch()}>重试</Button>}
-                />
+                <Alert type="error" showIcon title={query.error instanceof Error ? query.error.message : "读取收款资料失败"} action={<Button onClick={() => void query.refetch()}>重试</Button>} />
             ) : query.isPending ? (
                 <Skeleton active paragraph={{ rows: 3 }} />
             ) : row ? (
@@ -221,14 +200,7 @@ export function PromotionPayoutPanel({ partnerId }: { partnerId?: string }) {
                         </div>
                     ) : null}
 
-                    {row.reviewNote ? (
-                        <Alert
-                            type={row.status === "rejected" ? "warning" : "info"}
-                            showIcon
-                            title={row.status === "rejected" ? "退回原因" : "审核备注"}
-                            description={row.reviewNote}
-                        />
-                    ) : null}
+                    {row.reviewNote ? <Alert type={row.status === "rejected" ? "warning" : "info"} showIcon title={row.status === "rejected" ? "退回原因" : "审核备注"} description={row.reviewNote} /> : null}
 
                     {partnerId && row.status === "pending" ? (
                         <div className="flex flex-wrap gap-2">
@@ -258,9 +230,7 @@ export function PromotionPayoutPanel({ partnerId }: { partnerId?: string }) {
             ) : (
                 <div className="promo-empty">
                     <span className="promo-empty-title">{partnerId ? "推广者尚未提交收款资料" : "尚未添加收款方式"}</span>
-                    <span className="text-xs">
-                        {partnerId ? "待推广者在个人「推广中心」提交收款方式后，可在此审核" : "提交收款方式并审核通过后，平台将按月安排线下打款"}
-                    </span>
+                    <span className="text-xs">{partnerId ? "待推广者在个人「推广中心」提交收款方式后，可在此审核" : "提交收款方式并审核通过后，平台将按月安排线下打款"}</span>
                 </div>
             )}
 
@@ -286,18 +256,11 @@ export function PromotionPayoutPanel({ partnerId }: { partnerId?: string }) {
                             <Input maxLength={120} />
                         </Form.Item>
                     ) : null}
-                    <Form.Item
-                        name="account"
-                        label={method === "bank" ? "银行卡号 / 转账账户" : "收款账号（与二维码至少填写一项）"}
-                        rules={method === "bank" ? [{ required: true }, { pattern: /^\d{8,40}$/, message: "请输入 8 至 40 位数字账号" }] : []}
-                    >
+                    <Form.Item name="account" label={method === "bank" ? "银行卡号 / 转账账户" : "收款账号（与二维码至少填写一项）"} rules={method === "bank" ? [{ required: true }, { pattern: /^\d{8,40}$/, message: "请输入 8 至 40 位数字账号" }] : []}>
                         <Input maxLength={120} autoComplete="off" />
                     </Form.Item>
                     {method !== "bank" ? (
-                        <Form.Item
-                            label="收款二维码"
-                            extra={row?.hasImage ? "修改时请重新上传收款码，或填写可用于转账的收款账号（PNG / JPEG，≤ 2MB）。" : "PNG / JPEG，不超过 2MB。"}
-                        >
+                        <Form.Item label="收款二维码" extra={row?.hasImage ? "修改时请重新上传收款码，或填写可用于转账的收款账号（PNG / JPEG，≤ 2MB）。" : "PNG / JPEG，不超过 2MB。"}>
                             <Upload
                                 accept="image/png,image/jpeg"
                                 maxCount={1}
@@ -338,13 +301,7 @@ export function PromotionPayoutPanel({ partnerId }: { partnerId?: string }) {
                         </div>
                         <div>
                             <label className="mb-1.5 block text-sm font-medium">{review === "rejected" ? "退回原因（必填）" : "审核备注（选填）"}</label>
-                            <Input.TextArea
-                                value={note}
-                                onChange={(e) => setNote(e.target.value)}
-                                rows={3}
-                                maxLength={500}
-                                placeholder={review === "rejected" ? "请说明需要修改的问题，将直接展示给推广者" : "可选填写备注"}
-                            />
+                            <Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={500} placeholder={review === "rejected" ? "请说明需要修改的问题，将直接展示给推广者" : "可选填写备注"} />
                         </div>
                     </div>
                 ) : null}

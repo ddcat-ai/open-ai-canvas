@@ -2,19 +2,76 @@
     background: var(--user-surface, var(--surface)) !important;
 }
 
-.promotion-page { min-height: 0; overflow-x: hidden; }
-.promotion-detail-navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.promotion-month-select { min-width: 190px; max-width: 100%; }
-.promotion-rules { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
-.promotion-rules summary { cursor: pointer; width: fit-content; font-size: 14px; color: var(--muted-foreground); }
-.promotion-summary-table .ant-descriptions { padding: 12px; }
-.promotion-earned { display: flex; align-items: flex-start; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
-.promotion-months-mobile { display: grid; gap: 12px; }
-.promotion-month-card { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 16px; }
-.promotion-month-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.promotion-month-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0; }
-.promotion-month-card dt { font-size: 12px; color: var(--muted-foreground); }
-.promotion-month-card dd { margin-top: 4px; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.promotion-page {
+    min-height: 0;
+    overflow-x: hidden;
+}
+.promotion-detail-navigation {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.promotion-month-select {
+    min-width: 190px;
+    max-width: 100%;
+}
+.promotion-rules {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+}
+.promotion-rules summary {
+    cursor: pointer;
+    width: fit-content;
+    font-size: 14px;
+    color: var(--muted-foreground);
+}
+.promotion-summary-table .ant-descriptions {
+    padding: 12px;
+}
+.promotion-earned {
+    display: flex;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+    overflow-wrap: anywhere;
+}
+.promotion-months-mobile {
+    display: grid;
+    gap: 12px;
+}
+.promotion-month-card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    padding: 16px;
+}
+.promotion-month-card header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.promotion-month-card dl {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 14px 0;
+}
+.promotion-month-card dt {
+    font-size: 12px;
+    color: var(--muted-foreground);
+}
+.promotion-month-card dd {
+    margin-top: 4px;
+    font-size: 18px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
 @media (max-width: 480px) {
-    .promotion-month-select { min-width: 0; width: 100%; }
+    .promotion-month-select {
+        min-width: 0;
+        width: 100%;
+    }
 }

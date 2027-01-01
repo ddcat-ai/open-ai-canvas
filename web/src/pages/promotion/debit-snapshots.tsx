@@ -38,20 +38,11 @@ export function PromotionDebits({ scope }: { scope: DebitScope }) {
     return (
         <div className="space-y-4">
             <div className="promo-note-bar">
-                <span>
-                    {review
-                        ? "以下为全平台付款归属待核对的消费订单（仅作核查展示，不改变现有归属）。"
-                        : "仅列示本账期截止前、扣款时直接归属该推广者的消费原单；已计返利请查看「消费汇总」。"}
-                </span>
+                <span>{review ? "以下为全平台付款归属待核对的消费订单（仅作核查展示，不改变现有归属）。" : "仅列示本账期截止前、扣款时直接归属该推广者的消费原单；已计返利请查看「消费汇总」。"}</span>
             </div>
 
             {query.error ? (
-                <Alert
-                    type="error"
-                    showIcon
-                    title={query.error instanceof Error ? query.error.message : "读取订单失败"}
-                    action={<Button onClick={() => void query.refetch()}>重试</Button>}
-                />
+                <Alert type="error" showIcon title={query.error instanceof Error ? query.error.message : "读取订单失败"} action={<Button onClick={() => void query.refetch()}>重试</Button>} />
             ) : !query.isFetching && items.length === 0 ? (
                 <div className="promo-empty">
                     <span className="promo-empty-title">{review ? "暂无待核对订单" : "暂无消费订单"}</span>
@@ -77,11 +68,7 @@ export function PromotionDebits({ scope }: { scope: DebitScope }) {
                             dataIndex: "orderId",
                             render: (id: string) => (
                                 <Tooltip title={`点击复制完整单号：${id}`}>
-                                    <button
-                                        type="button"
-                                        className="inline-flex items-center gap-1.5 font-mono text-xs text-foreground hover:text-primary"
-                                        onClick={() => void copyId(id)}
-                                    >
+                                    <button type="button" className="inline-flex items-center gap-1.5 font-mono text-xs text-foreground hover:text-primary" onClick={() => void copyId(id)}>
                                         <span>{shortOrderId(id)}</span>
                                         <Copy className="size-3 opacity-60" />
                                     </button>

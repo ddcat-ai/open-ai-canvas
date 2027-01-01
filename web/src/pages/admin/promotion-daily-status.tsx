@@ -13,11 +13,7 @@ export function PromotionDailyStatusPanel({ partnerId }: { partnerId: string }) 
     });
 
     const refreshButton = (
-        <button
-            type="button"
-            className="promo-ghost-pill !h-7 !px-2.5 !text-xs"
-            onClick={() => void query.refetch()}
-        >
+        <button type="button" className="promo-ghost-pill !h-7 !px-2.5 !text-xs" onClick={() => void query.refetch()}>
             <RefreshCw className={`size-3 ${query.isFetching ? "animate-spin" : ""}`} />
             <span>刷新汇总</span>
         </button>
@@ -46,9 +42,7 @@ export function PromotionDailyStatusPanel({ partnerId }: { partnerId: string }) 
     const status = query.data;
     const isFailed = status.status === "failed";
     const isSuccess = status.status === "succeeded";
-    const attemptedText = status.attemptedAt
-        ? new Date(status.attemptedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })
-        : "";
+    const attemptedText = status.attemptedAt ? new Date(status.attemptedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) : "";
 
     return (
         <div className={`promo-sync-bar ${isFailed ? "is-error" : ""}`}>

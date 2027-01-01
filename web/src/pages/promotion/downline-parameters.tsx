@@ -23,8 +23,7 @@ const statusColors: Record<PromotionRateStatus, string> = {
     superseded: "default",
 };
 
-const formatParams = (value: PromotionParameterValue | null) =>
-    value ? `消费返利 ${value.rateBasisPoints / 100}% · 毛利封顶 ${value.capBasisPoints === null ? "未配置" : `${value.capBasisPoints / 100}%`}` : "无生效参数";
+const formatParams = (value: PromotionParameterValue | null) => (value ? `消费返利 ${value.rateBasisPoints / 100}% · 毛利封顶 ${value.capBasisPoints === null ? "未配置" : `${value.capBasisPoints / 100}%`}` : "无生效参数");
 
 export function PromotionDownlineParametersPanel({ userId }: { userId: string }) {
     const { message } = App.useApp();
@@ -43,21 +42,8 @@ export function PromotionDownlineParametersPanel({ userId }: { userId: string })
     }
 
     const baseline = selected?.scheduled || selected?.current;
-    const unchanged = Boolean(
-        baseline &&
-            rate !== null &&
-            cap !== null &&
-            Math.round(rate * 100) === baseline.rateBasisPoints &&
-            Math.round(cap * 100) === baseline.capBasisPoints,
-    );
-    const valid =
-        rate !== null &&
-        cap !== null &&
-        query.data?.maxCapBasisPoints != null &&
-        rate >= 0 &&
-        cap >= 0 &&
-        Math.round(rate * 100) <= query.data.maxRateBasisPoints &&
-        Math.round(cap * 100) <= query.data.maxCapBasisPoints;
+    const unchanged = Boolean(baseline && rate !== null && cap !== null && Math.round(rate * 100) === baseline.rateBasisPoints && Math.round(cap * 100) === baseline.capBasisPoints);
+    const valid = rate !== null && cap !== null && query.data?.maxCapBasisPoints != null && rate >= 0 && cap >= 0 && Math.round(rate * 100) <= query.data.maxRateBasisPoints && Math.round(cap * 100) <= query.data.maxCapBasisPoints;
 
     async function submit() {
         if (!selected || !valid || unchanged || busy || rate === null || cap === null) return;
@@ -178,8 +164,7 @@ export function PromotionDownlineParametersPanel({ userId }: { userId: string })
                                             title: "参数变化（原 → 新）",
                                             render: (_, req) => (
                                                 <span className="text-xs tabular-nums">
-                                                    返利 {req.oldRateBasisPoints / 100}% → <strong>{req.newRateBasisPoints / 100}%</strong> · 封顶{" "}
-                                                    {req.oldCapBasisPoints / 100}% → <strong>{req.newCapBasisPoints / 100}%</strong>
+                                                    返利 {req.oldRateBasisPoints / 100}% → <strong>{req.newRateBasisPoints / 100}%</strong> · 封顶 {req.oldCapBasisPoints / 100}% → <strong>{req.newCapBasisPoints / 100}%</strong>
                                                 </span>
                                             ),
                                         },
@@ -218,56 +203,23 @@ export function PromotionDownlineParametersPanel({ userId }: { userId: string })
                 />
             )}
 
-            <AppModal
-                title="申请调整二级参数"
-                open={Boolean(selected)}
-                onCancel={() => !busy && setSelected(undefined)}
-                onOk={() => void submit()}
-                okText="提交审批"
-                confirmLoading={busy}
-                okButtonProps={{ disabled: !valid || unchanged }}
-            >
+            <AppModal title="申请调整二级参数" open={Boolean(selected)} onCancel={() => !busy && setSelected(undefined)} onOk={() => void submit()} okText="提交审批" confirmLoading={busy} okButtonProps={{ disabled: !valid || unchanged }}>
                 <div className="space-y-4">
                     <div className="promo-rate-panel text-sm">
                         <div className="font-medium">{selected?.label}</div>
                         <div className="text-xs text-muted-foreground">当前：{formatParams(selected?.current || null)}</div>
                     </div>
-                    {selected?.scheduled ? (
-                        <Alert
-                            type="warning"
-                            showIcon
-                            title={`已有待生效参数：${formatParams(selected.scheduled)}`}
-                            description="再次申请并获批准将替换同一零点的安排；表单以最新待生效参数为修改基准。"
-                        />
-                    ) : null}
+                    {selected?.scheduled ? <Alert type="warning" showIcon title={`已有待生效参数：${formatParams(selected.scheduled)}`} description="再次申请并获批准将替换同一零点的安排；表单以最新待生效参数为修改基准。" /> : null}
                     <label className="block space-y-1.5 text-sm">
                         <span>消费返利比例</span>
                         <div>
-                            <InputNumber
-                                aria-label="申请消费返利比例"
-                                min={0}
-                                max={(query.data?.maxRateBasisPoints ?? 0) / 100}
-                                precision={2}
-                                suffix="%"
-                                value={rate}
-                                disabled={busy}
-                                onChange={setRate}
-                            />
+                            <InputNumber aria-label="申请消费返利比例" min={0} max={(query.data?.maxRateBasisPoints ?? 0) / 100} precision={2} suffix="%" value={rate} disabled={busy} onChange={setRate} />
                         </div>
                     </label>
                     <label className="block space-y-1.5 text-sm">
                         <span>毛利封顶比例</span>
                         <div>
-                            <InputNumber
-                                aria-label="申请毛利封顶比例"
-                                min={0}
-                                max={(query.data?.maxCapBasisPoints ?? 0) / 100}
-                                precision={2}
-                                suffix="%"
-                                value={cap}
-                                disabled={busy}
-                                onChange={setCap}
-                            />
+                            <InputNumber aria-label="申请毛利封顶比例" min={0} max={(query.data?.maxCapBasisPoints ?? 0) / 100} precision={2} suffix="%" value={cap} disabled={busy} onChange={setCap} />
                         </div>
                     </label>
                     {unchanged ? <p className="text-xs text-muted-foreground">参数与当前基准一致，无需提交。</p> : null}

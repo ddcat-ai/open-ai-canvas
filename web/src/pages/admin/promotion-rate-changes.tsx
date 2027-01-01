@@ -4,13 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { formatBeijingTime, isLikelyUuid } from "@/pages/promotion/format";
-import {
-    getAdminPromotionRateChanges,
-    promotionRateStatusLabels,
-    reviewPromotionRateChange,
-    type PromotionRateChange,
-    type PromotionRateStatus,
-} from "@/services/api/promotion-rates";
+import { getAdminPromotionRateChanges, promotionRateStatusLabels, reviewPromotionRateChange, type PromotionRateChange, type PromotionRateStatus } from "@/services/api/promotion-rates";
 
 const statusColors: Record<PromotionRateStatus, string> = {
     pending: "gold",
@@ -29,13 +23,7 @@ function formatPartnerName(id: string, resolveUser?: (id: string) => { primary: 
     return isLikelyUuid(id) ? fallback : id;
 }
 
-export function PromotionRateChangesPanel({
-    actorId,
-    resolveUser,
-}: {
-    actorId?: string;
-    resolveUser?: (id: string) => { primary: string; username: string };
-}) {
+export function PromotionRateChangesPanel({ actorId, resolveUser }: { actorId?: string; resolveUser?: (id: string) => { primary: string; username: string } }) {
     const { message } = App.useApp();
     const cache = useQueryClient();
     const [status, setStatus] = useState<PromotionRateStatus | "">("pending");
@@ -64,15 +52,8 @@ export function PromotionRateChangesPanel({
         try {
             const reviewed = await reviewPromotionRateChange(decision.row.id, decision.approve, note.trim());
             setDecision(undefined);
-            message.success(
-                reviewed.status === "approved"
-                    ? `已批准，将于 ${formatBeijingTime(reviewed.effectiveAt)}（北京时间）生效`
-                    : "已拒绝，原参数保持不变",
-            );
-            await Promise.all([
-                cache.invalidateQueries({ queryKey: ["promotion-downline-parameters"] }),
-                cache.invalidateQueries({ queryKey: ["admin", "promotion-rate-changes"] }),
-            ]);
+            message.success(reviewed.status === "approved" ? `已批准，将于 ${formatBeijingTime(reviewed.effectiveAt)}（北京时间）生效` : "已拒绝，原参数保持不变");
+            await Promise.all([cache.invalidateQueries({ queryKey: ["promotion-downline-parameters"] }), cache.invalidateQueries({ queryKey: ["admin", "promotion-rate-changes"] })]);
         } catch (error) {
             setDecision(undefined);
             message.error(error instanceof Error ? error.message : "审批失败，请刷新申请状态");
@@ -134,12 +115,10 @@ export function PromotionRateChangesPanel({
                             render: (_, row) => (
                                 <div className="space-y-0.5 text-sm tabular-nums">
                                     <div>
-                                        消费返利：<span className="text-muted-foreground">{row.oldRateBasisPoints / 100}%</span> →{" "}
-                                        <strong>{row.newRateBasisPoints / 100}%</strong>
+                                        消费返利：<span className="text-muted-foreground">{row.oldRateBasisPoints / 100}%</span> → <strong>{row.newRateBasisPoints / 100}%</strong>
                                     </div>
                                     <div>
-                                        毛利封顶：<span className="text-muted-foreground">{row.oldCapBasisPoints / 100}%</span> →{" "}
-                                        <strong>{row.newCapBasisPoints / 100}%</strong>
+                                        毛利封顶：<span className="text-muted-foreground">{row.oldCapBasisPoints / 100}%</span> → <strong>{row.newCapBasisPoints / 100}%</strong>
                                     </div>
                                 </div>
                             ),
@@ -195,18 +174,8 @@ export function PromotionRateChangesPanel({
                                 {decision.row.oldCapBasisPoints / 100}% → <strong>{decision.row.newCapBasisPoints / 100}%</strong>
                             </div>
                         </div>
-                        <p className="text-xs text-muted-foreground">
-                            {decision.approve ? "批准后将于次日北京时间零点生效，生效前仍按原参数结算。" : "拒绝后原参数保持不变，填写的原因会回传给一级推广者。"}
-                        </p>
-                        <Input.TextArea
-                            aria-label="审批说明"
-                            value={note}
-                            maxLength={400}
-                            rows={3}
-                            disabled={busy}
-                            onChange={(event) => setNote(event.target.value)}
-                            placeholder={decision.approve ? "审批备注（选填）" : "请填写拒绝原因（必填）"}
-                        />
+                        <p className="text-xs text-muted-foreground">{decision.approve ? "批准后将于次日北京时间零点生效，生效前仍按原参数结算。" : "拒绝后原参数保持不变，填写的原因会回传给一级推广者。"}</p>
+                        <Input.TextArea aria-label="审批说明" value={note} maxLength={400} rows={3} disabled={busy} onChange={(event) => setNote(event.target.value)} placeholder={decision.approve ? "审批备注（选填）" : "请填写拒绝原因（必填）"} />
                     </div>
                 ) : null}
             </AppModal>

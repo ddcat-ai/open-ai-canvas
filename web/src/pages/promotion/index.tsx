@@ -6,15 +6,7 @@ import { Navigate } from "react-router";
 import { PaginationBar, WorkspacePage } from "@/components/layout/workspace-page";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
 import { getPromotionAccess } from "@/services/api/promotion";
-import {
-    formatReferralCredits,
-    formatReferralRate,
-    formatReferralYuan,
-    getReferralOverview,
-    listReferralCommissions,
-    referralLink,
-    type ReferralCommission,
-} from "@/services/api/referral";
+import { formatReferralCredits, formatReferralRate, formatReferralYuan, getReferralOverview, listReferralCommissions, referralLink, type ReferralCommission } from "@/services/api/referral";
 import { useUserStore } from "@/stores/use-user-store";
 import { PromotionCustomersPanel } from "./customers";
 import { PromotionInvitationsPanel } from "./invitations";
@@ -47,14 +39,10 @@ function PartnerInviteLinkCard({ role, code, loading }: { role: string; code: st
                     <div className="flex flex-wrap items-center gap-2">
                         <Link2 className="size-4 text-primary" aria-hidden />
                         <h2 className="text-sm font-semibold">我的专属邀请链接</h2>
-                        <span className={`promo-pill ${role === "l2" ? "promo-pill-l2" : "promo-pill-partner"}`}>
-                            {role === "l2" ? "合作级 · 二级" : "合作级"}
-                        </span>
+                        <span className={`promo-pill ${role === "l2" ? "promo-pill-l2" : "promo-pill-partner"}`}>{role === "l2" ? "合作级 · 二级" : "合作级"}</span>
                         {code ? <span className="promo-code-chip">{code}</span> : null}
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                        新用户通过该链接注册后将自动成为你的归属客户，按有效消费毛利月结；升级前已邀请的老客户沿用原规则。
-                    </p>
+                    <p className="text-xs text-muted-foreground">新用户通过该链接注册后将自动成为你的归属客户，按有效消费毛利月结；升级前已邀请的老客户沿用原规则。</p>
                 </div>
                 <Button size="small" icon={<Copy className="size-3.5" />} disabled={!code} onClick={() => void copyText(code, "推广码")}>
                     复制推广码
@@ -81,9 +69,7 @@ function PartnerLegacyCommissionsPanel() {
 
     return (
         <div className="space-y-4">
-            <p className="text-xs text-muted-foreground">
-                以下为你成为合作人之前通过普通推广获得的充值返积分历史记录，仅作只读留存；成为合作人后新邀请客户的收益请在「月度账单」中查看。
-            </p>
+            <p className="text-xs text-muted-foreground">以下为你成为合作人之前通过普通推广获得的充值返积分历史记录，仅作只读留存；成为合作人后新邀请客户的收益请在「月度账单」中查看。</p>
             <Table<ReferralCommission>
                 size="small"
                 rowKey="id"
@@ -175,21 +161,12 @@ export default function PromotionPage() {
                                 {
                                     key: "statements",
                                     label: "月度账单",
-                                    children:
-                                        access.data.role === "l2" ? (
-                                            <PromotionL2StatementsPanel key={userId} userId={userId} onDetailChange={setViewingStatement} />
-                                        ) : (
-                                            <PromotionStatementsPanel key={userId} onDetailChange={setViewingStatement} />
-                                        ),
+                                    children: access.data.role === "l2" ? <PromotionL2StatementsPanel key={userId} userId={userId} onDetailChange={setViewingStatement} /> : <PromotionStatementsPanel key={userId} onDetailChange={setViewingStatement} />,
                                 },
-                                ...(access.data.role === "l1"
-                                    ? [{ key: "invitations", label: "我的二级代理", children: <PromotionInvitationsPanel userId={userId} access={access.data} /> }]
-                                    : []),
+                                ...(access.data.role === "l1" ? [{ key: "invitations", label: "我的二级代理", children: <PromotionInvitationsPanel userId={userId} access={access.data} /> }] : []),
                                 { key: "customers", label: "客户", children: <PromotionCustomersPanel access={access.data} /> },
                                 { key: "payout", label: "收款方式", children: <PromotionPayoutPanel /> },
-                                ...(legacyCommissionCount > 0
-                                    ? [{ key: "legacy-commissions", label: `历史返积分（${legacyCommissionCount}）`, children: <PartnerLegacyCommissionsPanel /> }]
-                                    : []),
+                                ...(legacyCommissionCount > 0 ? [{ key: "legacy-commissions", label: `历史返积分（${legacyCommissionCount}）`, children: <PartnerLegacyCommissionsPanel /> }] : []),
                             ]}
                         />
                     </div>

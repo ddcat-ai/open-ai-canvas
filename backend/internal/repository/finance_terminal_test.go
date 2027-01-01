@@ -66,7 +66,7 @@ func newBillingTerminalDB(t *testing.T, driver string) *gorm.DB {
 	}
 	conn.SetMaxOpenConns(16)
 	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.AutoMigrate(&model.Task{}, &model.TaskResourceReference{}, &model.CreditAccount{}, &model.BillingOrder{}, &model.ApiCallLog{}, &model.CreditLedgerEntry{}, &model.TaskTextDelta{}); err != nil {
+	if err := db.AutoMigrate(&model.Task{}, &model.TaskResourceReference{}, &model.CreditAccount{}, &model.BillingOrder{}, &model.ApiCallLog{}, &model.CreditLedgerEntry{}, &model.TaskTextDelta{}, &model.PromotionPartner{}, &model.PromotionBinding{}, &model.PromotionBindingHistory{}); err != nil {
 		t.Fatal(err)
 	}
 	return db

@@ -34,10 +34,7 @@ export function PromotionCompanyBindingDialog({ actorId, partnerId, partnerName,
         try {
             if (company) await transferPromotionCompany(company.id, { expectedPartnerId: partnerId, targetPartnerId: selectedId, reason: reason.trim() });
             else await bindPromotionCustomer({ partnerId, companyId: selectedId });
-            await Promise.all([
-                cache.invalidateQueries({ queryKey: ["promotion-customers"] }),
-                cache.invalidateQueries({ queryKey: ["promotion-ownership-history"] }),
-            ]);
+            await Promise.all([cache.invalidateQueries({ queryKey: ["promotion-customers"] }), cache.invalidateQueries({ queryKey: ["promotion-ownership-history"] })]);
             message.success(company ? "企业归属已转移" : "企业已绑定");
             onClose();
         } catch (err) {
@@ -64,15 +61,7 @@ export function PromotionCompanyBindingDialog({ actorId, partnerId, partnerName,
                             企业 <strong className="text-foreground">{company.name}</strong> 当前归属：{partnerName}
                         </p>
                         <Form.Item label="目标推广者" required>
-                            <Select
-                                aria-label="目标推广者"
-                                showSearch
-                                optionFilterProp="label"
-                                value={selectedId}
-                                onChange={setSelectedId}
-                                options={targets}
-                                placeholder="选择接收企业的推广者"
-                            />
+                            <Select aria-label="目标推广者" showSearch optionFilterProp="label" value={selectedId} onChange={setSelectedId} options={targets} placeholder="选择接收企业的推广者" />
                         </Form.Item>
                         <Form.Item label="转移原因" required>
                             <Input.TextArea aria-label="转移原因" maxLength={120} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} showCount />
@@ -84,14 +73,7 @@ export function PromotionCompanyBindingDialog({ actorId, partnerId, partnerName,
                         <p className="mb-4 break-all text-sm text-muted-foreground">
                             归属推广者：<strong className="text-foreground">{partnerName}</strong>
                         </p>
-                        {options.error ? (
-                            <Alert
-                                className="mb-3"
-                                type="error"
-                                title={options.error instanceof Error ? options.error.message : "读取企业列表失败"}
-                                action={<Button onClick={() => void options.refetch()}>重试</Button>}
-                            />
-                        ) : null}
+                        {options.error ? <Alert className="mb-3" type="error" title={options.error instanceof Error ? options.error.message : "读取企业列表失败"} action={<Button onClick={() => void options.refetch()}>重试</Button>} /> : null}
                         <Form.Item label="选择企业" required>
                             <Select
                                 aria-label="选择企业"

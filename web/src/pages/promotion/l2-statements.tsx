@@ -4,14 +4,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatBeijingTime, formatPromotionMonth, formatPromotionYuan } from "@/pages/promotion/format";
 import { formatPromotionCredits, promotionCents } from "@/services/api/promotion";
-import {
-    getPromotionL2Refunds,
-    getPromotionL2Statement,
-    getPromotionL2Statements,
-    type PromotionL2Refund,
-    type PromotionL2Statement,
-    type PromotionL2Summary,
-} from "@/services/api/promotion-l2";
+import { getPromotionL2Refunds, getPromotionL2Statement, getPromotionL2Statements, type PromotionL2Refund, type PromotionL2Statement, type PromotionL2Summary } from "@/services/api/promotion-l2";
 
 const statuses = { draft: "待审核", approved: "待打款", paid: "已打款", carried: "已结转" };
 const statusColors = { draft: "default", approved: "gold", paid: "green", carried: "blue" };
@@ -116,12 +109,7 @@ export function PromotionL2StatementsPanel({ userId, onDetailChange }: { userId:
                                 {
                                     title: "应结收益",
                                     align: "right",
-                                    render: (_, row) =>
-                                        row.status === "draft" ? (
-                                            <span className="text-xs text-muted-foreground">待审核</span>
-                                        ) : (
-                                            <Money value={promotionCents(row.payableCents)} bold />
-                                        ),
+                                    render: (_, row) => (row.status === "draft" ? <span className="text-xs text-muted-foreground">待审核</span> : <Money value={promotionCents(row.payableCents)} bold />),
                                 },
                                 {
                                     title: "状态",
@@ -166,20 +154,14 @@ export function PromotionL2StatementsPanel({ userId, onDetailChange }: { userId:
                                 <p className="text-xs text-muted-foreground">统计截至 {formatBeijingTime(statement.cutoffAt)}（北京时间）</p>
                             </div>
 
-                            {statement.pendingOrderCount > 0 ? (
-                                <Alert type="warning" showIcon title={`${statement.pendingOrderCount} 笔订单待核算，核算完成后即可审核。`} />
-                            ) : null}
+                            {statement.pendingOrderCount > 0 ? <Alert type="warning" showIcon title={`${statement.pendingOrderCount} 笔订单待核算，核算完成后即可审核。`} /> : null}
 
                             <div className="promo-hero-strip !pb-5">
                                 <div className="promo-metrics">
                                     <div className="promo-metric">
                                         <span className="promo-metric-label">本月应结收益</span>
                                         <span className="promo-metric-value">
-                                            {statement.status === "draft" ? (
-                                                <span className="text-lg font-medium text-muted-foreground">待审核</span>
-                                            ) : (
-                                                formatPromotionYuan(promotionCents(statement.payableCents)).text
-                                            )}
+                                            {statement.status === "draft" ? <span className="text-lg font-medium text-muted-foreground">待审核</span> : formatPromotionYuan(promotionCents(statement.payableCents)).text}
                                         </span>
                                     </div>
                                     <div className="promo-metric">
@@ -192,13 +174,7 @@ export function PromotionL2StatementsPanel({ userId, onDetailChange }: { userId:
                                     </div>
                                     <div className="promo-metric">
                                         <span className="promo-metric-label">上期结转</span>
-                                        <span className="promo-metric-value">
-                                            {statement.status === "draft" ? (
-                                                <span className="text-lg font-medium text-muted-foreground">审核时确认</span>
-                                            ) : (
-                                                formatPromotionYuan(statement.carryInYuan).text
-                                            )}
-                                        </span>
+                                        <span className="promo-metric-value">{statement.status === "draft" ? <span className="text-lg font-medium text-muted-foreground">审核时确认</span> : formatPromotionYuan(statement.carryInYuan).text}</span>
                                     </div>
                                 </div>
                             </div>
@@ -265,11 +241,7 @@ export function PromotionL2StatementsPanel({ userId, onDetailChange }: { userId:
                                                             },
                                                             {
                                                                 title: "状态",
-                                                                render: (_, row) => (
-                                                                    <Tag color={row.included ? "default" : "gold"}>
-                                                                        {row.calculationPending ? "待核算" : row.included ? "已计入" : "待下次汇总"}
-                                                                    </Tag>
-                                                                ),
+                                                                render: (_, row) => <Tag color={row.included ? "default" : "gold"}>{row.calculationPending ? "待核算" : row.included ? "已计入" : "待下次汇总"}</Tag>,
                                                             },
                                                         ]}
                                                     />

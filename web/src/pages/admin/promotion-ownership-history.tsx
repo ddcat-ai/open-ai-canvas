@@ -20,7 +20,7 @@ const reasonMap: Record<string, string> = {
     "transfer:company": "管理员转移企业归属",
     "transfer:partner": "合作人转接客户",
     "disable:l2": "二级推广停用",
-    "邀请链接注册": "邀请链接自动绑定",
+    邀请链接注册: "邀请链接自动绑定",
 };
 
 function formatReason(raw: string): string {
@@ -53,13 +53,7 @@ function formatPartner(id: string, resolveUser?: (id: string) => { primary: stri
     return id;
 }
 
-export function PromotionOwnershipHistoryPanel({
-    partnerId,
-    resolveUser,
-}: {
-    partnerId: string;
-    resolveUser?: (id: string) => { primary: string; username: string };
-}) {
+export function PromotionOwnershipHistoryPanel({ partnerId, resolveUser }: { partnerId: string; resolveUser?: (id: string) => { primary: string; username: string } }) {
     const actorId = useUserStore((s) => s.user?.id);
     const query = useQuery({
         queryKey: ["promotion-ownership-history", actorId, partnerId],
@@ -92,9 +86,7 @@ export function PromotionOwnershipHistoryPanel({
                             return (
                                 <div className="flex flex-wrap items-center gap-2">
                                     <span className="font-medium text-foreground">{name}</span>
-                                    <span className={`promo-pill ${isCompany ? "promo-pill-l2" : "promo-pill-partner"}`}>
-                                        {isCompany ? "企业" : "个人"}
-                                    </span>
+                                    <span className={`promo-pill ${isCompany ? "promo-pill-l2" : "promo-pill-partner"}`}>{isCompany ? "企业" : "个人"}</span>
                                 </div>
                             );
                         },
@@ -118,11 +110,7 @@ export function PromotionOwnershipHistoryPanel({
                     {
                         title: "生效区间",
                         width: 220,
-                        render: (_, row) => (
-                            <span className="text-xs text-muted-foreground">
-                                {row.endsAt ? `${beijingTime(row.startsAt)} ～ ${beijingTime(row.endsAt)}` : `${beijingTime(row.startsAt)} 起`}
-                            </span>
-                        ),
+                        render: (_, row) => <span className="text-xs text-muted-foreground">{row.endsAt ? `${beijingTime(row.startsAt)} ～ ${beijingTime(row.endsAt)}` : `${beijingTime(row.startsAt)} 起`}</span>,
                     },
                     {
                         title: "变更说明",

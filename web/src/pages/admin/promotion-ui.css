@@ -97,7 +97,9 @@
     font-size: 12.5px;
     font-weight: 500;
     cursor: pointer;
-    transition: background-color 150ms ease, transform 150ms ease;
+    transition:
+        background-color 150ms ease,
+        transform 150ms ease;
 }
 
 .promo-ghost-pill:hover {
@@ -197,7 +199,9 @@
     background: var(--primary);
     opacity: 0;
     transform: scaleY(0.5);
-    transition: opacity 160ms ease, transform 160ms ease;
+    transition:
+        opacity 160ms ease,
+        transform 160ms ease;
 }
 
 .promo-row:hover {
@@ -233,11 +237,7 @@
     font-weight: 600;
     letter-spacing: -0.01em;
     color: var(--foreground);
-    background: linear-gradient(
-        135deg,
-        color-mix(in srgb, var(--primary) 16%, var(--card)) 0%,
-        color-mix(in srgb, var(--foreground) 6%, var(--card)) 100%
-    );
+    background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 16%, var(--card)) 0%, color-mix(in srgb, var(--foreground) 6%, var(--card)) 100%);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 8%, transparent);
 }
 
@@ -384,7 +384,9 @@
     font-size: 12.5px;
     font-weight: 500;
     color: var(--muted-foreground);
-    transition: color 150ms ease, transform 150ms ease;
+    transition:
+        color 150ms ease,
+        transform 150ms ease;
 }
 
 .promo-row:hover .promo-row-cta {
@@ -453,7 +455,10 @@
     background: color-mix(in srgb, var(--card) 70%, transparent);
     text-align: left;
     cursor: pointer;
-    transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+    transition:
+        border-color 160ms ease,
+        background-color 160ms ease,
+        box-shadow 160ms ease;
 }
 
 .promo-strategy-card:hover {
@@ -554,9 +559,7 @@
     gap: 20px;
     padding: 20px 22px;
     border-radius: 16px;
-    background:
-        radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--primary) 9%, transparent) 0%, transparent 55%),
-        color-mix(in srgb, var(--foreground) 2.5%, var(--card));
+    background: radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--primary) 9%, transparent) 0%, transparent 55%), color-mix(in srgb, var(--foreground) 2.5%, var(--card));
     border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
 }
 
@@ -566,9 +569,7 @@
     gap: 14px;
     padding: 20px 22px;
     border-radius: 16px;
-    background:
-        radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--primary) 11%, transparent) 0%, transparent 55%),
-        color-mix(in srgb, var(--foreground) 2.5%, var(--card));
+    background: radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--primary) 11%, transparent) 0%, transparent 55%), color-mix(in srgb, var(--foreground) 2.5%, var(--card));
     border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
 }
 

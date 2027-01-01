@@ -58,15 +58,15 @@ type BillingOrder struct {
 	ImageInputImages     int64              `json:"imageInputImages" gorm:"not null;default:0"`
 	ImageMaxOutputImages int64              `json:"imageMaxOutputImages" gorm:"not null;default:0"`
 	BillingCostSnapshot  `json:"-" gorm:"embedded"`
-	ID                        string `json:"id" gorm:"primaryKey;size:36"`
-	UserID                    string `json:"userId" gorm:"size:36;index;uniqueIndex:idx_billing_user_idempotency,priority:1"`
+	ID                   string `json:"id" gorm:"primaryKey;size:36"`
+	UserID               string `json:"userId" gorm:"size:36;index;uniqueIndex:idx_billing_user_idempotency,priority:1"`
 	// PromotionSubjectKey freezes the payer (personal user or company) at reservation. No member lookup at reporting time.
 	PromotionSubjectKey       string `json:"-" gorm:"size:36;not null;default:''"`
 	PromotionPartnerID        string `json:"-" gorm:"size:36;not null;default:''"`
 	PromotionAttributionState string `json:"-" gorm:"size:12;not null;default:''"`
 	BillingAccountID          string `json:"billingAccountId" gorm:"size:80;index"`
-	TeamID               string `json:"teamId,omitempty" gorm:"size:36;index"`
-	MembershipID         string `json:"membershipId,omitempty" gorm:"size:36;index"`
+	TeamID                    string `json:"teamId,omitempty" gorm:"size:36;index"`
+	MembershipID              string `json:"membershipId,omitempty" gorm:"size:36;index"`
 	// 仅管理端列表填充，不入库。
 	UserDisplayName string `json:"userDisplayName,omitempty" gorm:"-"`
 	UserAccount     string `json:"userAccount,omitempty" gorm:"-"`
@@ -135,8 +135,8 @@ type BillingOrder struct {
 	Error                string        `json:"error,omitempty" gorm:"size:1000"`
 	ResolvedBy           string        `json:"resolvedBy,omitempty" gorm:"index;size:36"`
 	ResolutionNote       string        `json:"resolutionNote,omitempty" gorm:"size:500"`
-	StartedAt *time.Time `json:"startedAt"`
-	SettledAt *time.Time `json:"settledAt"`
+	StartedAt            *time.Time    `json:"startedAt"`
+	SettledAt            *time.Time    `json:"settledAt"`
 	// SettledAtNS 是结算时刻的纳秒时间戳，推广日汇总用整数比较，避免时区混用。
 	SettledAtNS int64 `json:"-" gorm:"not null;default:0"`
 	// SettledRefundMicrocredits 是推广侧已退回客户的金额，与官方 RefundedAmountMicrocredits 分开记账。
@@ -146,8 +146,8 @@ type BillingOrder struct {
 	// SettledCostMicrocredits 是结算时固化的成本快照，推广佣金按它算毛利；未配置成本时为空。
 	SettledCostMicrocredits *int64     `json:"-"`
 	RefundedAt              *time.Time `json:"refundedAt"`
-	CreatedAt            time.Time     `json:"createdAt" gorm:"index"`
-	UpdatedAt            time.Time     `json:"updatedAt"`
+	CreatedAt               time.Time  `json:"createdAt" gorm:"index"`
+	UpdatedAt               time.Time  `json:"updatedAt"`
 }
 
 const (

@@ -38,7 +38,7 @@ import "./statements.css";
 const statuses = { draft: "待审核", approved: "待打款", paid: "已打款", carried: "已结转" };
 const colors = { draft: "default", approved: "gold", paid: "green", carried: "blue" };
 const timeLabel = (v: string | null) => formatBeijingTime(v, "待处理");
-const capability = (v: string) => ({ image: "图片", video: "视频", text: "文本", audio: "音频" }[v] || v || "未记录类型");
+const capability = (v: string) => ({ image: "图片", video: "视频", text: "文本", audio: "音频" })[v] || v || "未记录类型";
 
 function formatMonthLabel(month: string): string {
     const match = /^(\d{4})-(\d{2})$/.exec(month);
@@ -74,8 +74,7 @@ function price(row: PromotionSummary) {
     if (row.billingMode === "token") {
         return (
             <span>
-                输入 {formatPromotionCredits(row.inputPriceMicrocredits)} / 输出 {formatPromotionCredits(row.outputPriceMicrocredits)} / 缓存{" "}
-                {formatPromotionCredits(row.cachedPriceMicrocredits)}
+                输入 {formatPromotionCredits(row.inputPriceMicrocredits)} / 输出 {formatPromotionCredits(row.outputPriceMicrocredits)} / 缓存 {formatPromotionCredits(row.cachedPriceMicrocredits)}
                 <small className="block text-muted-foreground">积分 / 百万 Token</small>
             </span>
         );
@@ -83,13 +82,7 @@ function price(row: PromotionSummary) {
     return `${formatPromotionCredits(row.unitPriceMicrocredits)} 积分/${row.billingMode === "per_second" ? "秒" : "次"}`;
 }
 
-export function PromotionStatementsPanel({
-    partnerId,
-    onDetailChange,
-}: {
-    partnerId?: string;
-    onDetailChange?: (viewingDetail: boolean) => void;
-}) {
+export function PromotionStatementsPanel({ partnerId, onDetailChange }: { partnerId?: string; onDetailChange?: (viewingDetail: boolean) => void }) {
     const actorId = useUserStore((s) => s.user?.id);
     const { message } = App.useApp();
     const cache = useQueryClient();
@@ -127,7 +120,12 @@ export function PromotionStatementsPanel({
     const adjustments = useQuery({ queryKey: ["promotion-refunds", actorId, admin, selected, refundPage], queryFn: () => getPromotionRefunds(selected!, refundPage, admin), enabled: Boolean(actorId && selected), retry: false });
     const statement = detail.error ? undefined : detail.data?.statement;
     const paidPayout = useQuery({ queryKey: ["promotion-paid-payout", actorId, partnerId, statement?.payoutAccountId], queryFn: () => getPromotionPayout(partnerId, statement!.payoutAccountId), enabled: Boolean(statement?.payoutAccountId), retry: false });
-    const pendingCosts = useQuery({ queryKey: ["promotion-pending-costs", actorId, selected, costPage], queryFn: () => getPromotionPendingCosts(selected!, costPage), enabled: Boolean(admin && actorId && selected && statement && (statement.pendingOrderCount > 0 || statement.downlinePending)), retry: false });
+    const pendingCosts = useQuery({
+        queryKey: ["promotion-pending-costs", actorId, selected, costPage],
+        queryFn: () => getPromotionPendingCosts(selected!, costPage),
+        enabled: Boolean(admin && actorId && selected && statement && (statement.pendingOrderCount > 0 || statement.downlinePending)),
+        retry: false,
+    });
 
     useEffect(() => {
         onDetailChange?.(Boolean(selected));
@@ -207,11 +205,7 @@ export function PromotionStatementsPanel({
     const rulesContent = (
         <div className="max-w-xs space-y-2 text-xs leading-relaxed text-muted-foreground">
             <p className="font-medium text-foreground">收益计算规则</p>
-            <p>
-                {policy.data?.enabled
-                    ? `按实际消费比例计提，单笔最高不超过毛利的 ${policy.data.profitBasisPoints / 100}%，超出部分不计入。`
-                    : "按实际消费比例计提。"}
-            </p>
+            <p>{policy.data?.enabled ? `按实际消费比例计提，单笔最高不超过毛利的 ${policy.data.profitBasisPoints / 100}%，超出部分不计入。` : "按实际消费比例计提。"}</p>
             <p>下级分成已在计算「退款前收益」时扣除，不再重复扣减；退款按原单重新核算后扣回差额。换算基准：10 积分 = 1 元。</p>
         </div>
     );
@@ -276,12 +270,7 @@ export function PromotionStatementsPanel({
             key: "commission",
             width: 130,
             align: "right" as const,
-            render: (_: unknown, row: PromotionSummary) =>
-                row.capState === "pending_cost" ? (
-                    <Tag color="gold">待核算</Tag>
-                ) : (
-                    <MoneyCell value={row.commissionYuan} bold forceNegative={row.role === "downline_share"} />
-                ),
+            render: (_: unknown, row: PromotionSummary) => (row.capState === "pending_cost" ? <Tag color="gold">待核算</Tag> : <MoneyCell value={row.commissionYuan} bold forceNegative={row.role === "downline_share"} />),
         },
     ];
 
@@ -335,13 +324,7 @@ export function PromotionStatementsPanel({
                                     </Button>
                                 </>
                             ) : null}
-                            <button
-                                type="button"
-                                className="promo-ghost-pill promo-ghost-pill-icon"
-                                aria-label="刷新账单列表"
-                                title="刷新账单列表"
-                                onClick={() => void invalidate()}
-                            >
+                            <button type="button" className="promo-ghost-pill promo-ghost-pill-icon" aria-label="刷新账单列表" title="刷新账单列表" onClick={() => void invalidate()}>
                                 <RefreshCw className={`size-3.5 ${list.isFetching ? "animate-spin" : ""}`} />
                             </button>
                         </div>
@@ -382,7 +365,7 @@ export function PromotionStatementsPanel({
                             )}
                             <Pagination size="small" current={listPage} pageSize={12} total={list.data?.total || 0} onChange={setListPage} showSizeChanger={false} hideOnSinglePage />
                         </div>
-                    ) : !list.isFetching && !(list.data?.items?.length) ? (
+                    ) : !list.isFetching && !list.data?.items?.length ? (
                         <div className="promo-empty">
                             <span className="promo-empty-title">暂无月度账单</span>
                             <span className="text-xs">归属客户产生有效消费后，系统将按月自动汇总账单</span>
@@ -426,12 +409,7 @@ export function PromotionStatementsPanel({
                                 {
                                     title: "应结收益",
                                     align: "right",
-                                    render: (_, row) =>
-                                        row.status === "draft" ? (
-                                            <span className="text-xs text-muted-foreground">待审核</span>
-                                        ) : (
-                                            <MoneyCell value={promotionCents(row.payableCents)} bold />
-                                        ),
+                                    render: (_, row) => (row.status === "draft" ? <span className="text-xs text-muted-foreground">待审核</span> : <MoneyCell value={promotionCents(row.payableCents)} bold />),
                                 },
                                 {
                                     title: "状态",
@@ -481,9 +459,7 @@ export function PromotionStatementsPanel({
                     </div>
 
                     {detail.isPending ? <Skeleton active paragraph={{ rows: 5 }} /> : null}
-                    {detail.error ? (
-                        <Alert showIcon type="error" title={detail.error.message} action={<Button onClick={() => void detail.refetch()}>重试</Button>} />
-                    ) : null}
+                    {detail.error ? <Alert showIcon type="error" title={detail.error.message} action={<Button onClick={() => void detail.refetch()}>重试</Button>} /> : null}
 
                     {statement ? (
                         <>
@@ -505,12 +481,7 @@ export function PromotionStatementsPanel({
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
                                     {admin && statement.status === "draft" ? (
-                                        <Button
-                                            type="primary"
-                                            icon={<Check className="size-4" />}
-                                            disabled={statement.month >= promotionCurrentMonth() || statement.pendingOrderCount > 0 || statement.downlinePending}
-                                            onClick={() => setApprove(true)}
-                                        >
+                                        <Button type="primary" icon={<Check className="size-4" />} disabled={statement.month >= promotionCurrentMonth() || statement.pendingOrderCount > 0 || statement.downlinePending} onClick={() => setApprove(true)}>
                                             审核通过
                                         </Button>
                                     ) : null}
@@ -536,32 +507,20 @@ export function PromotionStatementsPanel({
                             </div>
 
                             {statement.pendingOrderCount > 0 || statement.downlinePending ? (
-                                <Alert
-                                    type="warning"
-                                    showIcon
-                                    title={`本级待核算订单 ${statement.pendingOrderCount} 笔${statement.downlinePending ? "，另有下级分成待核算" : ""}。需补录成本并更新汇总后再审核。`}
-                                />
+                                <Alert type="warning" showIcon title={`本级待核算订单 ${statement.pendingOrderCount} 笔${statement.downlinePending ? "，另有下级分成待核算" : ""}。需补录成本并更新汇总后再审核。`} />
                             ) : null}
 
                             <div className="promo-hero-strip !pb-5">
                                 <div className="promo-metrics">
                                     <div className="promo-metric">
                                         <span className="promo-metric-label">{statement.status === "paid" ? "已打款金额" : "本月应结收益"}</span>
-                                        <span className="promo-metric-value">
-                                            {statement.status === "draft" ? (
-                                                <span className="text-lg font-medium text-muted-foreground">待审核</span>
-                                            ) : (
-                                                formatYuan(promotionCents(statement.payableCents)).text
-                                            )}
-                                        </span>
+                                        <span className="promo-metric-value">{statement.status === "draft" ? <span className="text-lg font-medium text-muted-foreground">待审核</span> : formatYuan(promotionCents(statement.payableCents)).text}</span>
                                     </div>
                                     <div className="promo-metric">
                                         <span className="promo-metric-label">退款前收益</span>
                                         <span className="promo-metric-value">
                                             {formatYuan(statement.commissionYuan).text}
-                                            {!formatYuan(statement.downlineYuan).isZero ? (
-                                                <span className="promo-metric-sub">已扣下级 {formatYuan(statement.downlineYuan).text}</span>
-                                            ) : null}
+                                            {!formatYuan(statement.downlineYuan).isZero ? <span className="promo-metric-sub">已扣下级 {formatYuan(statement.downlineYuan).text}</span> : null}
                                         </span>
                                     </div>
                                     <div className="promo-metric">
@@ -570,13 +529,7 @@ export function PromotionStatementsPanel({
                                     </div>
                                     <div className="promo-metric">
                                         <span className="promo-metric-label">上期结转</span>
-                                        <span className="promo-metric-value">
-                                            {statement.status === "draft" ? (
-                                                <span className="text-lg font-medium text-muted-foreground">审核时确认</span>
-                                            ) : (
-                                                formatYuan(statement.carryInYuan).text
-                                            )}
-                                        </span>
+                                        <span className="promo-metric-value">{statement.status === "draft" ? <span className="text-lg font-medium text-muted-foreground">审核时确认</span> : formatYuan(statement.carryInYuan).text}</span>
                                     </div>
                                 </div>
                             </div>
@@ -639,11 +592,7 @@ export function PromotionStatementsPanel({
                                                                             key: "limit",
                                                                             label: "毛利封顶",
                                                                             children:
-                                                                                row.capState === "uncapped"
-                                                                                    ? "未启用"
-                                                                                    : row.capState === "pending_cost"
-                                                                                      ? "待核算"
-                                                                                      : `上限 ${formatYuan(row.capLimitYuan).text}（毛利 ${row.profitBasisPoints / 100}%）`,
+                                                                                row.capState === "uncapped" ? "未启用" : row.capState === "pending_cost" ? "待核算" : `上限 ${formatYuan(row.capLimitYuan).text}（毛利 ${row.profitBasisPoints / 100}%）`,
                                                                         },
                                                                     ]}
                                                                 />
@@ -668,7 +617,7 @@ export function PromotionStatementsPanel({
                                         children: (
                                             <>
                                                 {adjustments.error ? <Alert type="error" title={adjustments.error.message} /> : null}
-                                                {!adjustments.isFetching && !(adjustments.data?.items?.length) ? (
+                                                {!adjustments.isFetching && !adjustments.data?.items?.length ? (
                                                     <div className="promo-empty">
                                                         <span className="promo-empty-title">暂无退款调整</span>
                                                         <span className="text-xs">本账期没有关联的消费退款记录</span>
@@ -688,17 +637,12 @@ export function PromotionStatementsPanel({
                                                                 title: "收益调整",
                                                                 key: "amount",
                                                                 align: "right",
-                                                                render: (_: unknown, row: PromotionRefund) =>
-                                                                    row.calculationPending ? "待核算" : <MoneyCell value={row.commissionYuan} forceNegative />,
+                                                                render: (_: unknown, row: PromotionRefund) => (row.calculationPending ? "待核算" : <MoneyCell value={row.commissionYuan} forceNegative />),
                                                             },
                                                             {
                                                                 title: "状态",
                                                                 key: "included",
-                                                                render: (_: unknown, row: PromotionRefund) => (
-                                                                    <Tag color={row.included ? "default" : "gold"}>
-                                                                        {row.calculationPending ? "待核算" : row.included ? "已计入" : "待下次汇总"}
-                                                                    </Tag>
-                                                                ),
+                                                                render: (_: unknown, row: PromotionRefund) => <Tag color={row.included ? "default" : "gold"}>{row.calculationPending ? "待核算" : row.included ? "已计入" : "待下次汇总"}</Tag>,
                                                             },
                                                             { title: "原因", dataIndex: "reason" },
                                                             { title: "时间", dataIndex: "createdAt", render: timeLabel },
@@ -761,11 +705,7 @@ export function PromotionStatementsPanel({
                                                     />
                                                 ) : (
                                                     <p className="text-sm text-muted-foreground">
-                                                        {statement.status === "approved"
-                                                            ? "账单已审核，等待线下打款。"
-                                                            : statement.status === "carried"
-                                                              ? "本期金额已结转至下月。"
-                                                              : "账单尚未审核，最终结算金额待确认。"}
+                                                        {statement.status === "approved" ? "账单已审核，等待线下打款。" : statement.status === "carried" ? "本期金额已结转至下月。" : "账单尚未审核，最终结算金额待确认。"}
                                                     </p>
                                                 )}
                                             </div>
@@ -852,8 +792,7 @@ export function PromotionStatementsPanel({
                 }
             >
                 <p>
-                    {statement ? formatMonthLabel(statement.month) : ""} · 退款前收益 {statement ? formatYuan(statement.commissionYuan).text : ""} · 退款调整{" "}
-                    {statement ? formatYuan(statement.adjustmentYuan).text : ""}
+                    {statement ? formatMonthLabel(statement.month) : ""} · 退款前收益 {statement ? formatYuan(statement.commissionYuan).text : ""} · 退款调整 {statement ? formatYuan(statement.adjustmentYuan).text : ""}
                 </p>
                 <p className="mt-3 text-muted-foreground">审核后账单金额固定。上期余数或退款扣回一并计入，不足一分钱的部分结转下月。</p>
             </AppModal>

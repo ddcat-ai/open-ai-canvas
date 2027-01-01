@@ -1,24 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Checkbox, Collapse, Drawer, Form, Grid, Input, InputNumber, Select, Skeleton, Switch as AntdSwitch, Table, Tabs, Tag } from "antd";
-import {
-    ArrowRight,
-    ArrowUpRight,
-    Check,
-    Copy,
-    FileText,
-    Globe,
-    Link2,
-    Lock,
-    Pencil,
-    Plus,
-    RefreshCw,
-    Search,
-    ShieldCheck,
-    SlidersHorizontal,
-    Sparkles,
-    UserCheck,
-    UserPlus,
-} from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, Copy, FileText, Globe, Link2, Lock, Pencil, Plus, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Sparkles, UserCheck, UserPlus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { PaginationBar } from "@/components/layout/workspace-page";
@@ -247,12 +229,7 @@ function PromotionSettingsDrawer({
         mode: scope === "assigned" ? "assigned" : "all",
         commissionRateBasisPoints: Math.round(ratePercent * 100),
     };
-    const dirty = Boolean(
-        setting &&
-            (nextSetting.enabled !== setting.enabled ||
-                nextSetting.mode !== setting.mode ||
-                nextSetting.commissionRateBasisPoints !== setting.commissionRateBasisPoints),
-    );
+    const dirty = Boolean(setting && (nextSetting.enabled !== setting.enabled || nextSetting.mode !== setting.mode || nextSetting.commissionRateBasisPoints !== setting.commissionRateBasisPoints));
 
     const saveBase = async () => {
         setSaving(true);
@@ -309,14 +286,7 @@ function PromotionSettingsDrawer({
                             const Icon = item.icon;
                             const selected = scope === item.key;
                             return (
-                                <button
-                                    key={item.key}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={selected}
-                                    className={`promo-strategy-card ${selected ? "is-selected" : ""}`}
-                                    onClick={() => setScope(item.key)}
-                                >
+                                <button key={item.key} type="button" role="radio" aria-checked={selected} className={`promo-strategy-card ${selected ? "is-selected" : ""}`} onClick={() => setScope(item.key)}>
                                     {selected ? (
                                         <span className="promo-strategy-check" aria-hidden>
                                             <Check className="size-3" />
@@ -341,16 +311,7 @@ function PromotionSettingsDrawer({
                     <div className="promo-rate-panel">
                         <div className="promo-rate-row">
                             <span className="text-sm font-medium">充值返积分比例</span>
-                            <InputNumber
-                                aria-label="标准级返积分比例"
-                                min={0}
-                                max={50}
-                                step={0.5}
-                                precision={2}
-                                suffix="%"
-                                value={ratePercent}
-                                onChange={(v) => setRatePercent(Number(v ?? 0))}
-                            />
+                            <InputNumber aria-label="标准级返积分比例" min={0} max={50} step={0.5} precision={2} suffix="%" value={ratePercent} onChange={(v) => setRatePercent(Number(v ?? 0))} />
                         </div>
                         <div className="promo-rate-preview">
                             <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden />
@@ -389,9 +350,7 @@ function PromotionSettingsDrawer({
                                 children: (
                                     <div className="promo-rate-panel">
                                         <div className="promo-rate-row">
-                                            <span className="text-xs text-muted-foreground">
-                                                {pendingApprovalCount > 0 ? `当前有 ${pendingApprovalCount} 条待审批申请` : "当前无待审批申请，可查看历史记录"}
-                                            </span>
+                                            <span className="text-xs text-muted-foreground">{pendingApprovalCount > 0 ? `当前有 ${pendingApprovalCount} 条待审批申请` : "当前无待审批申请，可查看历史记录"}</span>
                                             <Button size="small" icon={<ShieldCheck className="size-3.5" />} onClick={onOpenApprovals}>
                                                 打开审批面板
                                             </Button>
@@ -466,10 +425,7 @@ export default function AdminPromotionPage() {
         return map;
     }, [references.users]);
 
-    const options = useMemo(
-        () => references.users.map((user) => ({ value: user.id, label: `${user.displayName || user.username} (${user.username})` })),
-        [references.users],
-    );
+    const options = useMemo(() => references.users.map((user) => ({ value: user.id, label: `${user.displayName || user.username} (${user.username})` })), [references.users]);
 
     const userMeta = (id: string) => {
         const hit = userMap.get(id);
@@ -593,15 +549,9 @@ export default function AdminPromotionPage() {
                 message.success("已添加合作级推广者");
             } else {
                 await updateAdminUser(values.userId, { isPromoter: true });
-                message.success(
-                    settingData?.enabled ? "已添加标准级推广者" : "已标记为标准级推广者（请在「推广设置」中开启推广）",
-                );
+                message.success(settingData?.enabled ? "已添加标准级推广者" : "已标记为标准级推广者（请在「推广设置」中开启推广）");
             }
-            await Promise.all([
-                cache.invalidateQueries({ queryKey: ["promotion-partners", actorId] }),
-                cache.invalidateQueries({ queryKey: ["admin", "referral", "members", actorId] }),
-                cache.invalidateQueries({ queryKey: ["promotion-access"] }),
-            ]);
+            await Promise.all([cache.invalidateQueries({ queryKey: ["promotion-partners", actorId] }), cache.invalidateQueries({ queryKey: ["admin", "referral", "members", actorId] }), cache.invalidateQueries({ queryKey: ["promotion-access"] })]);
             setAddOpen(false);
         } catch (error) {
             message.error(error instanceof Error ? error.message : "添加失败");
@@ -668,11 +618,7 @@ export default function AdminPromotionPage() {
         setDisableError("");
         try {
             await disablePromotionL2(disableTarget, confirmed);
-            await Promise.all([
-                cache.invalidateQueries({ queryKey: ["promotion-partners"] }),
-                cache.invalidateQueries({ queryKey: ["promotion-access"] }),
-                cache.invalidateQueries({ queryKey: ["promotion-downline-parameters"] }),
-            ]);
+            await Promise.all([cache.invalidateQueries({ queryKey: ["promotion-partners"] }), cache.invalidateQueries({ queryKey: ["promotion-access"] }), cache.invalidateQueries({ queryKey: ["promotion-downline-parameters"] })]);
             setDisableTarget(undefined);
             message.success("二级推广资格已停用");
         } catch (error) {
@@ -736,14 +682,7 @@ export default function AdminPromotionPage() {
             }
         >
             <div className="promo-shell">
-                {partners.error ? (
-                    <Alert
-                        type="error"
-                        showIcon
-                        title={partners.error instanceof Error ? partners.error.message : "读取推广者列表失败"}
-                        action={<Button onClick={() => void partners.refetch()}>重试</Button>}
-                    />
-                ) : null}
+                {partners.error ? <Alert type="error" showIcon title={partners.error instanceof Error ? partners.error.message : "读取推广者列表失败"} action={<Button onClick={() => void partners.refetch()}>重试</Button>} /> : null}
 
                 {!selected ? (
                     <>
@@ -774,11 +713,7 @@ export default function AdminPromotionPage() {
                                                   ? `全员开放 · 返 ${formatReferralRate(settingData?.commissionRateBasisPoints ?? 0)}`
                                                   : `指定推广者 · 返 ${formatReferralRate(settingData?.commissionRateBasisPoints ?? 0)}`}
                                         </span>
-                                        <button
-                                            type="button"
-                                            className="text-xs font-medium text-primary hover:underline"
-                                            onClick={() => setSettingsOpen(true)}
-                                        >
+                                        <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setSettingsOpen(true)}>
                                             调整
                                         </button>
                                     </div>
@@ -795,13 +730,7 @@ export default function AdminPromotionPage() {
                                     <FileText className="size-3.5" />
                                     <span>返积分流水</span>
                                 </button>
-                                <button
-                                    type="button"
-                                    className="promo-ghost-pill promo-ghost-pill-icon"
-                                    aria-label="刷新列表"
-                                    title="刷新列表"
-                                    onClick={refreshAll}
-                                >
+                                <button type="button" className="promo-ghost-pill promo-ghost-pill-icon" aria-label="刷新列表" title="刷新列表" onClick={refreshAll}>
                                     <RefreshCw className={`size-3.5 ${partners.isFetching || referralMembers.isFetching ? "animate-spin" : ""}`} />
                                 </button>
                             </div>
@@ -868,9 +797,7 @@ export default function AdminPromotionPage() {
                                 </div>
                             ) : pagedMembers.length === 0 ? (
                                 <div className="promo-empty">
-                                    <span className="promo-empty-title">
-                                        {search || status !== "all" || gradeFilter !== "all" ? "没有匹配的推广者" : "还没有推广者"}
-                                    </span>
+                                    <span className="promo-empty-title">{search || status !== "all" || gradeFilter !== "all" ? "没有匹配的推广者" : "还没有推广者"}</span>
                                     <span className="text-xs">点击右上角「添加推广者」即可快速开通标准级或合作级资格</span>
                                 </div>
                             ) : (
@@ -883,12 +810,7 @@ export default function AdminPromotionPage() {
                                         if (row.inviteeCount > 0) partnerSummaryParts.push(`链接注册 ${row.inviteeCount} 人`);
 
                                         return (
-                                            <button
-                                                key={row.userId}
-                                                type="button"
-                                                className="promo-row"
-                                                onClick={() => navigateMember(row.userId)}
-                                            >
+                                            <button key={row.userId} type="button" className="promo-row" onClick={() => navigateMember(row.userId)}>
                                                 <div className="promo-identity">
                                                     <span className={`promo-avatar ${row.grade === "partner" ? "is-partner" : ""}`} aria-hidden>
                                                         {monogramOf(meta.primary)}
@@ -905,33 +827,19 @@ export default function AdminPromotionPage() {
                                                 <div className="promo-grade-cell promo-row-hide-sm">
                                                     {row.grade === "partner" ? (
                                                         <>
-                                                            <span className={`promo-pill ${row.partnerLevel === 2 ? "promo-pill-l2" : "promo-pill-partner"}`}>
-                                                                {row.partnerLevel === 2 ? "合作级 · 二级" : "合作级"}
-                                                            </span>
-                                                            <span className="promo-rule-hint">
-                                                                {row.partnerLevel === 2
-                                                                    ? "按审批区间月结"
-                                                                    : row.partner
-                                                                      ? `毛利 ${row.partner.rateBasisPoints / 100}% 月结`
-                                                                      : "消费月结"}
-                                                            </span>
+                                                            <span className={`promo-pill ${row.partnerLevel === 2 ? "promo-pill-l2" : "promo-pill-partner"}`}>{row.partnerLevel === 2 ? "合作级 · 二级" : "合作级"}</span>
+                                                            <span className="promo-rule-hint">{row.partnerLevel === 2 ? "按审批区间月结" : row.partner ? `毛利 ${row.partner.rateBasisPoints / 100}% 月结` : "消费月结"}</span>
                                                         </>
                                                     ) : (
                                                         <>
                                                             <span className="promo-pill promo-pill-standard">标准级</span>
-                                                            <span className="promo-rule-hint">
-                                                                {settingData?.enabled
-                                                                    ? `充值返 ${formatReferralRate(settingData.commissionRateBasisPoints)} 积分`
-                                                                    : "已关闭"}
-                                                            </span>
+                                                            <span className="promo-rule-hint">{settingData?.enabled ? `充值返 ${formatReferralRate(settingData.commissionRateBasisPoints)} 积分` : "已关闭"}</span>
                                                         </>
                                                     )}
                                                 </div>
 
                                                 <div className="promo-rule-hint promo-row-hide-sm">
-                                                    {row.grade === "standard"
-                                                        ? `邀请 ${row.inviteeCount} 人 · 返 ${formatReferralCredits(row.commissionMicrocredits)} 积分`
-                                                        : partnerSummaryParts.join(" · ") || "查看月结与客户"}
+                                                    {row.grade === "standard" ? `邀请 ${row.inviteeCount} 人 · 返 ${formatReferralCredits(row.commissionMicrocredits)} 积分` : partnerSummaryParts.join(" · ") || "查看月结与客户"}
                                                 </div>
 
                                                 <div className="promo-row-hide-sm">
@@ -973,9 +881,7 @@ export default function AdminPromotionPage() {
                                                 <h2 className="break-all text-lg font-semibold">{meta.primary}</h2>
                                                 {meta.username ? <span className="text-sm text-muted-foreground">@{meta.username}</span> : null}
                                                 {selectedMember.grade === "partner" ? (
-                                                    <span className={`promo-pill ${selectedMember.partnerLevel === 2 ? "promo-pill-l2" : "promo-pill-partner"}`}>
-                                                        {selectedMember.partnerLevel === 2 ? "合作级 · 二级" : "合作级"}
-                                                    </span>
+                                                    <span className={`promo-pill ${selectedMember.partnerLevel === 2 ? "promo-pill-l2" : "promo-pill-partner"}`}>{selectedMember.partnerLevel === 2 ? "合作级 · 二级" : "合作级"}</span>
                                                 ) : (
                                                     <span className="promo-pill promo-pill-standard">标准级</span>
                                                 )}
@@ -992,18 +898,10 @@ export default function AdminPromotionPage() {
                                                             : `消费毛利 ${selectedMember.partner.rateBasisPoints / 100}% 月结`}
                                                     </span>
                                                 ) : (
-                                                    <span>
-                                                        {settingData?.enabled
-                                                            ? `被邀请用户充值返 ${formatReferralRate(settingData.commissionRateBasisPoints)} 积分`
-                                                            : "标准级推广当前已关闭"}
-                                                    </span>
+                                                    <span>{settingData?.enabled ? `被邀请用户充值返 ${formatReferralRate(settingData.commissionRateBasisPoints)} 积分` : "标准级推广当前已关闭"}</span>
                                                 )}
                                                 {selectedMember.code ? (
-                                                    <button
-                                                        type="button"
-                                                        className="promo-ghost-pill !h-6 !px-2 !text-xs"
-                                                        onClick={() => void copyText(referralLink(selectedMember.code), "邀请链接")}
-                                                    >
+                                                    <button type="button" className="promo-ghost-pill !h-6 !px-2 !text-xs" onClick={() => void copyText(referralLink(selectedMember.code), "邀请链接")}>
                                                         <Link2 className="size-3" />
                                                         <span className="font-mono">{selectedMember.code}</span>
                                                         <Copy className="size-3 opacity-70" />
@@ -1052,11 +950,7 @@ export default function AdminPromotionPage() {
                                                         取消指定资格
                                                     </Button>
                                                 ) : null}
-                                                <Button
-                                                    type="primary"
-                                                    icon={<ArrowUpRight className="size-4" />}
-                                                    onClick={() => openPartnerEditor(undefined, selectedMember.userId)}
-                                                >
+                                                <Button type="primary" icon={<ArrowUpRight className="size-4" />} onClick={() => openPartnerEditor(undefined, selectedMember.userId)}>
                                                     升级为合作级
                                                 </Button>
                                             </>
@@ -1083,11 +977,7 @@ export default function AdminPromotionPage() {
                                         children: (
                                             <div className="space-y-4">
                                                 {!viewingStatement ? <PromotionDailyStatusPanel partnerId={selectedMember.userId} /> : null}
-                                                <PromotionStatementsPanel
-                                                    key={`statements:${selectedMember.userId}`}
-                                                    partnerId={selectedMember.userId}
-                                                    onDetailChange={setViewingStatement}
-                                                />
+                                                <PromotionStatementsPanel key={`statements:${selectedMember.userId}`} partnerId={selectedMember.userId} onDetailChange={setViewingStatement} />
                                             </div>
                                         ),
                                     },
@@ -1099,11 +989,7 @@ export default function AdminPromotionPage() {
                                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                                     <h3 className="text-sm font-semibold">已绑定客户{customers.data ? `（${customers.data.items.length}）` : ""}</h3>
                                                     <div className="flex flex-wrap gap-2">
-                                                        <Button
-                                                            size="small"
-                                                            disabled={!selectedMember.partner.enabled || !customers.data || customers.isError}
-                                                            onClick={() => setCompanyAction({ source: selectedMember.userId })}
-                                                        >
+                                                        <Button size="small" disabled={!selectedMember.partner.enabled || !customers.data || customers.isError} onClick={() => setCompanyAction({ source: selectedMember.userId })}>
                                                             绑定企业
                                                         </Button>
                                                         <Button
@@ -1122,11 +1008,7 @@ export default function AdminPromotionPage() {
                                                 </div>
                                                 {!selectedMember.partner.enabled ? <Alert type="info" title="合作资格已停用，无法绑定新客户。" /> : null}
                                                 {customers.error ? (
-                                                    <Alert
-                                                        type="error"
-                                                        title={customers.error instanceof Error ? customers.error.message : "读取客户列表失败"}
-                                                        action={<Button onClick={() => void customers.refetch()}>重试</Button>}
-                                                    />
+                                                    <Alert type="error" title={customers.error instanceof Error ? customers.error.message : "读取客户列表失败"} action={<Button onClick={() => void customers.refetch()}>重试</Button>} />
                                                 ) : null}
                                                 <Table
                                                     size="middle"
@@ -1145,9 +1027,7 @@ export default function AdminPromotionPage() {
                                                                     <div className="space-y-0.5">
                                                                         <div className="flex flex-wrap items-center gap-2">
                                                                             <span className="font-medium text-foreground">{title}</span>
-                                                                            <span className={`promo-pill ${isCompany ? "promo-pill-l2" : "promo-pill-partner"}`}>
-                                                                                {isCompany ? "企业" : "个人"}
-                                                                            </span>
+                                                                            <span className={`promo-pill ${isCompany ? "promo-pill-l2" : "promo-pill-partner"}`}>{isCompany ? "企业" : "个人"}</span>
                                                                         </div>
                                                                         {meta ? (
                                                                             <div className="text-xs text-muted-foreground">
@@ -1163,11 +1043,7 @@ export default function AdminPromotionPage() {
                                                             title: "绑定时间",
                                                             dataIndex: "createdAt",
                                                             width: screens.md ? 200 : 140,
-                                                            render: (v: string) => (
-                                                                <span className="text-xs text-muted-foreground">
-                                                                    {new Date(v).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}
-                                                                </span>
-                                                            ),
+                                                            render: (v: string) => <span className="text-xs text-muted-foreground">{new Date(v).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}</span>,
                                                         },
                                                         {
                                                             title: "操作",
@@ -1260,25 +1136,10 @@ export default function AdminPromotionPage() {
                 {approvalsOpen ? <PromotionRateChangesPanel actorId={actorId} resolveUser={userMeta} /> : null}
             </AppModal>
 
-            <AppModal
-                forceRender
-                destroyOnHidden={false}
-                title="添加推广者"
-                open={addOpen}
-                onCancel={() => !busy && setAddOpen(false)}
-                onOk={() => addForm.submit()}
-                okText="确认添加"
-                confirmLoading={busy}
-            >
+            <AppModal forceRender destroyOnHidden={false} title="添加推广者" open={addOpen} onCancel={() => !busy && setAddOpen(false)} onOk={() => addForm.submit()} okText="确认添加" confirmLoading={busy}>
                 <Form form={addForm} layout="vertical" onFinish={(values) => void handleAddPromoter(values)}>
                     <Form.Item name="userId" label="选择用户" rules={[{ required: true, message: "请选择用户" }]}>
-                        <Select
-                            disabled={busy}
-                            showSearch
-                            optionFilterProp="label"
-                            placeholder="搜索姓名或账号"
-                            options={options.filter((o) => !allPartners.some((p) => p.userId === o.value))}
-                        />
+                        <Select disabled={busy} showSearch optionFilterProp="label" placeholder="搜索姓名或账号" options={options.filter((o) => !allPartners.some((p) => p.userId === o.value))} />
                     </Form.Item>
                     <Form.Item label="推广等级">
                         <SegmentedControl<"standard" | "partner">
@@ -1297,9 +1158,7 @@ export default function AdminPromotionPage() {
                             <InputNumber min={0} max={100} precision={2} step={0.5} suffix="%" disabled={busy} />
                         </Form.Item>
                     ) : (
-                        <p className="text-xs text-muted-foreground">
-                            标准级按全站推广设置中的返积分比例结算（当前 {formatReferralRate(settingData?.commissionRateBasisPoints ?? 0)}）。
-                        </p>
+                        <p className="text-xs text-muted-foreground">标准级按全站推广设置中的返积分比例结算（当前 {formatReferralRate(settingData?.commissionRateBasisPoints ?? 0)}）。</p>
                     )}
                 </Form>
             </AppModal>
@@ -1330,11 +1189,7 @@ export default function AdminPromotionPage() {
                     <Alert
                         type="info"
                         showIcon
-                        title={
-                            upgradingStandard
-                                ? "升级仅对生效后新绑定的客户启用消费毛利月结；升级前已邀请的老客户沿用标准级充值返积分，不追回、不重算。"
-                                : "修改配置后，推广者需重新确认收益规则告知书；历史消费按原适用规则结算。"
-                        }
+                        title={upgradingStandard ? "升级仅对生效后新绑定的客户启用消费毛利月结；升级前已邀请的老客户沿用标准级充值返积分，不追回、不重算。" : "修改配置后，推广者需重新确认收益规则告知书；历史消费按原适用规则结算。"}
                     />
                 </Form>
             </AppModal>
@@ -1345,33 +1200,16 @@ export default function AdminPromotionPage() {
                     partnerId={companyAction.source}
                     partnerName={userName(companyAction.source)}
                     company={companyAction.company}
-                    targets={allPartners
-                        .filter((p) => p.enabled && p.userId !== companyAction.source)
-                        .map((p) => ({ value: p.userId, label: userName(p.userId) }))}
+                    targets={allPartners.filter((p) => p.enabled && p.userId !== companyAction.source).map((p) => ({ value: p.userId, label: userName(p.userId) }))}
                     onClose={() => setCompanyAction(undefined)}
                 />
             ) : null}
 
-            <AppModal
-                forceRender
-                destroyOnHidden={false}
-                title="绑定个人客户"
-                open={binding}
-                onCancel={() => !busy && setBinding(false)}
-                onOk={() => bindingForm.submit()}
-                okText="确认绑定"
-                confirmLoading={busy}
-            >
+            <AppModal forceRender destroyOnHidden={false} title="绑定个人客户" open={binding} onCancel={() => !busy && setBinding(false)} onOk={() => bindingForm.submit()} okText="确认绑定" confirmLoading={busy}>
                 <p className="mb-4 break-all text-sm text-muted-foreground">推广者：{selected && userName(selected)}</p>
                 <Form form={bindingForm} layout="vertical" onFinish={(values) => void bindCustomer(values)}>
                     <Form.Item name="userId" label="客户账号" rules={[{ required: true }]}>
-                        <Select
-                            showSearch
-                            optionFilterProp="label"
-                            options={options.filter(
-                                (o) => !allPartners.some((p) => p.userId === o.value) && !customers.data?.items.some((c) => c.userId === o.value),
-                            )}
-                        />
+                        <Select showSearch optionFilterProp="label" options={options.filter((o) => !allPartners.some((p) => p.userId === o.value) && !customers.data?.items.some((c) => c.userId === o.value))} />
                     </Form.Item>
                     <Form.Item name="customerLabel" label="客户名称" rules={[{ required: true, whitespace: true }]}>
                         <Input maxLength={120} />
@@ -1380,18 +1218,8 @@ export default function AdminPromotionPage() {
                 </Form>
             </AppModal>
 
-            <AppModal
-                title="停用二级推广者"
-                open={Boolean(disableTarget)}
-                onCancel={() => !busy && setDisableTarget(undefined)}
-                onOk={() => void disableL2()}
-                okText="确认停用"
-                okButtonProps={{ disabled: !confirmed, danger: true }}
-                confirmLoading={busy}
-            >
-                <p>
-                    停用 {disableTarget && userName(disableTarget)} 后，推广资格立即关闭，邀请链接失效；旧订单仍按原归属和规则核算，历史账单与归属保留。
-                </p>
+            <AppModal title="停用二级推广者" open={Boolean(disableTarget)} onCancel={() => !busy && setDisableTarget(undefined)} onOk={() => void disableL2()} okText="确认停用" okButtonProps={{ disabled: !confirmed, danger: true }} confirmLoading={busy}>
+                <p>停用 {disableTarget && userName(disableTarget)} 后，推广资格立即关闭，邀请链接失效；旧订单仍按原归属和规则核算，历史账单与归属保留。</p>
                 {disableError ? <Alert type="error" title={disableError} /> : null}
                 <Checkbox checked={confirmed} disabled={busy} onChange={(e) => setConfirmed(e.target.checked)}>
                     我确认停用该二级推广者
