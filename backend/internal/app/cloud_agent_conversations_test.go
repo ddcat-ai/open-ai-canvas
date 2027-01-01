@@ -112,11 +112,32 @@ func TestCloudAgentConversationDirectoryKeysetAndValidation(t *testing.T) {
 		canvas, cursor string
 		limit          int
 	}{
-		{"", "", 100}, {"agent-canvas", "not-a-cursor", 100}, {"agent-canvas", "", 0}, {"agent-canvas", "", 101},
+		{"bad/canvas", "", 100}, {"agent-canvas", "not-a-cursor", 100}, {"agent-canvas", "", 0}, {"agent-canvas", "", 101},
 	} {
 		if _, err := s.CloudAgentConversations("user", args.canvas, args.cursor, args.limit); err == nil {
 			t.Fatalf("invalid directory input accepted: %+v", args)
 		}
+	}
+}
+
+func TestCloudAgentConversationsGlobalDirectoryIncludesUnboundAndCanvasTurns(t *testing.T) {
+	s, db, root := reliableAgentRoot(t)
+	finishConversationTestRun(t, db, root.ID)
+	stamp := time.Now().Add(time.Hour)
+	for _, row := range []model.CloudAgentExecution{
+		{ID: "home-chat", UserID: "user", ConversationID: "home-chat", CanvasID: "", Title: "首页全局对话", Status: "completed", CreatedAt: stamp},
+		{ID: "foreign-home", UserID: "other", ConversationID: "foreign-home", CanvasID: "", Title: "他人全局对话", Status: "completed", CreatedAt: stamp.Add(time.Minute)},
+	} {
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := s.CloudAgentConversations("user", "", "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 2 || page.Items[0].ID != "home-chat" || page.Items[0].CanvasID != "" || page.Items[1].ID != root.ID {
+		t.Fatalf("global directory missing unbound or canvas conversation: %+v", page.Items)
 	}
 }
 

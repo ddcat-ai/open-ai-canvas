@@ -489,8 +489,9 @@ export function getAgentRun(runId: string, signal?: AbortSignal, options: { sinc
     return http.get<{ run: AgentRun }>(`/agent/runs/${encodeURIComponent(runId)}`, { signal, params: options });
 }
 
-export function listAgentConversations(options: { canvasId: string; before?: string; limit?: number; signal?: AbortSignal }) {
-    const { signal, ...params } = options;
+export function listAgentConversations(options: { canvasId?: string; before?: string; limit?: number; signal?: AbortSignal } = {}) {
+    const { signal, canvasId, ...rest } = options;
+    const params = canvasId ? { canvasId, ...rest } : rest;
     return http.get<{ items: AgentConversationSummary[]; nextCursor?: string }>("/agent/conversations", { signal, params });
 }
 

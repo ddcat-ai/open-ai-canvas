@@ -346,4 +346,23 @@ describe("Agent cloud conversation history", () => {
         expect(listing).toBe(false);
         expect(selected[0].run?.id).toBe("first");
     });
+
+    test("empty canvasId queries global account directory so unbound home conversations sync across devices", async () => {
+        const queries: Array<string | undefined> = [];
+        const result = await refreshCloudAgentConversations({
+            canvasId: "",
+            client: client({
+                listConversations: async (options) => {
+                    queries.push(options?.canvasId);
+                    return { items: [summary({ id: "home-session", canvasId: "", latestRunId: "home-run" })] };
+                },
+                listRuns: async (id) => ({ items: [run("home-run", { conversationId: id, canvasId: "" })] }),
+                getRun: async (id) => ({ run: run(id, { conversationId: "home-session", canvasId: "", eventCount: 0, events: [] }) }),
+            }),
+        });
+        expect(queries).toEqual([""]);
+        expect(result).toHaveLength(1);
+        expect(result[0].serverConversationId).toBe("home-session");
+        expect(result[0].run?.canvasId).toBe("");
+    });
 });
