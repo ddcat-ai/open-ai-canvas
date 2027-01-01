@@ -66,13 +66,34 @@ func RegisterReferralRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, gin.H{"setting": setting})
 	}))
+	r.GET("/admin/referral/members", withUser(svc, func(c *gin.Context, user *model.User) {
+		items, err := svc.AdminReferralMembers(user)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"items": items})
+	}))
+	r.GET("/admin/referral/invitees", withUser(svc, func(c *gin.Context, user *model.User) {
+		page, limit, err := parsePaginationQuery(c, 20)
+		if err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		result, err := svc.AdminReferralInvitees(user, c.Query("inviterUserId"), page, limit)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, result)
+	}))
 	r.GET("/admin/referral/commissions", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, limit, err := parsePaginationQuery(c, 20)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		result, err := svc.AdminReferralCommissions(user, page, limit)
+		result, err := svc.AdminReferralCommissions(user, c.Query("inviterUserId"), page, limit)
 		if err != nil {
 			failService(c, err)
 			return

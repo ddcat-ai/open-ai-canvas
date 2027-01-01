@@ -47,10 +47,20 @@ export function PromotionInvitationsPanel({ userId, access }: { userId: string; 
         finally { setBusy(false); }
     }
     return <section className="space-y-4">
-        <Alert type="info" showIcon title={sent ? "我的二级代理与邀请" : "待处理的二级推广邀请"} description="邀请无过期时间。接受后成为邀请方的二级推广人，并须另行阅读确认收益规则告知书。平台不处理税务，纳税义务由收款人自行承担。" />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="promo-note-bar flex-1">
+                <span>
+                    <strong className="font-medium text-foreground">{sent ? "我的二级代理与邀请" : "待处理的二级推广邀请"}：</strong>
+                    接受后成为邀请方的二级合作级推广者，并须阅读确认收益规则告知书；平台不处理税务，纳税义务由收款人自行承担。
+                </span>
+            </div>
+            <div className="flex items-center gap-2">
+                {sent && <Button type="primary" size="small" onClick={() => setCreating(true)}>邀请二级代理</Button>}
+                <Button size="small" loading={query.isFetching} onClick={() => void refresh()}>刷新邀请</Button>
+            </div>
+        </div>
         {sent && <PromotionDownlineParametersPanel userId={userId} />}
-        {sent && <><p>当前可接收客户的二级代理：{access.downlines.map(row => row.label).join("、") || "暂无"}</p><Button type="primary" onClick={() => setCreating(true)}>邀请二级代理</Button></>}
-        <Button loading={query.isFetching} onClick={() => void refresh()}>刷新邀请</Button>
+        {sent && <p className="text-xs text-muted-foreground">当前可接收客户的二级代理：{access.downlines.map(row => row.label).join("、") || "暂无"}</p>}
         {query.error && <Alert type="error" showIcon title={query.error.message} />}
         <Table<PromotionInvitation> rowKey="id" dataSource={query.error ? [] : query.data?.items || []} loading={query.isFetching} scroll={{ x: 600 }} locale={{ emptyText: "暂无邀请" }} columns={[
             { title: "邀请编号", dataIndex: "id" },

@@ -36,8 +36,17 @@ export function PromotionCustomersPanel({ access }: { access: PromotionAccess })
         finally { setBusy(false); }
     }
     return <section className="space-y-4">
-        <Alert type="info" showIcon title="转接于次日北京时间零点生效，历史消费仍按原归属结算。" description={access.role === "l2" ? "每个客户在同一生效月份内，跨全部二级推广人合计最多主动转出一次。" : "下放和收回不占用二级推广人的转出额度。已有待生效转接时不能再次安排。"} />
-        <Button loading={query.isFetching} onClick={() => void query.refetch()}>刷新客户</Button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="promo-note-bar flex-1">
+                <span>
+                    转接于次日北京时间零点生效，历史消费仍按原归属结算。
+                    {access.role === "l2"
+                        ? "每个客户在同一生效月份内，跨全部二级推广人合计最多主动转出一次。"
+                        : "下放和收回不占用二级推广人的转出额度；已有待生效转接时不能再次安排。"}
+                </span>
+            </div>
+            <Button size="small" loading={query.isFetching} onClick={() => void query.refetch()}>刷新客户</Button>
+        </div>
         {query.error && <Alert type="error" showIcon title={query.error.message} />}
         <Table<PromotionTransferCustomer> rowKey={row => row.customerType === "company" ? `company:${row.companyId}` : `personal:${row.customerId}`} loading={query.isFetching} dataSource={query.error ? [] : query.data?.items || []} scroll={{ x: 680 }} locale={{ emptyText: "暂无客户" }} columns={[
             { title: "个人客户", render: (_, row) => row.customerType === "company" ? "—" : row.customerLabel },

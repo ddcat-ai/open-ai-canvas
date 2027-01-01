@@ -229,14 +229,33 @@ func (s *Service) ReferralInvitees(user *model.User, page, limit int) (*Referral
 	if _, err := s.requireReferralAccess(user); err != nil {
 		return nil, err
 	}
+	return s.referralInviteePage(user.ID, page, limit, false)
+}
+
+func (s *Service) AdminReferralInvitees(actor *model.User, inviterID string, page, limit int) (*ReferralInviteePage, error) {
+	if err := s.RequireAdmin(actor); err != nil {
+		return nil, err
+	}
+	inviterID = strings.TrimSpace(inviterID)
+	if inviterID == "" {
+		return nil, BadAuthRequest("缺少推广人账号")
+	}
+	return s.referralInviteePage(inviterID, page, limit, true)
+}
+
+func (s *Service) referralInviteePage(inviterID string, page, limit int, admin bool) (*ReferralInviteePage, error) {
 	page, limit = normalizeAdminPage(page, limit)
-	rows, total, err := s.repo.ReferralInvitees(user.ID, limit, (page-1)*limit)
+	rows, total, err := s.repo.ReferralInvitees(inviterID, limit, (page-1)*limit)
 	if err != nil {
 		return nil, err
 	}
 	invitees := make([]ReferralInvitee, 0, len(rows))
 	for _, row := range rows {
-		invitees = append(invitees, ReferralInvitee{Name: maskReferralName(row.DisplayName, row.Username), CreatedAt: row.CreatedAt})
+		name := maskReferralName(row.DisplayName, row.Username)
+		if admin {
+			name = referralFullName(row.DisplayName, row.Username)
+		}
+		invitees = append(invitees, ReferralInvitee{Name: name, CreatedAt: row.CreatedAt})
 	}
 	return &ReferralInviteePage{Invitees: invitees, Total: total, Page: page, PageSize: limit}, nil
 }
@@ -248,11 +267,18 @@ func (s *Service) ReferralCommissions(user *model.User, page, limit int) (*Refer
 	return s.referralCommissionPage(user.ID, page, limit, false)
 }
 
-func (s *Service) AdminReferralCommissions(actor *model.User, page, limit int) (*ReferralCommissionPage, error) {
+func (s *Service) AdminReferralCommissions(actor *model.User, inviterID string, page, limit int) (*ReferralCommissionPage, error) {
 	if err := s.RequireAdmin(actor); err != nil {
 		return nil, err
 	}
-	return s.referralCommissionPage("", page, limit, true)
+	return s.referralCommissionPage(strings.TrimSpace(inviterID), page, limit, true)
+}
+
+func (s *Service) AdminReferralMembers(actor *model.User) ([]repository.ReferralMemberRow, error) {
+	if err := s.RequireAdmin(actor); err != nil {
+		return nil, err
+	}
+	return s.repo.AdminReferralMembers()
 }
 
 func (s *Service) referralCommissionPage(inviterID string, page, limit int, admin bool) (*ReferralCommissionPage, error) {
@@ -369,7 +395,13 @@ func (s *Service) tryBindReferral(inviteeID, code string) error {
 			// 已停用的合作人链接直接失效，不降级走普通全民返佣，防止绕过停用规则。
 			return nil
 		}
-		if err := s.repo.BindPromotionCustomer("system:referral", inviter.ID, inviteeID, "邀请链接注册"); err != nil && !errors.Is(err, repository.ErrPromotionBinding) {
+		customerLabel := "邀请链接注册"
+		if invitee, inviteeErr := s.repo.User(inviteeID); inviteeErr == nil && invitee != nil {
+			if resolved := strings.TrimSpace(referralFullName(invitee.DisplayName, invitee.Username)); resolved != "" {
+				customerLabel = resolved
+			}
+		}
+		if err := s.repo.BindPromotionCustomer("system:referral", inviter.ID, inviteeID, customerLabel); err != nil && !errors.Is(err, repository.ErrPromotionBinding) {
 			return err
 		}
 		_, err = s.repo.CreateReferralBinding(&model.ReferralBinding{InviteeUserID: inviteeID, InviterUserID: inviter.ID, Code: code, CreatedAt: time.Now()})
@@ -424,6 +456,14 @@ func (s *Service) tryGrantReferralCommission(order *model.PaymentOrder) error {
 	}
 	if err != nil {
 		return err
+	}
+	// 已停用的合作人不再产生任何新返佣（含升级前的历史普通客户），防止停用后继续结算。
+	hasPartner, partnerEnabled, err := s.isEnabledPromotionPartner(inviter.ID)
+	if err != nil {
+		return err
+	}
+	if hasPartner && !partnerEnabled {
+		return nil
 	}
 	if !referralEligible(inviter, setting) {
 		return nil

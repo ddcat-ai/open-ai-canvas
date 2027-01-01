@@ -1,36 +1,96 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Form, InputNumber, Switch } from "antd";
-import { Save } from "lucide-react";
-import { useState } from "react";
+import { Alert, App, Button, InputNumber, Switch } from "antd";
+import { useEffect, useState } from "react";
+import { formatBeijingTime } from "@/pages/promotion/format";
 import { getPromotionCapPolicy, savePromotionCapPolicy } from "@/services/api/promotion";
 import { useUserStore } from "@/stores/use-user-store";
 
 export function PromotionCapSettings() {
-    const actorId = useUserStore(s => s.user?.id);
+    const actorId = useUserStore((s) => s.user?.id);
     const cache = useQueryClient();
     const { message } = App.useApp();
+    const [enabled, setEnabled] = useState(false);
+    const [percent, setPercent] = useState(50);
     const [saving, setSaving] = useState(false);
-    const policy = useQuery({ queryKey: ["promotion-cap-policy", actorId, true], queryFn: () => getPromotionCapPolicy(true), enabled: Boolean(actorId), retry: false });
-    return <section className="space-y-3 border-b border-border pb-5">
-        <h2 className="text-base font-semibold">毛利封顶</h2>
-        {policy.error && <Alert showIcon type="error" title={policy.error.message} />}
-        {policy.data && <Form key={policy.data.version} layout="inline" className="!gap-y-3" initialValues={{ enabled: policy.data.enabled, percent: policy.data.profitBasisPoints / 100 }} onFinish={async (values: { enabled: boolean; percent: number }) => {
-            const profitBasisPoints = Math.round(values.percent * 100);
-            if (!Number.isFinite(values.percent) || Math.abs(profitBasisPoints - values.percent * 100) > 0.000001) { message.error("比例最多两位小数"); return; }
-            setSaving(true);
-            try {
-                await savePromotionCapPolicy({ version: policy.data!.version, enabled: values.enabled, profitBasisPoints });
-                await cache.invalidateQueries({ queryKey: ["promotion-cap-policy", actorId] });
-                await cache.invalidateQueries({ queryKey: ["promotion-notice"] });
-                message.success("规则已保存，按后续订单的结算时间生效");
-            } catch (error) { message.error(error instanceof Error ? error.message : "保存失败"); }
-            finally { setSaving(false); }
-        }}>
-            <Form.Item name="enabled" label="启用封顶" valuePropName="checked"><Switch disabled={saving} /></Form.Item>
-            <Form.Item name="percent" label="最多分出单笔毛利" rules={[{ required: true }]}><InputNumber min={0} max={100} precision={2} suffix="%" className="!w-28" disabled={saving} /></Form.Item>
-            <Form.Item><Button htmlType="submit" icon={<Save className="size-4" />} loading={saving}>保存规则</Button></Form.Item>
-        </Form>}
-        <p className="text-sm text-muted-foreground">返利按实际消费比例计算，超过单笔毛利上限的部分不计入。毛利为实际消费减去上游成本，不含运营费用；缺少成本的订单暂缓核算。</p>
-        {policy.data && <p className="text-xs text-muted-foreground">{policy.data.version ? `当前规则 v${policy.data.version} · 生效于 ${new Date(policy.data.startsAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}（北京时间）` : "尚未启用，原有订单按消费比例计算。"} 修改规则不追溯历史订单。</p>}
-    </section>;
+    const policy = useQuery({
+        queryKey: ["promotion-cap-policy", actorId, true],
+        queryFn: () => getPromotionCapPolicy(true),
+        enabled: Boolean(actorId),
+        retry: false,
+    });
+
+    useEffect(() => {
+        if (!policy.data) return;
+        setEnabled(policy.data.enabled);
+        setPercent(policy.data.profitBasisPoints / 100);
+    }, [policy.data]);
+
+    const dirty = Boolean(
+        policy.data && (enabled !== policy.data.enabled || Math.round(percent * 100) !== policy.data.profitBasisPoints),
+    );
+
+    async function save() {
+        if (!policy.data || saving) return;
+        const profitBasisPoints = Math.round(percent * 100);
+        if (!Number.isFinite(percent) || Math.abs(profitBasisPoints - percent * 100) > 0.000001) {
+            message.error("比例最多两位小数");
+            return;
+        }
+        setSaving(true);
+        try {
+            await savePromotionCapPolicy({ version: policy.data.version, enabled, profitBasisPoints });
+            await Promise.all([
+                cache.invalidateQueries({ queryKey: ["promotion-cap-policy", actorId] }),
+                cache.invalidateQueries({ queryKey: ["promotion-notice"] }),
+            ]);
+            message.success("毛利封顶规则已保存，对后续结算订单生效");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "保存失败");
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    if (policy.error) {
+        return <Alert showIcon type="error" title={policy.error instanceof Error ? policy.error.message : "读取毛利封顶规则失败"} />;
+    }
+
+    return (
+        <div className="space-y-4">
+            <div className="promo-rate-row">
+                <div>
+                    <div className="text-sm font-medium">启用单笔毛利封顶</div>
+                    <div className="text-xs text-muted-foreground">防止单笔订单返利超过平台毛利上限</div>
+                </div>
+                <Switch aria-label="启用单笔毛利封顶" checked={enabled} disabled={saving || !policy.data} onChange={setEnabled} />
+            </div>
+
+            <div className="promo-rate-row">
+                <span className="text-sm text-muted-foreground">最多分出单笔毛利</span>
+                <InputNumber
+                    aria-label="最多分出单笔毛利"
+                    min={0}
+                    max={100}
+                    step={1}
+                    precision={2}
+                    suffix="%"
+                    className="!w-28"
+                    value={percent}
+                    disabled={saving || !policy.data}
+                    onChange={(v) => setPercent(Number(v ?? 0))}
+                />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+                <span className="text-xs text-muted-foreground">
+                    {policy.data?.version
+                        ? `规则 v${policy.data.version} · 生效于 ${formatBeijingTime(policy.data.startsAt)}（不追溯旧单）`
+                        : "尚未启用，按约定消费比例计算"}
+                </span>
+                <Button size="small" type="primary" loading={saving} disabled={!dirty} onClick={() => void save()}>
+                    保存封顶规则
+                </Button>
+            </div>
+        </div>
+    );
 }

@@ -39,7 +39,20 @@ export type ReferralCommission = {
     createdAt: string;
 };
 
+export type AdminReferralMember = {
+    userId: string;
+    username: string;
+    displayName: string;
+    status: string;
+    isPromoter: boolean;
+    code: string;
+    inviteeCount: number;
+    commissionCount: number;
+    commissionMicrocredits: number;
+};
+
 type PageParams = { page?: number; pageSize?: number };
+type AdminRecordParams = PageParams & { inviterUserId?: string };
 type Paged = { total: number; page: number; pageSize: number };
 
 export function getReferralOverview() {
@@ -62,7 +75,15 @@ export function updateAdminReferralSetting(setting: ReferralSetting) {
     return http.patch<{ setting: ReferralSetting }>("/admin/settings/referral", setting);
 }
 
-export function listAdminReferralCommissions(params: PageParams = {}) {
+export function listAdminReferralMembers() {
+    return http.get<{ items: AdminReferralMember[] }>("/admin/referral/members");
+}
+
+export function listAdminReferralInvitees(params: AdminRecordParams & { inviterUserId: string }) {
+    return http.get<Paged & { invitees: ReferralInvitee[] }>("/admin/referral/invitees", { params });
+}
+
+export function listAdminReferralCommissions(params: AdminRecordParams = {}) {
     return http.get<Paged & { commissions: ReferralCommission[] }>("/admin/referral/commissions", { params });
 }
 

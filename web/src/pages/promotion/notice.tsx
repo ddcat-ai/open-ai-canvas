@@ -46,7 +46,30 @@ export function PromotionNoticeGate({ children }: { children: ReactNode }) {
         } finally { if (active()) setBusy(false); }
     }
     return <>
-        {!required && <><div className="flex flex-wrap items-center justify-between gap-3">{notice.role === "l2" && <span>当前有效消费返利比例：<strong>{notice.effectiveRateBasisPoints / 100}%</strong>（账单按消费结算时的历史规则核算）</span>}<Button icon={<FileText className="size-4" />} loading={query.isFetching} onClick={async () => { const result = await query.refetch(); if (!result.isError) setView(true); }}>收益规则告知书</Button></div>{children}</>}
+        {!required && <>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                {notice.role === "l2" ? (
+                    <span className="text-xs text-muted-foreground">
+                        当前有效消费返利比例：<strong className="text-foreground">{notice.effectiveRateBasisPoints / 100}%</strong>（按订单结算时历史规则核算）
+                    </span>
+                ) : (
+                    <span />
+                )}
+                <button
+                    type="button"
+                    className="promo-ghost-pill !h-8 !px-3 !text-xs"
+                    disabled={query.isFetching}
+                    onClick={async () => {
+                        const result = await query.refetch();
+                        if (!result.isError) setView(true);
+                    }}
+                >
+                    <FileText className="size-3.5" />
+                    <span>收益规则告知书</span>
+                </button>
+            </div>
+            {children}
+        </>}
         <AppModal title="推广收益规则告知书" open={required || view} closable={!required} keyboard={!required} mask={{ closable: !required }} width={640}
             onCancel={() => setView(false)} footer={required ? <div className="flex flex-wrap justify-end gap-2"><Button disabled={busy} onClick={() => navigate("/")}>暂不确认，返回首页</Button><Button type="primary" disabled={checkedToken !== notice.token} loading={busy} onClick={() => void confirm()}>确认并进入</Button></div> : <Button onClick={() => setView(false)}>关闭</Button>}>
             <div className="max-h-[65vh] space-y-4 overflow-y-auto p-2 text-sm leading-6">
