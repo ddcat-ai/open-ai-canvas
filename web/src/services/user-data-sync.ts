@@ -236,6 +236,18 @@ function newCanvasMutationId() {
     return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+/**
+ * 共享 IndexedDB 基线（confirmedCanvasBaselineKey）可能被另一活跃标签页推进到更高 revision。
+ * 只有当共享基线与当前内存画布处于同一版本与远端内容哈希时，才能拿它计算差集删除（remove_node）；
+ * 否则视为无已验证同源基线，走云端拉取 + 保守合并，避免把另一标签页新增的节点误删。
+ */
+export function usableCanvasBaseline(baseline: CanvasProject | undefined, local: CanvasProject | null | undefined): CanvasProject | undefined {
+    if (!baseline || !local) return undefined;
+    if (typeof baseline.revision === "number" && typeof local.revision === "number" && baseline.revision !== local.revision) return undefined;
+    if (baseline.remoteContentHash && local.remoteContentHash && baseline.remoteContentHash !== local.remoteContentHash) return undefined;
+    return baseline;
+}
+
 async function loadConfirmedCanvasBaselines() {
     const scope = getActiveUserScope();
     const epoch = sessionEpoch;
@@ -400,7 +412,7 @@ export async function loadCanvasProjectForEditing(id: string, options: { onLoad?
         let projected = remote;
         if (dirty && !sameCanvasContent(local, remote)) {
             const live = requireUnchangedLocal(local, "画布仍在更新，未确认操作已保留");
-            const baseline = acknowledgedProjects.get(id) ?? pendingCanvasMutations.get(id)?.baseline;
+            const baseline = usableCanvasBaseline(acknowledgedProjects.get(id), local) ?? usableCanvasBaseline(pendingCanvasMutations.get(id)?.baseline, local);
             let merged: CanvasProject;
             try {
                 if (!baseline) {
@@ -1389,7 +1401,7 @@ async function reconcileCanvasLocalEdits(id: string, rejected?: PendingCanvasMut
     ensureSession();
     const local = useCanvasStore.getState().openProject(id);
     if (!local) throw new Error("画布已关闭");
-    const baseline = rejected?.baseline ?? acknowledgedProjects.get(id);
+    const baseline = rejected?.baseline ?? usableCanvasBaseline(acknowledgedProjects.get(id), local);
     let project = { ...rebaseCanvasLocalEdits(baseline, remote, local), remoteContentHash: hash };
     const acknowledged = { ...remote, remoteContentHash: hash };
     // A known rollback permits a replacement, but never an empty journal gap:
@@ -1665,9 +1677,15 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
                 current = useCanvasStore.getState().openProject(source.id);
                 if (!current) throw new Error("画布已关闭，停止提交操作");
             }
-            const base = acknowledgedProjects.get(source.id);
+            const rawBase = acknowledgedProjects.get(source.id);
             // 新请求与素材同步使用同一份本地快照；上传期间加入的媒体随下一批提交。
             const localSnapshot = pendingJournal ? current : source;
+            const base = usableCanvasBaseline(rawBase, localSnapshot);
+            if (!pendingJournal && rawBase && !base) {
+                await reconcileCanvasLocalEdits(source.id);
+                reconciled = true;
+                continue;
+            }
             const prepared = await ensureRemoteResourceReferences(localSnapshot, uploaded, onMediaUploaded);
             requireCurrentSession();
             let acknowledgedEditVersions = editVersions;

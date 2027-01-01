@@ -50,7 +50,7 @@ func SaveDocumentWithHistory(repo *repository.Repository, before *model.CanvasPr
 		}
 		resourceIDs = retained
 	}
-	return repo.SaveCanvasWithSnapshot(after, snapshot, resourceIDs, assets.SortedIDs(refs), after.UpdatedAt.Add(-canvasHistoryInterval), canvasHistoryLimit, reason == "before_restore" || reason == "before_resource_repair")
+	return repo.SaveCanvasWithSnapshot(after, snapshot, resourceIDs, assets.SortedIDs(refs), after.UpdatedAt.Add(-canvasHistoryInterval), canvasHistoryLimit, reason == "before_restore" || reason == "before_resource_repair" || reason == "before_node_remove")
 }
 
 // Explicit repair keeps the damaged preimage for audit/undo, but only protects
