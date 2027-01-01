@@ -9,6 +9,7 @@ import { applyCanvasEdgeSelectionPreview, applyCanvasNodeDragPreview, applyCanva
 import { sameStringSet } from "@/lib/canvas/canvas-project-domain";
 import { applyCanvasSelectionStrategy, createCanvasSelectionBounds, createCanvasSelectionSpatialIndexCache, resolveCanvasSelectionPreviewDelta, resolveCanvasSelectionStrategy } from "@/lib/canvas/canvas-selection";
 import { buildCanvasSpatialIndex, type CanvasSpatialBounds } from "@/lib/canvas/canvas-spatial-index";
+import { findCharacterMediaDrop, type CharacterMediaDrop } from "@/lib/canvas/canvas-character-drop";
 import type { CanvasConnection, CanvasNodeData, Position, SelectionBox, ViewportTransform } from "@/types/canvas";
 import { useCanvasEdgePan } from "./use-canvas-edge-pan";
 
@@ -38,6 +39,7 @@ type UseCanvasSelectionControllerOptions = {
     onNodeDragEnd?: (nodeId: string) => void;
     onBatchConnectionTarget?: (event: ReactMouseEvent | ReactPointerEvent, nodeId: string) => boolean;
     onLinkedFolderDrop?: (folder: CanvasNodeData, nodes: CanvasNodeData[]) => void;
+    onCharacterMediaDrop?: (drop: CharacterMediaDrop) => void;
     onDeselect: () => void;
     onViewportChange?: (viewport: ViewportTransform) => void;
 };
@@ -182,10 +184,12 @@ export function useCanvasSelectionController(options: UseCanvasSelectionControll
     const [selectionIndex] = useState(createCanvasSelectionSpatialIndexCache);
     const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
     const [frameDropTargetId, setFrameDropTargetId] = useState<string | null>(null);
+    const [characterDropTargetId, setCharacterDropTargetId] = useState<string | null>(null);
     const [dragPreview, setDragPreview] = useState<{ x: number; y: number; nodeIds: Set<string> } | null>(null);
 
     const setEdges = useCallback((ids: Set<string>) => {
         const { selectedConnectionIdsRef, setSelectedConnectionIds } = optionsRef.current;
+        if (!selectedConnectionIdsRef || !setSelectedConnectionIds) return;
         if (sameStringSet(ids, selectedConnectionIdsRef.current)) return;
         selectedConnectionIdsRef.current = ids;
         setSelectedConnectionIds(ids);
@@ -242,6 +246,11 @@ export function useCanvasSelectionController(options: UseCanvasSelectionControll
         (session: Session) => {
             if (session.kind === "box") return updateSelectionPreview(session, session.last, false);
             if (!session.geometry) return;
+            const current = optionsRef.current;
+            if (current.onCharacterMediaDrop) {
+                const characterDrop = findCharacterMediaDrop(current.nodesRef.current, [...session.geometry.rootIds], current.screenToCanvas(session.last.x, session.last.y));
+                setCharacterDropTargetId(characterDrop?.target.id || null);
+            }
             const { offset, guides } = dragOffset(session, session.last);
             const now = performance.now();
             if (now - session.lastFrameCheck >= 100) {
@@ -278,6 +287,7 @@ export function useCanvasSelectionController(options: UseCanvasSelectionControll
                 applyCanvasNodeDragPreview(session.host, null);
                 setDragPreview(null);
                 setFrameDropTargetId(null);
+                setCharacterDropTargetId(null);
             } else if (session.kind === "box") {
                 applyCanvasNodeSelectionPreview(session.host, null);
                 applyCanvasEdgeSelectionPreview(session.host, null);
@@ -411,6 +421,11 @@ export function useCanvasSelectionController(options: UseCanvasSelectionControll
             const session = sessionRef.current;
             if (!session || !ownsPointer(session, event) || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
             if (!advance(session, { x: event.clientX, y: event.clientY })) return;
+            if (session.kind === "node" && session.geometry && optionsRef.current.onCharacterMediaDrop) {
+                const current = optionsRef.current;
+                const characterDrop = findCharacterMediaDrop(current.nodesRef.current, [...session.geometry.rootIds], current.screenToCanvas(event.clientX, event.clientY));
+                setCharacterDropTargetId(characterDrop?.target.id || null);
+            }
             startEdgePan();
             if (session.frame !== null) return;
             session.frame = requestAnimationFrame(() => {
@@ -443,8 +458,13 @@ export function useCanvasSelectionController(options: UseCanvasSelectionControll
             }
             const { offset } = dragOffset(session, point);
             const targetId = geometry.dropTarget(offset);
+            const characterDrop = current.onCharacterMediaDrop ? findCharacterMediaDrop(source, [...geometry.rootIds], current.screenToCanvas(point.x, point.y)) : null;
             release(session);
             if (!Number.isFinite(offset.x) || !Number.isFinite(offset.y)) return;
+            if (characterDrop) {
+                current.onCharacterMediaDrop?.(characterDrop);
+                return;
+            }
             if (offset.x !== 0 || offset.y !== 0) {
                 const positioned = source.map((node) => (geometry.moving.has(node.id) ? { ...node, position: { x: node.position.x + offset.x, y: node.position.y + offset.y } } : node));
                 const target = targetId ? positioned.find((node) => node.id === targetId) : undefined;
@@ -527,5 +547,5 @@ export function useCanvasSelectionController(options: UseCanvasSelectionControll
         };
     }, [enabled, projectId, handlePointerMove, finishSelection, cancelSelectionBox]);
 
-    return { cancelSelectionBox, deselectCanvas, dragPreview, frameDropTargetId, handleCanvasMouseDown, handleNodeMouseDown, isNodeDragging: Boolean(dragPreview), nodeDraggingRef, selectionBoundsElementRef, selectionBox };
+    return { cancelSelectionBox, characterDropTargetId, deselectCanvas, dragPreview, frameDropTargetId, handleCanvasMouseDown, handleNodeMouseDown, isNodeDragging: Boolean(dragPreview), nodeDraggingRef, selectionBoundsElementRef, selectionBox };
 }

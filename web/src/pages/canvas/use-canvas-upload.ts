@@ -4,7 +4,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 
 import { CANVAS_IMAGE_ASSET_DND_TYPE } from "@/components/canvas/canvas-asset-tray";
-import type { InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
+import { assetPickerSelectionToInsertPayloads, officialAssetToInsertPayload, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
+import { CANVAS_LIBRARY_ASSET_DND_TYPE, CANVAS_OFFICIAL_ASSET_DND_TYPE } from "@/lib/canvas/canvas-library-drag";
+import { loadAssetsForUse } from "@/services/user-data-sync";
+import type { OfficialAsset } from "@/services/api/official-assets";
 import { CANVAS_PROJECT_CHAPTER_DND_TYPE, type CanvasProjectChapterPayload } from "@/lib/canvas/canvas-project-chapter-dnd";
 import { isCanvasNodesClipboardPlainText } from "@/lib/canvas/canvas-node-clipboard";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
@@ -74,6 +77,8 @@ const BATCH_UPLOAD_ROW_GAP = 300;
 const CANVAS_BATCH_TABLE_SELECTOR = "[data-canvas-batch-table]";
 
 function isBatchTableDragEvent(event: DragEvent<HTMLElement>) {
+    const types = Array.from(event.dataTransfer.types);
+    if (types.includes(CANVAS_IMAGE_ASSET_DND_TYPE) || types.includes(CANVAS_LIBRARY_ASSET_DND_TYPE) || types.includes(CANVAS_OFFICIAL_ASSET_DND_TYPE)) return false;
     const target = event.target instanceof Element ? event.target : null;
     return Boolean(target?.closest(CANVAS_BATCH_TABLE_SELECTOR));
 }
@@ -614,57 +619,6 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
         [createFileNode, getCanvasCenter, message, nodesRef, replaceNodeMedia],
     );
 
-    const handleDrop = useCallback(
-        (event: DragEvent<HTMLDivElement>) => {
-            if (isBatchTableDragEvent(event)) {
-                event.preventDefault();
-                event.stopPropagation();
-                fileDragDepthRef.current = 0;
-                setFileDropActive(false);
-                return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            fileDragDepthRef.current = 0;
-            setFileDropActive(false);
-            const chapterPayload = parseProjectChapterPayload(event.dataTransfer.getData(CANVAS_PROJECT_CHAPTER_DND_TYPE));
-            if (chapterPayload) {
-                void handleProjectChapterInsert(chapterPayload, screenToCanvas(event.clientX, event.clientY));
-                return;
-            }
-            const imageAssetId = event.dataTransfer.getData(CANVAS_IMAGE_ASSET_DND_TYPE);
-            if (imageAssetId) {
-                const asset = useAssetStore.getState().assets.find((item): item is ImageAsset => item.kind === "image" && item.id === imageAssetId);
-                if (!asset) {
-                    message.warning(translate("canvasPage.upload.assetMissing"));
-                    return;
-                }
-                void createImageAssetNode(asset, screenToCanvas(event.clientX, event.clientY));
-                return;
-            }
-            const files = Array.from(event.dataTransfer.files).filter((item) => uploadNodeType(item));
-            if (!files.length) return;
-            if (files.length > 1) {
-                void handleUploadFiles(files);
-                return;
-            }
-            const file = files[0];
-            const position = screenToCanvas(event.clientX, event.clientY);
-            const target = [...nodesRef.current].reverse().find((node) => {
-                const compatible = node.type === uploadNodeType(file);
-                return compatible && position.x >= node.position.x && position.x <= node.position.x + node.width && position.y >= node.position.y && position.y <= node.position.y + node.height;
-            });
-            if (target) {
-                void replaceNodeMedia(target.id, file).then((replaced) => {
-                    if (replaced) message.success(translate("canvasPage.upload.mediaReplaced"));
-                });
-                return;
-            }
-            void createFileNode(file, position);
-        },
-        [createFileNode, createImageAssetNode, handleProjectChapterInsert, handleUploadFiles, message, nodesRef, replaceNodeMedia, screenToCanvas],
-    );
-
     const handleFileDragEnter = useCallback((event: DragEvent<HTMLDivElement>) => {
         if (isBatchTableDragEvent(event)) {
             event.preventDefault();
@@ -688,7 +642,11 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
             setFileDropActive(false);
             return;
         }
-        if (!hasDraggedFiles(event) && !Array.from(event.dataTransfer.types).includes(CANVAS_PROJECT_CHAPTER_DND_TYPE)) return;
+        if (
+            !hasDraggedFiles(event) &&
+            !Array.from(event.dataTransfer.types).some((type) => type === CANVAS_PROJECT_CHAPTER_DND_TYPE || type === CANVAS_IMAGE_ASSET_DND_TYPE || type === CANVAS_LIBRARY_ASSET_DND_TYPE || type === CANVAS_OFFICIAL_ASSET_DND_TYPE)
+        )
+            return;
         event.preventDefault();
         event.stopPropagation();
         event.dataTransfer.dropEffect = "copy";
@@ -869,6 +827,82 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
         [createAssetPayloadNode, message, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
     );
 
+    const handleDrop = useCallback(
+        (event: DragEvent<HTMLDivElement>) => {
+            if (isBatchTableDragEvent(event)) {
+                event.preventDefault();
+                event.stopPropagation();
+                fileDragDepthRef.current = 0;
+                setFileDropActive(false);
+                return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            fileDragDepthRef.current = 0;
+            setFileDropActive(false);
+            const chapterPayload = parseProjectChapterPayload(event.dataTransfer.getData(CANVAS_PROJECT_CHAPTER_DND_TYPE));
+            if (chapterPayload) {
+                void handleProjectChapterInsert(chapterPayload, screenToCanvas(event.clientX, event.clientY));
+                return;
+            }
+            const libraryAssetId = event.dataTransfer.getData(CANVAS_LIBRARY_ASSET_DND_TYPE);
+            const officialAsset = parseOfficialAssetPayload(event.dataTransfer.getData(CANVAS_OFFICIAL_ASSET_DND_TYPE));
+            if (libraryAssetId || officialAsset) {
+                // 先记下落点（画布坐标），再异步读取素材详情，避免等待期间视口移动导致错位。
+                const position = screenToCanvas(event.clientX, event.clientY);
+                void (async () => {
+                    let payloads: InsertAssetPayload[];
+                    try {
+                        if (officialAsset) {
+                            payloads = [await officialAssetToInsertPayload(officialAsset)];
+                        } else {
+                            await loadAssetsForUse([libraryAssetId]);
+                            const asset = useAssetStore.getState().assets.find((item) => item.id === libraryAssetId);
+                            if (!asset) throw new Error("素材不存在，请刷新素材库");
+                            payloads = await assetPickerSelectionToInsertPayloads([libraryAssetId], [{ id: asset.id, title: asset.title, category: asset.category || "other", kindLabel: asset.kind, asset }]);
+                        }
+                    } catch (error) {
+                        message.error(error instanceof Error ? error.message : "读取素材失败");
+                        return;
+                    }
+                    // 公共插入流程自己会提示失败。
+                    await insertAssetPayloads(payloads, position, "已添加素材", "素材插入失败").catch(() => {});
+                })();
+                return;
+            }
+            const imageAssetId = event.dataTransfer.getData(CANVAS_IMAGE_ASSET_DND_TYPE);
+            if (imageAssetId) {
+                const asset = useAssetStore.getState().assets.find((item): item is ImageAsset => item.kind === "image" && item.id === imageAssetId);
+                if (!asset) {
+                    message.warning(translate("canvasPage.upload.assetMissing"));
+                    return;
+                }
+                void createImageAssetNode(asset, screenToCanvas(event.clientX, event.clientY));
+                return;
+            }
+            const files = Array.from(event.dataTransfer.files).filter((item) => uploadNodeType(item));
+            if (!files.length) return;
+            if (files.length > 1) {
+                void handleUploadFiles(files);
+                return;
+            }
+            const file = files[0];
+            const position = screenToCanvas(event.clientX, event.clientY);
+            const target = [...nodesRef.current].reverse().find((node) => {
+                const compatible = node.type === uploadNodeType(file);
+                return compatible && position.x >= node.position.x && position.x <= node.position.x + node.width && position.y >= node.position.y && position.y <= node.position.y + node.height;
+            });
+            if (target) {
+                void replaceNodeMedia(target.id, file).then((replaced) => {
+                    if (replaced) message.success(translate("canvasPage.upload.mediaReplaced"));
+                });
+                return;
+            }
+            void createFileNode(file, position);
+        },
+        [createFileNode, createImageAssetNode, handleProjectChapterInsert, handleUploadFiles, insertAssetPayloads, message, nodesRef, replaceNodeMedia, screenToCanvas],
+    );
+
     const handleAssetsInsert = useCallback(
         async (payloads: InsertAssetPayload[], position?: Position): Promise<CanvasNodeData[]> => {
             const origin = position || assetInsertPositionRef.current || getCanvasCenter();
@@ -916,6 +950,16 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
 
 function hasDraggedFiles(event: DragEvent<HTMLElement>) {
     return Array.from(event.dataTransfer.types).includes("Files");
+}
+
+function parseOfficialAssetPayload(value: string): OfficialAsset | null {
+    if (!value) return null;
+    try {
+        const asset = JSON.parse(value) as Partial<OfficialAsset>;
+        return typeof asset.id === "string" && asset.id && typeof asset.title === "string" ? (asset as OfficialAsset) : null;
+    } catch {
+        return null;
+    }
 }
 
 function parseProjectChapterPayload(value: string): CanvasProjectChapterPayload | null {
