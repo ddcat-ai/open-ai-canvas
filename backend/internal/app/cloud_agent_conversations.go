@@ -58,24 +58,27 @@ func encodeCloudAgentHistoryCursor(run model.CloudAgentExecution) string {
 	return base64.RawURLEncoding.EncodeToString(data)
 }
 
-// Canvas ownership is checked before directory lookup, including empty results.
-// A conversation that visited this canvas retains its global latest turn.
+// Canvas ownership is checked before directory lookup when canvasID is set.
+// Empty canvasID lists the user's global conversation directory (including canvas_id = "").
 func (s *Service) CloudAgentConversations(userID, canvasID, before string, limit int) (*CloudAgentConversationPage, error) {
 	if userID == "" {
 		return nil, kernel.Unauthorized("请先登录")
 	}
-	if strings.TrimSpace(canvasID) == "" || validateCloudAgentID(canvasID, "画布 ID", 80) != nil {
+	canvasID = strings.TrimSpace(canvasID)
+	if canvasID != "" && validateCloudAgentID(canvasID, "画布 ID", 80) != nil {
 		return nil, BadAuthRequest("需要有效的画布 ID")
 	}
 	cursor, err := cloudAgentHistoryCursor(before, limit)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.repo.CanvasProjectMetadataForUser(userID, canvasID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, kernel.NotFound("画布不存在")
+	if canvasID != "" {
+		if _, err := s.repo.CanvasProjectMetadataForUser(userID, canvasID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, kernel.NotFound("画布不存在")
+			}
+			return nil, err
 		}
-		return nil, err
 	}
 	rows, err := s.repo.CloudAgentConversations(userID, canvasID, cursor, limit+1)
 	if err != nil {
