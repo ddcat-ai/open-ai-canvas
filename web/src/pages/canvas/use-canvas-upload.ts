@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 
 import { CANVAS_IMAGE_ASSET_DND_TYPE } from "@/components/canvas/canvas-asset-tray";
+import { CANVAS_CREATE_NODE_DND_TYPE } from "@/lib/canvas/canvas-create-node-drag";
 import type { InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { CANVAS_PROJECT_CHAPTER_DND_TYPE, type CanvasProjectChapterPayload } from "@/lib/canvas/canvas-project-chapter-dnd";
 import { isCanvasNodesClipboardPlainText } from "@/lib/canvas/canvas-node-clipboard";
@@ -41,6 +42,7 @@ type UseCanvasUploadOptions = {
     setSelectedConnectionId: Dispatch<SetStateAction<string | null>>;
     setContextMenu: Dispatch<SetStateAction<ContextMenuState | null>>;
     setDialogNodeId: Dispatch<SetStateAction<string | null>>;
+    onDropCreateNode?: (commandId: string, position: Position) => void;
 };
 
 export type StartCanvasUploadStatus = (title: string, detail: string, total?: number, initialStep?: number) => CanvasUploadProgress;
@@ -74,6 +76,7 @@ const BATCH_UPLOAD_ROW_GAP = 300;
 const CANVAS_BATCH_TABLE_SELECTOR = "[data-canvas-batch-table]";
 
 function isBatchTableDragEvent(event: DragEvent<HTMLElement>) {
+    if (Array.from(event.dataTransfer.types).includes(CANVAS_CREATE_NODE_DND_TYPE)) return false;
     const target = event.target instanceof Element ? event.target : null;
     return Boolean(target?.closest(CANVAS_BATCH_TABLE_SELECTOR));
 }
@@ -94,7 +97,20 @@ async function warmUploadedImage(storageKey?: string) {
     }
 }
 
-export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedNodeIdsRef, getCanvasCenter, screenToCanvas, setNodes, setSelectedNodeIds, setSelectedConnectionId, setContextMenu, setDialogNodeId }: UseCanvasUploadOptions) {
+export function useCanvasUpload({
+    canvasId,
+    domainProjectId,
+    nodesRef,
+    selectedNodeIdsRef,
+    getCanvasCenter,
+    screenToCanvas,
+    setNodes,
+    setSelectedNodeIds,
+    setSelectedConnectionId,
+    setContextMenu,
+    setDialogNodeId,
+    onDropCreateNode,
+}: UseCanvasUploadOptions) {
     const { message } = App.useApp();
     const queryClient = useQueryClient();
     const imageInputRef = useRef<HTMLInputElement>(null);
@@ -632,6 +648,11 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                 void handleProjectChapterInsert(chapterPayload, screenToCanvas(event.clientX, event.clientY));
                 return;
             }
+            const createCommandId = event.dataTransfer.getData(CANVAS_CREATE_NODE_DND_TYPE);
+            if (createCommandId && onDropCreateNode) {
+                onDropCreateNode(createCommandId, screenToCanvas(event.clientX, event.clientY));
+                return;
+            }
             const imageAssetId = event.dataTransfer.getData(CANVAS_IMAGE_ASSET_DND_TYPE);
             if (imageAssetId) {
                 const asset = useAssetStore.getState().assets.find((item): item is ImageAsset => item.kind === "image" && item.id === imageAssetId);
@@ -662,7 +683,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
             }
             void createFileNode(file, position);
         },
-        [createFileNode, createImageAssetNode, handleProjectChapterInsert, handleUploadFiles, message, nodesRef, replaceNodeMedia, screenToCanvas],
+        [createFileNode, createImageAssetNode, handleProjectChapterInsert, handleUploadFiles, message, nodesRef, onDropCreateNode, replaceNodeMedia, screenToCanvas],
     );
 
     const handleFileDragEnter = useCallback((event: DragEvent<HTMLDivElement>) => {
@@ -688,7 +709,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
             setFileDropActive(false);
             return;
         }
-        if (!hasDraggedFiles(event) && !Array.from(event.dataTransfer.types).includes(CANVAS_PROJECT_CHAPTER_DND_TYPE)) return;
+        if (!hasDraggedFiles(event) && !Array.from(event.dataTransfer.types).some((type) => type === CANVAS_PROJECT_CHAPTER_DND_TYPE || type === CANVAS_CREATE_NODE_DND_TYPE)) return;
         event.preventDefault();
         event.stopPropagation();
         event.dataTransfer.dropEffect = "copy";

@@ -894,6 +894,11 @@ function CanvasViewportPage() {
         setNodes((nodes) => [...nodes, node]);
     }, [drama.active, getCanvasCenter, linkedProjectQuery.data?.project, projectLoaded, setNodes]);
 
+    const dropCreateNodeRef = useRef<((commandId: string, position: Position) => void) | null>(null);
+    const handleDropCreateNode = useCallback((commandId: string, position: Position) => {
+        dropCreateNodeRef.current?.(commandId, position);
+    }, []);
+
     const {
         assetPickerOpen,
         closeUploadModal,
@@ -931,6 +936,7 @@ function CanvasViewportPage() {
         setSelectedConnectionId,
         setContextMenu,
         setDialogNodeId,
+        onDropCreateNode: handleDropCreateNode,
     });
     const replaceCanvasNodeMedia = useCallback((node: CanvasNodeData) => handleUploadRequest(node.id), [handleUploadRequest]);
     const remakeVideo = useCallback(
@@ -2042,6 +2048,26 @@ function CanvasViewportPage() {
         const nodeId = await prepareDramaPrevis(request);
         setDramaPrevisEntry({ nodeId, mode: editor === "timeline" ? "animate" : "layout" });
         setPrevisNodeId(nodeId);
+    };
+
+    dropCreateNodeRef.current = (commandId: string, position: Position) => {
+        if (commandId === "folder") {
+            createFolder(position);
+            return;
+        }
+        if (commandId === "workflow") {
+            createNode(CanvasNodeType.Config, position);
+            return;
+        }
+        if (commandId === "previs") {
+            createPrevisShot("empty", position);
+            return;
+        }
+        if (commandId === "project-character") {
+            openCharacterLibrary(position);
+            return;
+        }
+        createNode(commandId as CanvasNodeType, position);
     };
 
     const {

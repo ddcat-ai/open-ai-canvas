@@ -9,6 +9,7 @@ import { canvasMenuWheelBoundary, canvasWheelBelongsToViewport, canvasWheelInten
 import { createCanvasViewportIdle } from "@/lib/canvas/canvas-viewport-idle";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import { adaptiveCanvasGrid, applyCanvasLiveViewport, CANVAS_GRID_BLEED, CANVAS_NAVIGATION_START_EVENT, canvasGridMetrics, setCanvasGestureActive, subscribeCanvasGraphicsViewportPreview, type CanvasDotSpacing } from "@/lib/canvas/canvas-live-viewport";
+import { CANVAS_CREATE_NODE_DND_TYPE } from "@/lib/canvas/canvas-create-node-drag";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import type { ViewportTransform } from "@/types/canvas";
 
@@ -650,7 +651,7 @@ export function CanvasViewport({
                 onFileDragOver?.(event);
             }}
             onDrop={(event) => {
-                if (isCanvasInternalDragEvent(event)) {
+                if (isCanvasInternalDragEvent(event) && !Array.from(event.dataTransfer.types).includes(CANVAS_CREATE_NODE_DND_TYPE)) {
                     event.preventDefault();
                     return;
                 }
