@@ -177,7 +177,7 @@ func (p *AlipayProvider) DownloadTradeBill(ctx context.Context, config Config, b
 		BillDownloadURL string `json:"bill_download_url"`
 	}
 	if err := p.callJSON(ctx, config, "alipay.data.dataservice.bill.downloadurl.query", map[string]any{
-		"bill_type": "trade", "bill_date": billDate.Format("2006-01-02"),
+		"bill_type": "trade", "bill_date": billDate.Format("2006-01-02"), "secure": "true",
 	}, &bill); err != nil {
 		return nil, err
 	}
